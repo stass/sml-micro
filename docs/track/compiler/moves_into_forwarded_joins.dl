@@ -1,0 +1,9 @@
+item(id: :moves_into_forwarded_joins, title: "A forwarded value takes a move into a join where its slot lives on", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    A join that takes what a ref holds as a parameter costs a move on each path whose value
+    stays live or is a constant.  171 of 3,000 random programs run more steps so, 1,065 fewer
+    (records:measurements/2026-12-24-stores-forwarded.md@a6495f7); no tuning program does.
+    """).
+  idea(name: :forward_where_slots_agree, claim: "Asking slot assignment for the function with and without the forwarded joins, as held constants do, leaves no random program with more steps and keeps the gain of the tuning programs", verdict: :untested, evidence: "").
+}

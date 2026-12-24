@@ -68,6 +68,8 @@ type t
     [sinking] whether a load of a match and other work that cannot fault is
     done where a path first needs it ([Sink], see Sinking, or its off switch
     [Keep_places]; [Sink_loads] moves the loads alone),
+    [forwarding] whether what a ref holds is followed over joins and loops, so
+    it is not loaded again,
     [flat_refs] whether a ref that lives only in the object that holds it is
     a field of that object ([Store_flat], see Flat_refs, or its off switch
     [Keep_objects]),
@@ -115,6 +117,7 @@ type options = {
   constructions : Constant_objects.switch;
   sinking : Sinking.switch;
   flat_refs : Flat_refs.switch;
+  forwarding : Forwarding.switch;
   loop_tests : Held_bounds.switch;
   loop_constants : Loop_constants.switch;
   coalescing : Slots.coalescing;
@@ -139,7 +142,7 @@ val chosen : options
     after the Basis with [entry] as its one entry, or its refusal.
     A program that match compilation or a later stage refuses is built
     again with choices given up: [refs]; [sinking] but for loads, with
-    [jumps]; both with [loop_tests], [loop_constants] and [repeats]; the same
+    [jumps]; both with [loop_tests], [loop_constants], [repeats] and [forwarding]; the same
     again for the program as written with every call kept, without the copies
     of [Copy_calls] and the code of [Give_code]; then [branches] and
     [additions] too, and then [Shared] bit tests or the moved loads.  It is

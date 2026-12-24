@@ -11,7 +11,8 @@
     payload leaves it reads, and the block an exit goes to is passed what
     the exit passes, which no pass can change, so none of them is a
     candidate; nor is a value an exit passes, since that use of it cannot
-    be rewritten.  A chain resolves
+    be rewritten.  A parameter that a field load or store names as its object
+    stays where a constant would take its place.  A chain resolves
     to the operand at its root.  A cycle of parameters that are all copies
     of one value, none of them trivial, stays. *)
 

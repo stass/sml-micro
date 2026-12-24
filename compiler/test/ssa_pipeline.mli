@@ -36,7 +36,8 @@ val decided :
     [Keep_refs], since a test of another stage reads its refs off the program),
     its values used again as [repeats] says (default
     [Compute_again], for the same reason), with objects told apart as [objects]
-    says (default [Tell_apart]), its constructions of constants
+    says (default [Tell_apart]), its refs stored flat as [flat_refs] says and what
+    they hold followed as [forwarding] says (default neither), its constructions of constants
     held in the image as [constructions] says (default [Build_each]) and its
     work moved as [sinking] says (default [Keep_places], since a test of
     another stage reads its loads off the edges), or the stage before slot
@@ -48,6 +49,8 @@ val compiled :
   ?lengths:Known_lengths.switch ->
   ?objects:Separate_objects.switch ->
   ?repeats:Value_numbering.switch ->
+  ?flat_refs:Flat_refs.switch ->
+  ?forwarding:Forwarding.switch ->
   ?constructions:Constant_objects.switch ->
   ?sinking:Sinking.switch ->
   Ssa_build.self_tail_call ->

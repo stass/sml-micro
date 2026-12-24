@@ -128,6 +128,19 @@ let add_edge edges (parameter, (operand : Core_ir.operand)) =
   in
   { edges with incoming = add_to parameter operand edges.incoming; receivers }
 
+(* The objects that a load or a store of a field names, which stay variables: a
+   constant could stand for one only in code that never runs. *)
+let field_objects (blocks : Ssa_ir.block array) =
+  let add objects (instruction : Ssa_ir.instruction) =
+    match instruction.operation with
+    | Load_field { subject; _ } | Read_flat { subject; _ } | Write_flat { subject; _ } ->
+        Var_set.add subject objects
+    | Compute _ | Enter_region _ | Leave_region _ -> objects
+  in
+  Array.fold_left
+    (fun objects (block : Ssa_ir.block) -> List.fold_left add objects block.instructions)
+    Var_set.empty blocks
+
 let edges (blocks : Ssa_ir.block array) =
   let targets, pinned = fixed_targets blocks in
   let excluded = Label_set.add 0 targets in
@@ -159,9 +172,11 @@ let edges (blocks : Ssa_ir.block array) =
    for, resolved.  A candidate is checked once, then again whenever a
    parameter it receives is removed; the candidates a removed parameter
    was passed to are passed what it stood for from then on, so a later
-   removal of that operand rechecks them too. *)
-let removals edges =
+   removal of that operand rechecks them too.  No constant takes the place of one
+   of [objects], nor of what stands for one. *)
+let removals objects edges =
   let removed = ref Var_map.empty in
+  let objects = ref objects in
   let receivers = ref edges.receivers in
   let receivers_of var = Option.value (Var_map.find_opt var !receivers) ~default:[] in
   let queue = Queue.of_seq (List.to_seq edges.candidates) in
@@ -176,7 +191,11 @@ let removals edges =
   let check parameter =
     let operands = Option.value (Var_map.find_opt parameter edges.incoming) ~default:[] in
     match sources !removed parameter operands with
-    | One_source operand -> remove parameter operand
+    | One_source (Constant _) when Var_set.mem parameter !objects -> ()
+    | One_source (Constant _ as operand) -> remove parameter operand
+    | One_source (Var var as operand) ->
+        if Var_set.mem parameter !objects then objects := Var_set.add var !objects;
+        remove parameter operand
     | Not_one_source -> ()
   in
   while not (Queue.is_empty queue) do
@@ -226,4 +245,4 @@ let rewritten (blocks : Ssa_ir.block array) removed =
    trivial parameters. *)
 let removed blocks =
   let blocks = Array.of_list blocks in
-  rewritten blocks (removals (edges blocks))
+  rewritten blocks (removals (field_objects blocks) (edges blocks))

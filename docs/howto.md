@@ -1606,9 +1606,15 @@ each test's comment names its seed).
   `Value_numbering` (after ranges, same
   verdict-in/verdict-out; `Compute_again` = `Driver.options.repeats`; facts carried down the
   dominator tree, renames as it goes; what a call or a path between may write =
-  `Written_places` (by ref / array TYPE, not by reference); trap: `tidied`
+  `Written_places`, by class of `Separate_objects` (whole program, found per pass: what flows together =
+  one class, by allocation line; `By_type_alone` = `Driver.options.objects`; a pass that makes a name for a ref
+  calls `Written_places.like`; a new operation that moves a reference = its case there, else a miscompile);
+  trap: `tidied`
   (`Switch_folding`) after it, never keep a fact with a value over a `Leave_region`; tests
-  `test_value_numbering`, differential `Repeat_programs`), `Sinking` (after it, same verdict-in/verdict-out;
+  `test_value_numbering`, differential `Repeat_programs`), `Forwarding` (after `Flat_refs`, before `Sinking`: ref leaves + flat refs
+  followed back over each path; a join takes the value as its FIRST parameter, else slots move it each time; a load only
+  on the way into a loop whose first round reads it; `Read_after_joins` = `Driver.options.forwarding`; blocks on edges =
+  `Edge_blocks`, shared w/ `Sinking`; tests `test_forwarding`, differential `Forwarding_programs`), `Sinking` (after them, same verdict-in/verdict-out;
   `Keep_places` = `Driver.options.sinking`; each payload leaf a
   constructor case's edge loads from an object -> `Ssa_ir.Load_field` at the
   head of its block (the only maker of `Load_field`, which `Ssa_check`

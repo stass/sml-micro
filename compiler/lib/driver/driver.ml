@@ -22,7 +22,8 @@
    ranges of integers make needless left out (Known_ranges), the values the
    program has already used again (Value_numbering), the objects built of
    constants alone held in the image (Constant_objects), the refs that live only in
-   their object stored flat in it (Flat_refs) and the moving of work to the
+   their object stored flat in it (Flat_refs), what refs hold followed over
+   joins and loops (Forwarding) and the moving of work to the
    paths that need it (Sinking), each of which takes
    the verdict before it and validates its own output; slot assignment
    (Slots), validated (Slots_check); emission (Emit); and the
@@ -80,6 +81,7 @@ type options = {
   constructions : Constant_objects.switch;
   sinking : Sinking.switch;
   flat_refs : Flat_refs.switch;
+  forwarding : Forwarding.switch;
   loop_tests : Held_bounds.switch;
   loop_constants : Loop_constants.switch;
   coalescing : Slots.coalescing;
@@ -110,6 +112,7 @@ let chosen =
     constructions = Hold_in_image;
     sinking = Sink;
     flat_refs = Store_flat;
+    forwarding = Follow_paths;
     loop_tests = Hold_bounds;
     loop_constants = Load_before_loops;
     coalescing = Coalesce;
@@ -364,6 +367,10 @@ let ssa options layout names captures decided =
     | Ok flat -> flat
     | Error failure -> (validated_ssa "after flat refs: " (Error failure), layout)
   in
+  let flat =
+    validated_ssa "after forwarding: "
+      (Forwarding.program options.forwarding options.objects names flat)
+  in
   ( validated_ssa "after sinking: " (Sinking.program options.sinking layout names flat),
     layout )
 
@@ -544,11 +551,16 @@ let as_written build =
   && build.calls = Inlining.Keep_calls
   && build.first_tests = Inlining.Test_in_callee
 
-(* [build] with every ref an object: what a ref holds takes a slot for each word
-   while it is read later, or while its holder is built, where the object takes one, so wide refs can fill a
-   frame by themselves. *)
+(* [build] with every ref an object, and what it holds loaded again after each
+   join and each write of its type: what a ref holds takes a slot for each word
+   while it is read later, or while its holder is built, where the object takes
+   one, so wide refs can fill a frame by themselves. *)
 let with_objects build =
-  { build with refs = Local_refs.Keep_refs; flat_refs = Flat_refs.Keep_objects }
+  { build with
+    objects = Separate_objects.By_type_alone;
+    refs = Local_refs.Keep_refs;
+    flat_refs = Flat_refs.Keep_objects;
+    forwarding = Forwarding.Read_after_joins }
 
 (* [build] with no work moved but the loads of matches, and each branch as
    written: work done later holds what it reads for longer, two operands
@@ -556,9 +568,13 @@ let with_objects build =
 let with_loads_alone build =
   { build with sinking = Sinking.Sink_loads; jumps = Emit.Jump_as_written }
 
-(* [build] with every length read where it is written: one read before a loop
-   takes a slot over it, for each array that the loop asks. *)
-let with_lengths_read build = { build with lengths = Known_lengths.Read_each_time }
+(* [build] with every length, and what each ref holds, read where the program
+   reads it: a length read before a loop takes a slot over it, for each array that the
+   loop asks, and what a ref holds one from its load or store to its last use. *)
+let with_values_read build =
+  { build with
+    lengths = Known_lengths.Read_each_time;
+    forwarding = Forwarding.Read_after_joins }
 
 (* [build] with every ref an object, with loads alone, every loop as it is
    and no value or length used again: a constant a loop holds takes a slot over
@@ -579,7 +595,7 @@ let unturned build =
    frame.  Only the stages after a choice count what a frame holds, a branch
    spans and an app's stack has room for.
    - [kept]: the choices but for those copies;
-   - then that with lengths read, with objects, with loads alone and unturned,
+   - then that with lengths and refs read, with objects, with loads alone and unturned,
      as above;
    - [plain]: unturned, and a test made before its branch, since one made at
      it keeps two operands live where one result was, and an added constant
@@ -597,7 +613,7 @@ let simpler_builds options =
     { (unturned kept) with
       branches = Compare_then_branch; additions = Load_constant }
   in
-  [ kept; with_lengths_read kept; with_objects kept; with_loads_alone kept; unturned kept; plain;
+  [ kept; with_values_read kept; with_objects kept; with_loads_alone kept; unturned kept; plain;
     { plain with bit_tests = Each_rule }; { plain with sinking = Keep_places } ]
 
 (* [builds], each with what it compiles, without each whose options are those
@@ -735,7 +751,7 @@ let built options
       let with_choices builds = distinct (List.map (fun build -> (build, lazy from)) builds) in
       first_accepted run ~refused:[]
         (with_choices
-           [ build; with_lengths_read build; with_objects build; with_loads_alone build;
+           [ build; with_values_read build; with_objects build; with_loads_alone build;
              unturned build ]
         @ distinct simpler)
   | Error texts -> first_accepted run ~refused:[ (options, texts) ] (distinct simpler)

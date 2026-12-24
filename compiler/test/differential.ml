@@ -897,6 +897,7 @@ let off_switches : (string * Driver.options) list =
     ("with all work where the program does it", { Driver.chosen with sinking = Keep_places });
     ("with no work moved but loads", { Driver.chosen with sinking = Sink_loads });
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
+    ("with what refs hold read after each join", { Driver.chosen with forwarding = Read_after_joins });
     ("with refs told apart by type alone", { Driver.chosen with objects = By_type_alone });
     ("with every length read where it is written", { Driver.chosen with lengths = Read_each_time });
     ("with every ref an object", { Driver.chosen with refs = Keep_refs; flat_refs = Keep_objects });
@@ -990,6 +991,7 @@ let every_off_switch =
       ranges = Ignore_ranges;
       objects = By_type_alone;
       repeats = Compute_again;
+      forwarding = Read_after_joins;
       loop_tests = Keep_tests;
       loop_constants = Load_at_uses;
       constructions = Build_each;
@@ -3911,6 +3913,7 @@ let build_programs_hold runner ~vectors =
     Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
     @ Constant_programs.programs
     @ Repeat_programs.programs
+    @ Forwarding_programs.programs
     @ Sinking_programs.programs
     @ Held_constant_programs.programs
     @ Ref_programs.programs
@@ -4413,8 +4416,8 @@ let field_seed_caught ?(fields = Emit.Fields_apart) runner ~(opcode : Isa.opcode
     match
       Driver.program
         { Driver.chosen with
-          repeats = Compute_again; refs = Keep_refs; flat_refs = Keep_objects;
-          constructions = Build_each; fields }
+          repeats = Compute_again; forwarding = Read_after_joins; refs = Keep_refs;
+          flat_refs = Keep_objects; constructions = Build_each; fields }
         ~path:"seeded.sml"
         seeded_field_text
     with
@@ -5052,7 +5055,7 @@ let wide_refs_compile () =
   let objects = { Driver.chosen with refs = Keep_refs } in
   if not (same_runner_input (built Driver.chosen) (built objects)) then
     fail "wide refs give up more than being values, or fit a frame";
-  if same_runner_input (built objects) (built { objects with repeats = Compute_again }) then
+  if same_runner_input (built objects) (built { objects with repeats = Compute_again; forwarding = Read_after_joins }) then
     fail "wide refs use no value again, so they test no order of the builds"
 
 (* Sums whose operands fill a frame where a sum does not are made where the
@@ -5909,7 +5912,8 @@ let copies_meet_later_passes runner =
   in
   let loads : Isa.opcode list list = [ [ Opcode_call ]; [ Opcode_ldf ] ] in
   let options : Driver.options =
-    { objects with calls = copies; repeats = Compute_again; fields = Fields_apart }
+    { objects with calls = copies; repeats = Compute_again; forwarding = Read_after_joins;
+      fields = Fields_apart }
   in
   let early, also =
     ran { options with sinking = Keep_places } "a match copied" matched loads

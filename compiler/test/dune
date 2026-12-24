@@ -607,6 +607,24 @@
   qcheck-alcotest))
 
 (test
+ (name test_forwarding)
+ (modules test_forwarding)
+ (libraries
+  syntax
+  syntax_testing
+  typing
+  scalar
+  core
+  eval
+  lower
+  ssa
+  ssa_testing
+  program_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))
+
+(test
  (name test_sinking)
  (modules test_sinking)
  (libraries
@@ -662,7 +680,7 @@
 (executable
  (name differential)
  (modules differential writer_gen row_programs float_programs bit_programs build_programs
-  bytes_programs string_programs text_programs range_programs constant_programs repeat_programs
+  bytes_programs string_programs text_programs range_programs constant_programs repeat_programs forwarding_programs
   sinking_programs
   held_constant_programs
   ref_programs

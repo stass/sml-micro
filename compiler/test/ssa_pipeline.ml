@@ -99,6 +99,7 @@ let decided ?(arity = Arity_raising.Raise) closed =
 
 let compiled ?(switches = Switch_folding.Fold) ?(refs = Local_refs.Keep_refs) ?(lengths = Known_lengths.Read_each_time)
     ?(objects = Separate_objects.Tell_apart) ?(repeats = Value_numbering.Compute_again)
+    ?(flat_refs = Flat_refs.Keep_objects) ?(forwarding = Forwarding.Read_after_joins)
     ?(constructions = Constant_objects.Build_each) ?(sinking = Sinking.Keep_places) self closed =
   let ( let* ) = Result.bind in
   let* layout, shapes, accepted, names, decided = core Keep_arity closed in
@@ -122,9 +123,16 @@ let compiled ?(switches = Switch_folding.Fold) ?(refs = Local_refs.Keep_refs) ?(
       (ssa_refused "after constant objects: ")
       (Constant_objects.program constructions layout numbered)
   in
+  let* flat, layout =
+    Result.map_error (ssa_refused "after flat refs: ") (Flat_refs.program flat_refs layout held)
+  in
+  let* forwarded =
+    Result.map_error (ssa_refused "after forwarding: ")
+      (Forwarding.program forwarding objects names flat)
+  in
   let* sunk =
     Result.map_error
       (ssa_refused "after sinking: ")
-      (Sinking.program sinking layout names held)
+      (Sinking.program sinking layout names forwarded)
   in
   Ok (layout, shapes, sunk)
