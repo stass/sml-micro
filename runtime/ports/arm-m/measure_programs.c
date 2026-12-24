@@ -33,8 +33,6 @@ enum {
 	WORK_BYTES = 16384,
 	/* The object memory's scratch, as much as the bench runner's. */
 	SCRATCH_WORDS = 1024,
-	/* More than any program here spends. */
-	WHOLE = 1 << 30,
 	NAME_BYTES = 80,
 };
 
@@ -108,10 +106,11 @@ start(const smlm_code_t *code)
 
 /*
  * The process run to its end, quantum per call, or what the pending step
- * needs when that is more; the last call's answer.
+ * needs when that is more; the last call's answer.  The fuel spent is added
+ * to spent.
  */
 static smlm_call_t
-run(smlm_process_t *process, uint32_t quantum)
+run(smlm_process_t *process, uint32_t quantum, uint32_t *spent)
 {
 	uint32_t given = quantum;
 
@@ -119,11 +118,13 @@ run(smlm_process_t *process, uint32_t quantum)
 		smlm_call_t got = smlm_interpret(process, smlm_fuel(given),
 		    &smlm_unstopped);
 
+		*spent += given - got.left.raw;
 		if (got.result != SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    got.result != SMLM_ISA_RESULT_YIELDED)
 			return (got);
 		given = got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    got.needed.raw > quantum ? got.needed.raw : quantum;
+		smlm_measure_between_calls();
 	}
 }
 
@@ -149,30 +150,32 @@ join(char name[static NAME_BYTES], const char *program, const char *suffix)
 	return (name);
 }
 
-static void
+/* The fuel the run spent. */
+static uint32_t
 time_program(const smlm_measure_program_t *program, const smlm_code_t *code,
     const char *name, uint32_t quantum)
 {
 	smlm_measure_figure_t figure = { 0 };
 	smlm_process_t *process = start(code);
+	uint32_t spent = 0;
 	smlm_measure_edge_t open = smlm_measure_edge();
 	uint32_t from = smlm_measure_cycles();
-	smlm_call_t end = run(process, quantum);
+	smlm_call_t end = run(process, quantum, &spent);
 
 	smlm_measure_sample(&figure, smlm_measure_cycles() - from);
 	smlm_measure_window_close(name, open);
 	check(program, end);
 	smlm_measure_write_figure(name, "cycles", program->steps, &figure);
+	return (spent);
 }
 
-/* The collections the run before finished. */
+/* A count of one run. */
 static void
-write_collections(const char *name)
+write_count(const char *name, uint32_t count)
 {
 	smlm_measure_figure_t figure = { 0 };
 
-	smlm_measure_sample(&figure,
-	    (uint32_t)smlm_objects_collections(objects).count);
+	smlm_measure_sample(&figure, count);
 	smlm_measure_write_figure(name, "events", 1, &figure);
 }
 
@@ -185,10 +188,11 @@ count_events(const smlm_measure_program_t *program, const smlm_code_t *code)
 		smlm_measure_figure_t figure = { 0 };
 		smlm_process_t *process = start(code);
 		char name[NAME_BYTES];
+		uint32_t spent = 0;
 		smlm_call_t end;
 
 		smlm_measure_event_start(e);
-		end = run(process, SMLM_ISA_TURN_SIZE);
+		end = run(process, SMLM_ISA_TURN_SIZE, &spent);
 		smlm_measure_sample(&figure, smlm_measure_event_stop());
 		check(program, end);
 		smlm_measure_write_figure(join(name, program->name, event), "events",
@@ -204,12 +208,15 @@ smlm_measure_run_programs(void)
 		    &smlm_measure_programs[i];
 		const smlm_code_t *code = admit(program);
 		char name[NAME_BYTES];
+		uint32_t spent;
 
-		time_program(program, code, join(name, program->name, "turn"),
-		    SMLM_ISA_TURN_SIZE);
-		time_program(program, code, join(name, program->name, "whole"),
-		    WHOLE);
-		write_collections(join(name, program->name, "collections"));
+		(void)time_program(program, code,
+		    join(name, program->name, "turn"), SMLM_ISA_TURN_SIZE);
+		spent = time_program(program, code,
+		    join(name, program->name, "whole"), SMLM_MEASURE_WHOLE);
+		write_count(join(name, program->name, "collections"),
+		    (uint32_t)smlm_objects_collections(objects).count);
+		write_count(join(name, program->name, "fuel"), spent);
 		count_events(program, code);
 	}
 }

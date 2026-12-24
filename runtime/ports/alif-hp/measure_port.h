@@ -20,6 +20,7 @@
 
 #include "alif_hp.h"
 #include "alif_hp_port.h"
+#include "measure_dwt.h"
 
 /* The core's clock against the tick the port states. */
 #define	SMLM_ALIF_HP_CORE_HZ		400000000u
@@ -40,6 +41,8 @@ static_assert(SMLM_ALIF_HP_CORE_HZ % SMLM_ALIF_HP_TICK_HZ == 0,
 
 extern uint32_t smlm_alif_hp_stack_limit[];
 #define	SMLM_MEASURE_STACK_LIMIT	smlm_alif_hp_stack_limit
+
+#define	SMLM_MEASURE_WHOLE		(1u << 30)
 
 static inline uint64_t
 smlm_measure_now(void)

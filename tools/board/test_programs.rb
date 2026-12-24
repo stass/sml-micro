@@ -13,15 +13,19 @@ class TestPrograms < Minitest::Test
   BUILD = "01234567"
   EXECUTION = "0123456789abcdef"
 
+  # The board after a run that went well: the KB2040 came back when asked.
+  SESSIONS = Hash.new(AlifHp::Session.refused(nil).with(state: :ready))
+                 .merge(Rp2040Suite => Rp2040::Session.refused(nil).with(state: :bootsel, back: :asked)).freeze
+
   # A block with a line for each record, and whatever else is given.
-  def report(outcome, records, extra: [])
+  def report(suite, outcome, records, extra: [])
     lines = records.map do |record|
       record.start_with?("window") ? "#{record} 00000064 00000064" : format("%s %s", record.include?("turn") || record.include?("whole") ? "#{record} cycles" : "#{record} events", "00000001 00000064 00000064 00000064 0000000000000064")
     end
     text = RunFormat.block(build: BUILD, execution: EXECUTION, reasons: "00000000", result: "passed",
                            body: (lines + extra).map { "out #{_1}\n" })
     BoardRun::Report.new(outcome:, status: nil, shown: [], block: text.lines.map { TargetText.new(_1) },
-                         session: AlifHp::Session.refused(nil).with(state: :ready), execution: EXECUTION)
+                         session: SESSIONS[suite], execution: EXECUTION)
   end
 
   # What the first case's check says of a report, and what the tables got.
@@ -40,15 +44,15 @@ class TestPrograms < Minitest::Test
   def test_a_passed_run_is_added
     Programs::BOARDS.each_value do |suite|
       all = records(suite)
-      assert_equal [nil, [["switch", all.grep(/\Afigure/).size]]], judged(suite, report(:passed, all))
+      assert_equal [nil, [["switch", all.grep(/\Afigure/).size]]], judged(suite, report(suite, :passed, all))
     end
   end
 
   def test_a_failed_or_incomplete_run_adds_nothing
     Programs::BOARDS.each_value do |suite|
       all = records(suite)
-      [report(:failed, all, extra: ["the program's result is wrong"]), report(:interrupted, all.first(5)),
-       report(:passed, all.drop(2))].each do |bad|
+      [report(suite, :failed, all, extra: ["the program's result is wrong"]), report(suite, :interrupted, all.first(5)),
+       report(suite, :passed, all.drop(2))].each do |bad|
         verdict, added = judged(suite, bad)
         refute_nil verdict
         assert_empty added

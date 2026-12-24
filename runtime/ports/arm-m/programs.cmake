@@ -3,10 +3,11 @@
 # The measurement of compiled programs (measure_programs.h), in a build given
 # the source that holds them, which bench/images.rb writes:
 #   smlm_measure_programs(<port> <heap words> <process words>)
-# adds one firmware per dispatch strategy, <port>_programs_<strategy>, by the
-# port's own function smlm_<port>_figures(<name> <case> <port library>
-# <definition>...), each with its stack bound, and the target
-# <port>_programs, which builds them all.
+# adds one firmware per dispatch strategy that the platform offers,
+# <port>_programs_<strategy>, by the port's own function
+# smlm_<port>_figures(<name> <case> <port library> <definition>...), each
+# with its stack bound, and the target <port>_programs, which builds them
+# all.
 
 set(SMLM_BENCH_PROGRAMS "" CACHE FILEPATH
     "The programs' source, programs.c as bench/images.rb wrote it")
@@ -16,7 +17,7 @@ function(smlm_measure_programs port heap process)
 		return()
 	endif()
 	add_custom_target(${port}_programs)
-	foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
+	foreach(strategy IN LISTS smlm_dispatch_offered)
 		set(library ${strategy})
 		if(strategy STREQUAL SMLM_DISPATCH)
 			set(library plain)

@@ -307,6 +307,8 @@ module AlifHpSuite
   EVENTS = %w[instructions branches branches_missed frontend_stalls backend_stalls data_refills].freeze
   DISPATCH = Measurements.loops("itcm", "dtcm", events: EVENTS).freeze
 
+  STRATEGIES = %w[switch goto tail].freeze
+
   BOARD = "Alif DevKit-E7 (AE302F80F55D5LE, M55-HP)"
 
   def measured(expected) = Measurements.measured(BOARD, expected)

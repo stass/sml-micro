@@ -1,0 +1,14 @@
+item(id: :rp2040_step_state_on_the_stack, title: "On the RP2040 each step reloads the interpreter's state from the stack", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    A program takes 126 cycles a step on the RP2040 (switch, geometric mean of 30 tuning programs)
+    where the nRF54L15 takes 58 (records:measurements/2026-12-23-programs-on-the-rp2040.md@05b8f3b). Read
+    from the machine code, not measured apart: Armv6-M has eight registers that most instructions
+    reach, so the PC, the fuel left, the code's base and the operand mask live in the interpreter's
+    frame, and with computed goto the fetch, decode and dispatch of a step are 18 instructions, 8
+    of them loads and stores, about 27 cycles, and the payment 7 more. The owner, 23 December 2026: speed tuning of
+    the RP2040 is for later.
+    """).
+  idea(name: :fewer_values_across_a_step, claim: "A step on the M0+ that keeps the instruction's address in one register, in place of the PC and the code's base in the frame, and decodes its operands only where they are used takes at least 10% fewer cycles over the tuning programs; make measure-rp2040 before and after settles it",
+       verdict: :untested, evidence: "").
+}

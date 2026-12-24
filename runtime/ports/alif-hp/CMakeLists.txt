@@ -380,6 +380,7 @@ function(smlm_alif_hp_figures name case port)
 	    PORT ${port} DEFINITIONS SMLM_ALIF_HP_CASE_${case} ${ARGN})
 	target_sources(alif_hp_${name} PRIVATE
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_dwt.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_loop.c)
 	target_include_directories(alif_hp_${name} PRIVATE
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)

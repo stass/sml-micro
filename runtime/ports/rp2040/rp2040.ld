@@ -52,6 +52,7 @@ SECTIONS {
 		*(.images)
 		*app_images.c.*(.rodata .rodata.*)
 		*test_float_steps.c.*(.rodata .rodata.*)
+		*/programs.c.*(.rodata .rodata.*)
 		. = ALIGN(4);
 	} >FLASH
 

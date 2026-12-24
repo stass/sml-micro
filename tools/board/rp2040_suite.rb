@@ -23,6 +23,7 @@
 # (PROGRAM, built for this host) writes for the same schedule.
 
 require_relative "board_suite"
+require_relative "measurements"
 require_relative "rp2040"
 require_relative "scripted_replay"
 
@@ -69,8 +70,8 @@ module Rp2040Suite
     returning_case(name, firmware, ->(r, c) { expect.call(r, c) || (r.session.back == :asked ? nil : "back with no request") }, **run)
   end
 
-  def returning_case(name, firmware, expect, **run)
-    Case.new(name:, firmware:, run:, expect: ->(r, c) { came_back(r) || expect.call(r, c) })
+  def returning_case(name, firmware, expect, seconds: BoardRun::DEFAULT_DEADLINE, **run)
+    Case.new(name:, firmware:, run: { deadline: seconds, **run }, expect: ->(r, c) { came_back(r) || expect.call(r, c) })
   end
 
   # The board back with no request, within the window.
@@ -110,7 +111,7 @@ module Rp2040Suite
   def deadline(report, _context = nil) = outcome(:passed).call(report) || unasked(report, AFTER_THE_DEADLINE)
 
   def line_case(name, damage, want)
-    plain_case("line #{name}", "console", not_run(want), deadline: 5,
+    plain_case("line #{name}", "console", not_run(want), seconds: 5,
                                                          console: replacing(:start, BoardSuite::DAMAGE.fetch(damage)))
   end
 
@@ -121,6 +122,15 @@ module Rp2040Suite
 
   # The long idle of the clock's test, and the compiled programs' runs.
   LONG = 40
+
+  BOARD = "RP2040"
+
+  # The dispatch strategies the core's build offers, and the events the
+  # programs' firmware counts over a run: the flash cache's.
+  STRATEGIES = %w[switch goto].freeze
+  EVENTS = %w[cache_hits cache_misses].freeze
+
+  def measured(expected) = Measurements.measured(BOARD, expected)
 
   CASES = [
     record_case("healthy to its run deadline", "healthy", progress: 1, reason: EXPIRED, within: AFTER_A_SHORT_RUN),
@@ -145,19 +155,19 @@ module Rp2040Suite
     line_case("after stale bytes", :stale_bytes, :refused),
     plain_case("doorbell, idle and host loop", "loop", outcome(:passed)),
     plain_case("posting", "post", outcome(:passed)),
-    plain_case("clock, alarm and a long idle", "clock", outcome(:passed), deadline: LONG),
-    plain_case("clock, seed: a passed time unseen", "seed_passed_unseen", failed_at("passed_time: no stop"), deadline: LONG),
-    plain_case("clock, seed: a lap unseen", "seed_lap_unseen", failed_at("lap_ahead: not armed again"), deadline: LONG),
+    plain_case("clock, alarm and a long idle", "clock", outcome(:passed), seconds: LONG),
+    plain_case("clock, seed: a passed time unseen", "seed_passed_unseen", failed_at("passed_time: no stop"), seconds: LONG),
+    plain_case("clock, seed: a lap unseen", "seed_lap_unseen", failed_at("lap_ahead: not armed again"), seconds: LONG),
     returning_case("long idle, seed: the sleep unbounded", "seed_sleep_unbounded", hung_after(/\Areplaced ok\z/, AFTER_A_TEST), unasked: true),
-    plain_case("the stop's exchange", "exchange", outcome(:passed), deadline: LONG),
-    plain_case("the stop's exchange, seed: interrupts on", "seed_exchange_unmasked", failed_at("exchange_keeps_request: stop lost"), deadline: LONG),
+    plain_case("the stop's exchange", "exchange", outcome(:passed), seconds: LONG),
+    plain_case("the stop's exchange, seed: interrupts on", "seed_exchange_unmasked", failed_at("exchange_keeps_request: stop lost"), seconds: LONG),
     plain_case("float vectors through the runtime's steps", "float_steps", outcome(:passed)),
     plain_case("float vectors, seed: another word expected", "seed_float_word", failed_at("float_steps: holds")),
-    plain_case("compiled programs", "app", outcome(:passed), deadline: LONG),
+    plain_case("compiled programs", "app", outcome(:passed), seconds: LONG),
     plain_case("compiled programs, seed: another word expected", "app_seed_wrong_word", failed_at("list: returned")),
     plain_case("compiled programs, seed: the apps never started", "app_seed_no_start", failed_at("list: not ended")),
     plain_case("compiled programs, seed: a heap with room enough", "app_seed_room_enough",
-               failed_at("heap_limit_beside_return: ended by"), deadline: LONG),
+               failed_at("heap_limit_beside_return: ended by"), seconds: LONG),
     returning_case("compiled programs, seed: the engine hangs", "seed_engine_hang", hung_after(/\Alist ok\z/, AFTER_A_TEST)),
     *SCRIPTS.map { |name, *ends| plain_case("scripted #{name}", "script_#{name}", script(name, *ends)) },
     plain_case("scripted, seed: one record changed", "script_seed_changed", method(:script_seed))

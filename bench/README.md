@@ -40,7 +40,8 @@ the two builds differ only in where the code sits.
 `images.rb` builds benchmark programs for a board's firmware, as constant data
 with the result and the step count of a run on the host
 (`make measure-alif-hp` runs eight tuning programs; `make
-measure-nrf54l15` the seven of them its heap holds).
+measure-nrf54l15` and `make measure-rp2040` the seven of them their heaps
+hold).
 
 `starts.rb` writes how often each instruction of a tuning program starts, one
 line for each. It refuses a held-out program. `tools/isa-search` ranks

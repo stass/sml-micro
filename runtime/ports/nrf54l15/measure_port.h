@@ -19,6 +19,7 @@
 #include "nrf.h"
 
 #include "nrf54l15.h"
+#include "measure_dwt.h"
 
 /*
  * 128 MHz against 1 MHz.  A tick covers the lateness of a window's edges;
@@ -30,6 +31,8 @@
 
 extern uint32_t smlm_nrf54l15_stack_limit[];
 #define	SMLM_MEASURE_STACK_LIMIT	smlm_nrf54l15_stack_limit
+
+#define	SMLM_MEASURE_WHOLE		(1u << 30)
 
 static inline uint64_t
 smlm_measure_now(void)

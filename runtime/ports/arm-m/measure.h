@@ -15,7 +15,7 @@
  * contains a sleep, in which the cycle counter may stop.
  *
  * The board's part is its measure_port.h, which includes the device's CMSIS
- * header and gives:
+ * header, and measure_dwt.h where the core has that counter, and gives:
  *   SMLM_MEASURE_CYCLES_PER_TICK  the core's cycles in a tick of the clock;
  *   SMLM_MEASURE_SLACK            how far, in cycles, a sound window may
  *                                 part from the clock: what the reading of
@@ -27,6 +27,16 @@
  *   SMLM_MEASURE_STACK_LIMIT      the main stack's lowest word;
  *   smlm_measure_now              the engine's clock, inline, so that its
  *                                 figure holds no other call;
+ *   smlm_measure_cycles           the cycle counter's value, which wraps at
+ *                                 32 bits; its cost is the figure
+ *                                 `timestamp`;
+ *   smlm_measure_between_calls    what the board needs between two calls of
+ *                                 the interpreter, its cycles counted with
+ *                                 the program's;
+ *   SMLM_MEASURE_WHOLE            the largest fuel of one call that the board
+ *                                 allows, unless one step needs more; more
+ *                                 than any program here spends where nothing
+ *                                 bounds it;
  * and the firmware defines the three functions declared next.
  */
 
@@ -73,13 +83,6 @@ typedef struct smlm_measure_figure {
 	uint32_t	max;
 	uint64_t	sum;
 } smlm_measure_figure_t;
-
-/* The cycle counter's value: one load, its cost the figure `timestamp`. */
-static inline uint32_t
-smlm_measure_cycles(void)
-{
-	return (DWT->CYCCNT);
-}
 
 /*
  * Enables the cycle counter, in the boot that runs the test, since the end

@@ -1,0 +1,13 @@
+item(id: :rp2040_goto_over_switch, title: "On the RP2040 computed goto takes 17% fewer cycles than switch, its default", severity: :medium) {
+  body(text: """
+    The RP2040's build offers switch and computed goto and takes switch, because clang builds no
+    tail calls for the core (design 9, Dispatch strategies). Over the 30 tuning programs that fit
+    its heap of 96 KiB computed goto takes 16.5% fewer cycles (geometric mean; 8.0% to 27.8%), no
+    program loses, and the code in SRAM is no larger
+    (records:measurements/2026-12-23-programs-on-the-rp2040.md@05b8f3b). One link of each was measured;
+    code in SRAM has no cache, so a layout is not expected to move it. The owner, 23 December
+    2026: speed tuning of the RP2040 is for later. Then: SMLM_DISPATCH_DEFAULT in the port's
+    toolchain file, its row in design 9, and R1.6's worst cycles of a path under the choice.
+    """).
+  tag(name: :portability).
+}

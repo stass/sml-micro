@@ -56,7 +56,7 @@ module Rp2040
   # on the ring oscillator's tick, the boot ROM's own reboot and enumeration.
   RETURN_SECONDS = 30
   # The longest run deadline a test firmware is built with, and the way back.
-  UNASKED_SECONDS = 60 + RETURN_SECONDS
+  UNASKED_SECONDS = 600 + RETURN_SECONDS
   LOST_SECONDS = 3     # a device the host is slow to drop from its list
   SETTLE_SECONDS = 5   # the host's list, while a device in it is enumerated
   POLL = 0.1

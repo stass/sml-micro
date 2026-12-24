@@ -17,7 +17,7 @@ class ProgramFigures
   def self.records(programs, events)
     programs.flat_map do |program|
       timed = QUANTA.map { "#{program}_#{_1}" }
-      timed.flat_map { ["window #{_1}", "figure #{_1}"] } + ["collections", *events].map { "figure #{program}_#{_1}" }
+      timed.flat_map { ["window #{_1}", "figure #{_1}"] } + ["collections", "fuel", *events].map { "figure #{program}_#{_1}" }
     end
   end
 
@@ -63,9 +63,9 @@ class ProgramFigures
   private
 
   def workload
-    lines = @programs.map { |p| "| #{p} | #{@steps.fetch(p)} | #{format('%d', median(@strategies.first, "#{p}_collections"))} |" }
+    lines = @programs.map { |p| "| #{p} | #{@steps.fetch(p)} | #{%w[fuel collections].map { |n| format('%d', median(@strategies.first, "#{p}_#{n}")) }.join(' | ')} |" }
     rounds = @strategies.map { "#{_1} #{@rounds[_1]}" }.join(", ")
-    ["runs: #{rounds}", header(%w[program steps collections]), *lines, ""].join("\n")
+    ["runs: #{rounds}", header(%w[program steps fuel collections]), *lines, ""].join("\n")
   end
 
   def timing(quantum)

@@ -26,7 +26,7 @@ class TestProgramFigures < Minitest::Test
   end
 
   def test_the_records_of_a_program_in_order
-    assert_equal ["window p_turn", "figure p_turn", "window p_whole", "figure p_whole", "figure p_collections", "figure p_missed"],
+    assert_equal ["window p_turn", "figure p_turn", "window p_whole", "figure p_whole", "figure p_collections", "figure p_fuel", "figure p_missed"],
                  ProgramFigures.records(%w[p], %w[missed])
   end
 

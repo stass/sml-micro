@@ -5,8 +5,8 @@
  */
 
 /*
- * The cycle counter, measurement windows, stack mark and figure lines of a
- * measurement firmware (measure.h).
+ * The measurement windows, stack mark and figure lines of a measurement
+ * firmware (measure.h).
  */
 
 #include <stdbool.h>
@@ -31,21 +31,6 @@ enum {
 
 /* The stack pointer paint was given; the mark measures from it. */
 static uintptr_t painted_below;
-
-void
-smlm_measure_cycles_start(void)
-{
-	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-#ifndef SMLM_MEASURE_SEED_CYCDISS
-	DWT->CTRL = (DWT->CTRL & ~DWT_CTRL_CYCDISS_Msk) |
-	    DWT_CTRL_CYCCNTENA_Msk;
-#else
-	/* Seeded fault: the counter disabled in Secure state. */
-	DWT->CTRL |= DWT_CTRL_CYCDISS_Msk | DWT_CTRL_CYCCNTENA_Msk;
-#endif
-	__DSB();
-	__ISB();
-}
 
 /* A line of the test's own text being built; what does not fit is left out. */
 typedef struct line {

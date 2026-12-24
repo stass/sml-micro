@@ -313,6 +313,7 @@ function(smlm_nrf54l15_figures name case port)
 	    ${smlm_nrf54l15_memory} ${ARGN})
 	target_sources(nrf54l15_${name} PRIVATE
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_dwt.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_loop.c)
 	target_compile_definitions(nrf54l15_${name} PRIVATE
 	    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)

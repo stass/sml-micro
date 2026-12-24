@@ -4079,23 +4079,28 @@ Run from repo root.
   never reset or enable the PMU's cycle counter, it is the DWT's.
 * Compiled programs on a board, cycles per step under each strategy:
   `make fetch` once, then `make measure-alif-hp ALIF_HP_CONFIG=FILE` or
-  `make measure-nrf54l15 NRF54L15_CONFIG=FILE`, w/ `BUILD=... CC=...
+  `make measure-nrf54l15 NRF54L15_CONFIG=FILE` or
+  `make measure-rp2040 RP2040_CONFIG=FILE`, w/ `BUILD=... CC=...
   ARM_TOOLCHAIN=... DUNE=...` (`ROUNDS=5`, some 10 min; reports + tables
   to stdout). Legs: `image-tools` (smlmc, `bench_counter` = `bench_runner.c`
   over `smlmicro_counting`, adds "steps N", w/ `--starts` lists the code);
   `bench/images.rb` (images +
   `BUILD/programs/BOARD/programs.c`, `#embed`, result + steps from the
   host's run, result = the benchmark's check value); target
-  `{alif_hp,nrf54l15}_programs` in `BUILD/runtime/<board>-programs` (CMake
+  `{alif_hp,nrf54l15,rp2040}_programs` in `BUILD/runtime/<board>-programs` (CMake
   `SMLM_BENCH_PROGRAMS`, never set by a check): one ELF per strategy, all
   programs in it, stack-bounded; `tools/board/programs.rb --board` (rounds,
   strategies alternated), tables `program_figures.rb`. Firmware part
-  `arm-m/measure_programs.{h,c}` (figures `PROGRAM_turn`, `PROGRAM_whole`, `PROGRAM_collections`): the board gives `smlm_measure_event_*`
-  (Alif: PMU; nRF54L15: the RRAM cache's counters),
+  `arm-m/measure_programs.{h,c}` (figures `PROGRAM_turn`, `PROGRAM_whole`, `PROGRAM_collections`, `PROGRAM_fuel`): the board gives `smlm_measure_event_*`
+  (Alif: PMU; nRF54L15: the RRAM cache's counters; RP2040: the flash cache's), its cycle
+  counter (`measure_dwt.{h,c}` = DWT; RP2040: SysTick carried on to 32 bits in its
+  `test_figures.c`, so a call may not outlast 2^24 cycles: `SMLM_MEASURE_WHOLE`),
+  `smlm_measure_between_calls` (RP2040: watchdog fed there),
   `smlm_measure_programs(PORT HEAP PROCESS)` (`arm-m/programs.cmake`) + a
-  `programs` case in its `test_figures.c`; the board's suite gives `BOARD`, `EVENTS`,
+  `programs` case in its `test_figures.c`; the board's suite gives `BOARD`, `STRATEGIES`, `EVENTS`,
   `plain_case`, `on_board`. Programs + counts = `ALIF_HP_PROGRAMS`,
-  `NRF54L15_PROGRAMS` (`NAME=COUNT`; only binary-trees collects). A run of
+  `NRF54L15_PROGRAMS`, `RP2040_PROGRAMS` (`NAME=COUNT`; only binary-trees collects; its fuel depends on the heap: a host figure to compare
+  w/ needs `RUNNER_HEAP_WORDS` of the board's size). A run of
   other steps than the first's is refused. Trap: on the nRF54L15 figures
   move by some percent w/ the link's layout (code in RRAM behind a small
   cache): compare strategies over several layouts: an object holding one

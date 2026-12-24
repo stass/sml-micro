@@ -97,7 +97,7 @@ module BenchImages
     FileUtils.mkdir_p(dir)
     FileUtils.rm_f(File.join(dir, 'programs.c'))
     rows = argv.map do |argument|
-      name, count = argument.match(/\A([a-z-]+)=([1-9]\d*)\z/)&.captures
+      name, count = argument.match(/\A([a-z][a-z0-9-]*)=([1-9]\d*)\z/)&.captures
       raise BenchRun::Error, "#{argument}: not NAME=COUNT" unless name
 
       row(name, Integer(count, 10), options, dir)

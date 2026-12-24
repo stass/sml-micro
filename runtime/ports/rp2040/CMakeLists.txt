@@ -352,6 +352,33 @@ if(SMLM_APP_IMAGES)
 	smlm_rp2040_port_test(seed_engine_hang "${app}" engine_hang)
 endif()
 
+# The measurement firmware of compiled programs (test_figures.c over the
+# shared measure.c), when a build is given them: over the runtime of the
+# strategy that library names, plain for the platform's own; case, which the
+# shared build passes to every port, is always programs.  It has no
+# engine, so no arena: a heap of 96 KiB takes that memory.  Its deadline is
+# longer than any set of programs that is measured.
+function(smlm_rp2040_figures name case library)
+	set(runtime smlmicro)
+	if(NOT library STREQUAL "plain")
+		set(runtime smlmicro_${library})
+	endif()
+	smlm_rp2040_link(rp2040_${name} test_figures.c console 600000000
+	    ${ARGN})
+	set_target_properties(rp2040_${name} PROPERTIES SMLM_ARENA_BYTES 8)
+	target_sources(rp2040_${name} PRIVATE shared_words.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure.c)
+	target_include_directories(rp2040_${name} SYSTEM PRIVATE
+	    ${SMLM_PICO_SDK}/src/rp2_common/cmsis/stub/CMSIS/Core/Include
+	    ${SMLM_PICO_SDK}/src/rp2_common/cmsis/stub/CMSIS/Device/RP2040)
+	target_include_directories(rp2040_${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(rp2040_${name} PRIVATE ${runtime} smlm_tables)
+	smlm_rp2040_bound(rp2040_${name})
+endfunction()
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/programs.cmake)
+smlm_measure_programs(rp2040 24576 2048)
+
 # The scripted mode (ports/scripted): a firmware for each schedule and one of
 # the changed schedule, whose traces are compared with smlm's.  The mode keeps
 # 64 KB of its own for a schedule's records, which the arena gives up.

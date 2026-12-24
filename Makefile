@@ -55,7 +55,7 @@ endif
 	check-ascii check-region-authority check-jlink-starts fetch \
 	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
 	app-images image-tools runtime-profile alif-hp-programs measure-alif-hp \
-	nrf54l15-programs measure-nrf54l15
+	nrf54l15-programs measure-nrf54l15 rp2040-programs measure-rp2040
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -589,12 +589,16 @@ board-rp2040: check-rp2040 board-host-smlm
 # board's runtime takes a profile for run laid out by it and the others
 # without one, so compare strategies with PROFILE=OFF.  measure-alif-hp runs
 # on the Alif DevKit that ALIF_HP_CONFIG names, measure-nrf54l15 on the
-# nRF54L15-PDK that NRF54L15_CONFIG names.  Each board's programs and their
-# counts are its _PROGRAMS, each a directory of bench/; the nRF54L15's RAM
-# holds a heap of 128 KiB, too small for what storage keeps alive.  In build
-# directories of their own, so that no check builds any of it.
+# nRF54L15-PDK that NRF54L15_CONFIG names, and measure-rp2040 on the KB2040
+# that RP2040_CONFIG names, whose runtime takes no profile.  Each board's
+# programs and their counts are its _PROGRAMS, each a directory of bench/; the
+# nRF54L15's RAM holds a heap of 128 KiB and the RP2040's, which holds the
+# runtime's code too, one of 96 KiB, both too small for what storage keeps
+# alive.  In build directories of their own, so that no check builds any of
+# it.
 ALIF_HP_PROGRAMS ?= richards=1 bounce=1 list=1 permute=1 queens=1 towers=1 storage=1 binary-trees=10
 NRF54L15_PROGRAMS ?= richards=1 bounce=1 list=1 permute=1 queens=1 towers=1 binary-trees=10
+RP2040_PROGRAMS ?= $(NRF54L15_PROGRAMS)
 ROUNDS ?= 5
 
 # This host's runners of smlmc's images, beside smlmc itself: the bench
@@ -640,7 +644,7 @@ endef
 
 # Their runs on the board configured by $(4).
 define run_programs
-	@test -n '$(4)' || { echo 'make $@: set ALIF_HP_CONFIG or NRF54L15_CONFIG to the configuration of the board' >&2; exit 2; }
+	@test -n '$(4)' || { echo 'make $@: set ALIF_HP_CONFIG, NRF54L15_CONFIG or RP2040_CONFIG to the configuration of the board' >&2; exit 2; }
 	mkdir -p '$(BOARD_LOGS)'
 	$(RUBY) tools/board/programs.rb --board $(2) --config '$(4)' \
 	    --firmware '$(BUILD)/runtime/$(1)-programs/ports/$(1)' \
@@ -659,3 +663,9 @@ nrf54l15-programs: image-tools runtime-profile
 
 measure-nrf54l15: nrf54l15-programs
 	$(call run_programs,nrf54l15,nrf54l15,$(NRF54L15_PROGRAMS),$(NRF54L15_CONFIG))
+
+rp2040-programs: image-tools
+	$(call build_programs,rp2040,rp2040,$(RP2040_PROGRAMS),'-DSMLM_PICO_SDK=$(PICO_SDK)' '-DSMLM_TINYUSB=$(TINYUSB)' '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)')
+
+measure-rp2040: rp2040-programs
+	$(call run_programs,rp2040,rp2040,$(RP2040_PROGRAMS),$(RP2040_CONFIG))

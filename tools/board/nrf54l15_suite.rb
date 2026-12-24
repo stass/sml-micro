@@ -174,6 +174,8 @@ module Nrf54l15Suite
   # The events the programs' firmware counts over a run: the RRAM cache's.
   EVENTS = %w[cache_hits cache_misses].freeze
 
+  STRATEGIES = %w[switch goto tail].freeze
+
   def measured(expected) = Measurements.measured(BOARD, expected)
 
   def plain_case(name, firmware, expect, seconds: BoardRun::DEFAULT_DEADLINE)

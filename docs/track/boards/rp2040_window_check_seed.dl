@@ -1,0 +1,10 @@
+item(id: :rp2040_window_check_seed, title: "No firmware of the tree shows the RP2040's window check refuse a lost wrap", severity: :low) {
+  body(text: """
+    The programs' firmware counts cycles by SysTick, 24 bits, carried on between calls of the
+    interpreter, and its windows are checked against the timer. With the carrying left out the
+    board refused the first window longer than a wrap
+    (records:measurements/2026-12-23-programs-on-the-rp2040.md@05b8f3b), but that seed was built by hand:
+    the nRF54L15 and the Alif DevKit have theirs in make board. A costs case for the RP2040 (R1.6)
+    is the place for it.
+    """).
+}
