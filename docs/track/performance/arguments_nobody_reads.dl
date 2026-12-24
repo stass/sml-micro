@@ -7,6 +7,6 @@ item(id: :arguments_nobody_reads, title: "Calls pass arguments that the callee d
     model of the Alif, each against the form before it:
     records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
     """).
-  idea(name: :dead_arguments_dropped, claim: "Arguments that no path of the callee reads go from the function and its calls; settled by step counts over the programs that call", verdict: :untested, evidence: "").
+  idea(name: :dead_arguments_dropped, claim: "Arguments that no path of the callee reads go from the function and its calls; settled by step counts over the programs that call", verdict: :refuted, evidence: "A trial over 41 programs drops the arguments that no path reads, or that are only handed on to such: steps -0.04%, bytes -0.07%; queens -1.1%, rows -0.2%, feed and todo -0.1%. Too little for a pass of its own: records:measurements/2026-12-24-fields-as-arguments.md@c4b91bc").
   idea(name: :arguments_placed_for_the_call, claim: "Slots chosen so that a value is made where the call wants it remove a third of the moves for arguments, 1.5% of the modeled Alif cycles in all; settled by step counts with a value allowed to move after it is placed", verdict: :untested, evidence: "").
 }

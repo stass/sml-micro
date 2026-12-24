@@ -427,6 +427,9 @@ Figures are in different units, so the order is rough.
 * A case of its own for narrowing 64 bits to 32 (`FITS64`): -0.02% (Alif), control-loop -0.9%, more code. Only control-loop runs it often; a second such program would reopen it. `step-table-in-a-register@325567d`
 * Jump threading: -0.45% instructions, no time gain. `jump-threading-mac@6b50fe6` (part of it is in: a branch to a jump goes on to the jump's target, section A)
 * Bottom-tested loops: ceiling 0.7%; not built. `loop-rotation-mac@90051b9`
+* What an unchanged ref holds passed to a function in place of the ref: steps -0.34%, bytes -0.17%; queens -9.0%, permute -4.3%, no other over 0.1%. Under the bar set for it: 0.4%, or 5% in two programs. A third program that hands such a ref down a recursion would reopen it. `fields-as-arguments@c4b91bc`
 * Object shape lookups in line: no gain. `interp-shape-lookups-mac` (tree bda78324)
 * Stores that a later one overwrites unread, left out: 0.36% of the steps are such stores, only towers has more than 1.1% that could be proved. A second such program would reopen it. `stores-forwarded@a6495f7`
 * Elements of arrays followed over joins like refs: -0.01% steps. `stores-forwarded@a6495f7`
+* Immutable fields passed in place of their object: -0.04% steps. Only 0.30% of the steps load such a field that the direct caller knew, and objects made only to be passed are 0.08%, nearly all given to unknown functions. A program whose recursion takes objects of one constructor apart would reopen it. `fields-as-arguments@c4b91bc`
+* Arguments that nobody reads left out: -0.04% steps, queens -1.1%. Either pass above would bring it along. `fields-as-arguments@c4b91bc`
