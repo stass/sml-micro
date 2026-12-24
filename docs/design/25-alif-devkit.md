@@ -180,7 +180,7 @@ Everything a test reports is the run format of `spec/run`, which the RP2040's an
 
 ### Devices
 
-The table of devices has one output pin, `Pin.output` of section 13: the red part of LED 1 on P6_2, lit while the pin is high, with the end policy `off`. The board's schematic [H48] puts the transistor of that LED on the pin and, through a level translator, one contact of the expansion header; no other part of the board drives it. A GPIO port has no register that changes one pin alone, so the driver reads and writes the port's data register, and the engine's thread is the only one that uses a port with a pin in the table. The reset writes the level, the direction and the pad, whatever they held. A read of an output gives the port's register and not the pin, so a test reads the pin as an input for a moment, with the pad's bus keeper holding its level.
+The table of devices has one output pin, `Pin.output` of section 13: the red part of LED 1 on P6_2, lit while the pin is high, with the end policy `low`. The board's schematic [H48] puts the transistor of that LED on the pin and, through a level translator, one contact of the expansion header; no other part of the board drives it. A GPIO port has no register that changes one pin alone, so the driver reads and writes the port's data register, and the engine's thread is the only one that uses a port with a pin in the table. The reset writes the level, the direction and the pad, whatever they held. A read of an output gives the port's register and not the pin, so a test reads the pin as an input for a moment, with the pad's bus keeper holding its level.
 
 ### Faults
 

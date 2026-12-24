@@ -19,7 +19,7 @@ The requirements are the rules every target keeps. Apps are isolated by construc
 | The same on every target | Different on a host |
 |---|---|
 | The language and its results, floating point bit for bit, and its faults | Time. No figure of section 16 binds a host: the operating system can preempt the engine at any moment, so neither a stop nor a latency has a bound in time, and a timer fires no earlier than its deadline on the engine's clock (section 14) and as much later as the host's scheduling makes it |
-| Fuel counts and scheduling decisions, for the same intakes (section 11) | The devices that exist: a host offers the host manifest's, a board its own. An image names kinds only, so it runs wherever policy can bind each of its needs |
+| Fuel counts and scheduling decisions, for the same intakes (section 11) | The devices that exist: a host offers the host manifest's, a board its own. An image names kinds, and a board's printed name only in a request that policy's binding sets aside, so it runs wherever policy can bind each of its needs |
 | What each app reserves: heaps, mailboxes and quotas have the sizes the manifests declare, however much memory the machine has, so a program that exhausts its heap faults on a host as on a board | The size of the engine's own tables, which depends on the width of a pointer and which no app sees (section 17) |
 | Processes, messages, restarts, the operations of devices, loans and their outcomes (sections 12 and 13) | Whether two different names denote one file, which is the file system's business and differs between hosts |
 | | Speed, which each host platform measures against its own baselines (section 16) |
@@ -160,7 +160,7 @@ For each release platform the release carries `smlm`, `smlmc`, `smlm-verify`, `s
 ## Interfaces
 
 - **The host manifest** declares the devices and the exit endpoint above, the bounds on paths and components and the native resources each device reserves; the kinds of its devices declare their operations, prices and closed error types (section 13). Its devices are the entries of the POSIX port's table of devices (section 13, "The board's side"). An image is built against kinds, never against a board.
-- **An app manifest** says nothing of devices or files: a class's entry states them (section 13).
+- **An app manifest** names no file and no directory. A class's entry states its devices, and the manifest's `[devices]` table may ask for each by the name a board prints (section 13), which `smlm` lets through for none.
 - **Host policy** decides which images run, binds devices and routes, binds directories and files to paths with their access and the quota of open files of each process, and names the console descriptors. `smlm`'s command line states it; an embedding program states it through the POSIX port library.
 - **The POSIX port library** supplies the port structure of section 14 and the drivers, and makes its arenas quiet on request.
 - **`include/smlmicro.h`** is unchanged: a host uses the calls and the rules of section 14.

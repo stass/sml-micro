@@ -10,6 +10,10 @@ item(id: :board_description_after_board_table, title: "Facts of a firmware that 
     16, spec/budget), which now holds no device, while the planning report still shows the
     storage of devices and the trace's init record carries the board's table. Decide, by consult,
     where each of these facts is stated and how the planning tool reads the board's table (a
-    canonical form that the C build reports is one option), and align the wording.
+    canonical form that the C build reports is one option), and align the wording. Design 14 has
+    smlm_init record one digest of the environment, the facts of the board's table included,
+    where designs 10, 17, 20 and 21 still call it the digest of the board or host manifest;
+    design 8's opening and design 16's planning inputs still name a board description that
+    holds devices; spec/trace follows with trace_spec_lags_devices.
     """).
 }

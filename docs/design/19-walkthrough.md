@@ -55,11 +55,11 @@ The types carry the protocol. The process is handed its reader in the record its
 
 ## A light on any pin
 
-Someone connects an LED to the pin marked D7 of a board that runs its ready-made firmware. The program names a kind, and the app's project file names the pin (section 13, "Choosing a device"):
+Someone connects an LED to the pin marked D7 of a board that runs its ready-made firmware. The program names a kind, and the `[devices]` table of the app's project file names the pin (section 13, "Choosing a device"):
 
 ```sml
 datatype msg = Tick
-fun blink (self, led, lit) =
+fun blink (self, led, lit) : unit =
   case Process.receive self of
     Tick => ( Pin.set (led, lit) ; blink (self, led, not lit) )
 fun main ({led : Pin.output}, self) =
@@ -77,4 +77,4 @@ smlm-load blink.img
 fan: power = "D7": D7 is in use by the app blink (led)
 ```
 
-The two commands build the app and load it through the board's USB connector; moving the LED to D9 is one edited line and the same two commands. The last line is what a second app that asks for D7 gets when it is loaded, and blink keeps the pin. The loading tool, named `smlm-load` here, and the firmware it talks to are planned and not designed (section 13, "Risks and open questions").
+The two commands build the app and load it through the board's USB connector, after which the board starts its apps afresh; moving the LED to D9 is one edited line and the same two commands. The last line is what a second app, `fan`, gets if it is loaded later and asks for D7 too: at that start it is left out, and blink runs with its pin. The loading tool, named `smlm-load` here, and the firmware it talks to are planned and not designed (section 13, "Risks and open questions").
