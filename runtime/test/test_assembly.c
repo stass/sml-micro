@@ -284,7 +284,7 @@ test_mistakes(smlm_unit_t *unit)
 		{ code_past_the_end, "too much code" },
 		{ label_past_the_end, "too many labels" },
 		{ branch_past_the_end, "too many branches" },
-		{ shape_by_value, "names a shape or a descriptor" },
+		{ shape_by_value, "names a shape, a descriptor or a need" },
 		{ number_of_no_opcode, "no such opcode" },
 	};
 
