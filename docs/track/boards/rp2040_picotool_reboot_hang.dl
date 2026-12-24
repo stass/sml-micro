@@ -1,9 +1,19 @@
-item(id: :rp2040_picotool_reboot_hang, title: "picotool's reboot of the KB2040 hung once", severity: :low) {
+item(id: :rp2040_picotool_reboot_hang, title: "picotool's reboot into the loader hangs about once in a hundred on a Mac", severity: :medium) {
+  idea(name: :end_once_listed, claim: "A caller that looks at the host's list while picotool's reboot runs, and ends the command once the loader's device is listed, loses no trip to this hang; 200 round trips with trips.rb of the record so changed settle it",
+       verdict: :untested, evidence: "In both hangs of the 200 trips the board was in its loader at the deadline").
+  idea(name: :own_request, claim: "A program of ours that sends the one control request of the reset interface and exits without libusb_exit does not hang; settled by the same 200 trips",
+       verdict: :untested, evidence: "").
   body(text: """
     Once in this board's runs of the engine's firmware, `picotool reboot -f -u` did not return and
     was ended at its 60 s deadline; the board was in BOOTSEL when it was next looked at. The
     firmware had failed a test and was feeding the watchdog in its last loop. The board runner stops the
     request after 15 s, names it in its report and goes on with the state that the host's list of
-    devices then shows. Look for a cause when it comes again.
+    devices then shows.
+
+    It came twice more in 200 round trips of loading (records:measurements/2026-12-24-loader-round-trips-kb2040.md@899daea),
+    with picotool 2.3.1 and libusb 1.0.30 on macOS 26.6.2, each time at this command and with the board in
+    its loader. The stack of one was taken: the main thread waits in libusb_exit for libusb's event thread,
+    which waits for a mutex in darwin_devices_attached as the loader's device appears. So the request was
+    sent and obeyed, and the program hung as it left. Look for a report of it at libusb, or make one.
     """).
 }
