@@ -437,7 +437,7 @@ test_fires_again(smlm_unit_t *unit)
 			SMLM_CHECK_EQ(unit, used(&f, slot), 0);
 			check_taken(unit, &f, slot, 0, (const uint32_t[]){
 			    SMLM_ISA_ORIGIN_KIND_TIMER,
-			    smlm_registrations_token(r, 0), 2 });
+			    2, smlm_registrations_token(r, 0) });
 			fixture_close(&f);
 		}
 	}
