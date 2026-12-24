@@ -1,0 +1,11 @@
+item(id: :admission_proof_of_a_tested_object, title: "Admission proves that a step's object is tested, so the step does not test it", severity: :medium) {
+  body(text: """
+    By model a proof within a function takes 4.3% of the cycles off the Alif and 2.9% off the
+    nRF54L15, for about 9% more image, one more pass and 512 bytes at admission, and a second form
+    of each access. A word changed from outside between the test and the untested step would then
+    be used unseen, which no rule of admission can stop. The attacks that a proposal must answer
+    are in records:research/2026-12-24-objects-checked-once.md@426771f.
+    """).
+  tag(name: :security).
+  closed(as: :dropped, note: "The gain does not pay for a weaker memory promise; a remembered word keeps the test and is last_checked_object").
+}

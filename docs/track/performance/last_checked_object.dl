@@ -9,5 +9,6 @@ item(id: :last_checked_object, title: "An object is tested again though the last
     Hand figures are of one or a few of five programs, their cycles by a model of the Alif, each
     against the form before it: records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
     """).
+  idea(name: :remembered_object_named_by_the_step, claim: "A second form of the loads of a field and of an element that names one of four remembered objects takes at least 2% off both boards' means and slows no program by more than 0.5%; settled by the form made by hand over the tuning programs on both boards. By model 3.4% on the Alif and 2.2% on the nRF54L15, with an assumed compare of 3 cycles; the form in which every access compares gives 1.9% and 0.95% and slows bounce by 2.2% (records:research/2026-12-24-objects-checked-once.md@426771f)", verdict: :untested, evidence: "").
   idea(name: :one_word_remembered, claim: "One remembered word takes at least 1% off both boards' means and slows no program by more than 1%; settled by the form made for crc32 alone over the tuning programs on both boards", verdict: :untested, evidence: "").
 }

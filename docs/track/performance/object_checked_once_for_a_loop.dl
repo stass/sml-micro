@@ -7,8 +7,10 @@ item(id: :object_checked_once_for_a_loop, title: "A loop tests the same object a
     between rounds. The load itself held over a loop is `loop_invariant_field_loads` of
     field_load_forwarding. Shares are of the 38 tuning programs of
     records:measurements/2026-12-23-limit-study.md@524845f, cycles by its model of the Alif; each
-    is a bound.
+    is a bound. Tests that an earlier step made are 4.6% of the steps within a block and 9.8%
+    within a function (records:research/2026-12-24-objects-checked-once.md@426771f).
     """).
+  needs(on: :last_checked_object).
   idea(name: :checked_reference_held, claim: "A reference that a step has tested stays in a form that later steps of the loop take without the test, and admission proves the form; settled first by a design that says what a collection and a hostile image do to it, then by richards and queens edited by hand", verdict: :untested, evidence: "").
   idea(name: :value_of_the_round_before, claim: "A loop that reads in one round what it read or stored a round before keeps it in a slot; settled by step counts on sensor-filter and richards", verdict: :untested, evidence: "").
 }
