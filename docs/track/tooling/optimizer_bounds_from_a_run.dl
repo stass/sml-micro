@@ -1,0 +1,13 @@
+item(id: :optimizer_bounds_from_a_run, title: "No tool says how much a family of optimizations could still take", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    A study's tracer in the counting interpreter follows each stack word: which instruction
+    wrote it, whether it was read, which constant load it came from, and which call last loaded
+    or stored each field. One run then bounds whole families of passes: results never read,
+    loads repeated, arithmetic on constants, tests that go one way. It is a scratch patch,
+    records:reviews/2026-12-23-optimizers-otp-cp0-binaryen/scripts/opt_trace.c@633e06ef57a86846a6a2b224d685c385bc8bb87e. Its bounds are of one input and rank
+    candidates; they refute no family.
+    """).
+  idea(name: :tracer_in_the_tree, claim: "A tracer behind the bench counter, run on the tuning programs after each change of the optimizer, names a family worth more than 0.5% of steps that no item covers; one run after the next batch of passes settles whether it earns its place", verdict: :untested,
+       evidence: "").
+}

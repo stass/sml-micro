@@ -1,0 +1,10 @@
+item(id: :equal_block_ends_merged, title: "Blocks of one function that end alike repeat their code", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Merging the equal ends of the blocks of a function is worth at most 0.85% of the code
+    bytes on the mean, at one more jump on a path: charger 9.7%, frame-decoder 3.7%,
+    ethernet-udp 3.6%. Found by a study of other optimizers, records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e:42.
+    """).
+  idea(name: :ends_shared, claim: "Equal ends of blocks merged where the path that takes the jump is not in a loop make images of the tuning programs smaller and take no more steps; image bytes and executed steps of both settle it", verdict: :untested,
+       evidence: "").
+}

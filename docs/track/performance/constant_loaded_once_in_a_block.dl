@@ -1,0 +1,13 @@
+item(id: :constant_loaded_once_in_a_block, title: "A constant that a slot still holds is loaded again in the same block", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    oscillator loads the two-step reference of one vector twice in a block, 4,096 times.
+    Hermes numbers its constant loads in its back end. The gain is in slot assignment, where
+    the next reader does not write over the slot. The steps saved are the cheapest there are.
+    An object of constants that a function builds once before a loop is a constant reference
+    now, loaded at each use in the loop: 21,004 steps for 20,013 in a program written for it.
+    Found by a study of other optimizers, records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e:75.
+    """).
+  idea(name: :held_in_the_block, claim: "Slot assignment that reads a constant from the slot that holds it in the block takes fewer steps on the tuning programs, at most 0.49% (counted from the listing: oscillator 5.8, towers 4.6, astar 3.4); executed steps and a board's cycles settle it", verdict: :untested,
+       evidence: "").
+}

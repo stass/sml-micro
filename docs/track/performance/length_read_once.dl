@@ -1,0 +1,12 @@
+item(id: :length_read_once, title: "A loop reads the length of its array on every pass", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    `Length` is no fact of value numbering, and no pass moves it out of a loop. An array's
+    length never changes, so it may move to the end of the block that dominates the loop's
+    header, also where the loop then makes no pass: its operand is an array wherever its
+    definition dominates. The move crosses no region and no open build. It follows the work on
+    constants held over loops. Found by a study of other optimizers, records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e:46.
+    """).
+  idea(name: :read_before_the_loop, claim: "A length that value numbering keeps as a fact and that moves before its loop takes about 0.46% of the steps of the tuning programs", verdict: :confirmed,
+       evidence: "a trial over 38 tuning programs: -0.46% of steps and +0.03% of bytes on the mean, oscillator -5.8%, bounce and sensor-filter -2.9%, frame-decoder -2.2%, no program slower; the fact without the move -0.06%; records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e:50. Not built in the tree").
+}
