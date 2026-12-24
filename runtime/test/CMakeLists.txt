@@ -1020,18 +1020,24 @@ target_link_libraries(differential_runner_seeded_start_only PRIVATE
 target_compile_definitions(differential_runner_seeded_start_only PRIVATE
     SMLM_EVERY_DISPATCH)
 
-# The seeded faults of the window load (src/steps.h, window_bits()):
+# The seeded faults of the window load (src/steps.h), the first four in its
+# leg for every window (window_bits()), the others in its short way:
 # test_window over a runtime that resolves the owner twice in each load,
 # which the work its matrix counts exposes, and over one that tests only
 # that a window starts inside its owner, whose overrun by one bit then
 # gives a value where its owner-end case expects Bounds; over one whose
 # range test lets a window end up to a byte past its owner, which the
-# whole-byte case exposes; and over one that gives the bytes of a 16-bit
-# window in the other order.  Each passes only if the case it names fails.
+# whole-byte case exposes; over one that gives the bytes of a 16-bit
+# window in the other order; over two whose short way for whole bytes
+# lets them end one past a byte string, or takes a bit string, whose count is
+# of bits, for one; and over one whose place wraps onto the first byte.  Each passes only if the case it names fails.
 foreach(seed_case IN ITEMS "resolve_twice|test_window_every_start_and_width"
     "start_only|test_window_owner_end"
     "range_byte_short|test_window_whole_byte_widths"
-    "bytes_exchanged|test_window_whole_byte_widths")
+    "bytes_exchanged|test_window_whole_byte_widths"
+    "bytes_one_past|test_window_whole_byte_widths"
+    "bytes_of_any|test_window_owner_end"
+    "bytes_wrap|test_window_offset_wraps")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)

@@ -1192,6 +1192,75 @@ heap_store_element(const smlm_objects_t *objects, uint32_t word,
 }
 
 /*
+ * The integer in count bytes, at most four, the first most significant.  It
+ * is written byte by byte, so it assumes neither an alignment nor the core's
+ * byte order.  Each caller gives count as a constant, for which the compiler
+ * makes one load and a byte reversal on a core that loads an unaligned word.
+ */
+[[gnu::always_inline]] static inline uint32_t
+whole_bytes(const uint8_t *bytes, uint32_t count)
+{
+	uint32_t value = 0;
+
+	for (uint32_t i = 0; i < count; i++)
+		value = value << 8 | bytes[i];
+	return (value);
+}
+
+/*
+ * The count bytes (1, 2 or 4) from byte first on of the byte string that word
+ * names, as the integer whose most significant byte is the first, by the
+ * resolver's near leg alone, all inline, with no call.  True when *value holds
+ * it; false, writing nothing, for a word of another space or of no byte string
+ * and for bytes past its end.  It reads only bytes that owner_extent() gives
+ * for word, and gives their value; a change to what that may read is one to
+ * this too.  The count word needs no test against the object's size: creation
+ * and admission both take the size from the count, so the count word and the
+ * bytes below the count lie in the payload.  first is below 2^30, so the sum of
+ * the one range test does not wrap.  The seeded
+ * faults SMLM_STEPS_SEED_START_ONLY, SMLM_STEPS_SEED_BYTES_ONE_PAST and
+ * SMLM_STEPS_SEED_BYTES_OF_ANY (test/CMakeLists.txt) test only that the bytes
+ * start inside the string, let them end one past it, and take an object of any
+ * shape for a byte string.
+ */
+[[gnu::always_inline]] static inline bool
+near_load_bytes(const smlm_objects_t *objects, uint32_t word, uint32_t first,
+    uint32_t count, uint32_t *value)
+{
+	const uint32_t *payload;
+	const uint8_t *bytes;
+	place_t place;
+
+	if (!placed_near(objects, word, &place))
+		return (false);
+#ifndef SMLM_STEPS_SEED_BYTES_OF_ANY
+	if (!holds_shape(place, (smlm_shape_id_t){
+	    .raw = SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING }))
+#else
+	if (!starts(place))
+#endif
+		return (false);
+	payload = place.in->words + place.at + SMLM_IMAGE_OBJECT_HEADER_WORDS;
+#if defined(SMLM_STEPS_SEED_START_ONLY)
+	if (first >= payload[SMLM_IMAGE_COUNT_WORD])
+#elif defined(SMLM_STEPS_SEED_BYTES_ONE_PAST)
+	if (first + count > payload[SMLM_IMAGE_COUNT_WORD] + 1)
+#else
+	if (first + count > payload[SMLM_IMAGE_COUNT_WORD])
+#endif
+		return (false);
+	bytes = (const uint8_t *)payload + PACKED_AT + first;
+	/* Not a switch over the count, which compiles to a table jump. */
+	if (count == 2)
+		*value = whole_bytes(bytes, 2);
+	else if (count == 1)
+		*value = whole_bytes(bytes, 1);
+	else
+		*value = whole_bytes(bytes, 4);
+	return (true);
+}
+
+/*
  * The tag of the constructor object that word names, by the resolver's near
  * leg alone, all inline, with no call: smlm_object_tag().  *tag, which the
  * step points at its destination slot, is written only when it is done.  The

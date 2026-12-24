@@ -428,7 +428,9 @@ test_window_every_start_and_width(smlm_unit_t *unit)
  * window one bit later, which overruns the owner by one bit into readable
  * bytes, faults with Bounds having read nothing: over the byte string
  * OWNER for every width, and over the bit string BITS, whose last byte
- * holds bits beyond its length, for every width it holds.
+ * holds bits beyond its length, for every width it holds.  A window of that
+ * whole last byte is refused under every strategy: the count of a bit string
+ * is of bits, not of bytes.
  */
 static void
 test_window_owner_end(smlm_unit_t *unit)
@@ -449,6 +451,11 @@ test_window_owner_end(smlm_unit_t *unit)
 		SMLM_CHECK(unit, loaded(&out, bits_bytes, BITS_COUNT - w, w));
 		out = load(unit, BITS, BITS_COUNT - w + 1, 0, w,
 		    SMLM_DISPATCH_SWITCH);
+		SMLM_CHECK(unit, refused(&out, 1));
+	}
+	for (size_t s = 0; s < sizeof(strategies) / sizeof(strategies[0]);
+	    s++) {
+		out = load(unit, BITS, BITS_COUNT / 8 * 8, 0, 8, strategies[s]);
 		SMLM_CHECK(unit, refused(&out, 1));
 	}
 }
@@ -534,8 +541,10 @@ test_window_section_end(smlm_unit_t *unit)
 
 /*
  * A base whose offset is 2^32 - 1 with a displacement of 1, which a
- * position computed in 32 bits wraps to the owner's first bit, and one
- * whose offset is negative as an int, each fault with Bounds.
+ * position computed in 32 bits wraps to the owner's first bit, one whose
+ * offset is negative as an int, and one whole byte before 2^32 with a
+ * displacement of a byte, for windows of whole bytes under every strategy,
+ * each fault with Bounds.
  */
 static void
 test_window_offset_wraps(smlm_unit_t *unit)
@@ -546,6 +555,38 @@ test_window_offset_wraps(smlm_unit_t *unit)
 	SMLM_CHECK(unit, refused(&out, 1));
 	out = load(unit, OWNER, UINT32_C(1) << 31, 0, 8, SMLM_DISPATCH_SWITCH);
 	SMLM_CHECK(unit, refused(&out, 1));
+	for (size_t s = 0; s < sizeof(strategies) / sizeof(strategies[0]); s++)
+		for (uint32_t w = 8; w <= 32; w *= 2) {
+			out = load(unit, OWNER, UINT32_MAX - 7, 8, w,
+			    strategies[s]);
+			SMLM_CHECK(unit, refused(&out, 1));
+		}
+}
+
+/*
+ * A load whose destination is one of its base's two slots, by the short way of
+ * whole bytes: the other slot of the base keeps its word.
+ */
+static void
+test_window_over_its_base(smlm_unit_t *unit)
+{
+	const uint32_t base[] = { HEAP_OWNER, 8 };
+	fixture_t *f;
+	outcome_t out;
+
+	for (size_t s = 0; s < sizeof(strategies) / sizeof(strategies[0]); s++)
+		for (uint32_t a = 0; a < 2; a++) {
+			f = smlm_unit_alloc(sizeof(*f));
+			emit_word32(f, 1, base[0]);
+			emit_word32(f, 2, base[1]);
+			smlm_op_ldw(&f->program, (uint8_t)(1 + a), 1, 32, 0);
+			admit(unit, f, true);
+			out = run(unit, f, f->objects, strategies[s]);
+			SMLM_CHECK(unit, out.slots[1 + a] ==
+			    (uint32_t)expected(owner_bytes, 8, 32) &&
+			    out.slots[2 - a] == base[1 - a]);
+			release(f);
+		}
 }
 
 /*
@@ -626,6 +667,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_window_section_end),
 	SMLM_UNIT_CASE(test_window_offset_wraps),
 	SMLM_UNIT_CASE(test_window_owner_refused),
+	SMLM_UNIT_CASE(test_window_over_its_base),
 	SMLM_UNIT_CASE(test_reversal_every_width),
 };
 

@@ -2986,8 +2986,7 @@ each test's comment names its seed).
   stack of `uint32_t` words) + M1 start `smlm_process_start` (`smlm_start_outcome_t`: started or
   the first generated `smlm_isa_class_rule_t` a request breaks,
   `entry_function_missing`, `entry_frame_exceeds_stack`); the window
-  load's owner function `window_owner()` in `steps.h` = `owner_extent()`
-  only (`object_access.h`: resolver w/ `SMLM_ACCESS_OWNER`, a byte/bit
+  load's owner function `window_owner()` in `steps.h` = `owner_extent()` (`object_access.h`: resolver w/ `SMLM_ACCESS_OWNER`, a byte/bit
   string's payload bytes + extent in bits, heap via block words:
   little-endian core asserted; nothing w/o object memory). Tests reach
   bytes only as a program's constants or a heap string: spec/isa
@@ -2995,13 +2994,15 @@ each test's comment names its seed).
   header's image reference) -> vectors' `constants` + `starts`; test object
   memory = `runtime/test/memory.h` (`smlm_memory_lend` the start map,
   `smlm_memory_open` for code w/ constants, `smlm_memory_string` a heap
-  string), used by `test_schedules.c` + `test_process.c`; `window_bits()` = one resolution
+  string), used by `test_schedules.c` + `test_process.c`; LDW's short way (1, 2, 4 whole
+  bytes of a byte string in heap or image) = `near_load_bytes()`, reads a subset of what
+  `owner_extent()` gives: change both; the rest in `cold_ldw()`: `window_bits()` = one resolution
   + one range test, then one load for 8/16/32/64 bits at a byte's start
   (`whole_bytes()`), else `gather_bits()` out of line, the window unit's fields via
   `smlm_window_width()` etc. in `load.h`; matrix over real owners +
   REV/REV64 table: `runtime/test/test_window.c`, own fixture, one program
   per window; seeds `test_window_seed_resolve_twice`, `_start_only`, `_range_byte_short`,
-  `_bytes_exchanged`)
+  `_bytes_exchanged`; of the short way `_bytes_one_past`, `_bytes_of_any`, `_bytes_wrap`)
   + `smlm_interpret` (process + `smlm_fuel_t` quantum + `smlm_stop_reader_t`
   lent for the call (`poll(ctx, spent by the call)`; no engine:
   `smlm_unstopped`, `unstopped.h`; tests: `smlm_polls_t` in `support.h`

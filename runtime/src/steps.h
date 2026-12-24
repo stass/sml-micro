@@ -318,6 +318,7 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
  * cold_step().
  */
 #define	COLD_OPCODES(X)						\
+	X(SMLM_ISA_OPCODE_LDW, ldw)					\
 	X(SMLM_ISA_OPCODE_LDF, ldf)					\
 	X(SMLM_ISA_OPCODE_STF, stf)					\
 	X(SMLM_ISA_OPCODE_LDF2, ldf2)					\
@@ -990,10 +991,50 @@ meaning_leave(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
  * admission keeps inside the frame.  Bounds, writing nothing, when the
  * window is not wholly inside those bytes.  Both slots of B are read before
  * A is written, so A may overlap B.  The offset is read unsigned and the
- * position computed in 64 bits, so no base wraps onto the owner's bytes.
+ * position computed without wrapping, so no base wraps onto the owner's bytes.
+ *
+ * This is the short way: 1, 2 or 4 whole bytes of a byte string of the near
+ * spaces.  Every other load, one that faults included, answers SMLM_STEP_COLD
+ * for cold_ldw(), which is the whole step.  The work is counted for the way
+ * that finishes the load, so one that an owner outside the near spaces sends on
+ * counts one resolution.  The seeded fault SMLM_STEPS_SEED_BYTES_WRAP
+ * (test/CMakeLists.txt) adds the bits of the place before it divides them.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	const uint32_t unit = smlm_trailing_unit(o);
+	const uint32_t width = smlm_window_width(unit);
+	const uint32_t displacement = smlm_window_displacement(unit);
+	const uint32_t offset = r->slots[o->b + 1];
+	/* The counts of bytes that the short way reads, as a set of bits. */
+	const uint32_t counts = 1u << 1 | 1u << 2 | 1u << 4;
+	/* Below 2^30, so neither this nor the end of the window wraps. */
+#ifndef SMLM_STEPS_SEED_BYTES_WRAP
+	const uint32_t first = offset / 8 + displacement / 8;
+#else
+	const uint32_t first = (offset + displacement) / 8;
+#endif
+	uint32_t value;
+
+	/* One test: the place and the width are whole bytes. */
+	if ((offset | displacement | width) % 8 != 0 ||
+	    (counts >> width / 8 & 1) == 0 ||
+	    !near_load_bytes(r->call->near, r->slots[o->b], first, width / 8,
+	    &value))
+		return (SMLM_STEP_COLD);
+	count_window_load(r);
+	count_owner_resolution(r);
+	count_range_test(r);
+	count_bytes_read(r, first, first + width / 8 - 1);
+	r->slots[o->a] = value;
+	return (SMLM_STEP_GO_ON);
+}
+
+/* The cold leg of LDW, as cold_ldf() is of LDF, for any owner and window. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ldw(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
 	uint32_t unit = smlm_trailing_unit(o);
@@ -4823,22 +4864,6 @@ reverse_bytes(uint64_t value, uint32_t n)
 		value >>= 8;
 	}
 	return (reversed);
-}
-
-/*
- * The integer in count bytes, at most four, the first most significant.  It
- * is written byte by byte, so it assumes neither an alignment nor the core's
- * byte order.  Each caller gives count as a constant, for which the compiler
- * makes one load and a byte reversal on a core that loads an unaligned word.
- */
-[[gnu::always_inline]] static inline uint32_t
-whole_bytes(const uint8_t *bytes, uint32_t count)
-{
-	uint32_t value = 0;
-
-	for (uint32_t i = 0; i < count; i++)
-		value = value << 8 | bytes[i];
-	return (value);
 }
 
 /*
