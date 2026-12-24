@@ -639,6 +639,10 @@ A field nothing reads is not loaded. An object built in the heap that nothing re
 - *A join parameter where some paths into a join have loaded a field and others have not.* Not built: it loads later on some paths and costs the moves of a parameter; the one load above the join costs a path at most what the edge did.
 - *Letting a load pass a collection where all the object's other references are live as well*, so that only the object's own words are kept. Not built: it needs a rule on what an object reaches, for a gain not yet seen (tracker `match_loads_sink_past_collections`).
 
+## Field runs
+
+Emission moves neighboring fields together. Where field loads, or field stores, stand side by side on one reference in one slot under one shape, those of neighboring words in neighboring slots become one step of two or three words ([section 9](09-virtual-machine.md)). A run ends at anything else: a label, a site, a root map, another instruction, or the load that overwrites the reference. Inside it the words are read or written once each, so they are ordered by their place in the payload first, and a stretch that overwrites the reference goes last. The step has the source place of the first of them. It is done on the written instructions, after slots are given, since only then are both the slots and the neighbors known; the compiler reports the same fuel or less and no program computes anything else. The off switch keeps a step for each word.
+
 ## SSA and slots
 
 Decisions every reader needs:
