@@ -11,6 +11,8 @@ M0 in progress (repo + skeletons). Today:
   `BUILD` (default `../microml-build`). New component -> own
   `check-<component>` target + its suites in `GATE`.
 * `docs/brief-template.md`: brief form for every item handed over.
+* `docs/optimizations.md`: how optimizations are found (recipes) + every one
+  in the tree w/ measured gain, worst program, source; those not kept, w/ reason.
 * `dune-project` + `dune` at repo root (`--root .`): one dune project so
   rules read `spec/` + `tools/` + `basis/`; `(dirs basis compiler spec
   tools)` (allow-list: keeps `runtime/` + in-tree build dirs out),
@@ -4719,6 +4721,11 @@ Run from repo root.
   program's by `BenchRun.counted_source`, its `.h` included by the C version):
   a diagnostic's line counts from the library's first; by hand
   `cat bench/components/components.sml bench/rows/rows.sml > x.sml`.
+* **Add, replace, remove or reject an optimization** (compiler, instruction,
+  interpreter, scheduler, collector): same commit edits its row in
+  `docs/optimizations.md` (plain words, mean, best, worst program, how found,
+  record; not kept -> part 3 w/ a reason that can expire); recipes for the next
+  one there, part 1. Open ideas = tracker, never there.
 * **Time the benchmark set on a host** (`bench/run.rb`; tuning group unless
   `--group tuning,held-out`; held-out = whole group, any
   `--metric`, means only): after the steps above plus `cmake --build $BUILD/runtime/plain --target
