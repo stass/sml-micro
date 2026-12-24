@@ -5,7 +5,7 @@
  */
 
 /*
- * The processes of one app as they reach each other: images assembled by hand,
+ * The processes of one app as they reach each other: images written by hand,
  * loaded and run by the engine's own entries, and what each process's frame
  * holds once it has ended.
  */

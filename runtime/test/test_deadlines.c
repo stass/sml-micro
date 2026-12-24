@@ -5,7 +5,7 @@
  */
 
 /*
- * A receive with a deadline, in logical time: images assembled by hand, whose
+ * A receive with a deadline, in logical time: images written by hand, whose
  * processes make an instant and wait for a message until it, run by the
  * engine's own entries on a clock that the test moves to the wake time each run
  * returns, and what each process's frame holds while it waits and at its end.

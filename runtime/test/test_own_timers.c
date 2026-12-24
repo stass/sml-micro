@@ -5,7 +5,7 @@
  */
 
 /*
- * The timers that a process registers with itself: images assembled by hand,
+ * The timers that a process registers with itself: images written by hand,
  * whose processes register, cancel and receive, in logical time; the table of
  * the specified mailbox on a timer served late; and random operations against a
  * plain list.

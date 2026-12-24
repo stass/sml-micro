@@ -141,9 +141,9 @@ static const smlm_class_t word_class = SELF_CLASS(WORD, 32);
 static const smlm_class_t deadline_class = SELF_CLASS(WORD, 32);
 static const smlm_class_t bytes_class = SELF_CLASS(BYTES, 96);
 
-#define	SELF_PROGRAM(kind, written) {					\
-	.code = (written)->bytes,					\
-	.code_bytes = smlm_asm_finish(written),				\
+#define	SELF_PROGRAM(kind) {						\
+	.code = (kind)->bytes,						\
+	.code_bytes = smlm_asm_finish(kind),				\
 	.functions = kind##_functions, .function_count = 1,		\
 	.schemas = smlm_exchange_schemas,				\
 	.schema_words = SMLM_EXCHANGE_SCHEMA_WORDS,			\
@@ -160,10 +160,10 @@ smlm_exchanges_write(smlm_exchanges_t *out)
 	write_bytes(bytes);
 	write_deadline(deadline);
 	out->named[0] = (smlm_named_exchange_t){ .name = "exchange_word",
-	    .program = SELF_PROGRAM(word, word), .last = 8, .value = 7 };
+	    .program = SELF_PROGRAM(word), .last = 8, .value = 7 };
 	out->named[1] = (smlm_named_exchange_t){ .name = "exchange_bytes",
-	    .program = SELF_PROGRAM(bytes, bytes), .last = 13, .value = 9 };
+	    .program = SELF_PROGRAM(bytes), .last = 13, .value = 9 };
 	out->named[2] = (smlm_named_exchange_t){ .name = "exchange_deadline",
-	    .program = SELF_PROGRAM(deadline, deadline), .last = 3,
+	    .program = SELF_PROGRAM(deadline), .last = 3,
 	    .value = 7 };
 }

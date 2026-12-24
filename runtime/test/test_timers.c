@@ -357,7 +357,7 @@ static const smlm_class_t receiver_classes[] = { RECEIVER(2), RECEIVER(1) };
 
 /* Writes to code the program of receivers that each receive a word. */
 static smlm_exchange_t
-receivers(smlm_asm_t *code)
+write_receivers(smlm_asm_t *code)
 {
 	static const uint32_t functions[] = { FUNCTION(0, 12) };
 
@@ -377,7 +377,7 @@ static const smlm_class_t exchange_classes[] = { RECEIVER(1),
  * the second sends, and both return.
  */
 static smlm_exchange_t
-exchange(smlm_asm_t *code, uint32_t functions[2])
+write_exchange(smlm_asm_t *code, uint32_t functions[2])
 {
 	smlm_label_t sender;
 
@@ -455,7 +455,7 @@ static void
 waiting_open(smlm_unit_t *unit, host_t *h, smlm_config_t cfg)
 {
 	smlm_asm_t code = { .size = 0 };
-	const smlm_exchange_t p = receivers(&code);
+	const smlm_exchange_t p = write_receivers(&code);
 	smlm_result_t r;
 
 	host_open(unit, h, &p, cfg);
@@ -717,7 +717,7 @@ test_ended_process(smlm_unit_t *unit)
 	smlm_call_t end;
 	smlm_asm_t code = { .size = 0 };
 	uint32_t functions[2];
-	const smlm_exchange_t p = exchange(&code, functions);
+	const smlm_exchange_t p = write_exchange(&code, functions);
 	host_t h;
 
 	host_open(unit, &h, &p, (smlm_config_t){ 0 });
@@ -748,7 +748,7 @@ test_ended_when_due(smlm_unit_t *unit)
 	smlm_result_t r;
 	smlm_asm_t code = { .size = 0 };
 	uint32_t functions[2];
-	const smlm_exchange_t p = exchange(&code, functions);
+	const smlm_exchange_t p = write_exchange(&code, functions);
 	host_t h;
 
 	host_open(unit, &h, &p, (smlm_config_t){ .period = PERIOD,
