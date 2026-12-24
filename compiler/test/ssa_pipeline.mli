@@ -32,13 +32,16 @@ val decided :
 (** [compiled self closed] is the layout of [closed], the shapes of its
     objects and its validated SSA form, a self tail call built as [self]
     says, its switches folded as [switches] says (default [Fold], the
-    compiler's choice), its values used again as [repeats] says (default
+    compiler's choice), its local refs made values as [refs] says (default
+    [Keep_refs], since a test of another stage reads its refs off the program),
+    its values used again as [repeats] says (default
     [Compute_again], for the same reason) and its field loads moved as [field_loads] says
     (default [Keep_loads], since a test of another stage reads its loads
     off the edges), or the stage before slot assignment that refused it, its name first ("Ssa_check: ..." for the
     SSA checker). *)
 val compiled :
   ?switches:Switch_folding.switch ->
+  ?refs:Local_refs.switch ->
   ?repeats:Value_numbering.switch ->
   ?field_loads:Load_sinking.switch ->
   Ssa_build.self_tail_call ->

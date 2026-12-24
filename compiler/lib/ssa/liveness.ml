@@ -57,6 +57,16 @@ let operands span ~parameters (operation : Ssa_ir.operation) =
       Internal_error.at span
         "liveness met an instruction that is not a leaf computation")
 
+let passed_by_exits (blocks : Ssa_ir.block array) =
+  Array.fold_left
+    (fun passed (block : Ssa_ir.block) ->
+      match block.terminator with
+      | Exit { target = _; arguments } -> Var_set.union passed (var_set arguments)
+      | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+          passed)
+    Var_set.empty blocks
+
 let case_target (case : Ssa_ir.case) =
   match case with
   | Value_case { target; _ } | Constructor_case { target; _ } -> target

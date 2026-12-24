@@ -8,7 +8,9 @@
     object, so a load gives the same value wherever the case dominates it
     and cannot fault.  Every other read, of a ref's contents, of an
     element, of a window of bytes, is an instruction, and no instruction
-    moves.
+    moves.  A read of a leaf of a ref whose value nothing reads is left out:
+    it cannot fault, and reading a ref of several leaves for one of them
+    reads them all.
 
     Where a load goes, for a field of the object [s] whose case enters
     block [T]:

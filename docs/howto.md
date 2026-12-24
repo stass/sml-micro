@@ -1538,7 +1538,11 @@ each test's comment names its seed).
   that every value survives = misfit `Always_fits` (listing `fit@`), no step.
   Trap: a test program whose arguments are constants is folded once inlined:
   take them from a loop or an array (a `ref` read after its own write is the value written). Tests: `test_interval` (every small
-  interval), differential `Range_programs`), `Value_numbering` (after ranges, same
+  interval), differential `Range_programs`), `Local_refs` (after switch folding, before ranges: a ref only read +
+  written by its function -> values + block parameters; `Keep_refs` = `Driver.options.refs`; stays an object: any
+  other use, placed in a region, written in a region opened after it, read for an exit; its parameters
+  come first in a block, else slot assignment moves them each pass; tests `test_local_refs`,
+  differential `Ref_programs`), `Value_numbering` (after ranges, same
   verdict-in/verdict-out; `Compute_again` = `Driver.options.repeats`; facts carried down the
   dominator tree, renames as it goes; what a call or a path between may write =
   `Written_places` (by ref / array TYPE, not by reference); trap: `tidied`

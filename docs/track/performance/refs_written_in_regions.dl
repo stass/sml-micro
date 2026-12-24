@@ -1,0 +1,11 @@
+item(id: :refs_written_in_regions, title: "A ref written in a region opened after it stays an object", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Local_refs keeps the object of a ref written while a region is open that was not open
+    where the ref was made: a region with several ends would need the value as a parameter of
+    the block that leaves it, and an exit passes only what its region block gives. A region
+    with one end needs no such parameter where the ref holds no reference. Of the refs of the
+    tuning programs and the compiler's end-to-end programs one is of this kind.
+    """).
+  idea(name: :values_past_one_exit, claim: "A ref of scalars written in a region that one exit ends can be a value with no change to exits, and firmware loops that open a region in each pass hold such refs; a count over such programs settles whether it is worth a rule", verdict: :untested, evidence: "").
+}

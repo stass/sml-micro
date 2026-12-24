@@ -5,7 +5,8 @@
 ; compilation leaves, with tail calls selected as it walks (Ssa_build),
 ; the removal of trivial block parameters construction and every pass
 ; editing edges run (Trivial_parameters), the substitution of operands
-; (Ssa_operands), switch folding (Switch_folding), the integers a value can
+; (Ssa_operands), switch folding (Switch_folding), the refs that never leave
+; their function made values (Local_refs), the integers a value can
 ; be (Interval) and the work they show to change nothing left out
 ; (Known_ranges, over the view of an instruction in Number_work, with the
 ; 64-bit values that int serves for in Narrowing), liveness (Liveness),

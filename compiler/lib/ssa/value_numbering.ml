@@ -455,16 +455,6 @@ let func written (func : Ssa_ir.func) =
         Written_places.union places (Written_places.of_operation written instruction.operation))
       Written_places.none block.instructions
   in
-  let pinned =
-    Array.fold_left
-      (fun pinned (block : Ssa_ir.block) ->
-        match block.terminator with
-        | Exit { target = _; arguments } -> Var_set.union pinned (Liveness.var_set arguments)
-        | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
-        | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
-            pinned)
-      Var_set.empty blocks
-  in
   let cx =
     {
       written;
@@ -473,7 +463,7 @@ let func written (func : Ssa_ir.func) =
       idom;
       predecessors;
       writes = Array.map writes blocks;
-      pinned;
+      pinned = Liveness.passed_by_exits blocks;
       wanted = wanted func;
       renamed = Var_map.empty;
     }

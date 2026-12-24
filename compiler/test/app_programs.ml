@@ -103,6 +103,20 @@ let written =
        Word w => ignore (Process.send (p, Word (w ^ \", and back\")))\n\
        | Hello _ => ())\n\
        | Word _ => ()";
+    program "a count in a ref over each receive"
+      [ class_ "counter" "count" ~start:2; class_ "echo" "echo" ~ring:512 ]
+      "fun count ((), self : int Process.mailbox) =\n\
+       let val sum = ref 0 val left = ref 4 val last = ref \"none\" in\n\
+       while !left > 0 do\n\
+       (ignore (Service.send (Services.echo, (Process.self self, !left)));\n\
+       let val n = Process.receive self in\n\
+       sum := !sum * 3 + n; last := Int.toString n ^ !last end;\n\
+       left := !left - 1);\n\
+       ignore (Service.send (Services.echo, (Process.self self, !sum + String.size (!last)))) end\n\
+       fun echo ((), self : (int Process.pid * int) Process.mailbox) =\n\
+       let val served = ref 0 in while !served < 10 do\n\
+       (let val (p, n) = Process.receive self in ignore (Process.send (p, n)) end;\n\
+       served := !served + 1) end";
     program "two senders into one mailbox"
       [ class_ "sender" "send" ~start:2; class_ "collector" "collect" ~ring:512 ]
       "fun send ((), self : (bool * int) Process.mailbox) =\n\

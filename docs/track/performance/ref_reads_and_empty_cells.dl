@@ -2,7 +2,7 @@ item(id: :ref_reads_and_empty_cells, title: "A read of one field of a ref reads 
   tag(name: :hypothesis).
   idea(name: :drop_unused_ref_reads,
        claim: "#1 (!r) reads every leaf the ref holds and drops all but one (12 LDFs where 2 are needed for a ref of six reals); a step 4 pass that removes a Read_ref whose leaf is unused cuts the field loads to the leaves used; counting LDFs in the listing of #1 (!r) over such a ref before and after settles it",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "Load_sinking leaves out a Read_ref whose value nothing reads; of a ref of four leaves of which one is used, one read is left of four (test_local_refs). No tuning program has such a read, so no step changes there").
   idea(name: :empty_cell_constant,
        claim: "ref () allocates a header-only cell at each evaluation, though its identity cannot be observed (= on refs is refused) and its ! and := do nothing; one constant object in the image, as a nullary boxed constructor gets, removes the allocation; counting allocations of a loop making ref () before and after settles it",
        verdict: :untested, evidence: "").

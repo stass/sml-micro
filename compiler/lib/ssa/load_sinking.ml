@@ -1,9 +1,9 @@
 (* Load_sinking: field loads at their first use (see the interface).
 
-   Per function: drop the dead parameters; mark each instruction with what
-   a load may not pass; then take the blocks a constructor case enters,
-   each after those it dominates, find the places of each of its
-   parameters' loads and put them there.  An object matched inside
+   Per function: drop the dead parameters and reads of refs; mark each
+   instruction with what a load may not pass; then take the blocks a
+   constructor case enters, each after those it dominates, find the places of
+   each of its parameters' loads and put them there.  An object matched inside
    another's field is so handled first, and the loads from it are then the
    uses of that field. *)
 
@@ -51,7 +51,7 @@ let barrier layout (operation : Ssa_ir.operation) ~read ~kept =
   | Compute _ | Load_field _ ->
       if may_collect layout operation then Collects { read; kept } else No_barrier
 
-(* Dead parameters *)
+(* Dead parameters and reads *)
 
 (* The blocks whose parameters are given: the entry's by the function's
    callers, and those of a block an exit enters by the exit. *)
@@ -65,11 +65,28 @@ let given_parameters (blocks : Ssa_ir.block array) =
           given)
     (Label_set.singleton 0) blocks
 
+(* The value that [instruction] reads from a ref, which cannot fault, and that
+   ref. *)
+let read_of_ref (instruction : Ssa_ir.instruction) =
+  match instruction.operation with
+  | Load_field _ | Enter_region _ | Leave_region _ -> None
+  | Compute computation -> (
+      match (computation, instruction.defined) with
+      | Read_ref { ref; leaf = _ }, [ value ] -> Some (value, ref)
+      | ( ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+          | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
+          | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
+          | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _
+          | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ),
+          _ ) ->
+          None)
+
 (* The values something reads.  A jump's argument is read only where the
-   parameter it is passed to is, or is given, so the set grows to its least
-   fixed point, and a parameter a loop only passes back to itself is not in
-   it.  It counts a read in code that a known case never lets run, which
-   liveness does not: the value must be defined there too. *)
+   parameter it is passed to is, or is given, and a ref only where a value
+   read from it is, so the set grows to its least fixed point, and a parameter
+   a loop only passes back to itself is not in it.  It counts a read in code
+   that a known case never lets run, which liveness does not: the value must be
+   defined there too. *)
 let values_read ~given (blocks : Ssa_ir.block array) =
   let passed_to = Hashtbl.create 16 in
   let read = ref Var_set.empty in
@@ -79,21 +96,28 @@ let values_read ~given (blocks : Ssa_ir.block array) =
       List.iter add (Hashtbl.find_all passed_to var)
     end
   in
-  let pass target parameter (argument : Core_ir.operand) =
-    match argument with
+  (* [operand] is read where [value], which is made of it, is *)
+  let add_with value (operand : Core_ir.operand) =
+    match operand with
     | Constant _ -> ()
     | Var var ->
-        if Label_set.mem target given || Var_set.mem parameter !read then add var
-        else Hashtbl.add passed_to parameter var
+        if Var_set.mem value !read then add var else Hashtbl.add passed_to value var
+  in
+  let pass target parameter argument =
+    if Label_set.mem target given then Var_set.iter add (Liveness.var_set [ argument ])
+    else add_with parameter argument
   in
   Array.iter
     (fun (block : Ssa_ir.block) ->
       List.iter
         (fun (instruction : Ssa_ir.instruction) ->
-          Var_set.iter add
-            (Liveness.var_set
-               (Liveness.operands (Place.span instruction.place) ~parameters:block.parameters
-                  instruction.operation)))
+          match read_of_ref instruction with
+          | Some (value, ref) -> add_with value ref
+          | None ->
+              Var_set.iter add
+                (Liveness.var_set
+                   (Liveness.operands (Place.span instruction.place) ~parameters:block.parameters
+                      instruction.operation)))
         block.instructions;
       match block.terminator with
       | Jump { target; arguments } | Exit { target; arguments } ->
@@ -104,9 +128,9 @@ let values_read ~given (blocks : Ssa_ir.block array) =
     blocks;
   !read
 
-(* [blocks] without the parameters nothing reads, and without what each
-   edge passes them. *)
-let without_dead_parameters (blocks : Ssa_ir.block array) =
+(* [blocks] without the parameters nothing reads, and what each edge passes
+   them, and without the reads of refs whose value nothing reads. *)
+let without_dead_values (blocks : Ssa_ir.block array) =
   let given = given_parameters blocks in
   let read = values_read ~given blocks in
   let kept label parameter = Label_set.mem label given || Var_set.mem parameter read in
@@ -134,7 +158,17 @@ let without_dead_parameters (blocks : Ssa_ir.block array) =
           | Tail_call_value _ | Fault _ ) as terminator ->
             terminator
       in
-      { block with parameters = List.filter (kept label) block.parameters; terminator })
+      let stays instruction =
+        match read_of_ref instruction with
+        | Some (value, _) -> Var_set.mem value read
+        | None -> true
+      in
+      {
+        block with
+        parameters = List.filter (kept label) block.parameters;
+        instructions = List.filter stays block.instructions;
+        terminator;
+      })
     blocks
 
 (* The function being changed *)
@@ -416,16 +450,6 @@ let enter cx ~from target =
   let block = cx.blocks.(from) in
   cx.blocks.(from) <- { block with terminator = known_jump cx.layout block.terminator }
 
-let pinned (blocks : Ssa_ir.block array) =
-  Array.fold_left
-    (fun pinned (block : Ssa_ir.block) ->
-      match block.terminator with
-      | Exit { target = _; arguments } -> Var_set.union pinned (Liveness.var_set arguments)
-      | Jump _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
-      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
-          pinned)
-    Var_set.empty blocks
-
 (* The blocks on a cycle, and maybe others: those between the ends of each
    edge that does not go forward in [order], a reverse postorder, since
    every cycle has such an edge. *)
@@ -473,7 +497,7 @@ let func layout names ~constructor_of (func : Ssa_ir.func) =
     Array.map
       (fun (block : Ssa_ir.block) ->
         { block with terminator = known_jump layout block.terminator })
-      (without_dead_parameters (Array.of_list func.blocks))
+      (without_dead_values (Array.of_list func.blocks))
   in
   let read = Liveness.of_named_edges blocks in
   let kept = Liveness.of_blocks layout ~constructor_of blocks in
@@ -519,7 +543,7 @@ let func layout names ~constructor_of (func : Ssa_ir.func) =
       looped = looped predecessors order;
       read = read.entry;
       readers = first_readers blocks;
-      pinned = pinned blocks;
+      pinned = Liveness.passed_by_exits blocks;
     }
   in
   List.iter

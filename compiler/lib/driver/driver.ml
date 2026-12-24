@@ -17,7 +17,8 @@
    choices, and match compilation (Match_compile), validated; SSA
    construction (Ssa_build),
    validated (Ssa_check), its closures held to the captures the locality
-   check read, and switch folding (Switch_folding), the work that the
+   check read, and switch folding (Switch_folding), the refs that never
+   leave their function made values (Local_refs), the work that the
    ranges of integers make needless left out (Known_ranges), the values the
    program has already used again (Value_numbering) and the sinking
    of field loads (Load_sinking), each of which takes
@@ -66,6 +67,7 @@ type options = {
   merging : Emit.merging;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
+  refs : Local_refs.switch;
   switches : Switch_folding.switch;
   ranges : Known_ranges.switch;
   repeats : Value_numbering.switch;
@@ -88,6 +90,7 @@ let chosen =
     merging = Merge_equal;
     arity = Raise;
     value_calls = All;
+    refs = Hold_values;
     switches = Fold;
     ranges = Use_ranges;
     repeats = Reuse_values;
@@ -304,8 +307,11 @@ let ssa options layout names captures decided =
   let folded =
     validated_ssa "after switch folding: " (Switch_folding.program options.switches built)
   in
+  let held =
+    validated_ssa "after local refs: " (Local_refs.program options.refs names folded)
+  in
   let ranged =
-    validated_ssa "after known ranges: " (Known_ranges.program options.ranges names folded)
+    validated_ssa "after known ranges: " (Known_ranges.program options.ranges names held)
   in
   let numbered =
     validated_ssa "after value numbering: " (Value_numbering.program options.repeats ranged)
@@ -483,14 +489,24 @@ let as_written build =
   && build.calls = Inlining.Keep_calls
   && build.first_tests = Inlining.Test_in_callee
 
-(* [build] with every loop as it is and no value used again: a constant a
-   loop holds takes a slot over the loop, and a value used again one from its
-   first use to its last, and no other choice rests on either, so they are
-   given up first and alone, for the same program. *)
-let unturned build =
-  { build with loop_tests = Held_bounds.Keep_tests; repeats = Value_numbering.Compute_again }
+(* [build] with every ref an object: what a ref holds takes a slot for each word
+   while it is read later, where the object takes one, so wide refs can fill a
+   frame by themselves. *)
+let with_objects build = { build with refs = Local_refs.Keep_refs }
 
-(* The builds tried after one with [options] and the same unturned, in order,
+(* [build] with every ref an object, every loop as it is and no value used
+   again: a constant a loop holds takes a slot over the loop, and a value used
+   again one from its first use to its last.  No other choice rests on any of
+   the three, so they are given up first, for the same program. *)
+let unturned build =
+  {
+    (with_objects build) with
+    loop_tests = Held_bounds.Keep_tests;
+    repeats = Value_numbering.Compute_again;
+  }
+
+(* The builds tried after one with [options] and the same with objects and
+   unturned, in order,
    all of the program as written with every call kept: those it has with its
    calls kept from the start, each giving up one choice more than the one
    before it.  Code given to a function and a copy
@@ -510,7 +526,7 @@ let simpler_builds options =
   let plain =
     { (unturned kept) with branches = Compare_then_branch; additions = Load_constant }
   in
-  [ kept; unturned kept; plain; { plain with bit_tests = Each_rule } ]
+  [ kept; with_objects kept; unturned kept; plain; { plain with bit_tests = Each_rule } ]
 
 (* [builds], each with what it compiles, without each whose options are those
    of the one before it. *)
@@ -641,7 +657,9 @@ let built options
   | Ok { build; from; _ } when as_written build ->
       first_accepted run ~refused:[] (distinct ((build, lazy from) :: simpler))
   | Ok { build; from; _ } ->
-      first_accepted run ~refused:[] ((build, lazy from) :: (unturned build, lazy from) :: distinct simpler)
+      let with_choices = List.map (fun build -> (build, lazy from)) in
+      first_accepted run ~refused:[]
+        (with_choices [ build; with_objects build; unturned build ] @ distinct simpler)
   | Error texts -> first_accepted run ~refused:[ (options, texts) ] (distinct simpler)
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as

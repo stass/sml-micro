@@ -40,6 +40,8 @@ type t
     made a direct call after the core program is validated ([All], see
     Known_closures, or its off switch [Known_names], which leaves the calls
     the source makes through a function value calls through it), and
+    [refs] whether a ref that never leaves its function is a value and no
+    object ([Hold_values], see Local_refs, or its off switch [Keep_refs]),
     [switches] whether a switch on an integer, [bool] or character
     constant a jump already knows, or on a negated comparison, is
     folded ([Fold], see Switch_folding, or
@@ -87,6 +89,7 @@ type options = {
   merging : Emit.merging;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
+  refs : Local_refs.switch;
   switches : Switch_folding.switch;
   ranges : Known_ranges.switch;
   repeats : Value_numbering.switch;
@@ -103,7 +106,7 @@ type options = {
 }
 
 (** The compiler's choice of each option: [Search_tree], [Tests_last],
-    [Merge_equal], [Raise], [All], [Fold],
+    [Merge_equal], [Raise], [All], [Hold_values], [Fold],
     [Use_ranges], [Reuse_values], [Sink], [Hold_bounds], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
     [Add_constant], and [Copy_calls] and [Test_at_call] at [Inlining.chosen_figures]. *)
@@ -112,7 +115,8 @@ val chosen : options
 (** [program options ~path text] is the program [text] spells, compiled
     after the Basis with [entry] as its one entry, or its refusal.
     A program that match compilation or a later stage refuses is built
-    again, giving up one choice more each time: the copies
+    again, giving up one choice more each time: [refs], then [loop_tests] and
+    [repeats], in the same program and again in the next; the copies
     of [Copy_calls] and the code of [Give_code] in one step, which leaves the
     program as written with every call kept, then [branches] and [additions], then [Shared] bit
     tests.  It is refused only where each of these builds is, with the

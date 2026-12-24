@@ -37,6 +37,9 @@ val var_set : Core_ir.operand list -> Var_set.t
 val operands :
   Span.t -> parameters:Core_name.var list -> Ssa_ir.operation -> Core_ir.operand list
 
+(** What the exits of [blocks] pass, whose names every pass keeps. *)
+val passed_by_exits : Ssa_ir.block array -> Var_set.t
+
 (** The blocks a terminator names, whether or not its code can go there. *)
 val successors : Ssa_ir.terminator -> Ssa_ir.label list
 

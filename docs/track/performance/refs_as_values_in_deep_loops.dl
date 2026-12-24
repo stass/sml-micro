@@ -1,0 +1,11 @@
+item(id: :refs_as_values_in_deep_loops, title: "Refs of many nested loops cost more moves as values than loads as objects", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Found by review of Local_refs with one ref for each level of nested `while` loops, all of
+    them live: 8 levels take 332 steps against 358 with every ref an object, 30 levels 2,532
+    against 1,282, 60 levels 8,652 against 2,542. Up to 4 levels with up to 6 refs take half
+    the steps or fewer. Each join takes every live leaf, and the slots of the joins differ.
+    No program at hand nests so deep.
+    """).
+  idea(name: :join_slots_by_loop, claim: "Slot assignment that places the parameters of a loop's joins in the slots of its header's parameters removes the moves of loops nested 8 deep and more, and takes no step more on the tuning programs; executed steps of both settle it", verdict: :untested, evidence: "").
+}

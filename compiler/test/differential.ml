@@ -870,8 +870,8 @@ let emit_every = { Driver.chosen with merging = Emit_every }
    application of a function that builds a closure two calls, every call
    through a value left a call through it, every switch on a known constant
    or a negated comparison kept unfolded, every value moved to where it is
-   used, each rule of a match making its own loads and content checks of bit
-   patterns, every value computed where it is used, every field loaded at its
+   used, every ref an object, each rule of a match making its own loads and
+   content checks of bit patterns, every value computed where it is used, every field loaded at its
    match, every loop's test where the
    loop has it, no range of an integer used, and every first test in the
    function called.
@@ -893,6 +893,7 @@ let off_switches : (string * Driver.options) list =
     ("with no bit test shared", { Driver.chosen with bit_tests = Each_rule });
     ("with every field loaded at its match", { Driver.chosen with field_loads = Keep_loads });
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
+    ("with every ref an object", { Driver.chosen with refs = Keep_refs });
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
     ("with no range of an integer used", { Driver.chosen with ranges = Ignore_ranges });
     ("with every first test in the callee", { Driver.chosen with first_tests = Test_in_callee });
@@ -970,6 +971,7 @@ let every_off_switch =
       merging = Emit_every;
       arity = Keep_arity;
       value_calls = Known_names;
+      refs = Keep_refs;
       switches = Keep_switches;
       ranges = Ignore_ranges;
       repeats = Compute_again;
@@ -3833,12 +3835,14 @@ let build_programs_hold runner ~vectors =
   let written =
     Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
     @ Repeat_programs.programs
+    @ Ref_programs.programs
     @ Loop_programs.programs
   in
   let generated = Build_programs.generated_programs @ Build_programs.generated_run_programs in
   List.iter agree (written @ Build_programs.concatenations @ spec @ generated);
   List.iter (fun (fault, program) -> faults fault program) Build_programs.refused_concatenations;
   faults Region_limit ("a build past its region's limit", Build_programs.past_its_region);
+  faults Region_limit Ref_programs.fills_its_region;
   List.iter
     (fun (fault, name, text) -> faults fault (name, text))
     (Build_programs.checked_before_room @ Build_programs.past_their_room);
@@ -4291,8 +4295,8 @@ let math_programs_hold runner ~math_file =
    value that differs, both words scalars, so admission takes the seeded
    code and only the comparison can catch it.  The load: [P (a, b, _)]
    read as [P (b, b, _)].  The store: [(7, 3)] assigned as [3] over the
-   second word alone, leaving [(1, 3)]; its values are read again, not used
-   again, or no load would meet the wrong word. *)
+   second word alone, leaving [(1, 3)]; the ref is an object and its values
+   are read again, not used again, or no load would meet the wrong word. *)
 let seeded_field_text =
   {|datatype p = Z | P of int * int * p
 fun mk (a : int, b : int) = P (a, b, Z)
@@ -4316,7 +4320,9 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   let basis = Basis.declarations () in
   let compiled =
     match
-      Driver.program { Driver.chosen with repeats = Compute_again } ~path:"seeded.sml"
+      Driver.program
+        { Driver.chosen with repeats = Compute_again; refs = Keep_refs }
+        ~path:"seeded.sml"
         seeded_field_text
     with
     | Ok compiled -> compiled
@@ -4822,6 +4828,43 @@ let crowded_frame seed =
    off switches build.  No value is used again in any of them: the builds that
    give up the families give that up too. *)
 let crowded_seeds = [ 34; 143 ]
+
+(* A function that keeps four refs of 70 leaves over a loop, more values than a
+   frame has slots, and computes one product twice in the loop. *)
+let wide_refs =
+  let each f = String.concat ", " (List.init 70 f) in
+  let ref_ r = Printf.sprintf "val r%d = ref (%s)" r (each (fun i -> Printf.sprintf "n + %d" ((70 * r) + i))) in
+  let read r =
+    Printf.sprintf "let val (%s) = !r%d in %s end" (each (Printf.sprintf "a%d")) r
+      (String.concat " + " (List.init 70 (Printf.sprintf "a%d")))
+  in
+  Printf.sprintf
+    "fun f (n : int) =\n\
+    \  let %s val i = ref 0 val sum = ref 0 in\n\
+    \    while !i < n do\n\
+    \      (sum := !sum + n * n; sum := !sum - n * n + !i;\n\
+    \       if !i = 5 then r0 := (%s) else (); i := !i + 1);\n\
+    \    !sum + %s\n\
+    \  end\n\
+     fun main () = f 9 + f 10\n"
+    (String.concat " " (List.init 4 ref_))
+    (each (Printf.sprintf "n * %d"))
+    (String.concat " + " (List.init 4 read))
+
+(* Refs whose values fill a frame are objects again and nothing else is given
+   up: the build is the one with every ref an object. *)
+let wide_refs_compile () =
+  let built options =
+    match Driver.program options ~path:"wide.sml" wide_refs with
+    | Ok compiled -> runner_input compiled
+    | Error (Refused texts) -> fail "wide refs are refused: %s" (String.concat "; " texts)
+    | Error (Internal why) -> fail "wide refs, internal error: %s" why
+  in
+  let objects = { Driver.chosen with refs = Keep_refs } in
+  if not (same_runner_input (built Driver.chosen) (built objects)) then
+    fail "wide refs give up more than being values, or fit a frame";
+  if same_runner_input (built objects) (built { objects with repeats = Compute_again }) then
+    fail "wide refs use no value again, so they test no order of the builds"
 
 let crowded_frames_compile () =
   List.iter
@@ -5431,6 +5474,8 @@ let code_and_copies runner =
    copy's match binds is loaded where the caller uses it, not where the
    caller has no use for it. *)
 let copies_meet_later_passes runner =
+  (* a ref that is an object hides what it holds from the ranges *)
+  let objects = { Driver.chosen with refs = Keep_refs } in
   let ran options what text opcodes =
     let compiled, started, _, returned = counted_run runner options ~what text in
     (List.map (fun opcode -> started_of opcode compiled started) opcodes, returned)
@@ -5453,9 +5498,9 @@ let copies_meet_later_passes runner =
     [ [ Opcode_call ]; [ Opcode_jlt; Opcode_jlti ]; [ Opcode_lt; Opcode_jnz ] ]
   in
   let kept, answer =
-    ran { Driver.chosen with calls = Keep_calls } "a comparison called" compared tests
+    ran { objects with calls = Keep_calls } "a comparison called" compared tests
   in
-  let copied, same = ran { Driver.chosen with calls = copies } "a comparison copied" compared tests in
+  let copied, same = ran { objects with calls = copies } "a comparison copied" compared tests in
   expect "two calls of a comparison, kept" kept [ 2; 0; 4 ];
   expect "two calls of a comparison, copied" copied [ 0; 2; 0 ];
   let matched =
@@ -5469,7 +5514,7 @@ let copies_meet_later_passes runner =
   in
   let loads : Isa.opcode list list = [ [ Opcode_call ]; [ Opcode_ldf ] ] in
   let options : Driver.options =
-    { Driver.chosen with calls = copies; repeats = Compute_again }
+    { objects with calls = copies; repeats = Compute_again }
   in
   let early, also =
     ran { options with field_loads = Keep_loads } "a match copied" matched loads
@@ -5656,8 +5701,8 @@ fun main () = f frame
     ~comparisons:2 ~loads:1 ~value:7
 
 (* The counting tests of parses, each of one input: exactly the loads, and
-   the comparisons of the whole run.  A ref hides the input's length, which
-   the ranges would know of a constant.
+   the comparisons of the whole run.  A ref, kept an object, hides the input's
+   length, which the ranges would know of a constant.
 
    A complete telemetry frame makes one load and four comparisons: the
    length with the end of the header, the run of literals, the size with
@@ -5672,7 +5717,8 @@ fun main () = f frame
    arm's own match makes the third. *)
 let parse_counts_hold runner =
   let expect name text ~value ~loads ~compared =
-    let compiled, started, work, returned = counted_run runner Driver.chosen ~what:name text in
+    let options = { Driver.chosen with refs = Keep_refs } in
+    let compiled, started, work, returned = counted_run runner options ~what:name text in
     let made = comparisons compiled started in
     if work.window_loads <> loads || made <> compared || returned <> [ value ] then (
       Printf.eprintf
@@ -5714,8 +5760,9 @@ fun main () = let val r = ref frame in f (!r) end
 (* The counting tests of matches over one view, with the loads and content
    checks of its rows shared and with each rule making its own: exactly the
    figures, which are what each match needs, the comparisons those of the
-   whole run, whose subject a ref hides the length of.  The loop over [n] bytes compares the length [n + 1] times and
-   loads [n] bytes either way.  Two clauses that differ in one literal load
+   whole run, whose subject a ref, kept an object, hides the length of.  The
+   loop over [n] bytes compares the length [n + 1] times and loads [n] bytes
+   either way.  Two clauses that differ in one literal load
    their prefix once and compare its length once where they share, and load
    it twice where they do not.  A clause that needs more input than the
    first compares the length before it reads past the byte the first
@@ -5731,7 +5778,7 @@ let shared_counts_hold runner =
   let expect name text ~value counts =
     List.iter
       (fun (bit_tests, setting, loads, compared) ->
-        let options = { Driver.chosen with bit_tests } in
+        let options = { Driver.chosen with bit_tests; refs = Keep_refs } in
         let compiled, started, work, returned = counted_run runner options ~what:name text in
         let made = comparisons compiled started in
         if work.window_loads <> loads || made <> compared || returned <> [ value ] then (
@@ -6425,6 +6472,7 @@ let jobs (inputs : inputs) =
       ( "full-and-crowded-frames",
         fun () ->
           full_frames_compile ();
+          wide_refs_compile ();
           crowded_frames_compile () );
       ("row-counts", fun () -> row_counts_hold runner);
       ("string-counts", fun () -> string_counts_hold runner);

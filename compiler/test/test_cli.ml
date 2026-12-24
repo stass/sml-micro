@@ -860,7 +860,7 @@ let more_placements =
 
 (* Each site of [more_placements], checked by hand against the code part:
    the arrays' ALLOCNs go to the heap, the int array's and the unit
-   array's length computed; the ref k's ALLOC to the heap; the closure's
+   array's length computed; the ref k has no site, being a value; the closure's
    ALLOCR to r's block, the one instruction both an allocation site and a
    closure site; the while loop's ALLOCR to r's block, the loop being
    compiled into f; mk's ALLOC in each of its four copies, one for each
@@ -877,11 +877,10 @@ let placement_report_names_no_invented_region () =
     \    49  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:51 in f\n\
     \    65  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:23 in f\n\
     \    81  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:53 in f\n\
-    \   115  the heap: no region named, 8 bytes ; p.sml:12:19 in f\n\
-    \   124  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
+    \   112  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
      ; p.sml:13:20 in f\n\
-    \   136  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
-    \   288  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   128  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
+    \   268  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 
