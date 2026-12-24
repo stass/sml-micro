@@ -155,7 +155,7 @@ set(SMLM_SANITIZE OFF)
 include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)
 # The machine instructions of a copy of a slot, an addition of a constant, a
 # branch on zero and a field read, each with its jump to the next step.
-set(SMLM_STEP_SIZES_switch MOV=14 ADDOI=20 JNZ=15 LDF=41)
-set(SMLM_STEP_SIZES_goto MOV=11 ADDOI=14 JNZ=13 LDF=39)
-set(SMLM_STEP_SIZES_tail MOV=11 ADDOI=14 JNZ=14 LDF=41)
+set(SMLM_STEP_SIZES_switch MOV=14 ADDOI=20 JNZ=15 LDF=37)
+set(SMLM_STEP_SIZES_goto MOV=11 ADDOI=14 JNZ=13 LDF=35)
+set(SMLM_STEP_SIZES_tail MOV=11 ADDOI=14 JNZ=14 LDF=37)
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/step_code.cmake)

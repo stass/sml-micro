@@ -1,4 +1,4 @@
-item(id: :switch_loop_cache_misses, title: "Two tuning programs run slower on the nRF54L15 with the element rows by form, by cache misses", severity: :medium) {
+item(id: :switch_loop_cache_misses, title: "A few tuning programs run slower on the nRF54L15 with the element rows by form, by cache misses", severity: :medium) {
   body(text: """
     At turns of 512 on the nRF54L15 the rows for elements of two words and of a byte, with the
     shorter field and element steps, take 7.53% off the mean of 34 tuning programs, and towers
@@ -7,9 +7,18 @@ item(id: :switch_loop_cache_misses, title: "Two tuning programs run slower on th
     to 282,000 and from 118,000 to 163,000; steps and fuel are the same. Towers loads and stores
     elements of three words, which the general row outside the loop serves; control-loop touches no
     object. On the Alif, whose code lies in tightly coupled memory, neither shows it.
-    On the Cortex-M55 the straight path of the general LDE has 99 instructions for 88 and that of
-    BUILDR 51 for 38; whether a path that programs take grew is not traced.
+    On the Cortex-M55 the straight path of the general LDE has 99 instructions for 88, but it is
+    another path: with elements of one word on LDEW, the profile sends that case of the general row out by
+    a taken branch, and the straight path is the run of several words. BUILDR has 38 in both.
+    Under computed goto, with a profile of its own for each tree and three placements, the mean of
+    the 34 falls 8.61% and towers (-0.1%) and control-loop (-0.7%) lose nothing; five others do, with
+    more misses at the first placement: recursive 3.6% (219,000 to 288,000 misses), twenty-four 2.2%
+    (1,383,000 to 1,585,000), todo 2.1% (2,278,000 to 2,754,000), ethernet-udp 1.9% (208,000 to
+    219,000) and permute 1.2% (76,000 to 151,000). That the misses are the cause is inferred.
+    Rows: records:measurements/2026-12-23-cheaper-object-tests.md@RECORD.
     """).
   idea(name: :layout_of_the_general_element_rows, claim: "The misses come from where the profile puts the general LDE and STE and the loop's steps once pairs and bytes have left them; the same steps built with the base's order of blocks give towers and control-loop their old misses", verdict: :untested, evidence: "").
+  idea(name: :hot_steps_from_ram, claim: "The losses under goto are the layout's and not the work's: with goto_call in SRAM, which the code cache does not serve, in both trees, none of the five programs is slower than its base; if one still is, its steps do more work", verdict: :untested, evidence: "").
+  idea(name: :hot_steps_placed_together, claim: "Each step's start aligned to a cache line, or the steps that the profile counts most placed in one run of fewer than 8 KB, gives the five programs back their misses under goto", verdict: :untested, evidence: "").
   idea(name: :three_word_element_rows, claim: "Rows for an element of three words take towers off the general row and below its base on both boards; no other tuning program gains, so the rows need a reason beyond towers", verdict: :untested, evidence: "").
 }
