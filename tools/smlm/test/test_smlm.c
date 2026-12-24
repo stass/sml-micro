@@ -116,18 +116,11 @@ static size_t
 yield_image(bool ret, uint32_t shapes, const uint8_t *contents,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
-	const smlm_vector_edit_t edit = { .at = 3, .was = 0x0700,
-	    .now = 0x2201 };
-	const smlm_process_vector_t *p =
-	    smlm_process_vector_named("isa/yield/yield");
-	uint8_t code[SMLM_SAMPLE_MAX];
-	smlm_vector_t v;
+	smlm_asm_t p = { .size = 0 };
+	const smlm_vector_t v = ret ? smlm_vector_yield_app(&p, 7) :
+	    *smlm_process_vector_named("isa/yield/yield")->program;
 	smlm_sample_t s;
 
-	v = *p->program;
-	if (ret)
-		v = smlm_vector_edited(p->program, code, sizeof(code), &edit,
-		    1);
 	s = smlm_sample_image(v.code, (uint32_t)v.code_bytes, v.table,
 	    (uint32_t)v.table_bytes, contents, shapes, NULL, 0);
 	return (smlm_sample_encode(&s, out));

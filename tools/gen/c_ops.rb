@@ -29,7 +29,7 @@ module Gen
       functions = opcode.members.select(&:runs).map do |member|
         function(tables, member.name, columns.zip(member.cells).to_h)
       end
-      { HEADER => [C.banner(tables), head, word(tables), window(tables), *functions,
+      { HEADER => [C.banner(tables), head, word(tables), window(tables), any, *functions,
                    "#endif /* !SMLM_OPS_H */\n"].join("\n") }
     end
 
@@ -107,6 +107,50 @@ module Gen
       C
     end
 
+    # The instruction of an opcode that a test draws or keeps in a table.
+    def any
+      <<~C
+        /*
+         * An instruction of opcode, for a test that holds the opcode as a value:
+         * a and b in the fields of its row, 0 for one unused; k its constant, its
+         * function, or the width of its window, whose displacement is the next;
+         * and the target of a branch. It reads those that the opcode has. An
+         * opcode that names a shape or a descriptor stops the program.
+         */
+        static inline void
+        smlm_op_any(smlm_asm_t *p, smlm_isa_opcode_t opcode, uint32_t a, uint32_t b,
+            uint32_t k, uint32_t displacement, smlm_label_t target)
+        {
+        \tconst char *name = "an instruction by its opcode";
+        \tsmlm_isa_opcode_info_t info = { .cost = 0 };
+
+        \tif (!smlm_isa_opcode_lookup((uint8_t)opcode, &info))
+        \t\tsmlm_asm_stop("no such opcode");
+        \tsmlm_op_word(p, name, opcode, a, b);
+        \tswitch (info.trailing) {
+        \tcase SMLM_ISA_TRAILING_NONE:
+        \t\tbreak;
+        \tcase SMLM_ISA_TRAILING_K:
+        \tcase SMLM_ISA_TRAILING_FN:
+        \t\tsmlm_op_unit(p, name, "k", k);
+        \t\tbreak;
+        \tcase SMLM_ISA_TRAILING_WINDOW:
+        \t\tsmlm_op_window(p, name, k, displacement);
+        \t\tbreak;
+        \tcase SMLM_ISA_TRAILING_S:
+        \t\tsmlm_asm_put_delta(p, target,
+        \t\t    p->size + SMLM_ISA_CODE_UNIT_BYTES, SMLM_ISA_CODE_UNIT_BYTES);
+        \t\tbreak;
+        \tcase SMLM_ISA_TRAILING_SHAPE:
+        \tcase SMLM_ISA_TRAILING_FIELD:
+        \tcase SMLM_ISA_TRAILING_INDEXED:
+        \tcase SMLM_ISA_TRAILING_DESCRIPTOR:
+        \t\tsmlm_asm_stop("an opcode that names a shape or a descriptor");
+        \t}
+        }
+      C
+    end
+
     # The bytes of a loop: the instructions before it, its body with a JNZ of
     # slot back to its start, and those after.
     def loop(tables, before:, body:, slot:, after:)
@@ -128,6 +172,8 @@ module Gen
 
         value << shift
       end
+      raise Error, "#{mnemonic}: a unit is too narrow" unless trailing.all? { (-0x8000..0xFFFF).cover?(_1) }
+
       [unit, *trailing].flat_map { |value| Array.new(unit_bytes(tables)) { value >> 8 * _1 & 0xFF } }
     end
 

@@ -354,6 +354,24 @@ test_scratch_too_small(smlm_unit_t *unit)
 	SMLM_CHECK(unit, refusal_is(&untouched, &alone->refusal));
 }
 
+/* The golden program, its JNZ to below, or its own where that is NULL. */
+static smlm_label_t
+write_golden(smlm_asm_t *p, const smlm_label_t *below)
+{
+	smlm_label_t jump, loop;
+
+	smlm_op_li(p, 0, 3);
+	smlm_op_li(p, 1, 0);
+	smlm_op_li(p, 2, 1);
+	loop = smlm_asm_here(p);
+	smlm_op_add(p, 1, 0);
+	smlm_op_sub(p, 0, 2);
+	jump = smlm_asm_here(p);
+	smlm_op_jnz(p, 0, below != NULL ? *below : loop);
+	smlm_op_halt(p, 1);
+	return (jump);
+}
+
 /*
  * A branch whose target lies below unit 0 is refused (load.h): the golden
  * program with its JNZ to the unit before its first, whose number the
@@ -364,19 +382,14 @@ static void
 test_branch_below_zero(smlm_unit_t *unit)
 {
 	smlm_vector_t edited = *smlm_vector_named("isa/golden/golden");
-	smlm_asm_t p = { .size = 0 };
+	smlm_asm_t own = { .size = 0 }, p = { .size = 0 };
 	const smlm_label_t below = smlm_asm_label(&p);
 	smlm_label_t jump;
 	admission_t a;
 
-	smlm_op_li(&p, 0, 3);
-	smlm_op_li(&p, 1, 0);
-	smlm_op_li(&p, 2, 1);
-	smlm_op_add(&p, 1, 0);
-	smlm_op_sub(&p, 0, 2);
-	jump = smlm_asm_here(&p);
-	smlm_op_jnz(&p, 0, below);
-	smlm_op_halt(&p, 1);
+	(void)write_golden(&own, NULL);
+	SMLM_CHECK(unit, smlm_vector_is("isa/golden/golden", &own));
+	jump = write_golden(&p, &below);
 	smlm_asm_malformed_place(&p, below, 1);
 	edited.code = p.bytes;
 	edited.code_bytes = smlm_asm_finish(&p);

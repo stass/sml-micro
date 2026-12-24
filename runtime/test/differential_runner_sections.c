@@ -51,7 +51,6 @@ static bool	write_section(const char *dir, const char *name,
 int
 main(int argc, char *argv[])
 {
-	/* The entry of each, then its last slot. */
 	/* The function table: each function's entry, then its last slot. */
 	uint8_t functions[] = {
 		0, 0, 0, LEAF_WORDS - 1, 0, 0, 0, 2 + LEAF_WORDS,

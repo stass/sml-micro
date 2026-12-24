@@ -20,7 +20,7 @@ item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object
     per-process lookup that gives only initialized bytes the process was given.
     The start stores the object as given, so an object under owner 0 keeps its bytes: the
     lookup the window load uses (readable() in runtime/src/steps.h) gives nothing for the word
-    0 before it compares owners, and test_window_edits in runtime/test/test_schedules.c gives an object
+    0 before it compares owners, and test_window_operands in runtime/test/test_schedules.c gives an object
     under owner 0. The replacement keeps that order.
     G1 round-2 fixes: the object is readable for its whole count, not written, and overlaps no
     writable storage.

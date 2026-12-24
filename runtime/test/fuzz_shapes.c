@@ -81,7 +81,7 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	const smlm_code_t *code;
 	smlm_shape_t shape;
 	const uint8_t *constants_at, *root_maps_at, *shapes_at;
-	uint8_t *constants, *map, *root_maps, *shapes, *table;
+	uint8_t *code_bytes, *constants, *map, *root_maps, *shapes, *table;
 	smlm_asm_t halt = { .size = 0 };
 	uint32_t count, id, index, *starts;
 	size_t constants_bytes, root_maps_bytes, shapes_bytes, start_words;
@@ -107,6 +107,10 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	table = allocate(word.bytes);
 	memset(table, 0, word.bytes);
 	smlm_op_halt(&halt, 0);
+	/* Exactly its size: a read past it is a sanitizer report. */
+	code_bytes = malloc(smlm_asm_finish(&halt));
+	require(code_bytes != NULL, "out of memory");
+	memcpy(code_bytes, halt.bytes, halt.size);
 	shapes = allocate(shapes_bytes);
 	if (shapes_bytes > 0)
 		memcpy(shapes, shapes_at, shapes_bytes);
@@ -125,8 +129,8 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	    .quotas = smlm_least_quotas,
 	    .quotas_bytes = sizeof(smlm_least_quotas),
 	    .table = table,
-	    .table_bytes = word.bytes, .code = halt.bytes,
-	    .code_bytes = smlm_asm_finish(&halt),
+	    .table_bytes = word.bytes, .code = code_bytes,
+	    .code_bytes = halt.size,
 	    .shapes = shapes, .shapes_bytes = shapes_bytes,
 	    .constants = constants, .constants_bytes = constants_bytes,
 	    .root_maps = root_maps, .root_maps_bytes = root_maps_bytes,
@@ -172,6 +176,7 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	free(constants);
 	free(shapes);
 	free(table);
+	free(code_bytes);
 	return (outcome);
 }
 

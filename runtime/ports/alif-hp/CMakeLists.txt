@@ -361,8 +361,7 @@ function(smlm_alif_hp_figures name case port)
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_loop.c)
 	target_include_directories(alif_hp_${name} PRIVATE
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/test
-	    ${PROJECT_SOURCE_DIR}/src)
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(alif_hp_${name} PRIVATE smlm_tables)
 	if(case STREQUAL costs)
 		target_link_options(alif_hp_${name} PRIVATE

@@ -6,7 +6,6 @@
 
 /* The fuzz target of the admission of a schema section (fuzz_tables.h). */
 
-#include "assembly.h"
 #include "fuzz_tables.h"
 
 #include <stdbool.h>
@@ -14,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "assembly.h"
 #include "schema_text.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -65,7 +65,7 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 	uint8_t table[4] = { 0 };
 	smlm_asm_t halt = { .size = 0 };
 	const uint8_t *constants_at, *schemas_at, *shapes_at;
-	uint8_t *constants, *schemas, *shapes;
+	uint8_t *code_bytes, *constants, *schemas, *shapes;
 	size_t constants_bytes, schemas_bytes, scratch_bytes, shapes_bytes;
 	smlm_admission_outcome_t outcome;
 	smlm_code_storage_t storage;
@@ -94,6 +94,7 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 	quotas[SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_OFFSET + 1] =
 	    data[0] == UINT8_MAX;
 	smlm_op_halt(&halt, 0);
+	code_bytes = copy_of(halt.bytes, smlm_asm_finish(&halt));
 	starts = malloc(smlm_admission_start_words(constants_bytes) *
 	    sizeof(*starts) + 1);
 	scratch_bytes = smlm_admission_scratch_bytes(halt.size,
@@ -103,7 +104,7 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 
 	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &(smlm_sections_t){
 	    .table = table, .table_bytes = sizeof(table),
-	    .code = halt.bytes, .code_bytes = smlm_asm_finish(&halt),
+	    .code = code_bytes, .code_bytes = halt.size,
 	    .shapes = shapes, .shapes_bytes = shapes_bytes,
 	    .constants = constants, .constants_bytes = constants_bytes,
 	    .quotas = quotas, .quotas_bytes = sizeof(quotas),
@@ -131,6 +132,7 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 	free(schemas);
 	free(constants);
 	free(shapes);
+	free(code_bytes);
 	return (outcome);
 }
 

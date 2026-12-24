@@ -523,6 +523,23 @@ test_runs(smlm_unit_t *unit)
 	}
 }
 
+/* The regions program, its second region of limit bytes. */
+static void
+write_regions(smlm_asm_t *p, uint32_t limit)
+{
+	smlm_op_li(p, 0, 0x1170);
+	smlm_op_lih(p, 0, 1);
+	smlm_op_enter(p, 0);
+	smlm_op_li(p, 0, limit);
+	smlm_op_enter(p, 0);
+	smlm_op_li(p, 0, 128);
+	smlm_op_enter(p, 0);
+	smlm_op_leave(p);
+	smlm_op_leave(p);
+	smlm_op_leave(p);
+	smlm_op_halt(p, 0);
+}
+
 /*
  * A seeded failure of the specification runs: the regions process with
  * the limit of its second region loaded as 17 bytes in place of 16, run
@@ -535,23 +552,15 @@ static void
 test_runs_seed(smlm_unit_t *unit)
 {
 	const smlm_process_vector_t *p;
-	smlm_asm_t code = { .size = 0 };
+	smlm_asm_t code = { .size = 0 }, own = { .size = 0 };
 	smlm_process_vector_t seeded;
 	smlm_vector_t edited;
 	size_t calls, i;
 
 	p = smlm_process_vector_named("isa/regions/regions");
-	smlm_op_li(&code, 0, 0x1170);
-	smlm_op_lih(&code, 0, 1);
-	smlm_op_enter(&code, 0);
-	smlm_op_li(&code, 0, 17);
-	smlm_op_enter(&code, 0);
-	smlm_op_li(&code, 0, 128);
-	smlm_op_enter(&code, 0);
-	smlm_op_leave(&code);
-	smlm_op_leave(&code);
-	smlm_op_leave(&code);
-	smlm_op_halt(&code, 0);
+	write_regions(&own, 16);
+	SMLM_CHECK(unit, smlm_vector_is("isa/regions/regions", &own));
+	write_regions(&code, 17);
 	edited = *p->program;
 	edited.code = code.bytes;
 	edited.code_bytes = smlm_asm_finish(&code);

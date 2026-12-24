@@ -100,6 +100,9 @@ uint32_t	smlm_asm_finish(smlm_asm_t *p);
 
 /* For smlm_ops.h alone. */
 
+/* Stops the test program with a message that names mistake. */
+_Noreturn void	smlm_asm_stop(const char *mistake);
+
 /* Appends the size low bytes of value, least significant first. */
 void	smlm_asm_put(smlm_asm_t *p, uint32_t value, uint32_t size);
 

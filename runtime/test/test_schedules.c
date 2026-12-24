@@ -64,6 +64,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "defs.h"
 #include "instr.h"
 #include "interp.h"
@@ -105,11 +106,7 @@
 #define	FUNDED_CALLS	(MAX_UNITS + MAX_FUEL / SMLM_ISA_MAXSTEP)
 #define	SEEDS		2000
 
-/*
- * The code units a program of this file can hold, room for the steps
- * of two windows and more, and the largest frame.
- */
-#define	CODE_ROOM	512
+/* The largest frame. */
 #define	MAX_FRAME	256
 
 /*
@@ -217,16 +214,14 @@ draw_word(rng_t *r)
 
 /*
  * A program of one function, built here: its function word, in table_bytes
- * bytes (load.h reads a word of at most four), its code units, and its last
- * slot.
+ * bytes (load.h reads a word of at most four), its code, and its last slot.
  */
 typedef struct program program_t;
 
 struct program {
 	uint8_t		table[sizeof(uint32_t)];
-	uint8_t		code[CODE_ROOM * SMLM_ISA_CODE_UNIT_BYTES];
+	smlm_asm_t	code;
 	size_t		table_bytes;
-	size_t		units;
 	uint32_t	last_slot;
 	uint8_t		constants[CONSTANT_WORDS * 4];
 };
@@ -255,25 +250,6 @@ static const uint8_t four_bytes[4] = { 0x0F, 0xF0, 0x81, 0x42 };
 
 static void	constant_section(uint8_t *constants);
 
-/* Places value in field f of a code unit (spec/isa, the instruction word). */
-static uint32_t
-field(smlm_isa_word_field_t f, uint32_t value)
-{
-	smlm_isa_word_field_info_t info = { .width = 0 };
-
-	(void)smlm_isa_word_field_lookup(f, &info);
-	return ((value & ((1u << info.width) - 1)) << info.shift);
-}
-
-static uint32_t
-field_width(smlm_isa_word_field_t f)
-{
-	smlm_isa_word_field_info_t info = { .width = 0 };
-
-	(void)smlm_isa_word_field_lookup(f, &info);
-	return (info.width);
-}
-
 static smlm_isa_opcode_info_t
 opcode_of(uint32_t op)
 {
@@ -281,74 +257,6 @@ opcode_of(uint32_t op)
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &opcode);
 	return (opcode);
-}
-
-/* The count of trailing units of an instruction of op. */
-static uint32_t
-trailing_units(uint32_t op)
-{
-	smlm_isa_trailing_info_t trailing = { .unit = 0 };
-
-	(void)smlm_isa_trailing_lookup(opcode_of(op).trailing, &trailing);
-	return (trailing.unit);
-}
-
-/*
- * Whether an instruction with operands a and b needs a WIDE prefix: one of
- * them is past the field of the instruction word.
- */
-static bool
-wide(uint32_t a, uint32_t b)
-{
-	return ((a >> field_width(SMLM_ISA_WORD_FIELD_A)) != 0 ||
-	    (b >> field_width(SMLM_ISA_WORD_FIELD_B)) != 0);
-}
-
-/* The code units of an instruction of op with operands a and b. */
-static uint32_t
-instr_units(uint32_t op, uint32_t a, uint32_t b)
-{
-	return ((wide(a, b) ? 1 : 0) + 1 + trailing_units(op));
-}
-
-static void
-emit_unit(program_t *p, uint32_t unit)
-{
-	uint32_t b;
-
-	if (p->units >= CODE_ROOM) {
-		fprintf(stderr, "test_schedules: a program past %d units\n",
-		    CODE_ROOM);
-		exit(1);
-	}
-	/* Code units are little-endian, as smlm_code_unit_at reads them. */
-	for (b = 0; b < SMLM_ISA_CODE_UNIT_BYTES; b++)
-		p->code[p->units * SMLM_ISA_CODE_UNIT_BYTES + b] =
-		    (uint8_t)(unit >> 8 * b);
-	p->units++;
-}
-
-/*
- * Appends an instruction of op in its normal form: a WIDE prefix holding
- * the high nibbles of a and b when it needs one, the instruction word, and
- * the trailing unit k when its form has one, then a zero for each further
- * unit of its kind.
- */
-static void
-emit(program_t *p, uint32_t op, uint32_t a, uint32_t b, uint32_t k)
-{
-	uint32_t i, wa, wb;
-
-	wa = field_width(SMLM_ISA_WORD_FIELD_A);
-	wb = field_width(SMLM_ISA_WORD_FIELD_B);
-	if (wide(a, b))
-		emit_unit(p, field(SMLM_ISA_WORD_FIELD_OP,
-		    SMLM_ISA_WIDE_PREFIX) | field(SMLM_ISA_WORD_FIELD_A,
-		    a >> wa) | field(SMLM_ISA_WORD_FIELD_B, b >> wb));
-	emit_unit(p, field(SMLM_ISA_WORD_FIELD_OP, op) |
-	    field(SMLM_ISA_WORD_FIELD_A, a) | field(SMLM_ISA_WORD_FIELD_B, b));
-	for (i = 0; i < trailing_units(op); i++)
-		emit_unit(p, i == 0 ? k : 0);
 }
 
 /* Starts an empty program whose one function has the last slot given. */
@@ -418,15 +326,15 @@ constant_section(uint8_t *constants)
 }
 
 static smlm_sections_t
-sections_of(const program_t *p)
+sections_of(program_t *p)
 {
 	return ((smlm_sections_t){
 		.quotas = smlm_least_quotas,
 		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = p->table,
-		.code = p->code,
+		.code = p->code.bytes,
 		.table_bytes = p->table_bytes,
-		.code_bytes = p->units * SMLM_ISA_CODE_UNIT_BYTES,
+		.code_bytes = smlm_asm_finish(&p->code),
 		.constants = p->constants,
 		.constants_bytes = sizeof(p->constants),
 	});
@@ -1186,6 +1094,22 @@ run_uniform(interp_t *in, process_t *p, uint32_t q, uint32_t *spent)
 	return (got);
 }
 
+/* The golden program: from 3 down in steps of step, the sum of the counts. */
+static void
+write_golden(smlm_asm_t *p, uint32_t step)
+{
+	smlm_label_t loop;
+
+	smlm_op_li(p, 0, 3);
+	smlm_op_li(p, 1, 0);
+	smlm_op_li(p, 2, step);
+	loop = smlm_asm_here(p);
+	smlm_op_add(p, 1, 0);
+	smlm_op_sub(p, 0, 2);
+	smlm_op_jnz(p, 0, loop);
+	smlm_op_halt(p, 1);
+}
+
 /*
  * The golden program with LI r2,1 changed to LI r2,3 halts with 3 after 7
  * fuel at every quantum from 1 to 16.
@@ -1197,18 +1121,21 @@ run_uniform(interp_t *in, process_t *p, uint32_t q, uint32_t *spent)
 static void
 test_golden_every_quantum(smlm_unit_t *unit)
 {
-	/* The trailing unit of LI r2,1. */
-	static const smlm_vector_edit_t edit = { 5, 0x0001, 0x0003 };
 	const smlm_process_vector_t *v;
 	smlm_vector_t seeded;
 	interp_t in = { .run = honest };
 	smlm_call_t got;
 	process_t p;
 	uint32_t q, spent;
-	uint8_t code[64];
+	smlm_asm_t code = { .size = 0 }, own = { .size = 0 };
 
 	v = smlm_process_vector_named("isa/golden/golden");
-	seeded = smlm_vector_edited(v->program, code, sizeof(code), &edit, 1);
+	write_golden(&own, 1);
+	SMLM_CHECK(unit, smlm_vector_is("isa/golden/golden", &own));
+	write_golden(&code, 3);
+	seeded = *v->program;
+	seeded.code = code.bytes;
+	seeded.code_bytes = smlm_asm_finish(&code);
 	for (q = 1; q <= 16; q++) {
 		SMLM_CHECK(unit, open_vector(v, &seeded, &p));
 		got = run_uniform(&in, &p, q, &spent);
@@ -1277,9 +1204,9 @@ test_step_changes_nothing(smlm_unit_t *unit)
 }
 
 /*
- * An instruction of a random program, drawn before the PCs are known: its
- * opcode, its operands, and its trailing unit, which a branch replaces with
- * its offset once they are.
+ * An instruction of a random program, drawn before the program is written:
+ * its opcode and its operands as smlm_op_any takes them, but for a branch
+ * the number of the instruction it leads to, once that is drawn.
  */
 typedef struct draft draft_t;
 
@@ -1288,6 +1215,8 @@ struct draft {
 	uint32_t	a;
 	uint32_t	b;
 	uint32_t	k;
+	uint32_t	displacement;
+	uint32_t	target;
 };
 
 static bool
@@ -1367,19 +1296,11 @@ draw_opcode(rng_t *r, bool loops, bool last)
 	}
 }
 
-/*
- * The trailing unit of a window load naming a window of width bits (1 to
- * 64) at displacement bits, packed by the generated window fields.
- */
+/* The slots of the value of a window of width bits. */
 static uint32_t
-window_unit(uint32_t width, uint32_t displacement)
+window_slots(uint32_t width)
 {
-	smlm_isa_window_field_info_t d = { .width = 0 }, w = { .width = 0 };
-
-	(void)smlm_isa_window_field_lookup(SMLM_ISA_WINDOW_FIELD_WIDTH, &w);
-	(void)smlm_isa_window_field_lookup(SMLM_ISA_WINDOW_FIELD_DISPLACEMENT,
-	    &d);
-	return (((width - 1) << w.shift) | (displacement << d.shift));
+	return (width > 32 ? 2 : 1);
 }
 
 /*
@@ -1431,11 +1352,32 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
 	/* A random program has one function, which a call names. */
 	if (opcode.trailing == SMLM_ISA_TRAILING_FN)
 		d.k = 0;
-	/* A window's value lies in the frame: one slot below the last. */
-	if (opcode.a == SMLM_ISA_OPERAND_WINDOW_OUT &&
-	    d.a + smlm_window_slots(d.k) - 1 > last_slot)
-		d.a = last_slot - 1;
+	if (opcode.a == SMLM_ISA_OPERAND_WINDOW_OUT) {
+		d.displacement = d.k / 64;
+		d.k = 1 + d.k % 64;
+		/* Its value lies in the frame: one slot below the last. */
+		if (d.a + window_slots(d.k) - 1 > last_slot)
+			d.a = last_slot - 1;
+	}
 	return (d);
+}
+
+/* Appends d to p, a branch to target. */
+static void
+emit_draft(smlm_asm_t *p, const draft_t *d, smlm_label_t target)
+{
+	smlm_op_any(p, (smlm_isa_opcode_t)d->op, d->a, d->b, d->k,
+	    d->displacement, target);
+}
+
+/* The code units of the instruction d. */
+static uint32_t
+draft_units(const draft_t *d)
+{
+	smlm_asm_t alone = { .size = 0 };
+
+	emit_draft(&alone, d, smlm_asm_label(&alone));
+	return (smlm_asm_next_pc(&alone));
 }
 
 /*
@@ -1455,7 +1397,7 @@ static void
 random_program(rng_t *r, bool loops, program_t *out)
 {
 	draft_t drafts[MAX_UNITS], d;
-	uint32_t pc[MAX_UNITS + 1];
+	smlm_label_t at[MAX_UNITS] = { { .number = 0 } };
 	uint32_t base[3], budget, count, i, last_slot, used;
 
 	last_slot = draw(r, 8) == 0 ? MAX_FRAME - 1 : 2 + draw(r, 30);
@@ -1471,8 +1413,9 @@ random_program(rng_t *r, bool loops, program_t *out)
 			base[0] = OWNER & 0xFFFF;
 			base[1] = OWNER >> 16;
 			base[2] = draw(r, 32);
-			d.k = window_unit(1 + draw(r, 64), draw(r, 32));
-			if (d.a + smlm_window_slots(d.k) - 1 > last_slot)
+			d.k = 1 + draw(r, 64);
+			d.displacement = draw(r, 32);
+			if (d.a + window_slots(d.k) - 1 > last_slot)
 				d.a = last_slot - 1;
 			for (i = 0; i < 3; i++) {
 				drafts[count] = (draft_t){
@@ -1481,30 +1424,29 @@ random_program(rng_t *r, bool loops, program_t *out)
 					.a = d.b + (i == 2),
 					.k = base[i],
 				};
-				used += instr_units(drafts[count].op,
-				    drafts[count].a, 0);
+				used += draft_units(&drafts[count]);
 				count++;
 			}
 		}
 		drafts[count] = d;
-		used += instr_units(d.op, d.a, d.b);
+		used += draft_units(&d);
 		count++;
 	}
 	drafts[count] = draw_operands(r, draw_opcode(r, loops, true),
 	    last_slot);
 	count++;
 
-	pc[0] = 0;
-	for (i = 0; i < count; i++)
-		pc[i + 1] = pc[i] + instr_units(drafts[i].op, drafts[i].a,
-		    drafts[i].b);
 	begin(out, last_slot);
+	for (i = 0; i < count; i++)
+		if (branches(drafts[i].op)) {
+			drafts[i].target = draw(r, count);
+			if (at[drafts[i].target].number == 0)
+				at[drafts[i].target] = smlm_asm_label(&out->code);
+		}
 	for (i = 0; i < count; i++) {
-		/* A branch's s counts from the PC just past it. */
-		if (branches(drafts[i].op))
-			drafts[i].k = pc[draw(r, count)] - pc[i + 1];
-		emit(out, drafts[i].op, drafts[i].a, drafts[i].b,
-		    drafts[i].k);
+		if (at[i].number != 0)
+			smlm_asm_place(&out->code, at[i]);
+		emit_draft(&out->code, &drafts[i], at[drafts[i].target]);
 	}
 }
 
@@ -1987,9 +1929,9 @@ test_equal_prefixes(smlm_unit_t *unit)
 			    "program did not end under quanta of MAXSTEP");
 		if (v.breach.promise != NULL) {
 			fprintf(stderr, "test_schedules: seed %llu (%s "
-			    "program of %zu units), call %u, %s: %s; rerun "
+			    "program of %u units), call %u, %s: %s; rerun "
 			    "with SMLM_SEED=%llu\n", (unsigned long long)seed,
-			    loops ? "loop" : "straight-line", program.units,
+			    loops ? "loop" : "straight-line", smlm_asm_next_pc(&program.code),
 			    v.calls, v.breach.culprit, v.breach.promise,
 			    (unsigned long long)seed);
 			SMLM_CHECK(unit, false);
@@ -2109,27 +2051,61 @@ struct expected_call {
 	smlm_isa_result_t	 result;
 	uint32_t		 payload;
 	uint32_t		 left;
-	uint32_t		 pc;
+	/* Where the process is: the count of instructions of its function before. */
+	uint32_t		 at;
 	uint32_t		 r0;
 	bool			 check_r0;
 };
 
 /*
- * A process of spec/isa, its program edited, and the calls it must answer
- * as expected.  An edit whose was equals its now ends the edits, and a
- * call whose result is 0 ends the calls.
+ * The operands of the window program that a case changes: the owner's word
+ * and the offset, the width and displacement of the first window, and the
+ * first slot and displacement of the third.
+ */
+typedef struct window_program window_program_t;
+
+struct window_program {
+	uint32_t	owner;
+	uint32_t	offset;
+	uint32_t	width;
+	uint32_t	first_at;
+	uint32_t	pair;
+	uint32_t	pair_at;
+};
+
+/*
+ * A process of spec/isa and the calls it must answer as expected.  Its code
+ * is what write appends, of window for the window program, or the program's
+ * own where write is NULL.  A call whose result is 0 ends the calls.
  */
 typedef struct case_run case_run_t;
 
 struct case_run {
 	const char		*what;
 	const char		*process;
-	smlm_vector_edit_t	 edits[2];
+	void			 (*write)(smlm_asm_t *p,
+				    const window_program_t *window);
+	window_program_t	 window;
 	expected_call_t		 calls[3];
 };
 
+/* The PC of the instruction that count others precede from entry on. */
+static uint32_t
+pc_after(const smlm_code_t *code, uint32_t entry, uint32_t count)
+{
+	smlm_function_t function = { .entry = { 0 } };
+	smlm_test_instr_t instr;
+	uint32_t pc;
+
+	(void)smlm_code_function(code, smlm_function_id(entry), &function);
+	pc = function.entry.raw;
+	while (count-- > 0 && smlm_test_instr_at(code, pc, &instr))
+		pc += instr.units;
+	return (pc);
+}
+
 static bool
-call_is(const process_t *p, const smlm_call_t *got,
+call_is(const process_t *p, uint32_t entry, const smlm_call_t *got,
     const expected_call_t *want)
 {
 	uint32_t payload;
@@ -2155,7 +2131,8 @@ call_is(const process_t *p, const smlm_call_t *got,
 	}
 	return (got->result == want->result && payload == want->payload &&
 	    got->left.raw == want->left &&
-	    smlm_process_pc(p->process).raw == want->pc &&
+	    smlm_process_pc(p->process).raw ==
+	    pc_after(p->code, entry, want->at) &&
 	    (!want->check_r0 || p->stack[0] == want->r0));
 }
 
@@ -2201,15 +2178,16 @@ run_case(const case_run_t *c, size_t *at)
 	smlm_call_t got;
 	breach_t b;
 	uint32_t cost;
-	uint8_t code[CODE_ROOM * SMLM_ISA_CODE_UNIT_BYTES];
+	smlm_asm_t code = { .size = 0 };
 	size_t i;
 
 	v = smlm_process_vector_named(c->process);
-	for (i = 0; i < COUNT(c->edits) && c->edits[i].was != c->edits[i].now;
-	    i++)
-		continue;
-	program = smlm_vector_edited(v->program, code, sizeof(code), c->edits,
-	    i);
+	program = *v->program;
+	if (c->write != NULL) {
+		c->write(&code, &c->window);
+		program.code = code.bytes;
+		program.code_bytes = smlm_asm_finish(&code);
+	}
 	*at = 0;
 	sections = vector_sections(&program);
 	if (!open_lineup(&l, &in, c->what, 0, &sections, v->entry,
@@ -2231,7 +2209,8 @@ run_case(const case_run_t *c, size_t *at)
 		(void)smlm_read_saved(first->process, &state);
 		take(first, &bytes);
 		b = lineup_call(&l, want->quantum, &got);
-		if (b.promise == NULL && !call_is(first, &got, want))
+		if (b.promise == NULL && !call_is(first, v->entry, &got,
+		    want))
 			b = breach(&l, first,
 			    "the call did not answer as expected");
 		else if (b.promise == NULL &&
@@ -2268,51 +2247,70 @@ cases_hold(const case_run_t *cases, size_t count)
 /*
  * Large quanta: one call of 2^32 - 1 or of 2^31 runs the golden
  * program and enter_first to their HALT and leaves the rest; a quantum of
- * 12 leaves the golden program ready at PC 10, its HALT.
+ * 12 leaves the golden program ready at its HALT.
  */
 static void
 test_large_quanta(smlm_unit_t *unit)
 {
 	static const case_run_t cases[] = {
-		{ "golden under 2^32 - 1", "isa/golden/golden", { { 0 } }, {
+		{ "golden under 2^32 - 1", "isa/golden/golden", NULL, { 0 }, {
 			{ .quantum = UINT32_MAX,
 			    .result = SMLM_ISA_RESULT_HALTED, .payload = 6,
-			    .left = UINT32_MAX - 13, .pc = 10 },
+			    .left = UINT32_MAX - 13, .at = 6 },
 		} },
-		{ "golden under 2^31", "isa/golden/golden", { { 0 } }, {
+		{ "golden under 2^31", "isa/golden/golden", NULL, { 0 }, {
 			{ .quantum = UINT32_C(1) << 31,
 			    .result = SMLM_ISA_RESULT_HALTED, .payload = 6,
-			    .left = (UINT32_C(1) << 31) - 13, .pc = 10 },
+			    .left = (UINT32_C(1) << 31) - 13, .at = 6 },
 		} },
 		{ "enter_first under 2^32 - 1", "isa/enter_first/enter_first",
-		    { { 0 } }, {
+		    NULL, { 0 }, {
 			{ .quantum = UINT32_MAX,
 			    .result = SMLM_ISA_RESULT_HALTED, .payload = 0,
-			    .left = UINT32_MAX - 5, .pc = 2 },
+			    .left = UINT32_MAX - 5, .at = 2 },
 		} },
 		{ "enter_first under 2^31", "isa/enter_first/enter_first",
-		    { { 0 } }, {
+		    NULL, { 0 }, {
 			{ .quantum = UINT32_C(1) << 31,
 			    .result = SMLM_ISA_RESULT_HALTED, .payload = 0,
-			    .left = (UINT32_C(1) << 31) - 5, .pc = 2 },
+			    .left = (UINT32_C(1) << 31) - 5, .at = 2 },
 		} },
 		{ "golden under 12, the seeded failure", "isa/golden/golden",
-		    { { 0 } }, {
+		    NULL, { 0 }, {
 			{ .quantum = 12, .result = SMLM_ISA_RESULT_OUT_OF_FUEL,
-			    .payload = 1, .left = 0, .pc = 10 },
+			    .payload = 1, .left = 0, .at = 6 },
 		} },
 	};
 
 	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases)));
 }
 
+/* The yield program with a NOP for its YIELD. */
+static void
+without_yield(smlm_asm_t *p, const window_program_t *window SMLM_UNUSED)
+{
+	smlm_op_li(p, 0, 7);
+	smlm_op_nop(p);
+	smlm_op_halt(p, 0);
+}
+
+/* The full program with HALT r0 for its seventeenth ENTER. */
+static void
+sixteen_enters(smlm_asm_t *p, const window_program_t *window SMLM_UNUSED)
+{
+	for (uint32_t i = 0; i < 16; i++)
+		smlm_op_enter(p, 0);
+	smlm_op_halt(p, 0);
+	smlm_op_halt(p, 0);
+}
+
 /*
  * The boundaries of YIELD and of a fault, with their seeded failures.  The
- * yield program (LI r0,7; YIELD; HALT r0) under 16 yields with 14 left at PC
- * 3; it is ready there, and the next call spends 1 and halts.  Under 1 and
- * then 0 the YIELD is pending, out of fuel needing 1, not yielded.  With the
+ * yield program (LI r0,7; YIELD; HALT r0) under 16 yields with 14 left at
+ * its HALT; it is ready there, and the next call spends 1 and halts.  Under 1
+ * and then 0 the YIELD is pending, out of fuel needing 1, not yielded.  With the
  * YIELD changed to a NOP the first call halts.  The full program's
- * seventeenth ENTER, at PC 16 after 32 fuel, is out of fuel needing 2 under
+ * seventeenth ENTER, after 32 fuel, is out of fuel needing 2 under
  * 33, and a call of 2 pays for it and faults with RegionLimit, leaving the
  * saved state but the status as it was.  With HALT r0 in place of that ENTER
  * the program halts with 0 after 33.
@@ -2321,35 +2319,35 @@ static void
 test_yield_and_fault(smlm_unit_t *unit)
 {
 	static const case_run_t cases[] = {
-		{ "yield under 16 and 16", "isa/yield/yield", { { 0 } }, {
+		{ "yield under 16 and 16", "isa/yield/yield", NULL, { 0 }, {
 			{ .quantum = 16, .result = SMLM_ISA_RESULT_YIELDED,
-			    .left = 14, .pc = 3 },
+			    .left = 14, .at = 2 },
 			{ .quantum = 16, .result = SMLM_ISA_RESULT_HALTED,
-			    .payload = 7, .left = 15, .pc = 3 },
+			    .payload = 7, .left = 15, .at = 2 },
 		} },
-		{ "yield under 1 and 0", "isa/yield/yield", { { 0 } }, {
+		{ "yield under 1 and 0", "isa/yield/yield", NULL, { 0 }, {
 			{ .quantum = 1, .result = SMLM_ISA_RESULT_OUT_OF_FUEL,
-			    .payload = 1, .left = 0, .pc = 2 },
+			    .payload = 1, .left = 0, .at = 1 },
 			{ .quantum = 0, .result = SMLM_ISA_RESULT_OUT_OF_FUEL,
-			    .payload = 1, .left = 0, .pc = 2 },
+			    .payload = 1, .left = 0, .at = 1 },
 		} },
 		{ "yield with a NOP for its YIELD", "isa/yield/yield",
-		    { { 2, 0x0800, 0x0000 } }, {
+		    without_yield, { 0 }, {
 			{ .quantum = 16, .result = SMLM_ISA_RESULT_HALTED,
-			    .payload = 7, .left = 13, .pc = 3 },
+			    .payload = 7, .left = 13, .at = 2 },
 		} },
 		{ "full under 33 and 2", "isa/region_marks_full/full",
-		    { { 0 } }, {
+		    NULL, { 0 }, {
 			{ .quantum = 33, .result = SMLM_ISA_RESULT_OUT_OF_FUEL,
-			    .payload = 2, .left = 1, .pc = 16 },
+			    .payload = 2, .left = 1, .at = 16 },
 			{ .quantum = 2, .result = SMLM_ISA_RESULT_FAULTED,
 			    .payload = SMLM_ISA_FAULT_REGION_LIMIT, .left = 0,
-			    .pc = 16 },
+			    .at = 16 },
 		} },
 		{ "full with sixteen ENTERs", "isa/region_marks_full/full",
-		    { { 16, 0x0900, 0x0700 } }, {
+		    sixteen_enters, { 0 }, {
 			{ .quantum = 64, .result = SMLM_ISA_RESULT_HALTED,
-			    .payload = 0, .left = 31, .pc = 16 },
+			    .payload = 0, .left = 31, .at = 16 },
 		} },
 	};
 
@@ -2357,15 +2355,44 @@ test_yield_and_fault(smlm_unit_t *unit)
 }
 
 /*
- * LDW: edits of the window program of spec/isa, whose constant section
- * holds the byte strings 11 22 33 44 55 66 77 88 99 at word 0 and 01 02 03
- * 04 at word 5.  Function 0 is LI r1,0 and LIH r1,8000 hex (the string at
- * word 0); LI r2,0; LDW r0,r1,8,0 at PC 6; LDW r3,r1,8,24 at PC 8; LDW
- * r4,r1,64,4 at PC 10; ADD r0,r3; HALT r0 at PC 13.  Functions 1 and 2 are
- * the same code from PC 14 and PC 28 over the string at word 5 and over the
- * count word at word 1.  Where a load faults, a first call stops before it,
- * showing what the loads before it gave in r0, and a call of 2 pays for
- * the fault alone.  Unedited, function 0 halts with 55 hex.  A window that
+ * A function of the window program: the owner's word in r1, the offset in
+ * r2, whose high half alone is written when it has one; three windows; the
+ * sum of the first two halts.
+ */
+static void
+write_window(smlm_asm_t *p, const window_program_t *w)
+{
+	smlm_op_li(p, 1, w->owner & 0xFFFF);
+	smlm_op_lih(p, 1, w->owner >> 16);
+	if (w->offset >> 16 != 0)
+		smlm_op_lih(p, 2, w->offset >> 16);
+	else
+		smlm_op_li(p, 2, w->offset);
+	smlm_op_ldw(p, 0, 1, w->width, w->first_at);
+	smlm_op_ldw(p, 3, 1, 8, 24);
+	smlm_op_ldw(p, w->pair, 1, 64, w->pair_at);
+	smlm_op_add(p, 0, 3);
+	smlm_op_halt(p, 0);
+}
+
+/* The window program with window for its function 0. */
+static void
+with_window(smlm_asm_t *p, const window_program_t *window)
+{
+	write_window(p, window);
+	write_window(p, &(window_program_t){ IMAGE(5), 0, 8, 0, 4, 4 });
+	write_window(p, &(window_program_t){ IMAGE(1), 0, 8, 0, 4, 4 });
+}
+
+/*
+ * LDW: the window program of spec/isa with other operands.  Its constant
+ * section holds the byte strings 11 22 33 44 55 66 77 88 99 at word 0 and 01
+ * 02 03 04 at word 5.  Function 0 is LI and LIH of r1 to the string at word
+ * 0; LI r2,0; LDW r0,r1,8,0; LDW r3,r1,8,24; LDW r4,r1,64,4; ADD r0,r3; HALT
+ * r0.  Functions 1 and 2 are the same code over the string at word 5 and over
+ * the count word at word 1.  Where a load faults, a first call stops before
+ * it, showing what the loads before it gave in r0, and a call of 2 pays for
+ * the fault alone.  Unchanged, function 0 halts with 55 hex.  A window that
  * ends at the string's last bit reads, one a bit longer faults; the 64-bit
  * window overruns the string of four bytes though constant words follow
  * it; a word that names no string (an interior word, null, the word 4,
@@ -2374,50 +2401,61 @@ test_yield_and_fault(smlm_unit_t *unit)
  * whose A is B + 1 reads its base before writing.
  */
 static void
-test_window_edits(smlm_unit_t *unit)
+test_window_operands(smlm_unit_t *unit)
 {
-#define	WINDOW_STOPS(r0_before, pc_at, spent_before) \
+#define	WINDOW_STOPS(r0_before, before, spent_before) \
 	{ .quantum = (spent_before), \
 	    .result = SMLM_ISA_RESULT_OUT_OF_FUEL, .payload = 2, .left = 0, \
-	    .pc = (pc_at), .r0 = (r0_before), .check_r0 = true }, \
+	    .at = (before), .r0 = (r0_before), .check_r0 = true }, \
 	{ .quantum = 2, .result = SMLM_ISA_RESULT_FAULTED, \
-	    .payload = SMLM_ISA_FAULT_BOUNDS, .left = 0, .pc = (pc_at) }
+	    .payload = SMLM_ISA_FAULT_BOUNDS, .left = 0, .at = (before) }
 #define	WINDOW_HALTS(value) \
 	{ .quantum = 64, .result = SMLM_ISA_RESULT_HALTED, \
-	    .payload = (value), .left = 53, .pc = 13 }
+	    .payload = (value), .left = 53, .at = 7 }
 	static const case_run_t cases[] = {
-		{ "window unedited", "isa/window/window", { { 0 } },
+		{ "window unedited", "isa/window/window", NULL, { 0 },
 		    { WINDOW_HALTS(0x55) } },
 		{ "one bit, bit 3", "isa/window/window",
-		    { { 7, 0x0007, 0x00C0 } }, { WINDOW_HALTS(0x45) } },
+		    with_window, { IMAGE(0), 0, 1, 3, 4, 4 },
+		    { WINDOW_HALTS(0x45) } },
 		{ "32 bits from bit 0", "isa/window/window",
-		    { { 7, 0x0007, 0x001F } }, { WINDOW_HALTS(0x11223388) } },
+		    with_window, { IMAGE(0), 0, 32, 0, 4, 4 },
+		    { WINDOW_HALTS(0x11223388) } },
 		{ "an offset of 1 bit", "isa/window/window",
-		    { { 5, 0x0000, 0x0001 } }, { WINDOW_HALTS(0xAA) } },
+		    with_window, { IMAGE(0), 1, 8, 0, 4, 4 },
+		    { WINDOW_HALTS(0xAA) } },
 		{ "64 bits ending at the last bit", "isa/window/window",
-		    { { 11, 0x013F, 0x023F } }, { WINDOW_HALTS(0x55) } },
+		    with_window, { IMAGE(0), 0, 8, 0, 4, 8 },
+		    { WINDOW_HALTS(0x55) } },
 		{ "64 bits one bit past the end", "isa/window/window",
-		    { { 11, 0x013F, 0x027F } }, { WINDOW_STOPS(0x11, 10, 7) } },
+		    with_window, { IMAGE(0), 0, 8, 0, 4, 9 },
+		    { WINDOW_STOPS(0x11, 5, 7) } },
 		{ "64 bits past the string of four", "isa/window/window_other",
-		    { { 0 } }, { WINDOW_STOPS(0x01, 24, 7) } },
-		{ "the count word", "isa/window/window_none", { { 0 } },
-		    { WINDOW_STOPS(0, 34, 3) } },
+		    NULL, { 0 }, { WINDOW_STOPS(0x01, 5, 7) } },
+		{ "the count word", "isa/window/window_none", NULL, { 0 },
+		    { WINDOW_STOPS(0, 3, 3) } },
 		{ "an interior word", "isa/window/window",
-		    { { 1, 0x0000, 0x0008 } }, { WINDOW_STOPS(0, 6, 3) } },
+		    with_window, { IMAGE(2), 0, 8, 0, 4, 4 },
+		    { WINDOW_STOPS(0, 3, 3) } },
 		{ "owner word 0", "isa/window/window",
-		    { { 3, 0x8000, 0x0000 } }, { WINDOW_STOPS(0, 6, 3) } },
+		    with_window, { 0, 0, 8, 0, 4, 4 },
+		    { WINDOW_STOPS(0, 3, 3) } },
 		{ "owner word 4", "isa/window/window",
-		    { { 3, 0x8000, 0x0000 }, { 1, 0x0000, 0x0004 } },
-		    { WINDOW_STOPS(0, 6, 3) } },
+		    with_window, { 4, 0, 8, 0, 4, 4 },
+		    { WINDOW_STOPS(0, 3, 3) } },
 		{ "offset FFFF0000", "isa/window/window",
-		    { { 4, 0x0120, 0xC620 }, { 5, 0x0000, 0xFFFF } },
-		    { WINDOW_STOPS(0, 6, 3) } },
+		    with_window, { IMAGE(0), 0xFFFF0000, 8, 0, 4, 4 },
+		    { WINDOW_STOPS(0, 3, 3) } },
 		{ "64 bits into B + 1", "isa/window/window",
-		    { { 10, 0x4041, 0x4021 } }, { WINDOW_HALTS(0x12233456) } },
+		    with_window, { IMAGE(0), 0, 8, 0, 2, 4 },
+		    { WINDOW_HALTS(0x12233456) } },
 	};
 #undef WINDOW_STOPS
 #undef WINDOW_HALTS
+	smlm_asm_t own = { .size = 0 };
 
+	with_window(&own, &(window_program_t){ IMAGE(0), 0, 8, 0, 4, 4 });
+	SMLM_CHECK(unit, smlm_vector_is("isa/window/window", &own));
 	SMLM_CHECK(unit, cases_hold(cases, COUNT(cases)));
 }
 
@@ -2430,11 +2468,11 @@ emit_word(program_t *p, uint32_t slot, uint32_t temp, uint32_t word)
 {
 	uint32_t i;
 
-	emit(p, SMLM_ISA_OPCODE_LI, slot, 0, word >> 16);
+	smlm_op_li(&p->code, slot, word >> 16);
 	for (i = 0; i < 16; i++)
-		emit(p, SMLM_ISA_OPCODE_ADD, slot, slot, 0);
-	emit(p, SMLM_ISA_OPCODE_LI, temp, 0, word & 0xFFFF);
-	emit(p, SMLM_ISA_OPCODE_OR, slot, temp, 0);
+		smlm_op_add(&p->code, slot, slot);
+	smlm_op_li(&p->code, temp, word & 0xFFFF);
+	smlm_op_or(&p->code, slot, temp);
 }
 
 /* The base of a window load in slots 1 and 2, and its window. */
@@ -2513,14 +2551,13 @@ window_as_expected(const char *what, uint64_t seed, const base_t *base,
 	begin(&program, 6);
 	emit_word(&program, 1, 4, base->owner);
 	emit_word(&program, 2, 4, base->offset);
-	ldw_pc = (uint32_t)program.units;
-	emit(&program, SMLM_ISA_OPCODE_LDW, 5, 1,
-	    window_unit(base->width, base->displacement));
+	ldw_pc = smlm_asm_next_pc(&program.code);
+	smlm_op_ldw(&program.code, 5, 1, base->width, base->displacement);
 	if (base->high && base->width > 32)
-		emit(&program, SMLM_ISA_OPCODE_MOV, 5, 6, 0);
-	emit(&program, SMLM_ISA_OPCODE_HALT, 5, 0, 0);
+		smlm_op_mov(&program.code, 5, 6);
+	smlm_op_halt(&program.code, 5);
 	sections = sections_of(&program);
-	quantum = 2 * SMLM_ISA_MAXSTEP * (uint32_t)program.units;
+	quantum = 2 * SMLM_ISA_MAXSTEP * smlm_asm_next_pc(&program.code);
 	if (!open_lineup(&l, &in, what, seed, &sections, 0, 0, 0, true))
 		return (breach(NULL, NULL,
 		    "the program was not admitted and started"));
@@ -2657,7 +2694,7 @@ test_fuel_work(smlm_unit_t *unit)
  * the test role, started at function 0 with no heap string and no scratch.
  */
 static bool
-open_program(const program_t *program, process_t *p)
+open_program(program_t *program, process_t *p)
 {
 	smlm_sections_t sections;
 
@@ -2719,8 +2756,8 @@ test_fault_is_paid(smlm_unit_t *unit)
 	process_t p;
 
 	begin(&program, 0);
-	emit(&program, SMLM_ISA_OPCODE_LEAVE, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+	smlm_op_leave(&program.code);
+	smlm_op_halt(&program.code, 0);
 	for (uint32_t q = 0; q <= 4; q++) {
 		SMLM_CHECK(unit, open_program(&program, &p));
 		take(&p, &before);
@@ -2755,7 +2792,7 @@ test_fault_is_paid(smlm_unit_t *unit)
 static void
 test_fault_at_each_step(smlm_unit_t *unit)
 {
-	static const uint32_t faulting[] = {
+	static const smlm_isa_opcode_t faulting[] = {
 		SMLM_ISA_OPCODE_LEAVE, SMLM_ISA_OPCODE_LDW,
 		SMLM_ISA_OPCODE_ENTER, SMLM_ISA_OPCODE_ADDOI,
 	};
@@ -2777,25 +2814,23 @@ test_fault_at_each_step(smlm_unit_t *unit)
 			prefix = 0;
 			if (faulting[f] == SMLM_ISA_OPCODE_ENTER) {
 				for (i = 0; i < SMLM_ISA_REGION_MARKS; i++)
-					emit(&program, SMLM_ISA_OPCODE_ENTER, 0,
-					    0, 0);
+					smlm_op_enter(&program.code, 0);
 				prefix = 2 * SMLM_ISA_REGION_MARKS;
 			}
 			if (faulting[f] == SMLM_ISA_OPCODE_ADDOI) {
-				emit(&program, SMLM_ISA_OPCODE_LI, 1, 0,
-				    0xFFFF);
-				emit(&program, SMLM_ISA_OPCODE_LIH, 1, 0,
-				    0x7FFF);
+				smlm_op_li(&program.code, 1, 0xFFFF);
+				smlm_op_lih(&program.code, 1, 0x7FFF);
 				prefix = 2;
 			}
+			/* The constant is 1, and the window of one bit. */
 			for (i = 0; i < 4; i++)
 				if (i != at)
-					emit(&program, SMLM_ISA_OPCODE_NOP,
-					    0, 0, 0);
+					smlm_op_nop(&program.code);
 				else
-					emit(&program, faulting[f], 0, base,
-					    faulting[f] == SMLM_ISA_OPCODE_ADDOI);
-			emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+					smlm_op_any(&program.code, faulting[f],
+					    0, base, 1, 0,
+					    (smlm_label_t){ .number = 0 });
+			smlm_op_halt(&program.code, 0);
 			sections = sections_of(&program);
 			for (q = 0; q <= 8; q++) {
 				quanta[0] = prefix;
@@ -2836,8 +2871,9 @@ test_compare_and_branch(smlm_unit_t *unit)
 {
 	enum { PAID = 1 + 1 + 2 };	/* LI, ADDOI and the branch */
 	static const struct {
-		uint32_t	op, b, k;
-		bool		taken;
+		smlm_isa_opcode_t	op;
+		uint32_t		b, k;
+		bool			taken;
 	} ends[] = {
 		{ SMLM_ISA_OPCODE_JEQ, 1, 2, true },
 		{ SMLM_ISA_OPCODE_JEQ, 1, 1, false },
@@ -2854,15 +2890,18 @@ test_compare_and_branch(smlm_unit_t *unit)
 	program_t program;
 	process_t p;
 	verdict_t v;
+	smlm_label_t past;
 	uint32_t e, i, q, quanta[5];
 
 	for (e = 0; e < COUNT(ends); e++) {
 		begin(&program, 2);
-		emit(&program, SMLM_ISA_OPCODE_LI, 1, 0, 2);
-		emit(&program, SMLM_ISA_OPCODE_ADDOI, 0, 0, ends[e].k);
-		emit(&program, ends[e].op, 0, ends[e].b, 2);
-		emit(&program, SMLM_ISA_OPCODE_LI, 2, 0, 7);
-		emit(&program, SMLM_ISA_OPCODE_HALT, 2, 0, 0);
+		smlm_op_li(&program.code, 1, 2);
+		smlm_op_addoi(&program.code, 0, 0, ends[e].k);
+		past = smlm_asm_label(&program.code);
+		smlm_op_any(&program.code, ends[e].op, 0, ends[e].b, 0, 0, past);
+		smlm_op_li(&program.code, 2, 7);
+		smlm_asm_place(&program.code, past);
+		smlm_op_halt(&program.code, 2);
 		sections = sections_of(&program);
 		for (q = 0; q <= PAID + 3; q++) {
 			quanta[0] = q;
@@ -2911,19 +2950,20 @@ test_prefixed_steps(smlm_unit_t *unit)
 	interp_t in = { .run = honest };
 	smlm_sections_t sections;
 	program_t program;
+	smlm_label_t round;
 	process_t p;
 	smlm_call_t end;
 	verdict_t v;
 	uint32_t i, q, quanta[5];
 
 	begin(&program, MAX_FRAME - 1);
-	emit(&program, SMLM_ISA_OPCODE_LI, 200, 0, 3);
-	emit(&program, SMLM_ISA_OPCODE_LI, 1, 0, 1);
-	/* The NOP is at PC 5, and the JNZ of three units ends at PC 11. */
-	emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_SUB, 200, 1, 0);
-	emit(&program, SMLM_ISA_OPCODE_JNZ, 200, 0, (uint32_t)(5 - 11));
-	emit(&program, SMLM_ISA_OPCODE_HALT, 200, 0, 0);
+	smlm_op_li(&program.code, 200, 3);
+	smlm_op_li(&program.code, 1, 1);
+	round = smlm_asm_here(&program.code);
+	smlm_op_nop(&program.code);
+	smlm_op_sub(&program.code, 200, 1);
+	smlm_op_jnz(&program.code, 200, round);
+	smlm_op_halt(&program.code, 200);
 	sections = sections_of(&program);
 	for (q = 0; q <= 13; q++) {
 		quanta[0] = q;
@@ -2962,6 +3002,7 @@ test_collection_steps(smlm_unit_t *unit)
 	interp_t in = { .run = honest };
 	smlm_sections_t sections;
 	program_t program;
+	smlm_label_t round;
 	verdict_t v;
 	smlm_sched_collector_step_info_t figures;
 	uint32_t dearest, i, phase, q, quanta[MAX_CALLS];
@@ -2974,16 +3015,16 @@ test_collection_steps(smlm_unit_t *unit)
 		SMLM_CHECK(unit, (uint32_t)figures.fuel > dearest);
 	}
 	begin(&program, 5);
-	emit(&program, SMLM_ISA_OPCODE_LI, 0, 0, 512);
-	emit(&program, SMLM_ISA_OPCODE_LI, 4, 0, 8);
-	emit(&program, SMLM_ISA_OPCODE_LI, 5, 0, 1);
-	/* The BUILD is at PC 6, and the JNZ of two units ends at PC 12. */
-	emit(&program, SMLM_ISA_OPCODE_BUILD, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_PUTZ, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_SEAL, 1, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_SUB, 4, 5, 0);
-	emit(&program, SMLM_ISA_OPCODE_JNZ, 4, 0, (uint32_t)(6 - 12));
-	emit(&program, SMLM_ISA_OPCODE_HALT, 4, 0, 0);
+	smlm_op_li(&program.code, 0, 512);
+	smlm_op_li(&program.code, 4, 8);
+	smlm_op_li(&program.code, 5, 1);
+	round = smlm_asm_here(&program.code);
+	smlm_op_build(&program.code, 0, 0);
+	smlm_op_putz(&program.code, 0);
+	smlm_op_seal(&program.code, 1);
+	smlm_op_sub(&program.code, 4, 5);
+	smlm_op_jnz(&program.code, 4, round);
+	smlm_op_halt(&program.code, 4);
 	sections = sections_of(&program);
 	for (q = SMLM_ISA_MAXSTEP; q <= 4 * SMLM_ISA_MAXSTEP; q++) {
 		for (i = 0; i < COUNT(quanta); i++)
@@ -3013,22 +3054,24 @@ test_polls_of_a_loop(smlm_unit_t *unit)
 	interp_t in = { .run = honest };
 	smlm_sections_t sections;
 	program_t program;
+	smlm_label_t next, round;
 	verdict_t v;
 	uint32_t i;
 
 	begin(&program, 1);
-	emit(&program, SMLM_ISA_OPCODE_LI, 0, 0, 12);
-	emit(&program, SMLM_ISA_OPCODE_LI, 1, 0, 1);
-	/* The round begins at PC 4. */
+	smlm_op_li(&program.code, 0, 12);
+	smlm_op_li(&program.code, 1, 1);
+	round = smlm_asm_here(&program.code);
 	for (i = 0; i < 10; i++)
-		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
+		smlm_op_nop(&program.code);
+	next = smlm_asm_label(&program.code);
+	smlm_op_jmp(&program.code, next);
+	smlm_asm_place(&program.code, next);
 	for (i = 0; i < 7; i++)
-		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_SUB, 0, 1, 0);
-	emit(&program, SMLM_ISA_OPCODE_JNZ, 0, 0,
-	    (uint32_t)(4 - (int32_t)(program.units + 2)));
-	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+		smlm_op_nop(&program.code);
+	smlm_op_sub(&program.code, 0, 1);
+	smlm_op_jnz(&program.code, 0, round);
+	smlm_op_halt(&program.code, 0);
 	sections = sections_of(&program);
 	for (i = 0; i < 2; i++) {
 		v = i == 0 ? run_against_reference(&in, "polls of a loop", 0,
@@ -3059,8 +3102,8 @@ test_steps_to_the_window_end(smlm_unit_t *unit)
 
 	begin(&program, 0);
 	for (i = 0; i < 2 * SMLM_ISA_POLL; i++)
-		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+		smlm_op_nop(&program.code);
+	smlm_op_halt(&program.code, 0);
 	SMLM_CHECK(unit, open_program(&program, &p));
 	got = call(&in, &p, 1000);
 	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
@@ -3090,8 +3133,8 @@ test_no_poll_for_a_step_too_dear(smlm_unit_t *unit)
 
 	begin(&program, 1);
 	for (i = 0; i < SMLM_ISA_POLL - 1; i++)
-		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_RET, 0, 0, 0);
+		smlm_op_nop(&program.code);
+	smlm_op_ret(&program.code, 0, 0);
 	for (more = 0; more < 2; more++) {
 		SMLM_CHECK(unit, open_program(&program, &p));
 		got = call(&in, &p, SMLM_ISA_POLL + 1 + more);
@@ -3128,13 +3171,12 @@ open_long_run(uint32_t faulting, program_t *program, process_t *p)
 	uint32_t i;
 
 	begin(program, 1);
-	emit(program, SMLM_ISA_OPCODE_LI, 1, 0, 0xFFFF);
-	emit(program, SMLM_ISA_OPCODE_LIH, 1, 0, 0x7FFF);
+	smlm_op_li(&program->code, 1, 0xFFFF);
+	smlm_op_lih(&program->code, 1, 0x7FFF);
 	for (i = 0; i < LONG_RUN; i++)
-		emit(program, SMLM_ISA_OPCODE_ADDOI, 0, i == faulting ? 1 : 0,
-		    1);
-	emit(program, SMLM_ISA_OPCODE_YIELD, 0, 0, 0);
-	emit(program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+		smlm_op_addoi(&program->code, 0, i == faulting ? 1 : 0, 1);
+	smlm_op_yield(&program->code);
+	smlm_op_halt(&program->code, 0);
 	return (open_program(program, p) && call(&in, p, 2).left.raw == 0);
 }
 
@@ -3197,23 +3239,23 @@ test_stop_at_every_fuel(smlm_unit_t *unit)
 	const uint32_t quantum = 1000;
 	interp_t in = { .run = honest };
 	program_t program;
+	smlm_label_t round;
 	smlm_call_t cut, end, got;
 	process_t bounded, p, whole;
 	uint32_t at, i, k, stops;
 
 	begin(&program, 3);
-	emit(&program, SMLM_ISA_OPCODE_LI, 0, 0, 7);
-	emit(&program, SMLM_ISA_OPCODE_LI, 1, 0, 1);
-	/* The round begins at PC 4 and its JNZ, of two units, ends it. */
-	emit(&program, SMLM_ISA_OPCODE_ENTER, 0, 0, 0);
+	smlm_op_li(&program.code, 0, 7);
+	smlm_op_li(&program.code, 1, 1);
+	round = smlm_asm_here(&program.code);
+	smlm_op_enter(&program.code, 0);
 	for (i = 0; i < 4; i++)
-		emit(&program, SMLM_ISA_OPCODE_ADDOI, 2, 2, 1);
-	emit(&program, SMLM_ISA_OPCODE_LEAVE, 0, 0, 0);
-	emit(&program, SMLM_ISA_OPCODE_ADDOI, 3, 3, 5);
-	emit(&program, SMLM_ISA_OPCODE_SUB, 0, 1, 0);
-	emit(&program, SMLM_ISA_OPCODE_JNZ, 0, 0,
-	    (uint32_t)(4 - (int32_t)(program.units + 2)));
-	emit(&program, SMLM_ISA_OPCODE_HALT, 2, 0, 0);
+		smlm_op_addoi(&program.code, 2, 2, 1);
+	smlm_op_leave(&program.code);
+	smlm_op_addoi(&program.code, 3, 3, 5);
+	smlm_op_sub(&program.code, 0, 1);
+	smlm_op_jnz(&program.code, 0, round);
+	smlm_op_halt(&program.code, 2);
 
 	SMLM_CHECK(unit, open_program(&program, &whole));
 	end = call(&in, &whole, quantum);
@@ -3274,7 +3316,7 @@ static const smlm_unit_case_t once[] = {
 	SMLM_UNIT_CASE(test_single_step_seeded_failures),
 	SMLM_UNIT_CASE(test_large_quanta),
 	SMLM_UNIT_CASE(test_yield_and_fault),
-	SMLM_UNIT_CASE(test_window_edits),
+	SMLM_UNIT_CASE(test_window_operands),
 	SMLM_UNIT_CASE(test_equal_prefixes),
 	SMLM_UNIT_CASE(test_equal_prefixes_seeded_failure),
 	SMLM_UNIT_CASE(test_exact_work_seeded_failure),

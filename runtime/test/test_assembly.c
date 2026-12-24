@@ -23,16 +23,6 @@
 #include "unit.h"
 #include "vectors.h"
 
-/* Whether p, now finished, is the code of the sample name. */
-static bool
-is_sample(smlm_asm_t *p, const char *name)
-{
-	const smlm_vector_t *sample = smlm_vector_named(name);
-
-	return (smlm_asm_finish(p) == sample->code_bytes &&
-	    memcmp(p->bytes, sample->code, sample->code_bytes) == 0);
-}
-
 /* A branch back, to a label placed before it. */
 static void
 test_golden(smlm_unit_t *unit)
@@ -49,7 +39,7 @@ test_golden(smlm_unit_t *unit)
 	smlm_op_jnz(&p, 0, loop);
 	end = smlm_asm_here(&p);
 	smlm_op_halt(&p, 1);
-	SMLM_CHECK(unit, is_sample(&p, "isa/golden/golden"));
+	SMLM_CHECK(unit, smlm_vector_is("isa/golden/golden", &p));
 	/* The sample's own numbers: ADD at 6 and HALT at 10. */
 	SMLM_CHECK(unit, smlm_asm_pc(&p, loop) == 6 && smlm_asm_pc(&p, end) == 10);
 }
@@ -67,7 +57,7 @@ test_wide(smlm_unit_t *unit)
 	smlm_asm_place(&p, past);
 	smlm_op_add(&p, 19, 36);
 	smlm_op_halt(&p, 0);
-	SMLM_CHECK(unit, is_sample(&p, "isa/wide_ok/wide"));
+	SMLM_CHECK(unit, smlm_vector_is("isa/wide_ok/wide", &p));
 }
 
 /* The trailing kinds of a shape: alone, with a field, with an index. */
@@ -84,7 +74,7 @@ test_shapes(smlm_unit_t *unit)
 	smlm_op_ldf(&fields, 0, 1, 9, 0);
 	smlm_op_ldf(&fields, 17, 1, 4, 1);
 	smlm_op_halt(&fields, 0);
-	SMLM_CHECK(unit, is_sample(&fields, "isa/fields/fields"));
+	SMLM_CHECK(unit, smlm_vector_is("isa/fields/fields", &fields));
 
 	smlm_op_lde(&elements, 3, 4, 4, 5);
 	smlm_op_ste(&elements, 3, 4, 4, 5);
@@ -96,7 +86,7 @@ test_shapes(smlm_unit_t *unit)
 	smlm_op_halt(&elements, 0);
 	smlm_op_lde(&elements, 17, 18, 4, 19);
 	smlm_op_halt(&elements, 0);
-	SMLM_CHECK(unit, is_sample(&elements, "isa/elements/elements"));
+	SMLM_CHECK(unit, smlm_vector_is("isa/elements/elements", &elements));
 }
 
 /* The trailing kinds of a message descriptor and of a window. */
@@ -121,7 +111,7 @@ test_descriptors_and_windows(smlm_unit_t *unit)
 	smlm_op_reserve(&messages, 18);
 	smlm_op_recv(&messages, 0, 3);
 	smlm_op_halt(&messages, 0);
-	SMLM_CHECK(unit, is_sample(&messages, "isa/messages/messages"));
+	SMLM_CHECK(unit, smlm_vector_is("isa/messages/messages", &messages));
 
 	for (size_t i = 0; i < sizeof(owners) / sizeof(owners[0]); i++) {
 		smlm_op_li(&windows, 1, owners[i]);
@@ -133,7 +123,7 @@ test_descriptors_and_windows(smlm_unit_t *unit)
 		smlm_op_add(&windows, 0, 3);
 		smlm_op_halt(&windows, 0);
 	}
-	SMLM_CHECK(unit, is_sample(&windows, "isa/window/window"));
+	SMLM_CHECK(unit, smlm_vector_is("isa/window/window", &windows));
 }
 
 /* The trailing kind of a function, with a slot and with a slot and a count. */
@@ -168,7 +158,7 @@ test_calls(smlm_unit_t *unit)
 	smlm_op_ret(&p, 4, 1);
 	smlm_op_add(&p, 1, 0);				/* function 8 */
 	smlm_op_ret(&p, 1, 1);
-	SMLM_CHECK(unit, is_sample(&p, "isa/calls/calls"));
+	SMLM_CHECK(unit, smlm_vector_is("isa/calls/calls", &p));
 }
 
 static void
@@ -259,6 +249,20 @@ branch_past_the_end(smlm_asm_t *p)
 		smlm_op_jmp(p, here);
 }
 
+static void
+shape_by_value(smlm_asm_t *p)
+{
+	smlm_op_any(p, SMLM_ISA_OPCODE_LDF, 0, 1, 0, 0,
+	    (smlm_label_t){ .number = 0 });
+}
+
+static void
+number_of_no_opcode(smlm_asm_t *p)
+{
+	smlm_op_any(p, (smlm_isa_opcode_t)SMLM_ISA_WIDE_PREFIX, 0, 0, 0, 0,
+	    (smlm_label_t){ .number = 0 });
+}
+
 /* Each mistake, in a process of its own, aborts it with the message. */
 static void
 test_mistakes(smlm_unit_t *unit)
@@ -280,6 +284,8 @@ test_mistakes(smlm_unit_t *unit)
 		{ code_past_the_end, "too much code" },
 		{ label_past_the_end, "too many labels" },
 		{ branch_past_the_end, "too many branches" },
+		{ shape_by_value, "names a shape or a descriptor" },
+		{ number_of_no_opcode, "no such opcode" },
 	};
 
 	for (size_t i = 0; i < sizeof(mistakes) / sizeof(mistakes[0]); i++) {
