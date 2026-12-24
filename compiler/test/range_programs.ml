@@ -186,4 +186,21 @@ let programs =
       "fun f (n : u8) = length (Bytes.buildHeap <<n:u8, _:pad(n), 7:u8, 1:u8, 3:u16>>)\n\
        fun go (i : int, h : int) = if i > 255 then h else go (i + 8, h * 31 mod 65521 + f (U8.fromInt i))\n\
        fun main () = go (0, 7)\n";
+    value "a number widened and made narrow again"
+      ("fun ofWord (x : u32) = U8.toInt (U8.truncate (U32.toLarge x)) * 3\n\
+        \  + U16.toInt (U16.truncate (U32.toLarge x)) * 5\n\
+        \  + U32.toInt (U32.andb (U32.truncate (U32.toLarge x), 0wxffff)) * 7\n\
+        fun ofInt (x : int) = I8.toInt (I8.truncate (I32.toLarge x)) * 3\n\
+        \  + I16.toInt (I16.truncate (I32.toLarge x)) * 5 + I32.truncate (I32.toLarge x) mod 1009\n\
+        fun ofByte (x : i8) = I16.toInt (I16.truncate (I8.toLarge x)) * 3\n\
+        \  + I8.toInt (I8.truncate (I8.toLarge x)) * 5\n\
+        fun both (x : u16) = let val wide = U16.toLarge x in\n\
+        \  U8.toInt (U8.truncate wide) + (if wide > 0w65279 then 1 else 0) end\n\
+        fun f (i : int) = (ofWord (U32.fromInt i * 0w65537) + ofInt (i * 32769 - 16777216)\n\
+        \  + ofByte (I8.fromInt (i mod 256 - 128)) + both (U16.fromInt (i + 65000))) mod 65521\n"
+      ^ over "0" "520" "f i");
+    fault "a widened number that the narrower type does not hold"
+      "fun f (x : i8) = U32.toInt (U32.fromInt (I8.toInt x))\n\
+       fun go (i : int) = if i < ~3 then 0 else f (I8.fromInt i) + go (i - 1)\n\
+       fun main () = go 3\n";
   ]

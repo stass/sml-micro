@@ -36,6 +36,8 @@ type sum = { at : Types.integer; base : Core_ir.operand; added : Exact.t }
 
    - [constants]: the results that are always one constant, each of an
      instruction that is [harmless];
+   - [copies]: the conversions back to the type of the value that the operand
+     was widened from, each with that value;
    - [widened], [narrow]: Narrowing.able's;
    - [harmless]: what an instruction gives that cannot fault and has no
      effect but its result. *)
@@ -44,6 +46,7 @@ type facts = {
   mutable same : Core_ir.operand Var_map.t;
   mutable comparisons : comparison Var_map.t;
   mutable constants : Core_ir.constant Var_map.t;
+  mutable copies : Core_ir.operand Var_map.t;
   mutable sums : sum Var_map.t;
   mutable widened : Var_set.t;
   mutable narrow : Var_set.t;
@@ -209,6 +212,21 @@ let converted facts ranges var ~source ~target (misfit : Core_ir.misfit) operand
     in
     (with_range facts ranges (Var var) result, misfit)
 
+(* What a conversion from the type [from] reads, at its type: the value that
+   [operand] was widened from, where it is one of a narrower integer type, and
+   else [operand] itself.  The two are one number, so a conversion gives the
+   same of either, and the widened form may then have no reader. *)
+let before_widening facts (from, source) (operand : Core_ir.operand) =
+  match origin facts operand with
+  | Constant _ -> ((from, source), operand)
+  | Var var as narrower -> (
+      let bits integer = (Types.integer_form integer).bits in
+      match Core_name.var_type var with
+      | Integer integer as leaf when bits integer < bits source -> ((leaf, integer), narrower)
+      | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+      | Writer | Function _ ->
+          ((from, source), operand))
+
 (* [ranges] after [instruction], and the instruction from now on: none
    where it is a check that always passes. *)
 let instruction facts ranges (instruction : Ssa_ir.instruction) =
@@ -223,9 +241,14 @@ let instruction facts ranges (instruction : Ssa_ir.instruction) =
   | Comparison { result; operation; at; left; right } ->
       compared facts ranges result operation at left right;
       (ranges, Some instruction)
-  | Conversion { result; from = from, source; into = into, target; misfit; operand } ->
-      let ranges, misfit = converted facts ranges result ~source ~target misfit operand in
-      (ranges, compute (Convert { from; into; misfit; operand }))
+  | Conversion { result; from; into = into, target; misfit; operand } ->
+      let (narrower, source), value = before_widening facts from operand in
+      let ranges, misfit = converted facts ranges result ~source ~target misfit value in
+      if Core_type.equal narrower into then begin
+        facts.copies <- Var_map.add result value facts.copies;
+        (ranges, Some instruction)
+      end
+      else (ranges, compute (Convert { from = narrower; into; misfit; operand = value }))
   | Bits { result; count } ->
       (with_range facts ranges (Var result) (Interval.of_bits count), Some instruction)
   | Field_check { at; field; operand } ->
@@ -430,6 +453,7 @@ let func names (func : Ssa_ir.func) =
       same = Var_map.empty;
       comparisons = Var_map.empty;
       constants = Var_map.empty;
+      copies = Var_map.empty;
       sums = Var_map.empty;
       widened = Var_set.empty;
       narrow = Var_set.empty;
@@ -441,11 +465,13 @@ let func names (func : Ssa_ir.func) =
       { func with blocks = Array.to_list (walk facts (Array.of_list func.blocks)) }
   in
   let constant value = Core_ir.Constant value in
-  (* What nothing reads would else keep the values it reads wide. *)
-  let read =
-    live facts.harmless
-      (renamed (Var_map.map constant facts.constants) walked.blocks)
+  let known =
+    Var_map.union
+      (fun _ constant _ -> Some constant)
+      (Var_map.map constant facts.constants) facts.copies
   in
+  (* What nothing reads would else keep the values it reads wide. *)
+  let read = live facts.harmless (renamed known walked.blocks) in
   let { Narrowing.blocks; same; made } =
     Narrowing.blocks names
       { widened = facts.widened; narrow = facts.narrow }

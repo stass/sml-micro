@@ -553,6 +553,7 @@ Decisions every reader needs:
 - *A check of a build's field* that every value passes is dropped, and a conversion that every value survives takes no step: the truncation of an unsigned field that fills its window is one.
 - *An `i64` that `int` serves for* is computed as an `int`: its range and those of its operands are in `int`, its operands are such values or conversions of shorter types, and every reader can read an `int`. The condition on readers makes each such operation one shorter operation and adds none. A size that can leave `int` stays in 64 bits, where the test that it did not is made.
 - *A product by a power of two* that cannot overflow is a shift. *Two additions of constants* are one where the first cannot overflow and nothing else reads it: the one overflows where the second did.
+- *A conversion of a widened number* reads the number at its type before the widening, and is that value where it goes back to that type. So `U8.truncate (U32.toLarge x)`, the one way to write it, loads no high word.
 - What these leave unread and cannot fault is dropped.
 
 **Where a range is known.** One pass visits the blocks in reverse postorder, each with the ranges at the end of its immediate dominator. A block that one edge enters adds what the comparison on that edge says. A parameter's range joins those of its arguments; where an edge comes from a block not yet visited, a loop's, it is the range of its type. So a loop's counter is known only from the tests inside the loop, which is what one pass costs.

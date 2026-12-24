@@ -5501,7 +5501,8 @@ let code_and_copies runner =
    copy's match binds is loaded where the caller uses it, not where the
    caller has no use for it.  A number that a constant argument settles is
    computed by the build: a rotation by a constant is two shifts by
-   constants and their union. *)
+   constants and their union.  A word widened only to be cut again loads no
+   high word. *)
 let copies_meet_later_passes runner =
   (* a ref that is an object hides what it holds from the ranges *)
   let objects = { Driver.chosen with refs = Keep_refs } in
@@ -5564,7 +5565,22 @@ let copies_meet_later_passes runner =
   let settled, same_rotation = ran options "a rotation copied, its count known" rotated steps in
   expect "a rotation copied" computed [ 1; 1; 1 ];
   expect "a rotation copied, its count known" settled [ 0; 0; 2 ];
-  if answer <> same || also <> again || rotation <> same_rotation then (
+  let folded =
+    "fun low (x : u32) = U8.truncate (U32.toLarge x)\n\
+     fun same (x : u32) = U32.truncate (U32.toLarge x)\n\
+     fun main () = let val r = ref 0wx8001fe in\n\
+     \  U8.toInt (low (!r)) + U32.toInt (same (!r)) end\n"
+  in
+  let steps : Isa.opcode list list = [ [ Opcode_li ]; [ Opcode_zext ] ] in
+  let widened, number =
+    ran { options with ranges = Ignore_ranges } "a word widened and cut" folded steps
+  in
+  let direct, same_number = ran options "a word cut" folded steps in
+  expect "a word widened and cut" widened [ 3; 1 ];
+  expect "a word cut" direct [ 1; 1 ];
+  if
+    answer <> same || also <> again || rotation <> same_rotation || number <> same_number
+  then (
     prerr_endline "differential: a pass after the copies changed an answer";
     exit 1)
 

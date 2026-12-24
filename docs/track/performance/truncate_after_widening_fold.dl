@@ -1,7 +1,8 @@
 item(id: :truncate_after_widening_fold, title: "`truncate (toLarge x)` lowers to a widening and a truncation that instruction selection could fold", severity: :low) {
   tag(name: :hypothesis).
   idea(name: :fold_widen_then_truncate, claim: "Instruction selection or an SSA pass that folds a widening conversion followed by a truncation into one extension, or none when the source and the target share their type, saves at least one step on `U8.truncate (U32.toLarge x)`; a bench/ count of steps for that expression before and after settles it",
-       verdict: :untested, evidence: "").
+       verdict: :implemented,
+       evidence: "Known_ranges reads the value before the widening: over the 41 tuning programs -0.24% of steps and -0.04% of image bytes on the mean, frame-decoder -5.6%, crc32 -2.7%, md5 -1.5% of steps, no program slower; the bound and a first trial in records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e").
   body(text: """
     Design 4: `truncate` takes `i64` or `u64`, so dropping the high bits of a narrower value
     goes through `toLarge` first. Design 8, "Lowering": each is one core IR conversion, so
@@ -11,4 +12,5 @@ item(id: :truncate_after_widening_fold, title: "`truncate (toLarge x)` lowers to
     extension gives the same value. Whether instruction selection (M4.6) or step 4 removes
     the widening is unmeasured. Found while implementing `truncate`.
     """).
+  closed(as: :done, note: "a conversion of a widened number reads the number that was widened").
 }

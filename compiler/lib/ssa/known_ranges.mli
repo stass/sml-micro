@@ -13,6 +13,8 @@
     - a check of a value for a build's field that every value passes is
       dropped, and a conversion that every value survives becomes one that
       takes no step ([Always_fits]);
+    - a conversion of a widened number reads the number that was widened,
+      or is that number where it goes back to its type;
     - an [i64] whose range fits [int], computed from such values and read
       only where an [int] serves, is computed as an [int] (Narrowing);
     - a multiplication by a power of two that cannot overflow is a shift,
