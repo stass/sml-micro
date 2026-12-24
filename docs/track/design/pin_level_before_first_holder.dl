@@ -14,4 +14,5 @@ item(id: :pin_level_before_first_holder, title: "Design 13 does not say what lev
     level that the pin's register had, low after a power-on. A design that says so would have the
     host reset every device before it hands the table to an engine.
     """).
+  closed(as: :done, note: "Design 13 (Ends): from the start of the apps until its program first sets it, a pin is not driven, whatever its end policy, as after the board's own reset. The one driver releases a pin when it is configured, and the blink tests check it on each board.").
 }

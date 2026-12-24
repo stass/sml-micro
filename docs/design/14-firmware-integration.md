@@ -21,6 +21,7 @@ void          smlm_request_stop(smlm_engine_t *e);
 bool          smlm_post_isr(smlm_engine_t *e, uint32_t queue,
                             const smlm_event_t *event);
 smlm_err      smlm_stop(smlm_engine_t *e, smlm_app_id_t app);
+void          smlm_reset_devices(const smlm_engine_t *e);
 void          smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
 size_t        smlm_snapshot(const smlm_engine_t *e, void *buffer, size_t bytes);
 ```
@@ -58,9 +59,9 @@ struct smlm_config {
 	uint32_t	service_cap;	/* fuel per period for service turns; 0: no cap */
 	uint32_t	options;	/* SMLM_OPTION_SINGLE_STEP */
 	const smlm_kind_t	*kinds;		/* the table of kinds */
-	const smlm_device_t	*devices;	/* the table of devices */
+	const smlm_board_t	*board;		/* the board's table */
 	uint32_t	kind_count;
-	uint32_t	device_count;
+	uint32_t	unused;
 };
 
 struct smlm_port {
@@ -210,7 +211,7 @@ The doorbell is cleared before the run, and the idle primitive tests it and slee
 
 The arenas must be quiet before `smlm_init`, which holds at power-on, after a warm reset, in which devices may still run while the startup code has reset every static, and before a second initialization. They must be quiet before they are initialized again, handed to other code, or lost to a sleep mode. A host that cannot make them quiet keeps them: it does not reuse or release the memory, and recovers by a reset of the device or of the system, after which the first case applies. A source is enabled only after `smlm_init` has returned and the port has stored the engine pointer for its handlers; records posted before `smlm_start` wait in their rings. No call ends an engine: it ends when the host stops calling it and its arenas are quiet.
 
-**Quiet arenas are not quiet drivers.** A driver's storage lies outside the arenas (section 13), so the four conditions say nothing of it. A host that gives up an engine, whether its start was refused, it is shut down in order or its time has ended, calls the reset of every configured device itself, never of another entry of the board's table, and of none where the apps never started (section 13, "The driver's side"), on the thread that drove the engine and in the engine's place, since no tranche may run again; a reset abandons a span that is still lent, because no closing instruction will run (section 13). From then on the host starts no more native work on the devices' units, or the wait below need not end. It keeps the table of devices, their storage and the native resources reserved for them until every unit is quiet, which is more than every device being so: native code's operations, the timer and the driver's own contexts count too (section 13). Whatever completes a unit's quiet, native code's work and the timer's handler included, rings the doorbell as its last act, once it has left the storage, so the host clears the doorbell and then reads quiet from each driver, once behind its resets, since a unit may be quiet already, and again whenever the doorbell wakes it, never by a call that waits. The clear comes before the reading, as it does before a run: a unit that becomes quiet behind the reading has rung behind the clear, and the host does not sleep. An accepted write is drained or its failure reported first, where the device's end policy says so. A unit that never becomes quiet is recovered as the arenas are, by a reset of the device or of the system.
+**Quiet arenas are not quiet drivers.** A driver's storage lies outside the arenas (section 13), so the four conditions say nothing of it. A host that gives up an engine, whether its start was refused, it is shut down in order or its time has ended, calls the reset of every configured device, never of another entry of the board's table, and of none where the apps never started (section 13, "The driver's side"). It does so through `smlm_reset_devices`, since the engine alone knows what each load bound, on the thread that drove the engine, in the engine's place and while the arenas still hold it, since no tranche may run again; a reset abandons a span that is still lent, because no closing instruction will run (section 13). From then on the host starts no more native work on the devices' units, or the wait below need not end. It keeps the table of devices, their storage and the native resources reserved for them until every unit is quiet, which is more than every device being so: native code's operations, the timer and the driver's own contexts count too (section 13). Whatever completes a unit's quiet, native code's work and the timer's handler included, rings the doorbell as its last act, once it has left the storage, so the host clears the doorbell and then reads quiet from each driver, once behind its resets, since a unit may be quiet already, and again whenever the doorbell wakes it, never by a call that waits. The clear comes before the reading, as it does before a run: a unit that becomes quiet behind the reading has rung behind the clear, and the host does not sleep. An accepted write is drained or its failure reported first, where the device's end policy says so. A unit that never becomes quiet is recovered as the arenas are, by a reset of the device or of the system.
 
 ## Health and the watchdog
 
