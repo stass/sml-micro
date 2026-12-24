@@ -1,2 +1,2 @@
-# Negative: 0xE0 is in no declared family range.
-opcode(number: 0xE0, mnemonic: "ODD", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+# Negative: 0xE8 is in no declared family range.
+opcode(number: 0xE8, mnemonic: "ODD", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).

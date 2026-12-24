@@ -23,7 +23,7 @@ module IsaSamples
     add_constant allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults fields freeze golden
     jump_forward_after_jmp jump_own_length leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret reversal shifts two wide_frame
-    widths window word_elements yield zero_view
+    stated_elements widths window word_elements yield zero_view
   ].freeze
 
   # The cases whose programs name message descriptors: the runtime judges them
@@ -305,6 +305,24 @@ module IsaSamples
     word_elements_value_past_frame: ["word_elements", :word_elements, [[:recode, 0, "3D 06 00 04 00 05"]]],
     # The code ends between the shape of the last store and its index.
     word_elements_cut_before_index: ["word_elements", :word_elements, [[:cut, 17]]],
+    # The rows of two-word and byte elements naming a shape of another element,
+    # and slots past the frame.
+    stated_elements_pair_word: ["stated_elements", :stated_elements, [[:recode, 0, "E0 04 00 08 00 03"]]],
+    stated_elements_pair_wide: ["stated_elements", :stated_elements, [[:recode, 0, "E0 04 00 09 00 03"]]],
+    stated_elements_pair_packed: ["stated_elements", :stated_elements, [[:recode, 0, "E0 04 00 06 00 03"]]],
+    stated_elements_pair_cell: ["stated_elements", :stated_elements, [[:recode, 0, "E0 04 00 0B 00 03"]]],
+    stated_elements_pair_past_frame: ["stated_elements", :stated_elements, [[:recode, 0, "E0 05 00 04 00 03"]]],
+    stated_elements_pair_index_past_frame: ["stated_elements", :stated_elements, [[:recode, 0, "E0 04 00 04 00 06"]]],
+    stated_elements_store_pair_vector: ["stated_elements", :stated_elements, [[:recode, 12, "E1 04 00 05 00 03"]]],
+    stated_elements_store_pair_word: ["stated_elements", :stated_elements, [[:recode, 12, "E1 04 00 08 00 03"]]],
+    stated_elements_store_pair_past_frame: ["stated_elements", :stated_elements, [[:recode, 12, "E1 05 00 04 00 03"]]],
+    stated_elements_byte_word: ["stated_elements", :stated_elements, [[:recode, 18, "E2 05 02 08 00 05"]]],
+    stated_elements_byte_half: ["stated_elements", :stated_elements, [[:recode, 18, "E2 05 02 0A 00 05"]]],
+    stated_elements_byte_pair_vector: ["stated_elements", :stated_elements, [[:recode, 24, "E2 03 02 05 00 05"]]],
+    stated_elements_byte_past_frame: ["stated_elements", :stated_elements, [[:recode, 18, "E2 06 02 06 00 05"]]],
+    stated_elements_store_byte_vector: ["stated_elements", :stated_elements, [[:recode, 30, "E3 05 02 07 00 03"]]],
+    stated_elements_store_byte_word: ["stated_elements", :stated_elements, [[:recode, 30, "E3 05 02 08 00 03"]]],
+    stated_elements_store_byte_index_past_frame: ["stated_elements", :stated_elements, [[:recode, 30, "E3 05 02 06 00 06"]]],
     # A freeze naming a closure, the array itself and the bit string shape;
     # its reference one slot past the frame, at a slot below 16
     # and above.

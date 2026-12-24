@@ -129,7 +129,8 @@ struct smlm_row {
 	uint32_t		 length;
 	bool			 test_only;
 	bool			 branches;
-	bool			 word_element;
+	bool			 states_element;
+	smlm_element_form_t	 element;
 };
 
 /*
@@ -1598,7 +1599,8 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		.length = info.length,
 		.test_only = info.test_only,
 		.branches = smlm_branches(&info),
-		.word_element = smlm_takes_word_element(&info),
+		.states_element = smlm_states_element(&info),
+		.element = smlm_stated_element(&info),
 	} };
 	/* The reader that the interpreter's steps use (load.h). */
 	smlm_operands_at(code->code + pc, &info, &decoded->o);
@@ -1695,7 +1697,7 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
  * allocation of computed length's span, and
  * SMLM_ADMISSION_SEED_NO_ELEMENT_RULE drops the element's span and
  * SMLM_ADMISSION_SEED_NO_INDEX_RULE the slot of its index, and
- * SMLM_ADMISSION_SEED_ANY_WORD_ELEMENT the form of a one-word element.  A and B
+ * SMLM_ADMISSION_SEED_ANY_STATED_ELEMENT the form that a row states.  A and B
  * are below SMLM_ISA_OPERAND_VALUES and a span at most one more than the 16-bit
  * slots field, so each sum is exact.
  */
@@ -1782,11 +1784,12 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 			breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 #endif
 	}
-#ifndef SMLM_ADMISSION_SEED_ANY_WORD_ELEMENT
-	if (decoded->row.word_element &&
+#ifndef SMLM_ADMISSION_SEED_ANY_STATED_ELEMENT
+	if (decoded->row.states_element &&
 	    (!smlm_shapes_find_element(smlm_code_shapes(code),
 	    smlm_shape_id(decoded->unit), &form) ||
-	    form.width != 0 || form.slots != 1))
+	    form.width != decoded->row.element.width ||
+	    form.slots != decoded->row.element.slots))
 		breach(least, SMLM_ISA_REASON_SHAPE_NOT_ACCEPTED);
 #endif
 	if (decoded->row.trailing != SMLM_ISA_TRAILING_FIELD)

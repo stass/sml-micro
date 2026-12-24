@@ -276,12 +276,22 @@ let object_accesses () =
   let vector : Core_type.leaf = Vector [ Integer I32 ] in
   let table : Core_ir.operand = Constant (Object { object_id = 0; object_type = vector }) in
   let held = var "v" vector in
+  let reals = var "r" (Vector [ Float F64 ]) in
+  let bytes = var "b" (Vector [ Integer U8 ]) in
+  let signed_bytes = var "c" (Vector [ Integer I8 ]) in
+  let halves = var "h" (Vector [ Integer U16 ]) in
+  let triples = var "t" (Vector [ Integer I32; Integer I32; Integer I32 ]) in
   check_rows "object accesses"
     [
       (Core_ir.Length table, " / object:1 / LEN s0");
       (Length held, " /  / LEN v.0");
       (Read_element { indexed = table; index = integer I32 2 }, " / object:1 2:1 / LDEW s0[s1]");
       (Read_element { indexed = held; index = integer I32 2 }, " / 2:1 / LDEW v.0[s0]");
+      (Read_element { indexed = reals; index = integer I32 2 }, " / 2:1 / LDED r.0[s0]");
+      (Read_element { indexed = bytes; index = integer I32 2 }, " / 2:1 / LDEB b.0[s0]");
+      (Read_element { indexed = signed_bytes; index = integer I32 2 }, " / 2:1 / LDEB c.0[s0], SEXT 8");
+      (Read_element { indexed = halves; index = integer I32 2 }, " / 2:1 / LDE h.0[s0]");
+      (Read_element { indexed = triples; index = integer I32 2 }, " / 2:1 / LDE t.0[s0]");
     ]
 
 (* A window load copies its base, the owner and then the offset, into two

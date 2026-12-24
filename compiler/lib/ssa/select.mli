@@ -161,8 +161,8 @@ type selection =
     source's own slot to the result's, then its type's width step.  In the
     form [Element_copied] an element access reads its object and its index
     from two scratch words, by LDE or STE whatever the element is; in
-    the others LDEW and STEW take an element that is one word and not
-    packed. *)
+    the others an element of one word, of two words or packed in a byte
+    has rows of its own (LDEW, LDED, LDEB and their stores). *)
 val computation : ?form:Slots_ir.form -> Layout.t -> Ssa_ir.operation -> selection
 
 (** The operator, type and two operands of an infix operation; [None] for

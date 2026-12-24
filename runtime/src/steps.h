@@ -324,6 +324,10 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 	X(SMLM_ISA_OPCODE_STE, ste)					\
 	X(SMLM_ISA_OPCODE_LDEW, ldew)					\
 	X(SMLM_ISA_OPCODE_STEW, stew)					\
+	X(SMLM_ISA_OPCODE_LDED, lded)					\
+	X(SMLM_ISA_OPCODE_STED, sted)					\
+	X(SMLM_ISA_OPCODE_LDEB, ldeb)					\
+	X(SMLM_ISA_OPCODE_STEB, steb)					\
 	X(SMLM_ISA_OPCODE_TAG, tag)					\
 	X(SMLM_ISA_OPCODE_RESERVE, reserve)				\
 	X(SMLM_ISA_OPCODE_ALLOC, alloc)					\
@@ -505,9 +509,9 @@ pays_first(smlm_layout_t layout, smlm_isa_opcode_t op)
  * out of line, cold_meaning(): the element load and store, which it prices out
  * of line too, and the array creation, in one function that holds many steps.
  * Their inline legs and the read of the shape table would take registers from
- * the hot state there, and every other step would pay for it.  LDEW and STEW
- * read no table, and keep their inline legs.  With a constant op it folds to a
- * constant.
+ * the hot state there, and every other step would pay for it.  The rows that
+ * state their element's form read no table, and keep their inline legs.  With a
+ * constant op it folds to a constant.
  */
 static inline bool
 runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op)
@@ -1139,8 +1143,15 @@ meaning_len(smlm_hot_t *r, const smlm_operands_t *o,
 	return (SMLM_STEP_GO_ON);
 }
 
-/* The form of an element that is one word and not packed. */
-static const smlm_element_form_t word_element = { .width = 0, .slots = 1 };
+/* The form of the element that the row of op states, a constant with op. */
+[[gnu::always_inline]] static inline smlm_element_form_t
+row_element(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t row = { .length = 0 };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &row);
+	return (smlm_stated_element(&row));
+}
 
 /* The load of an element of form by the near spaces' leg: every row of it. */
 [[gnu::always_inline]] static inline smlm_step_next_t
@@ -1177,14 +1188,29 @@ meaning_lde(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
- * LDEW A,B,s,c: LDE for a shape whose element is one word that is not packed,
- * as admission has judged the shape, so the step reads no table.
+ * LDEW, LDED and LDEB A,B,s,c: LDE for a shape whose element is one word, two
+ * words or a packed byte, as admission has judged the shape, so the step reads
+ * no table.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ldew(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (load_near(r, o, word_element));
+	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDEW)));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_lded(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDED)));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldeb(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDEB)));
 }
 
 /* The cold leg of LDE, as cold_ldf() is of LDF, for any word. */
@@ -1201,9 +1227,23 @@ cold_lde(smlm_hot_t *r, const smlm_operands_t *o,
 	return (SMLM_STEP_GO_ON);
 }
 
-/* The cold leg of LDEW, for any word. */
+/* The cold legs of the rows that state their form, for any word. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_ldew(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
+{
+	return (cold_lde(r, o, end));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_lded(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
+{
+	return (cold_lde(r, o, end));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ldeb(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end)
 {
 	return (cold_lde(r, o, end));
@@ -1239,15 +1279,26 @@ meaning_ste(smlm_hot_t *r, const smlm_operands_t *o,
 	return (store_near(r, o, o->element));
 }
 
-/*
- * STEW A,B,s,c: STE for a shape whose element is one word that is not packed,
- * as admission has judged the shape, so the step reads no table.
- */
+/* STEW, STED and STEB A,B,s,c: STE for the elements of LDEW, LDED and LDEB. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_stew(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (store_near(r, o, word_element));
+	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STEW)));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sted(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STED)));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_steb(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STEB)));
 }
 
 /* The cold leg of STE, as cold_lde() is of LDE. */
@@ -1264,9 +1315,23 @@ cold_ste(smlm_hot_t *r, const smlm_operands_t *o,
 	return (SMLM_STEP_GO_ON);
 }
 
-/* The cold leg of STEW, for any word. */
+/* The cold legs of the rows that state their form, for any word. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_stew(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
+{
+	return (cold_ste(r, o, end));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_sted(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
+{
+	return (cold_ste(r, o, end));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_steb(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end)
 {
 	return (cold_ste(r, o, end));

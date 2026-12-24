@@ -1,10 +1,11 @@
-item(id: :element_forms_left, title: "Packed elements and elements of two or more words still read their form from the shape table", severity: :low) {
+item(id: :element_forms_left, title: "Elements of no word, of three words or more and of two bytes read their form from the shape table", severity: :low) {
   body(text: """
-    LDEW and STEW state the form of a one-word element in the opcode. LDE and STE serve the others:
-    each step reads the element's width and slots from the shape table and tests which kind it is
-    (records:measurements/2026-12-23-operand-forms.md@c4349ee).
-    A stored element of two or more words is still copied into neighboring scratch words before its
-    STE, a step a word.
+    LDEW, LDED, LDEB and their stores state the form of an element of one word, of two words and of
+    one packed byte in the opcode. LDE and STE serve the rest, 0.4% of the tuning programs' steps
+    (towers 9.2%, bounce 2.9%, frame-decoder 2.4%): each step reads the element's width and slots
+    from the shape table and tests which kind it is.
+    A stored element of two or more leaves is still copied into neighboring scratch words before its
+    store, a step a word.
     """).
-  idea(name: :form_in_the_index_unit, claim: "Stating the width and the slots in the free bits of the unit that names the index, checked by admission against the shape, takes that read out of LDE and STE without a new row and saves at least 1% of cycles on one board beyond LDEW and STEW", verdict: :untested, evidence: "Before the one-word rows, a trial that stated the form for every element gave -1.8 points on the Alif beyond the index in any slot; how much of it the one-word rows took is not measured, nor is the nRF54L15 (records:measurements/2026-12-23-operand-forms.md@c4349ee).").
+  idea(name: :form_in_the_index_unit, claim: "Stating the width and the slots in the free bits of the unit that names the index, checked by admission against the shape, takes that read out of LDE and STE without a new row and saves at least 1% of cycles on one board beyond the rows that state a form", verdict: :untested, evidence: "Before the one-word rows, a trial that stated the form for every element gave -1.8 points on the Alif beyond the index in any slot; how much of it the one-word rows took is not measured, nor is the nRF54L15 (records:measurements/2026-12-23-operand-forms.md@c4349ee).").
 }

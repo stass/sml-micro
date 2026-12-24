@@ -955,8 +955,10 @@ static_assert(SMLM_IMAGE_MAX_PACKED_WIDTH <= 2,
  * lies inside the payload, since every object's size is the one its count
  * gives: a creation derives the size from the count, admission refuses a
  * constant whose size is another, no store writes a count word and the freeze
- * keeps the size.  The seeded fault SMLM_OBJECT_SEED_NO_ELEMENT_BOUND
- * (test/CMakeLists.txt) drops the test.
+ * keeps the size.  A form that is a constant of the build has its quotient
+ * compared, a shift where the slots are one or two; a form read at run time has
+ * the product, since a division costs more.  The seeded fault
+ * SMLM_OBJECT_SEED_NO_ELEMENT_BOUND (test/CMakeLists.txt) drops the test.
  */
 [[gnu::always_inline]] static inline bool
 holds_element(payload_t payload, smlm_element_form_t form, uint32_t index)
@@ -969,6 +971,8 @@ holds_element(payload_t payload, smlm_element_form_t form, uint32_t index)
 #else
 	if (form.width > 0 || form.slots == 0)
 		return (index < payload_at(payload, SMLM_IMAGE_COUNT_WORD));
+	if (__builtin_constant_p(form.slots))
+		return (index < payload.size / form.slots);
 	return (index < payload.size && (form.slots == 1 ||
 	    index * form.slots + form.slots <= payload.size));
 #endif
@@ -1004,9 +1008,17 @@ load_element(payload_t payload, smlm_element_form_t form, uint32_t index,
 		    smlm_load_le(packed + (size_t)index * 2, 2);
 		return (true);
 	}
-	/* Most runs are of one word, which needs no loop. */
+	/*
+	 * Most runs are of one word, which needs no loop, nor do two words where
+	 * the build knows that there are two: the test would cost the others.
+	 */
 	if (form.slots == 1) {
 		*value = payload_at(payload, index);
+		return (true);
+	}
+	if (__builtin_constant_p(form.slots) && form.slots == 2) {
+		value[0] = payload_at(payload, index * 2);
+		value[1] = payload_at(payload, index * 2 + 1);
 		return (true);
 	}
 #pragma clang loop vectorize(disable) unroll(disable)
@@ -1057,6 +1069,13 @@ store_element(writable_t object, smlm_element_form_t form, uint32_t index,
 	}
 	if (form.slots == 1) {
 		put_word(object, SMLM_IMAGE_OBJECT_HEADER_WORDS + index, *value);
+		return (true);
+	}
+	if (__builtin_constant_p(form.slots) && form.slots == 2) {
+		put_word(object, SMLM_IMAGE_OBJECT_HEADER_WORDS + index * 2,
+		    value[0]);
+		put_word(object, SMLM_IMAGE_OBJECT_HEADER_WORDS + index * 2 + 1,
+		    value[1]);
 		return (true);
 	}
 #pragma clang loop vectorize(disable) unroll(disable)

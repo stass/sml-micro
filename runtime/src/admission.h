@@ -665,16 +665,25 @@ bool		smlm_code_function_at(const smlm_code_t *code,
     smlm_code_units_t pc, smlm_function_t *function);
 
 /*
- * Whether a row takes only arrays and vectors whose element is one word that is
- * not packed: it names the slot of an index, and its value is one slot by its
- * role, not a span that the shape gives.
+ * The form of the elements that the row states: such a row takes only arrays
+ * and vectors of that element.  It is of no width and no slot for a row that
+ * states none, as smlm_states_element() tells.
  */
-static inline bool
-smlm_takes_word_element(const smlm_isa_opcode_info_t *info)
+static inline smlm_element_form_t
+smlm_stated_element(const smlm_isa_opcode_info_t *row)
 {
-	return (info->trailing == SMLM_ISA_TRAILING_INDEXED &&
-	    info->a != SMLM_ISA_OPERAND_ELEMENT_IN &&
-	    info->a != SMLM_ISA_OPERAND_ELEMENT_OUT);
+	smlm_isa_element_form_info_t form = { .width = 0 };
+
+	/* Every member of the enumeration has its row. */
+	(void)smlm_isa_element_form_lookup(row->stated_element, &form);
+	return ((smlm_element_form_t){ .width = form.width,
+	    .slots = form.words });
+}
+
+static inline bool
+smlm_states_element(const smlm_isa_opcode_info_t *row)
+{
+	return (row->stated_element != SMLM_ISA_ELEMENT_FORM_UNSTATED);
 }
 
 /*

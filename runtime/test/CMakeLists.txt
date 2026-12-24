@@ -693,7 +693,7 @@ foreach(seed_case IN ITEMS
     "admission|no_length_slot|test_admission|test_vectors|computed_allocation_past_frame"
     "admission|no_element_rule|test_admission|test_vectors|elements_value_past_frame"
     "admission|no_index_rule|test_admission|test_vectors|elements_index_past_frame"
-    "admission|any_word_element|test_admission|test_vectors|word_elements_packed"
+    "admission|any_stated_element|test_admission|test_vectors|word_elements_packed"
     "admission|section_map|test_admission|test_map_of_one_function|test_admission\.c:[0-9]+"
     "admission|row_price|test_object|test_step_alloc_price|test_object\.c:[0-9]+"
     "object|any_owner|test_object|test_step_alloc_other_owner|test_object\.c:[0-9]+"

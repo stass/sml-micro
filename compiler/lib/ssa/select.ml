@@ -88,7 +88,8 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_fits64 | Opcode_fitu64 | Opcode_fault | Opcode_tag | Opcode_ldf
   | Opcode_stf | Opcode_len | Opcode_reserve | Opcode_alloc | Opcode_allocn
   | Opcode_allocrn | Opcode_allocr | Opcode_tryallocrn
-  | Opcode_lde | Opcode_ste | Opcode_ldew | Opcode_stew | Opcode_freeze | Opcode_callc | Opcode_tailcallc
+  | Opcode_lde | Opcode_ste | Opcode_ldew | Opcode_stew | Opcode_lded | Opcode_sted | Opcode_ldeb
+  | Opcode_steb | Opcode_freeze | Opcode_callc | Opcode_tailcallc
   | Opcode_send | Opcode_sends | Opcode_recv | Opcode_recvr | Opcode_self
   | Opcode_whereis | Opcode_recvby | Opcode_due | Opcode_timer | Opcode_cancel | Opcode_device
   | Opcode_buildw | Opcode_truncw ->
@@ -714,12 +715,14 @@ let element_leaves (indexed : Core_ir.operand) =
 
 let element_words layout indexed = Layout.count layout (element_leaves indexed)
 
-(* Whether an element is one word that is not packed, which has loads and
-   stores of its own, LDEW and STEW. *)
-let word_element layout indexed =
+(* The load and the store of an element: those whose row states its form,
+   where there are such rows, or else those that read it from the shape. *)
+let element_rows layout indexed : Isa_types.opcode * Isa_types.opcode =
   match Layout.element layout (element_leaves indexed) with
-  | Run [ _ ] -> true
-  | Run _ | Packed _ -> false
+  | Run [ _ ] -> (Opcode_ldew, Opcode_stew)
+  | Run [ _; _ ] -> (Opcode_lded, Opcode_sted)
+  | Packed One_byte -> (Opcode_ldeb, Opcode_steb)
+  | Run _ | Packed Two_bytes -> (Opcode_lde, Opcode_ste)
 
 (* A packed load gives the element's bytes zero-extended to the word; a
    signed element is then sign-extended from its width, the canonical
@@ -1058,7 +1061,7 @@ let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
         }
   | Read_element { indexed; index } ->
       let at = element_at ~copied scratch indexed index in
-      let word = (not copied) && word_element layout indexed in
+      let load : Isa_types.opcode = if copied then Opcode_lde else fst (element_rows layout indexed) in
       (* An element of no word is written nowhere, and admission wants
          the A that LDE then does not use to be 0. *)
       let a = if element_words layout indexed = 0 then Immediate 0 else Result_word 0 in
@@ -1066,14 +1069,14 @@ let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
         {
           nothing with
           scratch = loaded scratch;
-          steps = { opcode = (if word then Opcode_ldew else Opcode_lde); a; second = at } :: packed_extension layout indexed;
+          steps = { opcode = load; a; second = at } :: packed_extension layout indexed;
           shape = Some (Named (Object (operand_leaf indexed)));
         }
   | Write_element { array; index; value } ->
       (* An element of one leaf is read from its value's own slots; the
          leaves of any other are loaded side by side. *)
       let at = element_at ~copied scratch array index in
-      let word = (not copied) && word_element layout array in
+      let store : Isa_types.opcode = if copied then Opcode_ste else snd (element_rows layout array) in
       let element =
         match value with
         | [ leaf ] -> from_slot scratch leaf 0
@@ -1089,7 +1092,7 @@ let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
         {
           nothing with
           scratch = loaded scratch;
-          steps = [ { opcode = (if word then Opcode_stew else Opcode_ste); a; second = at } ];
+          steps = [ { opcode = store; a; second = at } ];
           shape = Some (Named (Object (operand_leaf array)));
         }
   | Length indexed ->

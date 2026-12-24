@@ -1839,8 +1839,9 @@ each test's comment names its seed).
   leaves from B + 1, reference written at A = B); `Length` = LEN. `Read_element` / `Write_element` read
   array + index in own slots (`Select.Element_at`: ref at B, index in the slot
   that the byte after the trailing unit names; a constant = scratch word; off switch
-  `elements = Copy_operands`, form `Element_copied`); one word, not packed -> LDEW/STEW (no table read;
-  `smlm_takes_word_element`); STE's element of one leaf is read from its value's own slots, the leaves of
+  `elements = Copy_operands`, form `Element_copied`); one word -> LDEW/STEW, two -> LDED/STED, packed byte ->
+  LDEB/STEB (`Select.element_rows`; no table read; a row's form = spec/isa `states_element`,
+  C `smlm_stated_element`); STE's element of one leaf is read from its value's own slots, the leaves of
   any other copied after the index; `Select.step` operands are
   `second` values: `Result_word n` (result's word n) or `Scratch n`
   (scratch word n), so a step may name scratch as A. An element of no
@@ -2638,8 +2639,10 @@ each test's comment names its seed).
   width + slots = `smlm_element_form_t`, read once a step w/ the price by
   `smlm_shapes_element`, kept in `o->element`); switch + goto run LDE/STE
   wholly in the cold leg (`runs_apart`: inline, they take registers from the
-  hot state and slow every other step), but LDEW/STEW (one word, not packed;
-  form = the constant `word_element`, no shape table read) in the loop; trap: a
+  hot state and slow every other step), but the rows
+  that state their form (`row_element`, a constant: LDEW, LDED, LDEB + stores) in
+  the loop; the near legs read `r->call->near`, never NULL (`no_objects` for a
+  process w/o object memory: every word is far), not `objects`; trap: a
   new cold leg = one entry of `COLD_OPCODES` (steps.h), else tail calls trap
   on it; each entry folds the opcode's row (searching it at run time took
   about 300 instructions a step); `smlm_layout_t` (steps.h)

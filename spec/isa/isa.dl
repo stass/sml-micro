@@ -429,13 +429,21 @@ opcode(number: 0x3C, mnemonic: "TRYALLOCRN", trailing: :shape, a: :write, b: :pa
 # a one-word element, 14 at the element bound.
 opcode(number: 0x38, mnemonic: "LDE", trailing: :indexed, a: :element_out, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x39, mnemonic: "STE", trailing: :indexed, a: :element_in, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, collection_point: 0, resumes: 0, test_only: 0).
-# Element loads and stores of one word, the commonest element. LDEW A,B,s,c
+# Element loads and stores whose row states the element's form. LDEW A,B,s,c
 # and STEW A,B,s,c are LDE and STE for a shape whose element is one word that
 # is not packed: the row states the element's form, which its step so reads
 # from no table, and its price is one figure, LDE's and STE's of such an
 # element.
 opcode(number: 0x3D, mnemonic: "LDEW", trailing: :indexed, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x3E, mnemonic: "STEW", trailing: :indexed, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+# LDED and STED are the same for an element of two words, such as a real or a
+# pair, whose value is the two slots from A; LDEB and STEB for one packed in a
+# byte, which the load zero-extends into A and of whose slot the store writes
+# the low 8 bits. Their numbers lie past those of the object family's range.
+opcode(number: 0xE0, mnemonic: "LDED", trailing: :indexed, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xE1, mnemonic: "STED", trailing: :indexed, a: :read_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xE2, mnemonic: "LDEB", trailing: :indexed, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xE3, mnemonic: "STEB", trailing: :indexed, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The freeze. FREEZE A,s changes the shape in the header of the array that
 # slot A names to the vector shape s, in place: the object keeps its words,
 # its size and its reference. It resolves A under exactly the array shape that
@@ -465,6 +473,10 @@ accepts(mnemonic: "LDE", kind: :array). accepts(mnemonic: "LDE", kind: :vector).
 accepts(mnemonic: "STE", kind: :array).
 accepts(mnemonic: "LDEW", kind: :array). accepts(mnemonic: "LDEW", kind: :vector).
 accepts(mnemonic: "STEW", kind: :array).
+accepts(mnemonic: "LDED", kind: :array). accepts(mnemonic: "LDED", kind: :vector).
+accepts(mnemonic: "STED", kind: :array).
+accepts(mnemonic: "LDEB", kind: :array). accepts(mnemonic: "LDEB", kind: :vector).
+accepts(mnemonic: "STEB", kind: :array).
 accepts(mnemonic: "FREEZE", kind: :vector).
 
 relation names_shape(trailing: trailing).
@@ -483,6 +495,7 @@ forbid field_of_unsized_kind if
 # 6: no store accepts a kind that is not writable.
 relation stores(mnemonic: opcode).
 stores(mnemonic: "STF"). stores(mnemonic: "STE"). stores(mnemonic: "STEW").
+stores(mnemonic: "STED"). stores(mnemonic: "STEB").
 forbid store_accepts_unwritable if
   stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
 # The freeze resolves its object under the array shape that its operand names,
@@ -522,16 +535,41 @@ forbid element_without_shape if
 forbid element_of_unsized_kind if
   element_row(mnemonic: m), accepts(mnemonic: m, kind: k), k != :array, k != :vector.
 forbid element_value_in_b if opcode(number: n, b: o), element_value(name: o).
-# An element row whose value is one slot by its role takes only a shape whose
-# element is one word that is not packed.
-relation word_element_row(mnemonic: opcode).
-word_element_row(mnemonic: m) if
-  opcode(mnemonic: m, trailing: :indexed), not element_row(mnemonic: m).
-forbid word_element_of_other_span if
-  word_element_row(mnemonic: m), opcode(mnemonic: m, a: o), operand(name: o, reads: r, writes: w),
-  max(r, w) != 1.
-forbid word_element_of_unsized_kind if
-  word_element_row(mnemonic: m), accepts(mnemonic: m, kind: k), k != :array, k != :vector.
+# The forms of an element that a row may state, as a shape entry states them:
+# packed in `width` bytes, or, for a width of 0, a run of `words` words.
+# :unstated is the form of every row that states none.
+relation element_form(name: symbol, width: 0..2, words: 0..2) lone per name, lone per (width, words).
+element_form(name: :unstated, width: 0, words: 0).
+element_form(name: :word, width: 0, words: 1).
+element_form(name: :pair, width: 0, words: 2).
+element_form(name: :byte, width: 1, words: 0).
+# A row that states a form takes only a shape of that element, so its step
+# reads no shape table. The form is a column of each opcode's row in the
+# generated tables, which admission and the step read.
+relation states_element(mnemonic: opcode, form: element_form) lone per mnemonic.
+states_element(mnemonic: "LDEW", form: :word). states_element(mnemonic: "STEW", form: :word).
+states_element(mnemonic: "LDED", form: :pair). states_element(mnemonic: "STED", form: :pair).
+states_element(mnemonic: "LDEB", form: :byte). states_element(mnemonic: "STEB", form: :byte).
+relation stated_element(mnemonic: opcode, form: element_form) one per mnemonic.
+stated_element(mnemonic: m, form: f) if states_element(mnemonic: m, form: f).
+stated_element(mnemonic: m, form: :unstated) if
+  opcode(mnemonic: m), not states_element(mnemonic: m).
+# An indexed row takes its element's form from the shape or states it.
+forbid element_without_form if
+  opcode(mnemonic: m, trailing: :indexed), not element_row(mnemonic: m),
+  not states_element(mnemonic: m).
+forbid stated_element_without_index if
+  states_element(mnemonic: m), opcode(mnemonic: m, trailing: t), t != :indexed.
+# Its value fills the slots of its element, a packed one's one slot, and its
+# price is that of the row that reads the form from the shape: 2 and the slots.
+forbid stated_element_of_other_span if
+  states_element(mnemonic: m, form: f), element_form(name: f, words: n),
+  opcode(mnemonic: m, a: o), operand(name: o, reads: r, writes: w), max(r, w) != max(n, 1).
+forbid stated_element_of_other_price if
+  states_element(mnemonic: m, form: f), element_form(name: f, words: n),
+  opcode(mnemonic: m, cost: c), opcode(mnemonic: "LDE", cost: e), c != e + max(n, 1).
+forbid stated_element_of_unsized_kind if
+  states_element(mnemonic: m), accepts(mnemonic: m, kind: k), k != :array, k != :vector.
 # Every element row names the slot of an index.
 forbid element_without_index if
   element_row(mnemonic: m), opcode(mnemonic: m, trailing: t), t != :indexed.
@@ -926,6 +964,8 @@ loop_step(mnemonic: "I2D").
 loop_step(mnemonic: "LDF"). loop_step(mnemonic: "STF").
 loop_step(mnemonic: "LDE"). loop_step(mnemonic: "STE").
 loop_step(mnemonic: "LDEW"). loop_step(mnemonic: "STEW").
+loop_step(mnemonic: "LDED"). loop_step(mnemonic: "STED").
+loop_step(mnemonic: "LDEB"). loop_step(mnemonic: "STEB").
 loop_step(mnemonic: "LEN"). loop_step(mnemonic: "TAG").
 loop_step(mnemonic: "RESERVE"). loop_step(mnemonic: "ALLOC").
 loop_step(mnemonic: "LDW"). loop_step(mnemonic: "PUT").
@@ -1326,6 +1366,7 @@ family_range(family: :poll_profile, lo: 0x70, hi: 0x7F).
 family_range(family: :floats, lo: 0x80, hi: 0xAF).
 family_range(family: :compare_branch, lo: 0xB0, hi: 0xBF).
 family_range(family: :integers, lo: 0xC0, hi: 0xDF).
+family_range(family: :memory, lo: 0xE0, hi: 0xE7).
 
 # Two ranges overlap when the one that starts later starts inside the other.
 forbid families_overlap if
@@ -1692,14 +1733,20 @@ accepted(prog: p, fn: f, pc: pc, words: w) if
   shape(prog: p, id: k, kind: c, words: w), accepts(mnemonic: m, kind: c).
 breach(prog: p, fn: f, pc: pc, reason: :shape_not_accepted) if
   shape_operand(prog: p, fn: f, pc: pc), not accepted(prog: p, fn: f, pc: pc).
-# Nor is a shape accepted by a row of one-word elements whose element is not
-# one word, or is packed.
+# Nor is a shape accepted by a row that states an element's form where the
+# shape's element has another: it is packed in the stated width, or it is not
+# packed and has the stated words.
+relation stated_shape(prog: program, fn: integer, pc: integer).
+stated_shape(prog: p, fn: f, pc: pc) if
+  shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k), states_element(mnemonic: m, form: e),
+  element_form(name: e, width: w), packed(prog: p, shape: k, width: w).
+stated_shape(prog: p, fn: f, pc: pc) if
+  shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k), states_element(mnemonic: m, form: e),
+  element_form(name: e, width: 0, words: n), not packed(prog: p, shape: k),
+  accepted(prog: p, fn: f, pc: pc, words: n).
 breach(prog: p, fn: f, pc: pc, reason: :shape_not_accepted) if
-  shape_operand(prog: p, fn: f, pc: pc, mnemonic: m), word_element_row(mnemonic: m),
-  accepted(prog: p, fn: f, pc: pc, words: w), w != 1.
-breach(prog: p, fn: f, pc: pc, reason: :shape_not_accepted) if
-  shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k), word_element_row(mnemonic: m),
-  packed(prog: p, shape: k).
+  shape_operand(prog: p, fn: f, pc: pc, mnemonic: m), states_element(mnemonic: m),
+  not stated_shape(prog: p, fn: f, pc: pc).
 breach(prog: p, fn: f, pc: pc, reason: :field_outside_shape) if
   accepted(prog: p, fn: f, pc: pc, words: w), field_index(prog: p, fn: f, pc: pc, index: i),
   head(prog: p, fn: f, pc: pc, mnemonic: m), moves(mnemonic: m, words: n), i + n > w.

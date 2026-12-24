@@ -1,0 +1,32 @@
+# Element loads and stores of the forms that a row states beside one word: two
+# words, in the two slots from A, and a packed byte. Function 0 loads each
+# through the array and its vector and stores it, the pair's value ending in
+# the frame's last slot; function 1 loads into slots past 15. The arrays of
+# one word, of three words and of halfwords are what the refused samples name.
+program(id: :stated_elements, role: :test) {
+  shape(id: 4, kind: :array, words: 2).
+  shape(id: 5, kind: :vector, words: 2).
+  shape(id: 6, kind: :array, words: 1).
+  shape(id: 7, kind: :vector, words: 1).
+  shape(id: 8, kind: :array, words: 1).
+  shape(id: 9, kind: :array, words: 3).
+  shape(id: 10, kind: :array, words: 1).
+  shape(id: 11, kind: :cell, words: 2).
+  packed(shape: 6, width: 1).
+  packed(shape: 7, width: 1).
+  packed(shape: 10, width: 2).
+  function(id: 0, last_slot: 5) {
+    code(at: 0,  size: 6, value: 0xE00400040003).  # LDED r4,r0,4,r3
+    code(at: 6,  size: 6, value: 0xE00101050005).  # LDED r1,r1,5,r5
+    code(at: 12, size: 6, value: 0xE10400040003).  # STED r4,r0,4,r3
+    code(at: 18, size: 6, value: 0xE20502060005).  # LDEB r5,r2,6,r5
+    code(at: 24, size: 6, value: 0xE20302070005).  # LDEB r3,r2,7,r5
+    code(at: 30, size: 6, value: 0xE30502060003).  # STEB r5,r2,6,r3
+    code(at: 36, size: 2, value: 0x0700).          # HALT r0
+  }
+  function(id: 1, last_slot: 19) {
+    code(at: 0,  size: 6, value: 0xE01211040010).  # LDED r18,r17,4,r16
+    code(at: 6,  size: 6, value: 0xE21311060010).  # LDEB r19,r17,6,r16
+    code(at: 12, size: 2, value: 0x0700).          # HALT r0
+  }
+}

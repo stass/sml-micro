@@ -1,0 +1,15 @@
+item(id: :switch_loop_cache_misses, title: "Two tuning programs run slower on the nRF54L15 with the element rows by form, by cache misses", severity: :medium) {
+  body(text: """
+    At turns of 512 on the nRF54L15 the rows for elements of two words and of a byte, with the
+    shorter field and element steps, take 7.53% off the mean of 34 tuning programs, and towers
+    takes 5.9% more cycles (5.7 to 6.0 over three placements) and control-loop 4.2% more (2.4 to
+    6.0), where the base moves by about 1%. Their instruction cache misses rise from about 86,000
+    to 282,000 and from 118,000 to 163,000; steps and fuel are the same. Towers loads and stores
+    elements of three words, which the general row outside the loop serves; control-loop touches no
+    object. On the Alif, whose code lies in tightly coupled memory, neither shows it.
+    On the Cortex-M55 the straight path of the general LDE has 99 instructions for 88 and that of
+    BUILDR 51 for 38; whether a path that programs take grew is not traced.
+    """).
+  idea(name: :layout_of_the_general_element_rows, claim: "The misses come from where the profile puts the general LDE and STE and the loop's steps once pairs and bytes have left them; the same steps built with the base's order of blocks give towers and control-loop their old misses", verdict: :untested, evidence: "").
+  idea(name: :three_word_element_rows, claim: "Rows for an element of three words take towers off the general row and below its base on both boards; no other tuning program gains, so the rows need a reason beyond towers", verdict: :untested, evidence: "").
+}

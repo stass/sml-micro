@@ -300,6 +300,16 @@ let specified_programs () =
     ~code:
       [ "3D 03 00 04 00 05"; "3D 05 01 05 00 02"; "3E 03 00 04 00 05";
         "3D 13 12 04 00 11"; "07 00" ];
+  (* The rows of two-word and byte elements, as spec/isa's stated_elements
+     case writes them. *)
+  check_program
+    ~name:"stated elements"
+    ~text:
+      "LDED r4,r0,4,r3\nSTED r4,r0,4,r3\nLDEB r5,r2,6,r5\n\
+       STEB r5,r2,6,r3\nLDED r18,r17,4,r16\nHALT r0\n"
+    ~code:
+      [ "E0 04 00 04 00 03"; "E1 04 00 04 00 03"; "E2 05 02 06 00 05";
+        "E3 05 02 06 00 03"; "E0 12 11 04 00 10"; "07 00" ];
   (* The freeze, as spec/isa's freeze case writes it: the vector shape ID. *)
   check_program
     ~name:"freeze"

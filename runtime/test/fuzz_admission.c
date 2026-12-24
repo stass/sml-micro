@@ -373,6 +373,33 @@ operation_fits(const smlm_test_instr_t *instr, uint32_t last)
 	    instr->a + operation->results <= last + 1);
 }
 
+/*
+ * Whether the row of the number, one that names an index, takes the elements of
+ * one form alone, by its description: *bits an element, 0 for one that is not
+ * packed, whose words are then *slots.  A row that this list leaves out ends the
+ * run.
+ */
+static bool
+stated_form(uint32_t number, uint32_t *bits, uint32_t *slots)
+{
+	switch (number) {
+	case SMLM_ISA_OPCODE_LDEW:
+	case SMLM_ISA_OPCODE_STEW:
+		return (*bits = 0, *slots = 1, true);
+	case SMLM_ISA_OPCODE_LDED:
+	case SMLM_ISA_OPCODE_STED:
+		return (*bits = 0, *slots = 2, true);
+	case SMLM_ISA_OPCODE_LDEB:
+	case SMLM_ISA_OPCODE_STEB:
+		return (*bits = 8, *slots = 0, true);
+	case SMLM_ISA_OPCODE_LDE:
+	case SMLM_ISA_OPCODE_STE:
+		return (false);
+	default:
+		abort();
+	}
+}
+
 /* Every instruction of the function, marking its start in starts. */
 static bool
 instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
@@ -382,7 +409,7 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 	smlm_test_instr_t instr;
 	smlm_shape_t shape;
 	smlm_description_t described;
-	uint32_t last, pc;
+	uint32_t bits, last, pc, slots;
 
 	for (pc = function->entry.raw; pc < function->end.raw;
 	    pc += instr.units) {
@@ -414,12 +441,12 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		if (instr.opcode.trailing == SMLM_ISA_TRAILING_OPERATION &&
 		    !operation_fits(&instr, last))
 			return (false);
-		/* LDEW and STEW take an element of one word, not packed. */
-		if ((instr.opcode.number == SMLM_ISA_OPCODE_LDEW ||
-		    instr.opcode.number == SMLM_ISA_OPCODE_STEW) &&
+		/* A row of one form takes no element of another. */
+		if (instr.opcode.trailing == SMLM_ISA_TRAILING_INDEXED &&
+		    stated_form(instr.opcode.number, &bits, &slots) &&
 		    (!smlm_code_describe(code, smlm_shape_id((uint32_t)instr.imm),
-		    &described) || described.element_bits != 0 ||
-		    described.slots != 1))
+		    &described) || described.element_bits != bits ||
+		    (bits == 0 && described.slots != slots)))
 			return (false);
 		if (instr.opcode.test_only &&
 		    smlm_code_role(code) != SMLM_ISA_ROLE_TEST)

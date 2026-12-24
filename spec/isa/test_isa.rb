@@ -130,7 +130,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x58, *0x60..0x6A, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x58, *0x60..0x6A, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xE3], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, trailing_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, operand_values: 256, call_words: 13, creation_chunk: 12, bulk_chunk: 8, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
                    device_argument_slots: 3, device_result_slots: 2, device_units_max: 13,
@@ -217,7 +217,7 @@ class TestIsa < Minitest::Test
     # The second forms: pairs, a count in one slot, a comparison writing the
     # first slot of A, a fit reading a pair.
     assert_equal({ update_pair: 19, compare_pair: 3, read_pair: 2, update: 1 },
-                 m.rows(:opcode).select { _1.number >= 0xC7 }.map(&:a).tally)
+                 m.rows(:opcode).select { (0xC7..0xDF).cover?(_1.number) }.map(&:a).tally)
     assert_equal %w[SARV64 SHLV64 SHRV64], m.rows(:opcode, a: :update_pair, b: :read).map(&:mnemonic).sort
     lih = m.fetch(:opcode, mnemonic: "LIH")
     assert_equal [:k, :update, :none], [lih.trailing, lih.a, lih.b]
@@ -300,7 +300,7 @@ class TestIsa < Minitest::Test
   end
 
   def test_opcode_outside_ranges
-    assert_equal [[:violation, :opcode_outside_ranges, { n: 0xE0 }]], findings(db("opcode_out_of_range"))
+    assert_equal [[:violation, :opcode_outside_ranges, { n: 0xE8 }]], findings(db("opcode_out_of_range"))
   end
 
   # A kind of one byte, whose unit would reach into the next instruction.
@@ -1171,11 +1171,50 @@ class TestIsa < Minitest::Test
     assert_refused(sample(:word_elements_cut_before_index), :word_elements,
                    [[0, 1, 12, :truncated_instruction], [0, 2, 12, :runs_off_end]], [0, 12, :truncated_instruction])
     row = 'mnemonic: "LDEW", trailing: :indexed, a: :write,'
-    assert_equal [%i[violation word_element_of_other_span]],
+    assert_equal [%i[violation stated_element_of_other_span]],
                  kinds(db(rules: patched(row => row.sub("a: :write", "a: :write_pair"))))
     store = 'accepts(mnemonic: "STEW", kind: :array).'
-    assert_equal [%i[violation word_element_of_unsized_kind]],
+    assert_equal [%i[violation stated_element_of_unsized_kind]],
                  kinds(db(rules: patched(store => "#{store} accepts(mnemonic: \"STEW\", kind: :cell).")))
+  end
+
+  # The rows of two-word and byte elements: a shape of any other element, a
+  # vector to store into and a slot outside the frame are refused. A row priced
+  # apart from LDE's of the same element, an indexed row that states no form
+  # and a form stated by a row with no index each break their rule.
+  def test_stated_elements
+    m = model("stated_elements")
+    assert_equal [], refusals(m, :stated_elements)
+    assert_equal [], verifier_breaches(m, :stated_elements)
+    { stated_elements_pair_word: [0, :shape_not_accepted],
+      stated_elements_pair_wide: [0, :shape_not_accepted],
+      stated_elements_pair_packed: [0, :shape_not_accepted],
+      stated_elements_pair_cell: [0, :shape_not_accepted],
+      stated_elements_pair_past_frame: [0, :slot_out_of_frame],
+      stated_elements_pair_index_past_frame: [0, :slot_out_of_frame],
+      stated_elements_store_pair_vector: [12, :shape_not_accepted],
+      stated_elements_store_pair_word: [12, :shape_not_accepted],
+      stated_elements_store_pair_past_frame: [12, :slot_out_of_frame],
+      stated_elements_byte_word: [18, :shape_not_accepted],
+      stated_elements_byte_half: [18, :shape_not_accepted],
+      stated_elements_byte_pair_vector: [24, :shape_not_accepted],
+      stated_elements_byte_past_frame: [18, :slot_out_of_frame],
+      stated_elements_store_byte_vector: [30, :shape_not_accepted],
+      stated_elements_store_byte_word: [30, :shape_not_accepted],
+      stated_elements_store_byte_index_past_frame: [30, :slot_out_of_frame] }.each do |name, (pc, reason)|
+      assert_refused(sample(name), :stated_elements, [[0, 1, pc, reason]], [0, pc, reason])
+    end
+    assert_equal({ unstated: [0, 0], word: [0, 1], pair: [0, 2], byte: [1, 0] },
+                 m.rows(:element_form).to_h { [_1.name, [_1.width, _1.words]] })
+    assert_equal({ "LDEW" => :word, "STEW" => :word, "LDED" => :pair, "STED" => :pair, "LDEB" => :byte, "STEB" => :byte },
+                 m.rows(:stated_element).to_h { [_1.mnemonic, _1.form] }.reject { _2 == :unstated })
+    row = 'mnemonic: "LDEB", trailing: :indexed, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3,'
+    assert_equal [%i[violation stated_element_of_other_price]],
+                 kinds(db(rules: patched(row => row.sub("cost: 3", "cost: 4"))))
+    form = 'states_element(mnemonic: "LDEB", form: :byte).'
+    assert_equal [%i[violation element_without_form]], kinds(db(rules: patched(form => "")))
+    assert_includes kinds(db(rules: patched(form => "#{form} states_element(mnemonic: \"TAG\", form: :word)."))),
+                    %i[violation stated_element_without_index]
   end
 
   # The element price and the element bound: LDE and STE are priced by the
@@ -1186,8 +1225,10 @@ class TestIsa < Minitest::Test
   def test_element_rules
     assert_equal %w[LDE STE], model.rows(:opcode, pricing: :element).map(&:mnemonic).sort
     lde = 'mnemonic: "LDE", trailing: :indexed, a: :element_out, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element,'
-    assert_equal [[:violation, :element_above_maxstep, { n: 0x38, c: 5, m: 16, e: 12 }]],
-                 findings(db(rules: patched(lde => lde.sub("cost: 2", "cost: 5"))))
+    # The rows that state LDE's forms then cost other than it does, which is a
+    # finding of their own.
+    assert_includes findings(db(rules: patched(lde => lde.sub("cost: 2", "cost: 5")))),
+                    [:violation, :element_above_maxstep, { n: 0x38, c: 5, m: 16, e: 12 }]
     assert_equal [%i[violation element_without_its_price]],
                  kinds(db(rules: patched(lde => lde.sub(":element,", ":table,"))))
     len = 'mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table,'
