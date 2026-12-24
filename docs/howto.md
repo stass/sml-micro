@@ -3056,10 +3056,11 @@ each test's comment names its seed).
   `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, non-opcodes trap), `tail_call`
   (one step function `tail_step_<mnemonic>` per opcode
   ending in `[[clang::musttail]]` through `tail_steps`; slots, place of the PC,
-  fuel in arguments (r0-r2 on 32-bit Arm: r3 + r12 stay free, so a step of two
-  scratch registers saves none, one of three, as ADD, pushes `{r7, lr}`; a
-  fourth argument costs every step a push), the table too
-  w/ `preserve_none`; `[[clang::preserve_none]]` where `dispatch.cmake`'s second
+  fuel, the table's address in arguments (r0-r3 on 32-bit Arm: r12 alone stays
+  free, so a step of two scratch registers, as MOV, pushes `{r7, lr}`; still
+  fewer cycles than the two instructions that build the address: Alif -1.4%,
+  though the nRF54L15's tail build, not its default, +2.4%); a step names the
+  table only where the convention has no such register; `[[clang::preserve_none]]` where `dispatch.cmake`'s second
   compile of `dispatch_tail_probe.c` finds it (x86-64, arm64; build definition
   `SMLM_TAIL_PRESERVE_NONE`, a compile of `interp.c` by hand must pass it);
   32-bit Arm: `[[clang::swiftcall]]`, home
@@ -4524,7 +4525,18 @@ Run from repo root.
   interpreter; `none` accepted).
 * Stack bound, dispatch strategies: every one followed. Tail: a function
   whose every pointer call in the IR loads from a constant table, which the
-  linked function addresses, reaches the functions the linked table holds
+  linked function addresses, or from a parameter it was handed such a table in
+  (32-bit Arm's steps), reaches the functions the linked table holds. A
+  parameter holds what every call that may reach the function passes there
+  (`handed_tables`, a fixpoint over the IR), trusted only w/ every call known
+  (`every_call_known?`): function `internal`, one linked function of its name,
+  one name in the image, no target file line names it, each branch to it in the
+  disassembly from a function whose IR names it + shows all its calls. Anything else passed, an altered address too, or a call not
+  known -> `undeclared_indirect` (seeds `altered_table`, `declared_step`,
+  `aliased_step`, `branched_step`); a table stored, held in data, handed to assembly or an
+  unknown call, or an entry read out of it -> no dispatch table,
+  `undeclared_target` (`kept_table`, `assembly_table`,
+  `unknown_call`, `entry_read`)
   (no `stack_targets.txt` line; inline asm in it -> needs one, and in a
   step's cycle is refused); a cycle of `bx` passes only when every IR
   call that can close it is musttail, `blx` in it = `recursion`. Goto:

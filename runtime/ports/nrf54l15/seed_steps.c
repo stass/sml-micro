@@ -19,6 +19,17 @@
  *   large_frame         a step has a frame larger than the main stack;
  *   writable_table      the steps' pointers are loaded from a table that
  *                       can change;
+ *   altered_table       a step passes on another address than that of the
+ *                       table it was handed;
+ *   kept_table          a step keeps the address of the table it was handed
+ *                       in a variable, so another function may read an entry;
+ *   assembly_table      a step hands its table to inline assembly;
+ *   declared_step       a pointer the target file gives a step for calls the
+ *                       step with another table;
+ *   aliased_step        the step is called with another table by a second
+ *                       name;
+ *   branched_step       assembly branches to a step with another table;
+ *   unknown_call        a step hands its table to a pointer's function;
  *   goto_anywhere       a jump to an address that came from elsewhere;
  *   label_held          the address of a place inside a function that has
  *                       no computed goto.
@@ -43,7 +54,26 @@ static const uint8_t *volatile seed_code = code_bytes;
 
 /* ---- Tail calls -------------------------------------------------------- */
 
-typedef uint32_t seed_step_t(const uint8_t *code, uint32_t sum);
+#if defined(SMLM_NRF54L15_SEED_STEPS_declared_step)
+/* The name that a line of the target file gives. */
+#define	step_sub	step_declared
+#endif
+
+/* A step is handed the table of the steps, and hands it on. */
+#if defined(SMLM_NRF54L15_SEED_STEPS_writable_table)
+typedef volatile struct seed_table seed_table_t;
+#else
+typedef const struct seed_table seed_table_t;
+#endif
+
+#define	SEED_PARAMS							\
+	(const uint8_t *code, uint32_t sum, seed_table_t *table)
+
+typedef uint32_t seed_step_t SEED_PARAMS;
+
+struct seed_table {
+	seed_step_t	*steps[SEED_OPCODES];
+};
 
 /*
  * Never inlined, and of more opcodes than clang turns a call through a
@@ -60,29 +90,30 @@ typedef uint32_t seed_step_t(const uint8_t *code, uint32_t sum);
 #define	SEED_ENTRY(n)	step_scaled_##n,
 SEED_SCALED_LIST(SEED_DECLARE)
 
-#if defined(SMLM_NRF54L15_SEED_STEPS_writable_table)
-static seed_step_t *volatile steps[SEED_OPCODES] = {
+static seed_table_t seed_steps = { {
 	step_add, step_sub, step_halt, SEED_SCALED_LIST(SEED_ENTRY)
-};
-#else
-static seed_step_t *const steps[SEED_OPCODES] = {
-	step_add, step_sub, step_halt, SEED_SCALED_LIST(SEED_ENTRY)
-};
-#endif
+} };
 
 #if defined(SMLM_NRF54L15_SEED_STEPS_kept_frame)
 #define	SEED_NEXT(code, sum)						\
-	return (steps[(code)[2]]((code) + 2, (sum)) + 1)
+	return (table->steps[(code)[2]]((code) + 2, (sum), table) + 1)
 #elif defined(SMLM_NRF54L15_SEED_STEPS_unmarked)
 #define	SEED_NEXT(code, sum)						\
-	return (steps[(code)[2]]((code) + 2, (sum)))
+	return (table->steps[(code)[2]]((code) + 2, (sum), table))
 #else
 #define	SEED_NEXT(code, sum)						\
-	[[clang::musttail]] return (steps[(code)[2]]((code) + 2, (sum)))
+	[[clang::musttail]] return (table->steps[(code)[2]]((code) + 2,	\
+	    (sum), table))
+#endif
+
+#if defined(SMLM_NRF54L15_SEED_STEPS_kept_table)
+static seed_table_t *volatile seed_kept;
+#elif defined(SMLM_NRF54L15_SEED_STEPS_unknown_call)
+static void (*volatile seed_keeper)(seed_table_t *table);
 #endif
 
 static uint32_t
-step_add(const uint8_t *code, uint32_t sum)
+step_add SEED_PARAMS
 {
 #if defined(SMLM_NRF54L15_SEED_STEPS_large_frame)
 	volatile uint8_t frame[16 * 1024];
@@ -95,22 +126,37 @@ step_add(const uint8_t *code, uint32_t sum)
 }
 
 static uint32_t
-step_sub(const uint8_t *code, uint32_t sum)
+step_sub SEED_PARAMS
 {
+#if defined(SMLM_NRF54L15_SEED_STEPS_kept_table)
+	seed_kept = table;
+#endif
 	sum -= code[1];
+#if defined(SMLM_NRF54L15_SEED_STEPS_altered_table)
+	[[clang::musttail]] return (table->steps[code[2]](code + 2, sum,
+	    table + (sum >> 31)));
+#else
 	SEED_NEXT(code, sum);
+#endif
 }
 
 static uint32_t
-step_halt(const uint8_t *code, uint32_t sum)
+step_halt SEED_PARAMS
 {
+#if defined(SMLM_NRF54L15_SEED_STEPS_assembly_table)
+	__asm__ volatile ("" : : "r"(table));
+#elif defined(SMLM_NRF54L15_SEED_STEPS_unknown_call)
+	seed_keeper(table);
+#endif
+	(void)table;
 	return (sum + code[1]);
 }
 
 #define	SEED_DEFINE(n)							\
 static uint32_t								\
-step_scaled_##n(const uint8_t *code, uint32_t sum)			\
+step_scaled_##n SEED_PARAMS						\
 {									\
+	(void)table;							\
 	return (sum * (n) + code[1]);					\
 }
 SEED_SCALED_LIST(SEED_DEFINE)
@@ -118,7 +164,7 @@ SEED_SCALED_LIST(SEED_DEFINE)
 [[gnu::noinline]] static uint32_t
 run_steps(const uint8_t *code)
 {
-	return (steps[code[0]](code, 0) + 1);
+	return (seed_steps.steps[code[0]](code, 0, &seed_steps) + 1);
 }
 
 /* ---- Computed goto ------------------------------------------------------ */
@@ -184,7 +230,39 @@ seed_place(uint32_t n)
 [[gnu::noinline]] static uint32_t
 seed_place(uint32_t n)
 {
-	return ((uint32_t)(uintptr_t)steps[n % SEED_OPCODES]);
+	return ((uint32_t)(uintptr_t)seed_steps.steps[n % SEED_OPCODES]);
+}
+#elif defined(SMLM_NRF54L15_SEED_STEPS_declared_step)
+static seed_step_t *volatile seed_held = step_sub;
+
+[[gnu::noinline]] static uint32_t
+seed_place(uint32_t n)
+{
+	return (seed_held(seed_code, n, nullptr) + 1);
+}
+#elif defined(SMLM_NRF54L15_SEED_STEPS_branched_step)
+[[gnu::noinline]] static uint32_t
+seed_place(uint32_t n)
+{
+	__asm__ volatile (
+	    "	movs	r2, #0\n"
+	    "	bl	step_add"
+	    : "+r"(n) : : "r0", "r1", "r2", "r3", "r12", "lr", "memory");
+	return (n);
+}
+#elif defined(SMLM_NRF54L15_SEED_STEPS_aliased_step)
+[[gnu::weak, gnu::alias("step_add")]] seed_step_t step_other;
+
+[[gnu::noinline]] static uint32_t
+seed_place(uint32_t n)
+{
+	return (step_other(seed_code, n, nullptr) + 1);
+}
+#elif defined(SMLM_NRF54L15_SEED_STEPS_kept_table)
+static uint32_t
+seed_place(uint32_t n)
+{
+	return ((uint32_t)(uintptr_t)seed_kept->steps[n % SEED_OPCODES]);
 }
 #else
 static uint32_t

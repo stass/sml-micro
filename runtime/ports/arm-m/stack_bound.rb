@@ -55,10 +55,22 @@
 # The targets of a call through a register come from the program where they
 # can: when the IR shows each such call of a function loading its pointer
 # from a constant table, and the linked function addresses those tables, its
-# targets are the functions the linked tables hold.  The target file names
-# the targets of every other caller, and every function whose address the
-# image holds outside the vector table and those tables; a table that another
-# function addresses too is not one of them.
+# targets are the functions the linked tables hold.
+#
+# A function may be handed its table in a parameter instead.  The parameter
+# holds the tables that the calls of the function pass there, and it counts
+# only where the bound knows every call: the function is internal to its
+# module and has one name, no line of the target file names it, and each
+# branch to it in the disassembly lies in a function whose IR calls it by name
+# and shows what each of its other calls reaches.  A caller that passes
+# anything else, an altered address too, leaves the function's calls
+# undeclared_indirect.  A table that a function uses for more than the pointer
+# of a call or a value to pass on is no dispatch table, so the addresses it
+# holds are undeclared_target.
+#
+# The target file names the targets of every other caller, and every function
+# whose address the image holds outside the vector table and those tables; a
+# table that another function addresses too is not one of them.
 #
 # Every input is untrusted: the ELF is read with every offset and count
 # checked, and every input is bounded in size.
@@ -195,43 +207,153 @@ module StackBound
 
   def self.place(relocation) = "0x#{relocation.place.to_s(16)}"
 
-  # A call of the IR: whether it is marked musttail, and the function it
-  # names, or the constant table it loads its pointer from.  Both are nil for
-  # a call whose target the IR does not show, inline assembly included.
-  IrCall = Data.define(:musttail, :callee, :table)
+  # What a call of the IR loads its pointer from or passes, where the bound
+  # can follow it: a global by name, or a parameter of the caller by number.
+  Global = Data.define(:name)
+  Parameter = Data.define(:at)
 
-  IR_CALL = /\A\s+(?:%(?:"[^"]*"|\S+) = )?(?:(\w+) )?(?:call|invoke|callbr)\b(.*)/
-  IR_CALLEE = /([@%])"?([\w.$-]+)"?\(/
-  IR_LOAD = /\Aload ptr, ptr (%[\w.]+)(?:,|\z)/
-  IR_ELEMENT = /\Agetelementptr (?:\w+ )*(?:\[[^\]]*\]|\w+), ptr @([\w.$]+), /
-
-  # The calls of each function of IR text, by the caller's name.
-  def self.ir_calls(text)
-    calls = Hash.new { |h, k| h[k] = [] }
-    caller = nil
-    values = {}
-    text.each_line(chomp: true) do |line|
-      if line =~ /\Adefine\b[^@]*@"?([^"(\s]+)"?\(/
-        caller = Regexp.last_match(1)
-        values = {}
-      elsif caller && (match = line.match(IR_CALL))
-        calls[caller] << [match[1] == "musttail", match[2], values]
-      elsif line =~ /\A\s+(%[\w.]+) = ((?:load|getelementptr) .*)/
-        values[Regexp.last_match(1)] = Regexp.last_match(2)
-      end
-    end
-    calls.transform_values { |all| all.map { |musttail, rest, defined| ir_call(musttail, rest, defined) } }
+  # A call of the IR: whether it is marked musttail; the function it names, or
+  # the table it loads its pointer from, both nil for a call whose target the
+  # IR does not show, inline assembly included; and what it passes, by
+  # position, nil for what the bound does not follow.
+  IrCall = Data.define(:musttail, :callee, :table, :passed) do
+    def followed? = !(callee.nil? && table.nil?)
   end
 
-  # One call: rest is its text after the word call, and values the loads and
-  # element addresses of its function, by the name each result has.  A table
-  # is an array the pointer's address is an element of.
-  def self.ir_call(musttail, rest, values)
-    kind, name = rest.match(IR_CALLEE)&.captures unless rest.match?(/\basm\b/)
-    return IrCall.new(musttail:, callee: name, table: nil) if kind == "@"
+  # A function of the IR: its calls, whether only its module can name it, and
+  # the parameters and globals it uses as tables alone: for the pointer of a
+  # call, or as a value to pass on.
+  IrFunction = Data.define(:calls, :internal, :tables_alone) do
+    # Two functions of one name, of two modules: what holds of both.
+    def +(other)
+      with(calls: calls + other.calls, internal: internal && other.internal,
+           tables_alone: tables_alone & other.tables_alone)
+    end
 
-    address = values[name && "%#{name}"]&.[](IR_LOAD, 1)
-    IrCall.new(musttail:, callee: nil, table: values[address]&.[](IR_ELEMENT, 1))
+    # Whether a call names function, and no call may reach what the IR does
+    # not show.
+    def names?(function)
+      calls.all?(&:followed?) && calls.any? { |call| call.callee == function }
+    end
+  end
+
+  IR_FUNCTION = /\Adefine (internal )?[^@]*@"?([^"(\s]+)"?\(/
+  IR_CALL = /\A\s+(?:%(?:"[^"]*"|\S+) = )?(?:(\w+) )?(?:call|invoke|callbr)\b(.*)/
+  IR_CALLEE = /([@%])"?([\w.$-]+)"?\(/
+  IR_VALUE = /\A\s+(%[\w.]+) = (.*)/
+  IR_LOAD = /\Aload ptr, ptr (%[\w.]+)(?:,|\z)/
+  IR_ELEMENT = /\Agetelementptr (?:\w+ )*(?:\[[^\]]*\]|\w+), ptr ([@%][\w.$]+), /
+  IR_NAME = /[@%][\w.$-]+/
+  IR_LIST_PART = /"[^"]*"|[(\[{<]|[)\]}>]|,|[^"()\[\]{}<>,]+/
+
+  # The functions of IR text, by name.
+  def self.ir_functions(text)
+    bodies = text.each_line(chomp: true)
+                 .slice_when { |_, line| line.start_with?("define ") }
+    bodies.each_with_object({}) do |(first, *rest), all|
+      next unless (match = first.match(IR_FUNCTION))
+
+      body = rest.take_while { |line| line != "}" }.grep_v(/\A\s+#dbg_/)
+      function = IrBody.new(ir_arguments(match.post_match), body)
+                       .function(internal: !match[1].nil?)
+      all[match[2]] = all[match[2]] ? all[match[2]] + function : function
+    end
+  end
+
+  # The names in a list of parameters or arguments, given from behind its
+  # opening parenthesis, nil for one that is no name.
+  def self.ir_arguments(text)
+    depth = 0
+    parts = [+""]
+    text.scan(IR_LIST_PART) do |part|
+      case part
+      when "(", "[", "{", "<" then depth += 1
+      when ")", "]", "}", ">"
+        break if depth.zero?
+
+        depth -= 1
+      when "," then parts << +"" if depth.zero?
+      else parts.last << part if depth.zero?
+      end
+    end
+    parts.map { |part| part[/#{IR_NAME}\s*\z/o]&.strip }
+  end
+
+  # The body of one function of the IR: its lines, and by name the value
+  # each defines and the lines that use it.
+  class IrBody
+    def initialize(parameters, lines)
+      @parameters = parameters
+      @values = lines.filter_map { |line| line.match(IR_VALUE)&.captures }.to_h
+      @uses = Hash.new { |h, k| h[k] = [] }
+      lines.each do |line|
+        used = line.sub(/\A\s+%[\w.]+ = /, "").scan(IR_NAME)
+        used.uniq.each { |name| @uses[name] << [line, used.count(name)] }
+      end
+      @calls = lines.filter_map { |line| [line, call(line)] if line.match?(IR_CALL) }.to_h
+    end
+
+    def function(internal:)
+      calls = @calls.values
+      names = @parameters.compact + @uses.keys.grep(/\A@/)
+      IrFunction.new(calls:, internal:,
+                     tables_alone: names.select { |name| table_alone?(name) }
+                                        .to_set { |name| followed(name) })
+    end
+
+    private
+
+    # What a name is to the bound.  An array the pointer's address is an
+    # element of is a table.
+    def followed(name)
+      return Global.new(name: name.delete_prefix("@")) if name&.start_with?("@")
+
+      at = name && @parameters.index(name)
+      at && Parameter.new(at:)
+    end
+
+    def call(line)
+      musttail, rest = line.match(IR_CALL).captures
+      musttail = musttail == "musttail"
+      match = rest.match(IR_CALLEE) unless rest.match?(/\basm\b/)
+      return IrCall.new(musttail:, callee: nil, table: nil, passed: []) if match.nil?
+
+      passed = StackBound.ir_arguments(match.post_match).map { |name| followed(name) }
+      return IrCall.new(musttail:, callee: match[2], table: nil, passed:) if match[1] == "@"
+
+      IrCall.new(musttail:, callee: nil, table: table_of_pointer("%#{match[2]}"), passed:)
+    end
+
+    # The table that a called pointer is loaded from.
+    def table_of_pointer(pointer)
+      followed(element_table(@values[pointer]&.[](IR_LOAD, 1)))
+    end
+
+    # The name of the array whose element a value is the address of.
+    def element_table(value) = @values[value]&.[](IR_ELEMENT, 1)
+
+    # Whether every use of a name passes it to a call, or leads to the pointer
+    # of a call.
+    def table_alone?(name)
+      @uses[name].all? do |line, count|
+        if @calls.key?(line)
+          next @calls[line].passed.count(followed(name)) == count
+        end
+
+        element = line[IR_VALUE, 1]
+        count == 1 && element_table(element) == name && entry_only_called?(element)
+      end
+    end
+
+    # Whether every use of an element's address loads a pointer that is only
+    # called.
+    def entry_only_called?(element)
+      @uses[element].all? do |line, _|
+        pointer, value = line.match(IR_VALUE)&.captures
+        value&.[](IR_LOAD, 1) == element &&
+          @uses[pointer].all? { |call, count| count == 1 && @calls.key?(call) && call.include?("#{pointer}(") }
+      end
+    end
   end
 
   # The target file: "CALLER: TARGET ..." lines, # comments.  A caller or
@@ -393,17 +515,25 @@ module StackBound
   # What the calls through a register of each linked function may reach, and
   # which of its jumps the IR shows as musttail calls.
   class IndirectCalls
-    # ir is the calls of each function of the IR by name, and declared the
-    # target file's lines by caller name.
-    def initialize(elf:, functions:, ir:, declared:)
+    # flows is the control flow of each function by its start, ir the
+    # functions of the IR by name, and declared the target file's lines by
+    # caller name.
+    def initialize(elf:, functions:, flows:, ir:, declared:)
       @elf = elf
       @functions = functions
       @names = functions.group_by(&:name)
-      @starts = functions.to_set(&:start)
+      @by_start = functions.to_h { |f| [f.start, f] }
       @ir = ir
       @declared = declared
-      @addressings = elf.relocations.reject { |r| BRANCH_KINDS.include?(r.kind) }.group_by(&:symbol)
+      @targets = declared.values.flatten.to_set
+      @callers = Hash.new { |h, k| h[k] = [] }
+      flows.each do |start, flow|
+        [*flow.calls, *flow.jumps, *flow.shares].uniq.each { |to| @callers[to] << @by_start.fetch(start) }
+      end
+      @addresses = elf.relocations.reject { |r| BRANCH_KINDS.include?(r.kind) }
+      @addressings = @addresses.group_by(&:symbol)
       @tables = {}
+      @handed = handed_tables
     end
 
     # The starts of the functions a call through a register in function may
@@ -414,31 +544,35 @@ module StackBound
     end
 
     def ambiguous?(function)
-      tables(function).nil? && @declared.key?(function.name) &&
-        !unique?(function)
+      @declared.key?(function.name) && !unique?(function)
     end
 
     # The constant tables a function's calls load their pointers from, when
     # every call it makes through a pointer does, or nil.  The IR names
-    # functions and not where they were linked, so a function of the same
-    # name elsewhere is told apart by the tables: the linked function must
-    # address each one itself.
+    # functions and not where they were linked, so the function must be the
+    # one linked of its name: another module's may pass on or read what the IR
+    # does not show.
     def tables(function)
       @tables.fetch(function.start) do |start|
-        names = @ir.fetch(function.name, []).reject(&:callee).map(&:table).uniq
-        held = names.map { |name| name && table_addressed(function, name) }
-        @tables[start] = (held if held.any? && held.all?)
+        held = calls(function.name).reject(&:callee).map(&:table).uniq.flat_map do |table|
+          case table
+          in Global if unique?(function) then table_addressed(function, table.name)
+          in Parameter then tables_handed(function, table)
+          else nil
+          end
+        end
+        @tables[start] = (held.uniq if held.any? && held.all?)
       end
     end
 
-    # The tables of tables() that nothing else addresses: a function that
-    # reads one for another use could hand an entry to any call.
+    # The tables of tables() that nothing else addresses and that are used as
+    # tables alone: a function that reads one for another use could hand an
+    # entry to any call.
     def dispatch_tables
       users = Hash.new { |h, k| h[k] = [] }
       @functions.each { |f| tables(f)&.each { |table| users[table] << f } }
       users.filter_map do |table, callers|
-        places = @addressings.fetch(table, []).map(&:place)
-        table if places.all? { |at| callers.any? { |f| at.between?(f.start, f.finish - 1) } }
+        table if addressed_by?(table, callers) && tables_alone?(table, callers)
       end
     end
 
@@ -448,7 +582,7 @@ module StackBound
     def musttail?(from, to)
       return false unless unique?(from) && unique?(to)
 
-      reaching = @ir.fetch(from.name, []).select do |call|
+      reaching = calls(from.name).select do |call|
         next call.callee == to.name if call.callee
 
         (call.table.nil? && !call.musttail) ||
@@ -461,16 +595,115 @@ module StackBound
 
     def unique?(function) = @names.fetch(function.name).size == 1
 
-    # The constant table of a name when function addresses it and it holds
-    # functions alone, or nil.
+    def calls(name) = @ir[name]&.calls || []
+
+    # What the calls of the IR pass, by the function's name and the
+    # parameter: the linked constant tables, and nil for anything else.  A
+    # call through an element of a table reaches the table's functions, so the
+    # map grows until a round adds nothing.
+    def handed_tables
+      handed = Hash.new { |h, k| h[k] = Set.new }
+      loop do
+        size = handed.values.sum(&:size)
+        @ir.each do |name, function|
+          function.calls.each { |call| hand(name, call, handed) }
+        end
+        return handed if handed.values.sum(&:size) == size
+      end
+    end
+
+    # Adds what one call of the function name passes to handed.
+    def hand(name, call, handed)
+      reached(name, call, handed).each do |to|
+        call.passed.each_with_index do |value, at|
+          handed[[to, Parameter.new(at:)]].merge(values(name, value, handed))
+        end
+      end
+    end
+
+    # The names of the functions that a call of the function name may reach,
+    # and nil where it may reach any.
+    def reached(name, call, handed)
+      return [call.callee] if call.callee
+
+      values(name, call.table, handed).flat_map do |table|
+        next [nil] if table.nil?
+
+        functions_in(table).map { |start| @by_start.fetch(start).name }
+      end.uniq
+    end
+
+    # What a value of the function name may be: constant tables, nil for
+    # anything else.
+    def values(name, value, handed)
+      case value
+      in Global then [table_of(value.name)]
+      in Parameter then handed.fetch([name, value], [])
+      in nil then [nil]
+      end
+    end
+
+    # The tables that a parameter of a linked function holds, or nil where it
+    # may hold anything else.
+    def tables_handed(function, parameter)
+      held = @handed.fetch([function.name, parameter], [])
+      held.to_a if held.any? && held.all? && every_call_known?(function)
+    end
+
+    # Whether the IR shows every call of a linked function.  A pointer to it
+    # held outside the dispatch tables needs a line of the target file
+    # (undeclared_target).
+    def every_call_known?(function)
+      unique?(function) && @ir.fetch(function.name).internal &&
+        @elf.names_of_function(function.start) == 1 &&
+        !@targets.include?(function.name) &&
+        @callers.fetch(function.start, []).all? do |from|
+          unique?(from) && @ir[from.name]&.names?(function.name)
+        end
+    end
+
+    # Whether each place that holds an address inside a table lies in one of
+    # the functions callers.
+    def addressed_by?(table, callers)
+      (@places ||= {})[table] ||= places_of(table)
+      @places[table].all? { |at| callers.any? { |f| at.between?(f.start, f.finish - 1) } }
+    end
+
+    # The places that hold an address inside a table: a word by what it holds,
+    # since it may name its section, and code by the symbol it names, whichever
+    # name of the table that is.
+    def places_of(table)
+      inside = table.value...(table.value + table.size)
+      held = @addresses.select do |r|
+        next inside.cover?(@elf.resolved_word(r)) if r.kind == ADDRESS_WORD
+
+        names_section = @elf.section_symbol?(r.symbol)
+        r.symbol == table || (!names_section && inside.cover?(r.symbol.value))
+      end
+      held.map(&:place)
+    end
+
+    # Whether the functions callers that address a table, and every function
+    # that is handed it, use it as a table alone.  What a call passes where the
+    # IR does not show the callee is handed to nil, which has no such use.
+    def tables_alone?(table, callers)
+      uses = callers.select { |f| table_addressed(f, table.name) }
+                    .map { |f| [f.name, Global.new(name: table.name)] }
+      uses += @handed.filter_map { |key, tables| key if tables.include?(table) }
+      uses.all? { |name, value| @ir[name]&.tables_alone&.include?(value) }
+    end
+
+    # The constant table of a name when function addresses it, or nil.
     def table_addressed(function, name)
-      symbol = @elf.constant_table(name)
-      return nil if symbol.nil?
-
+      symbol = table_of(name)
       inside = function.start...function.finish
-      return nil unless @addressings.fetch(symbol, []).any? { |r| inside.cover?(r.place) }
+      symbol if symbol && @addressings.fetch(symbol, []).any? { |r| inside.cover?(r.place) }
+    end
 
-      symbol if functions_in(symbol).all? { |start| @starts.include?(start) }
+    # The constant table of a name when it holds functions alone, or nil.
+    def table_of(name)
+      symbol = @elf.constant_table(name)
+      symbol if symbol && functions_in(symbol).all? { |start| @by_start.key?(start) }
     end
 
     def functions_in(table) = @elf.words(table).map { |word| word & ~1 }.uniq
@@ -731,9 +964,9 @@ module StackBound
     armv6m = armv6m?(options.fetch(:mcpu))
     flows = functions.to_h { |f| [f.start, flow(f, by_function.fetch(f.start, []), locate, derive: derived.include?(f.start), armv6m:)] }
     flows = regions(thunked(elf, flows, functions), derived, frames)
-    ir = merged(ir_paths) { |text| ir_calls(text) }
+    ir = merged(ir_paths) { |text| ir_functions(text) }
     declared = merged(options[:targets]) { |text| targets(text) }
-    indirect = IndirectCalls.new(elf:, functions:, ir:, declared:)
+    indirect = IndirectCalls.new(elf:, functions:, flows:, ir:, declared:)
     taken = address_taken(elf, by_start, locate)
     program = Program.new(functions:, frames:, flows:, indirect:, labels: taken.labels)
     findings += undeclared_targets(elf, functions, taken.functions, indirect,

@@ -10,5 +10,5 @@ item(id: :goto_table_register_on_the_m55, title: "Computed goto on the Cortex-M5
     fault. So the loop stood at the limit, and the next row may cost another build the same.
     For the tail calls the same is step_table_in_an_argument of after_the_byte_form.
     """).
-  idea(name: :table_address_pinned, claim: "The table's address held where clang cannot give it up, as an argument of goto_call or loaded from the context, brings the four step sizes back and at least 4% of the cycles under goto on the Alif; one build and one run settle it", verdict: :untested, evidence: "programs that use none of the new rows lose 4 to 11% there, the mean of 35 is +5.12%. records:measurements/2026-12-23-field-runs.md@3db8590").
+  idea(name: :table_address_pinned, claim: "The table's address held where clang cannot give it up, as an argument of goto_call or loaded from the context, brings the four step sizes back and at least 4% of the cycles under goto on the Alif; one build and one run settle it", verdict: :untested, evidence: "under tail calls the address as an argument takes 1.37% off the Alif (records:measurements/2026-12-24-step-table-in-a-register.md@325567d); goto is not tried. Programs that use none of the new rows lose 4 to 11% there, the mean of 35 is +5.12%. records:measurements/2026-12-23-field-runs.md@3db8590").
 }

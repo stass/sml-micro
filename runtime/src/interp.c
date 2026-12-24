@@ -365,9 +365,12 @@ out:
  * through a table has it, and the compiler refuses a definition or a musttail
  * of another.  tail_call() is the one caller from outside.
  *
- * preserve_none passes more arguments in registers than the hot state has, so
- * there the table of the step functions travels as one more (TAIL_TABLE), and
- * no step computes its address.  Elsewhere a step names the table.
+ * preserve_none and the swiftcall of 32-bit Arm pass one argument more in
+ * registers than the hot state has, so there the address of the table of the
+ * step functions travels as that argument (TAIL_TABLE), and no step computes
+ * it.  Each function passes on the parameter it was given, which it cannot
+ * assign; the stack bound of a firmware reads that in the compiler's output, and
+ * refuses a step that passes anything else.  Elsewhere a step names the table.
  */
 #if defined(SMLM_TAIL_PRESERVE_NONE)
 #define	TAIL_CONVENTION	[[clang::preserve_none]]
@@ -376,6 +379,7 @@ out:
 #elif defined(SMLM_TAIL_SWIFT)
 #define	TAIL_CONVENTION	[[clang::swiftcall]]
 #define	TAIL_HOME	[[clang::swift_context]]
+#define	TAIL_CARRIES_TABLE
 #else
 #define	TAIL_CONVENTION
 #define	TAIL_HOME
@@ -389,7 +393,7 @@ typedef struct tail_table tail_table_t;
  * step function passes on and tail_call() starts with, and as a step names it.
  */
 #ifdef TAIL_CARRIES_TABLE
-#define	TAIL_TABLE_PARAM	, const tail_table_t *table SMLM_UNUSED
+#define	TAIL_TABLE_PARAM	, const tail_table_t *const table SMLM_UNUSED
 #define	TAIL_TABLE_PASSED	, table
 #define	TAIL_TABLE_FIRST	, &tail_steps
 #define	TAIL_TABLE		table

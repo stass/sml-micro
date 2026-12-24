@@ -414,12 +414,28 @@ set(smlm_steps_entry_read
 set(smlm_steps_large_frame "stack bound: stack_below_bound: the main stack")
 set(smlm_steps_writable_table
     "stack bound: undeclared_indirect: step_add calls or jumps")
+set(smlm_steps_altered_table
+    "stack bound: undeclared_indirect: step_add calls or jumps")
+set(smlm_steps_kept_table
+    "stack bound: undeclared_target: the address of step_add is taken at")
+set(smlm_steps_assembly_table
+    "stack bound: undeclared_target: the address of step_add is taken at")
+set(smlm_steps_declared_step
+    "stack bound: undeclared_indirect: step_declared calls or jumps")
+set(smlm_steps_aliased_step
+    "stack bound: undeclared_indirect: step_add calls or jumps")
+set(smlm_steps_branched_step
+    "stack bound: undeclared_indirect: step_add calls or jumps")
+set(smlm_steps_unknown_call
+    "stack bound: undeclared_target: the address of step_add is taken at")
 set(smlm_steps_goto_anywhere
     "stack bound: unknown_goto_targets: seed_place jumps")
 set(smlm_steps_label_held
     "stack bound: label_without_goto: .* inside seed_place,")
 foreach(fault IN ITEMS none kept_frame unmarked held_elsewhere entry_read
-    large_frame writable_table goto_anywhere label_held)
+    large_frame writable_table altered_table kept_table assembly_table
+    declared_step aliased_step branched_step unknown_call goto_anywhere
+    label_held)
 	set(seed nrf54l15_seed_steps_${fault})
 	smlm_nrf54l15_firmware(${seed} seed_steps.c pass plain
 	    ${smlm_nrf54l15_memory} SMLM_NRF54L15_SEED_STEPS_${fault})

@@ -60,6 +60,11 @@ module StackBound
       end
     end
 
+    # How many names the image gives the function at an address.
+    def names_of_function(start)
+      @symbols.count { |s| s.type == FUNC && s.value & ~1 == start }
+    end
+
     def fetch_symbol(name)
       found = @symbols.select { |s| s.name == name }
       raise Error, "symbol #{name} is #{found.empty? ? 'absent' : 'defined more than once'}" unless found.size == 1

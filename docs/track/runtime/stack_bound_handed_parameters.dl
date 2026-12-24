@@ -1,0 +1,12 @@
+item(id: :stack_bound_handed_parameters, title: "The stack bound: three edges of a function that is handed its table", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    From review of the bound's rule for a table handed in a parameter; none occurs in a
+    firmware. A handed function that the vector table names too would count as handed its table,
+    though the hardware passes none: refuse the parameter of a function in the vector table. A
+    call through a cast that passes fewer arguments than the function has parameters records
+    nothing for the missing ones: record them as unknown. The rule that a function's IR counts
+    only where one linked function has its name was tried by hand (a second source with a static
+    dispatcher of the same name is refused) and has no seed, since the seeds are of one source.
+    """).
+}

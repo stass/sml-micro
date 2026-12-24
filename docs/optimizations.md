@@ -299,6 +299,7 @@ Sorted by the larger of the Alif and nRF54L15 means.
 | Reading whole bytes from a byte string is one load after one range test | interpreter | 0.5% | 1.7% | not measured | ethernet-udp, A -9.6%, N -9.9% | frame-decoder N +3.5% | h | tree 28e67647 (commit). `window-load@a2c79fc` gives 11.2% and 11.5% for ethernet-udp on an earlier base |
 | A small array or region object is made in one step | interpreter | 1.69% | 0.81% (noise) | not measured | storage A -26.8% | control-loop A +0.33%; mpuz N +1.5% | c | `small-allocations@fda815a`; tree 0b662b16 |
 | A loop's test is written after the loop | compiler | 1.56% | 1.55% | not measured | A -8.07%; N -7.40% | A 0.00%; N +0.66% | i | `ranges-and-loops@f66a337`; tree ce65ac1f, 20533883 |
+| The address of the table of steps is handed from step to step in a register | interpreter | 1.37% (tail) | not its default: 2.43% slower under tail calls, goto not touched | not available (no tail calls) | recursive A -3.8% | control-loop A +1.1%; charger N (tail) +8.2% | g | `step-table-in-a-register@325567d`; the stack bound follows the table through the arguments |
 | Range checks and conversions that ranges prove needless are left out | compiler | 1.02% | 0.90% | not measured | ethernet-udp, A -12.5%, N -11.8% | A +0.01%; N +2.20% (within N's noise) | counts | `ranges-and-loops@f66a337`; tree 940a0359 |
 
 ## B. Executed steps only: share of steps removed
@@ -405,7 +406,7 @@ Figures are in different units, so the order is rough.
 * One byte per word to mark object starts: -4.76% (Alif), -1.18% (nRF54L15, sha1 +16.5%), 20% more memory. `cheaper-object-tests@250f118`
 * Direct calls that name their argument slots: -3.52% steps; no board run. `candidate-instructions-first-table@33054d6`
 * Shorter call and return: -0.50 to -0.58% (Alif), -2.60 to -3.65% (nRF54L15); each form slowed some program. `leaner-call@005c0f5`
-* Step table reached from a register: -2.97% (Alif); the stack bound can no longer be proved. `cheaper-object-tests@250f118`
+* A writable copy of the table of steps in the interpreter's context: -2.97% (Alif); the stack bound cannot prove what a copy holds. The constant table's address as an argument was applied instead (part 2, A). `cheaper-object-tests@250f118`
 * Copying every non-recursive call: -2.14% steps, +24.7% code. `optimizer-against-mlton@703a87d`
 * Copying loops and a larger inlining budget: -0.90% steps, but oscillator +10.07%. tracker `optimizer_gaps_against_mlton`
 * Count, test and jump as one instruction: -0.66% steps; no board. `candidate-instructions-first-table@33054d6`

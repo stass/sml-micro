@@ -79,3 +79,6 @@ usbd_control_xfer_cb: class_request cdcd_control_xfer_cb tud_vendor_control_xfer
 # The boot ROM's reboot into BOOTSEL, called by the reset path at the top of an
 # empty stack; it never returns, and its code is not the image's.
 enter_bootsel: boot_rom
+
+# The seed of a step that a declared pointer calls too.
+seed_place: step_declared
