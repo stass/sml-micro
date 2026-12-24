@@ -10,6 +10,8 @@ item(id: :window_owner_lookup_cost, title: "Finding the owner is the largest leg
     state would need to end at every collection, region exit, call and turn.
     Source: records:measurements/2026-12-22-window-load.md@a2c79fc.
   """).
+  idea(name: :near_whole_bytes_inline, claim: "A short way for 1, 2 or 4 whole bytes of a near byte string, with the tests of a field load, takes at least 5% of the cycles off ethernet-udp on both boards",
+       verdict: :implemented, evidence: "Alif -6.49%, nRF54L15 -5.89%; means -0.67% and -1.11%. records:measurements/2026-12-24-bytes-of-packets.md@c37ea1b. A string in a region still goes through the leg out of line.").
   idea(name: :region_owner_inline, claim: "A leg of the owner's lookup for the scratch, inline in the window load, takes at least 4% of the cycles off ethernet-udp on both boards and slows no other tuning program on the Alif",
        verdict: :untested, evidence: "").
   idea(name: :extent_kept_between_loads, claim: "The extent of the last owner, kept until the next collection, region exit, call or turn, takes at least 5% of the cycles off ethernet-udp beyond the whole-byte path; the bound without any of those tests was 4 to 7 points on the Alif",

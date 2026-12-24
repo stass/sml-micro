@@ -21,5 +21,11 @@ item(id: :view_loop_two_counters, title: "A loop over a byte string moves its of
   """).
   idea(name: :one_counter_for_a_view,
     claim: "Keeping one of the offset and the length of a view that a loop only shortens from the front saves one step a pass and takes at least 6% of the steps of ethernet-udp, with no program of the tuning group longer; settled by step counts before and after",
-    verdict: :untested, evidence: "By count over the 23 tuning programs only ethernet-udp has loops with such a pair: 13,630 passes and 816 entries, so 13,630 steps saved against about 4 an entry (the bound's two steps, the length again at the exit in two), 7.6% of its 135,833 steps; the claim's 6% stands, not yet built.").
+    verdict: :untested, evidence: "By count over the 23 tuning programs only ethernet-udp has loops with such a pair: 13,630 passes and 816 entries, so 13,630 steps saved against about 4 an entry (the bound's two steps, the length again at the exit in two), 7.6% of its 135,833 steps; the claim's 6% stands, not yet built. Counted again on 124,726 steps: 8.3%, and 0.21% on the mean of 40 programs, under the bar of 10% or 0.4%. records:measurements/2026-12-24-bytes-of-packets.md@c37ea1b").
+  idea(name: :load_moves_the_view,
+    claim: "An instruction that loads a window at the front of a view and moves the view's offset and length past it, in place of LDW and two ADDOI, takes at least 15% of the cycles off ethernet-udp and slows no program; settled by the boards",
+    verdict: :untested, evidence: "By count 27,660 steps of 124,726, 22.2%, and 0.55% on the mean of 40 programs; no other tuning program has the shape. A new instruction, so its need is to be decided first. records:measurements/2026-12-24-bytes-of-packets.md@c37ea1b").
+  idea(name: :test_whose_other_arm_loops,
+    claim: "Holding the bound of a loop whose header's other arm also jumps back (a u32 clause, then a u8 clause) saves the jump back of each pass: 3,030 steps of ethernet-udp, 2.4%, with no program longer; settled by step counts",
+    verdict: :untested, evidence: "").
 }
