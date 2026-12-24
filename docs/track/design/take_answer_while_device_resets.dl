@@ -17,5 +17,9 @@ item(id: :take_answer_while_device_resets, title: "What a take answers while its
     design 13 has one unavailable case for a writer. A kind is one structure for every board, so
     Stream.writer has the same cases on a host and on a board: either Closed and Failed are
     cases of Stream.send everywhere, or a program cannot tell them apart.
+    The second review of the board table (records:reviews/2026-12-24-pin-choice-design-review-2-astra-high.md@7a5d8b8,
+    HIGH 6) asks for the same answer to (1): Stream.room, which cannot fail, is reached while a
+    restarted holder's device is still busy with its reset, against design 13's rule on operations
+    that cannot fail.
     """).
 }

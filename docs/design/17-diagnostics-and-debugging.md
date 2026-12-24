@@ -43,7 +43,7 @@ A record is a header followed by its payload, with no padding. Every field of a 
 | `storage` | Input | App; what the entry's storage held, observed once when the load reaches the entry: the image, bytes whose digest is not the entry's, a range that wraps, or a range that overlaps an arena, with the arena's class |
 | `start` | Input | None |
 | `stop_app` | Input | App |
-| `result` | Output | The code that a recorded call other than `smlm_run` returned; for `load` the refusal value that `left_out` carries, its code, the number of the entry refused, zero when the refusal names no single entry, its rule and its place, or none on success. Nothing else a call writes is recorded, so no address, such as the engine pointer of `smlm_init`, enters a trace. |
+| `result` | Output | The code that a recorded call other than `smlm_run` returned; for `load` the refusal value that `left_out` carries, its code, the number of the entry refused, zero when the refusal names no single entry, its rule and its place, and for a refusal over a device the need, the name asked and the holder (section 14), or none on success. Nothing else a call writes is recorded, so no address, such as the engine pointer of `smlm_init`, enters a trace. |
 | `run` | Input | Fuel; deadline |
 | `observe` | Input | The clock reading |
 | `admit` | Input | Queue; the number of records newly admitted. One for each queue that has any, after its `observe`, in the order of the queues. |

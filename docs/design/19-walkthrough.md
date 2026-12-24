@@ -77,4 +77,4 @@ smlm-load blink.img
 fan: power = "D7": D7 is in use by the app blink (led)
 ```
 
-The two commands build the app and load it through the board's USB connector, after which the board starts its apps afresh; moving the LED to D9 is one edited line and the same two commands. The last line is what a second app, `fan`, gets if it is loaded later and asks for D7 too: at that start it is left out, and blink runs with its pin. The loading tool, named `smlm-load` here, and the firmware it talks to are planned and not designed (section 13, "Risks and open questions").
+The two commands build the app and load it through the board's USB connector, after which the board starts its apps afresh; moving the LED to D9 is one edited line and the same two commands. The last line is what a second app, `fan`, gets if it is loaded later and asks for D7 too: where the firmware's selection has `blink` before `fan` and `fan` as an optional app, `fan` is left out at that start, and blink runs with its pin. The loading tool, named `smlm-load` here, and the firmware it talks to are planned and not designed (section 13, "Risks and open questions").
