@@ -406,6 +406,8 @@ Figures are in different units, so the order is rough.
 * Testing fuel only at jumps: overhead 17.8 to 13.8% (Alif), 22.3 to 9.7% (nRF54L15). Needs a bound on straight code; stops take longer. `fuel-tested-at-jumps@38ac03c`
 * Code decoded into RAM: 6% (Alif), 11 to 14% (nRF54L15). Takes 2.0 to 2.6 times the code, in RAM. `lean-steps@fe8ab38`
 * Step functions that never return: 3.52% (Alif), 7.38% (nRF54L15 tail). Needs a compiler warning silenced, against project rules. `steps-without-a-frame@803ed17`
+* A constant added to a field in one step (ADDOF, on the local branch tworows-addof): steps -0.79%, Alif 0.93% fewer cycles (permute 8.7%), nRF54L15 5.10% more over three pads, where the new interpreter's layout misses the cache twice as often; with its blocks aligned to 8 and 16 bytes 2.86% and 1.09% fewer. To judge again when that board's layouts are compared fairly. `branch-on-zero-and-added-field@375fb18`
+* A branch on zero of its own: not built. It removes at most 0.17% of steps; the test against 0 is one step already (1.94% of steps). `branch-on-zero-and-added-field@375fb18`
 * Whole interpreter in RAM on nRF54L15 (tail calls): 8.3% fewer cycles, 72 KB of RAM. `nrf54l15-interpreter-in-ram@580a75c`
 * Three new instructions from the search: steps -7.00% tuning, -6.50% held-out; Alif -3.86%; nRF54L15 -3.00% cancelled by +3.17% from the rows. One was later built in another form. `instruction-search-second-report@243d3e3`
 * One byte per word to mark object starts: -4.76% (Alif), -1.18% (nRF54L15, sha1 +16.5%), 20% more memory. `cheaper-object-tests@250f118`

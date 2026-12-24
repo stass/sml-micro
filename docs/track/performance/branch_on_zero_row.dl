@@ -6,5 +6,6 @@ item(id: :branch_on_zero_row, title: "A branch on zero reads a literal zero", se
     Alif, each against the form before it:
     records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
     """).
-  idea(name: :zero_row_pays, claim: "The row JZ takes at least 0.5% off the Alif and makes the nRF54L15 no slower under goto; settled by building it and one run on both boards", verdict: :untested, evidence: "Modeled: richards -1.0%, todo -0.7%, steps equal.").
+  idea(name: :zero_row_pays, claim: "The row JZ takes at least 0.5% off the Alif and makes the nRF54L15 no slower under goto; settled by building it and one run on both boards", verdict: :inconclusive, evidence: "Modeled: richards -1.0%, todo -0.7%, steps equal. Not built: over 41 programs JEQI with 0 is 1.94% of the steps, each replaced one for one, and the jumps that a JNZ passes over, all it could remove, are 0.17%. records:measurements/2026-12-24-branch-on-zero-and-added-field.md@375fb18").
+  closed(as: :dropped, note: "Removes at most 0.17% of the steps, below the 0.4% set for building a row.").
 }

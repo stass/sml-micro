@@ -7,5 +7,6 @@ item(id: :layout_pad_behind_profiled_code, title: "The pad that moves the interp
     layouts in earlier nRF54L15 records made with a profile is understated; their means stand.
     Wanted: one script for layouts, whose pad comes before the profiled code and which refuses to
     measure when the interpreter's address did not move.
+    Seen again: goto_call kept its address under pads of 0 to 5,136 bytes (records:measurements/2026-12-24-branch-on-zero-and-added-field.md@375fb18).
     """).
 }
