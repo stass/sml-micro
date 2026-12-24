@@ -22,7 +22,7 @@
 #             what every step needs stays in registers.  The run starts at the
 #             first place that a jump lands on, since what lies above it is one
 #             step's own end, or the function's entry.  A port asks for it
-#             (SMLM_STRAIGHT_DISPATCH) where switch is its default.
+#             with SMLM_STRAIGHT_DISPATCH.
 #   one set   under the tail-call strategy there is one step function for each
 #             opcode and no other.
 #   priced    no step calls a function for its row of the opcode table or for

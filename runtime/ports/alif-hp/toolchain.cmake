@@ -18,7 +18,7 @@
 # Tail calls are the board's default dispatch strategy, the fewest cycles by
 # geometric mean over the programs measured on it, with interpreter, bytecode
 # and data in the tightly coupled memories
-# (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939).
+# (records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292).
 
 set(SMLM_DISPATCH_DEFAULT tail)
 # The runtime is laid out by a profile (cmake/profile.cmake): fewer cycles here

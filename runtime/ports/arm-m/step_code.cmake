@@ -3,7 +3,8 @@
 # The check of the fuel payment and the dispatch in the interpreter's code
 # (step_code.rb), for a port whose core has Thumb-2, on the archive of each
 # strategy that link_check.cmake builds.  Included after that file.  A port
-# whose default is the switch strategy sets SMLM_STRAIGHT_DISPATCH to 1.  An
+# that wants the dispatch of its switch loop checked sets
+# SMLM_STRAIGHT_DISPATCH to 1.  An
 # unoptimized build has none of the forms, so it has no such test.
 #
 # A port states the machine instructions of common steps for a strategy in

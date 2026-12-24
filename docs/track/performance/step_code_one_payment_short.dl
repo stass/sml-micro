@@ -14,7 +14,7 @@ item(id: :step_code_one_payment_short, title: "The nRF54L15's step-code check fa
     both kept, the steps outside the loop pay from the stack on the M33 and pass on the M55. The tail
     form passes on both cores with both kept. Goto has nothing to spare: of 157 opcodes, counted
     without the blocks below, 158 payments on each core, 157 on the M33 and 155 on the M55 with r9
-    kept. No target defaults to goto.
+    kept. The nRF54L15 and the RP2040 default to goto; the check runs on the first.
     So the next step of many live values that is inlined fails step_code_goto first.
     The check counts payments over switch_call and switch_outside together, so a loss in the one
     function that few steps run reads as a loss in the loop; it does not see the slot base, which

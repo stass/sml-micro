@@ -3015,7 +3015,7 @@ each test's comment names its seed).
   `SMLM_DISPATCH` (switch|goto|tail; `cmake/dispatch.cmake`: probes
   `dispatch_<s>_probe.c`, refuses an unoffered one; default: the
   `SMLM_DISPATCH_DEFAULT` of the platform's toolchain file (tail on the Alif
-  HP), else tail where the compiler has `preserve_none` (every host), else switch; the cache holds only a strategy chosen by hand) names as `smlm_interpret`; archives made by
+  HP, goto on the nRF54L15 + RP2040), else tail where the compiler has `preserve_none` (every host), else switch; the cache holds only a strategy chosen by hand) names as `smlm_interpret`; archives made by
   `smlm_runtime_archive()`: `smlmicro` = what ships (one strategy, no
   counters; firmware, `smlm-verify`, tests naming no strategy),
   test-only `smlmicro_counting` (`SMLM_EVERY_DISPATCH`: all three +
@@ -3671,7 +3671,7 @@ Run from repo root.
   not const (-Wcast-qual); a direct `device->reset` in a firmware is one more
   indirect call for the bound: call the driver's reset by name.
 * **Runtime laid out by a profile** (`runtime/cmake/profile.cmake`): toolchain
-  file names strategies in `SMLM_PROFILED` (nRF54L15 switch, Alif HP tail);
+  file names strategies in `SMLM_PROFILED` (nRF54L15 goto, Alif HP tail);
   their archives get `-fprofile-instr-use=<SMLM_PROFILE>/<strategy>.profdata`,
   clang's stale-profile warnings as errors, function sections (lld orders by
   weighed calls). `make runtime-profile` (before every device build; ~4 s a
@@ -4415,7 +4415,7 @@ Run from repo root.
   `step_code_<strategy>`, optimized builds only): >= 1 `subs` + `blo` (or IT
   blocks on `hs` up to the jump to the next step: NOP) w/ the window in a register
   per opcode, no price compared and then subtracted, no
-  call for an opcode's row or price, on each strategy's archive; nrf54l15 (switch default): next opcode's load falls
+  call for an opcode's row or price, on each strategy's archive; nrf54l15's switch loop: next opcode's load falls
   through to `tbh`. Fails for switch/goto -> usually the hot state's address
   went to a function compiled out of line, which puts slots, PC and window in
   memory for every step (slot base + PC + window loaded from adjacent `[sp,

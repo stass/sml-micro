@@ -15,7 +15,13 @@
 # SMLM_PORT_SHARED_WORDS, since a 32-bit atomic is not lock-free on a core
 # without exclusive access and the compiler calls __atomic_load_4,
 # __atomic_store_4 and __atomic_exchange_4, which this port supplies.
+#
+# Computed goto is the board's default dispatch strategy, the fewest cycles on
+# every program measured on it
+# (records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@698f412).  The
+# compiler builds no tail calls for the core.
 
+set(SMLM_DISPATCH_DEFAULT goto)
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv6m-none-eabi)

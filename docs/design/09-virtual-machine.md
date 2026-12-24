@@ -171,7 +171,7 @@ The same entry counts how many times each instruction runs, into a buffer of one
 
 ## Dispatch strategies
 
-How control passes from one step to the next is a large share of an interpreter's cost per step, and which way is fastest depends on the core, the compiler and the memory the code runs from. The boards measured disagree: tail calls between step functions are the fastest on one Cortex-M core and the switch on another (the table below; tracker item `dispatch_strategy_per_platform`), and the compiler builds no tail call for the Cortex-M0+ (section 23). The owner reports that the toolchain of the ESP32-S3 does not build `musttail` at all (section 20, Decisions recorded; not yet reproduced here, tracker item `guaranteed_tail_calls_on_later_targets`). No single choice is therefore made for every platform. The interpreter has three **dispatch strategies**, and each platform builds the one that measures fastest there.
+How control passes from one step to the next is a large share of an interpreter's cost per step, and which way is fastest depends on the core, the compiler and the memory the code runs from. The boards measured disagree: tail calls between step functions are the fastest on one Cortex-M core and computed goto on two others (the table below; tracker item `dispatch_strategy_per_platform`), and the compiler builds no tail call for the Cortex-M0+ (section 23). The owner reports that the toolchain of the ESP32-S3 does not build `musttail` at all (section 20, Decisions recorded; not yet reproduced here, tracker item `guaranteed_tail_calls_on_later_targets`). No single choice is therefore made for every platform. The interpreter has three **dispatch strategies**, and each platform builds the one that measures fastest there.
 
 - **Switch**: a loop that fetches the opcode and selects its step with a `switch`. The loop holds the common steps; the others stand outside it ("What the loop holds" below).
 - **Computed goto**: each step ends by fetching the next opcode and jumping through a table of label addresses indexed by it ([V9]).
@@ -202,7 +202,7 @@ Otherwise the target keeps the steps as plain C builds them.
 - Measured on the nRF54L15 over 13 programs and eight distances of the code: 3.1% fewer cycles than with every step in the loop, and eight rows that no program runs change 0.06% (`records:measurements/2026-12-23-rows-under-switch.md@9213c5d`).
 - One optimization of clang is off for a build that runs switch alone: it keeps a constant of the call in a register around the whole loop once enough steps read it, which takes a register that every step needs.
 
-Tail calls need none of this, since each step is a function there. Computed goto holds every step in its function, as no platform takes it by default.
+Tail calls need none of this, since each step is a function there. Computed goto holds every step in its function: each step ends in a jump of its own, so a step that a program never takes adds nothing to the way of the others but the values it keeps live. Those are what its function has to watch. The compiler has no register to spare there on a Cortex-M33 or an M55, so a step of many live values that is compiled into it can put what every step needs on the stack. The check of the machine code refuses a build that loads the window from there to pay for a step; it does not see the slot base or the PC (tracker `step_code_one_payment_short`).
 
 **Same answers.** Under every strategy each call returns the same result, fuel left, fuel needed and saved state as the listing ("Execution contract" above): the strategy changes no price, no stopping place, no fault location and no fuel count at which a call polls. The engine (section 11), `spec/isa`, the golden test, the evaluator and a replay therefore cannot tell which strategy ran, and a trace recorded under one replays under another.
 
@@ -210,13 +210,11 @@ Tail calls need none of this, since each step is a function there. Computed goto
 
 | Platform | Default | Measured by |
 |---|---|---|
-| Alif DevKit, HP core (section 25) | Tail calls, the fewest cycles: computed goto takes 2.7% more and switch 7.4% more (geometric means over 14 programs at a quantum of 128, `POLL` 32, bytecode in DTCM) | `records:measurements/2026-12-22-one-way-of-charging.md@5cfa939` |
-| nRF54L15 (section 24) | Switch, the fewest cycles: computed goto takes 2.8% more, at one link layout, and tail calls 9.5% more, over three (13 programs, the same conditions) | The same record |
-| RP2040 (section 23) | Switch: the compiler builds no tail calls for the core | Section 23 |
+| Alif DevKit, HP core (section 25) | Tail calls, the fewest cycles: computed goto takes 9.5% more and switch 15.0% more (geometric means over 36 tuning programs, turns of 512 fuel, each strategy laid out by its own profile, code and images in ITCM) | `records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292` |
+| nRF54L15 (section 24) | Computed goto, the fewest cycles: switch takes 9.3% more and tail calls 6.8% more (geometric means over 34 tuning programs, turns of 512 fuel, each strategy laid out by its own profile) | `records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292` |
+| RP2040 (section 23) | Computed goto, the fewest cycles on each of 27 tuning programs: 10.3% fewer than switch (geometric mean, turns of 512 fuel). The compiler builds no tail calls for the core | `records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@698f412` |
 | Hosts, x86-64 and arm64 (macOS, Linux, FreeBSD) | Tail calls with `preserve_none`, the fewest instructions and cycles: on an x86-64 Mac 34% fewer instructions and 29% fewer cycles than switch, and 17% and 16% fewer than computed goto (geometric means over 23 tuning programs, turns of 512 fuel). arm64 has the same convention and is not measured | `records:measurements/2026-12-23-dispatch.md@9fdcdde` |
 | Every other, without `preserve_none` | Switch | No record that settles it |
-
-The two boards' figures are over code of 16-bit units with a prefix. A measurement of the byte form under every strategy that a platform offers, computed goto included, decides each default again (tracker `execution_form`).
 
 Each strategy is measured as it is built. Computed goto's figures depend on its one copy of each step: beside a second copy of every step in its function clang merges the indirect jumps that end the steps, and the strategy loses the separate jump per step that it exists for (`records:reviews/2026-12-22-charging-mode-opus-max.md@58a231e`, finding 3).
 
@@ -277,14 +275,12 @@ A core that fetches its code through a small cache pays for where the code lies:
 
 | Platform | Profile | Engine's cycles at a turn of 512, against the same without | Measured by |
 |---|---|---|---|
-| nRF54L15 (section 24) | Switch | -15.0% (by program -21.5 to -5.1, by layout -16.1 to -13.9); held-out group -12.9% | `records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59` |
-| Alif DevKit, HP core (section 25) | Tail calls | -6.5% (by program -13.0 to -1.4, by layout -6.5 to -6.5); held-out group -5.2% | The same record |
+| nRF54L15 (section 24) | Computed goto | -6.5% (31 tuning programs, by program -17.6 to +1.6, by layout -7.4 to -5.3; the one that loses, oscillator, does so within what a layout moves it); held-out group not measured | `records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@698f412` |
+| Alif DevKit, HP core (section 25) | Tail calls | -6.5% (by program -13.0 to -1.4, by layout -6.5 to -6.5); held-out group -5.2% | `records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59` |
 | POSIX hosts | None | On the one host measured the mean falls by 1.8% under switch and rises by 4.9% under tail calls, and single programs lose up to 9% and 39% | The same record |
 | Every other | None | Not measured | |
 
-The figures of the dispatch strategies above were taken without a profile.
-
-**Slower paths.** What the profile finds rare is built for size and lies apart, so a step that no tuning program takes may cost more cycles than without a profile: of ten programs that each stress one family of steps, the one of unsigned division and shifts of words takes 13% more on the nRF54L15 and seven take 5% to 15% fewer (the same record). The bound that a board states counts every path (section 16), so it is taken from the runtime that ships, the one with the profile.
+**Slower paths.** What the profile finds rare is built for size and lies apart, so a step that no tuning program takes may cost more cycles than without a profile: of ten programs that each stress one family of steps, the one of unsigned division and shifts of words takes 13% more on the nRF54L15 under switch and seven take 5% to 15% fewer (`records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59`). The bound that a board states counts every path (section 16), so it is taken from the runtime that ships, the one with the profile.
 
 ## Operands and prices
 

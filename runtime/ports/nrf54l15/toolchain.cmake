@@ -16,14 +16,15 @@
 # SMLM_NO_FPU_DP, so the runtime computes a real's square root itself.  The
 # core has exclusive access, so the shared words are lock-free atomics.
 #
-# The switch loop is the board's default dispatch strategy, the fewest cycles
-# by geometric mean over the programs measured on it
-# (records:measurements/2026-12-22-one-way-of-charging.md@5cfa939).
+# Computed goto is the board's default dispatch strategy, the fewest cycles by
+# geometric mean over the programs measured on it, each strategy laid out by
+# its own profile
+# (records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292).
 
-set(SMLM_DISPATCH_DEFAULT switch)
+set(SMLM_DISPATCH_DEFAULT goto)
 # The core fetches its code through a small cache, so the runtime is laid out
 # by a profile (cmake/profile.cmake).
-set(SMLM_PROFILED switch)
+set(SMLM_PROFILED goto)
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv8m.main-none-eabihf)

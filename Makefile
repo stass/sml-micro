@@ -615,7 +615,7 @@ image-tools: stage-smlmc
 # programs and the instruction set's own processes.  PROFILE=OFF builds the
 # targets without one.
 PROFILE ?= $(abspath $(BUILD))/profile
-PROFILED = switch tail
+PROFILED = goto tail
 
 runtime-profile: image-tools
 ifneq ($(PROFILE),OFF)
