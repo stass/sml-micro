@@ -12,12 +12,19 @@ item(id: :kind_structure_review_residue, title: "What the review of the structur
     named.
     (3) Design 5 near line 150 and the plan near line 145 still speak of three forms.
     (4) compiler/test/test_kind.ml has a kind whose two operations both declare Busy and
-    Unavailable: with the rule of one binding it becomes the refused case, and the admitted one
-    needs cases of different names.
-    (5) Seeds the design does not name: the upper bound of a prefix count removed; the error
-    types, watch or Callback left out of the list of bindings; Callback given a number after the
+    Unavailable: with cases named with their operations it stays the admitted case, and the
+    made structure is to bind each case in its operation's structure.
+    (5) Seeds the design does not name: the upper bound of a prefix count removed; an
+    operation's error structure or a fill's Callback left out of the made structure; Callback given a number after the
     driver's cases; storage_bytes admitted in a claim, and its bound and a count of zero; a
     driver's name written with its _ undoubled; a field written as a bare word of C; one
     spelling as an operation and as an end policy.
+    (6) From records:reviews/2026-12-24-device-errors-watch-review-astra-high.md@509fb90: spec/isa has no fact of a
+    watch's registration. The device word tested among the process's own devices before a
+    registration changes, with its forbidden sample, is owed with the alignment of
+    isa_spec_lags_devices, before M9a.6. A case's composed C name is to include its operation,
+    and the fixture with a shared case is to be compiled against the generated headers. An
+    entry's field is to be recognized by its kind's identity, also through an alias and a
+    signature that shows the kind, with a test of each.
     """).
 }

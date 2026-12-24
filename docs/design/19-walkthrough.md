@@ -6,7 +6,8 @@ The parser process of the sensor app keeps one piece of state, a drop counter. T
 datatype msg    = Arrived | Stop
 datatype report = Summary of {flags : u8, t : i16, peak : u32}
 
-(* val Process.watch : 'k Process.device * 'm mailbox * 'm -> Process.token
+(* val Process.watch : 'k Process.device * 'm Process.mailbox * local 'm
+                       -> Process.token
    val Stream.take   : Stream.reader * local (local bytes -> int)
                        -> (int, Stream.Take.error) result *)
 
