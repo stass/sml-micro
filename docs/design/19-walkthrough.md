@@ -72,9 +72,36 @@ led = "D7"
 ```
 
 ```
-smlmc build blink.toml blink.sml blink.img
-smlm-load blink.img
-fan: power = "D7": D7 is in use by the app blink (led)
+$ smlm new blink
+blink/blink.toml   what the program needs, and which pin is which
+blink/blink.sml    the program
+$ cd blink                           # and set led = "D7" in blink.toml
+$ smlm run
+Built blink, 1,912 bytes.
+Found a KB2040 running SMLMicro 0.1.
+Running. led is D7. It starts by itself whenever the board has power.
+^C
+$ smlm run                           # with led = "D77"
+blink.toml:2: led = "D77": this board has no output pin D77. It has: D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 A0 A1 A2 A3
+The board runs no program until this is put right.
+$ smlm run                           # with a division by zero in line 6
+Running. led is D7.
+blink.sml:6: the process blink stopped: it divided by zero (Div).
+blink stopped after 4 restarts. D7 is off. The board is ready: fix the program and run it again.
+$ smlm stop
+Stopped. The board has no program and starts none at power on.
 ```
 
-The two commands build the app and load it through the board's USB connector, after which the board starts its apps afresh; moving the LED to D9 is one edited line and the same two commands. The last line is what a second app, `fan`, gets if it is loaded later and asks for D7 too: where the firmware's selection has `blink` before `fan` and `fan` as an optional app, `fan` is left out at that start, and blink runs with its pin. The loading tool, named `smlm-load` here, and the firmware it talks to are planned and not designed (section 13, "Risks and open questions").
+What `smlm run` says when it cannot do that:
+
+```
+No board found. Plug one in with a cable that carries data.
+2 boards found. Unplug all but one.
+This board does not run SMLMicro yet. Hold BOOTSEL, plug it in, and drag the file for your board, such as smlmicro-0.1-kb2040.uf2, onto the drive that appears.
+The board has no program. Run it again.
+The program on the board is damaged. Run it again.
+The board runs SMLMicro 0.1 and this smlm builds for 0.2. Drag smlmicro-0.2-kb2040.uf2 onto the board, or use smlm 0.1.
+The board went back to its loader instead of starting. If no button was held, SMLMicro itself failed: please report it.
+```
+
+`smlm run` builds the app, writes it into the board's app slot through the board's USB connector and restarts the board, which then starts the program at every power on; moving the LED to D9 is one edited line and the same command. The firmware judges the pin's name at each start and reports the refusal in numbers, and `smlm` words it from the project file and the names the board gave. A fault is reported the same way, as a code offset that `smlm` turns into a file and a line from the image it built. The lines are examples; the slot, the firmware and what each command does are section 28's.

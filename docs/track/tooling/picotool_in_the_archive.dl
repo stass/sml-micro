@@ -1,0 +1,14 @@
+item(id: :picotool_in_the_archive, title: "The release archive carries picotool and libusb", severity: :medium) {
+  tag(name: :question).
+  tag(name: :tooling).
+  body(text: """
+    smlm run drives the RP2040's loader through picotool (BSD-3-Clause), run as a separate
+    program (design 28). picotool uses libusb, whose license is the LGPL-2.1 (from memory, to
+    verify against the pinned source). A copyleft component in a release needs the owner's
+    word. Options: carry both in the archive, picotool as a separate program; ask the user to
+    install picotool with their package manager, and name the floor; write the few PICOBOOT
+    commands in smlm over the host's own USB interface, which is more code of ours. Example:
+    with the first, brew install smlmicro is all a person installs.
+    """).
+  asks(question: "May the 0.1 archive carry picotool with libusb (LGPL) as a separate program that smlm starts? Recommended: yes; the alternative is a second install step for every beginner.").
+}

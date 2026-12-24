@@ -1,20 +1,16 @@
 item(id: :app_store_on_device, title: "A place on the device that keeps an app's image apart from the firmware", severity: :high) {
   tag(name: :design).
   body(text: """
-    Design 13 says that another pin is another load of the app, with no new firmware. Design 14
-    (Boot and update) and design 10 have the catalog generated when the firmware is built, with
-    each image's length and digest, and one successful smlm_load for an engine's life. So today an
-    app changes only with its firmware. Needed first, before load_over_serial and
-    ready_made_firmware: a region of flash that holds images apart from the firmware; an image
-    written whole and checked against its digest before it is listed, so that an interrupted write
-    leaves the earlier one; a selection that the firmware builds from that region at each start;
-    and a fresh engine after a change, which is enough (no replacement of an app while others
-    run). It is a design question for sections 10 and 14 (what authorizes an image that no build
-    listed, what a product leaves out), to be settled by the design's own gate before code.
-
-      The proposal before the owner is records:research/2026-12-24-first-hour-with-a-board.md@b2c50c8: one app slot in flash, written by the chip's own
-      loader and admitted at every start. It differs from design 13 in one point that this item
-      does not decide: its slot holds the pin choices beside the image, where design 13 has them
-      in the image, as requests.
+    Design 13 says that another pin is another load of the app, with no new firmware, while
+    designs 10 and 14 had the catalog generated when the firmware is built. Needed: a region of
+    flash that holds an image apart from the firmware, checked against its digest before it
+    runs, from which the firmware makes its selection at each start, with a fresh engine after
+    a change.
+    Settled by design 28: one app slot, a header with the image's length and digest and the
+    image after it, written by the chip's own loader header last, handed to the loader as a
+    selection of one required entry at every start. It differs from this item's first text in
+    one point: an interrupted write leaves no program, not the earlier one, since the computer
+    that writes holds the program. The pin choices are in the image, as design 13 has them.
     """).
+  closed(as: :done, note: "Design 28 (the app slot and the ready-made firmware), with designs 10 and 14 aligned; built by plan rows F1.3 to F1.5.").
 }

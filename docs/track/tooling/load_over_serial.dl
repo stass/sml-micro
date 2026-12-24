@@ -1,21 +1,17 @@
-item(id: :load_over_serial, title: "Loading an app through the board's console, with no debug probe", severity: :high) {
+item(id: :load_over_serial, title: "Loading an app through the board's console, the fallback of the app slot's writer", severity: :medium) {
   tag(name: :design).
   tag(name: :tooling).
-  needs(on: :app_store_on_device).
+  needs(on: :app_slot_through_the_loader).
   body(text: """
-    Second in order for design 13's case, after app_store_on_device. The boards' consoles exist
-    (USB CDC on the RP2040, design 23; a UART behind a bridge on the others) and today carry a
-    test's start line and its result. Needed: frames on the console that carry an image to the
-    device's store, each bounded and checked, the bytes from the host being untrusted input with a
-    fuzz target of their own; a restart of the engine on the new selection; the load's outcome
-    back to the host as the refusal's value, from which the host's tool composes the line with
-    the board's names (design 13, Choosing a device), so the tool also needs the table's names
-    from the device. The host's tool is a job of its own (smlm runs an image on a POSIX host);
-    design 19 calls it smlm-load until it is named. A product's firmware leaves the loader out.
-
-      The proposal before the owner is records:research/2026-12-24-first-hour-with-a-board.md@b2c50c8, which weighs this way against the chip's own
-      loader writing an app slot and recommends the chip's loader, with frames over serial as the
-      fallback if its round trip measures slow or unreliable; its tool is smlm run. This item
-      decides nothing between them.
+    Design 28 has the chip's own loader write the app slot, and the firmware over USB serial
+    only if plan row F1.1's measurement rules the loader out (tracker
+    app_slot_through_the_loader). This item is that fallback and is not built otherwise. It
+    would need: frames on the console that carry an image to the slot, each bounded and checked,
+    the bytes from the host being untrusted input with a fuzz target of their own; the engine
+    ended before the first erase; a flash routine in the firmware with the constraints of
+    rp2040_flash_write_xip; a restart of the board after the write; and design 23 changed first,
+    since its firmware sends no flash command and reads no console input. The slot's form, the
+    header-last rule, the start and every message stay as design 28 states them. The tool is
+    smlm run either way.
     """).
 }

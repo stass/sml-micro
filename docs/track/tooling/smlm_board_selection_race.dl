@@ -1,0 +1,10 @@
+item(id: :smlm_board_selection_race, title: "smlm ties one loader command to the next only by counting boards", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Design 28 (Security): the firmware names no USB serial number, so between reading the
+    identity line in the loader and the erase, smlm knows only that one candidate is attached.
+    A board exchanged by hand for another RP2040 in its loader inside that window loses the
+    slot's range of its flash. A stated limit; closing it needs picotool's selection by the
+    flash's unique identifier, or by bus and address, on each host.
+    """).
+}

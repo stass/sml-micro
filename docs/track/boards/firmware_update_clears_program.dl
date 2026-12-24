@@ -1,0 +1,15 @@
+item(id: :firmware_update_clears_program, title: "Whether putting a new firmware on a board removes the program in its slot", severity: :medium) {
+  tag(name: :question).
+  body(text: """
+    Design 28 has the firmware's file erase the app slot's header, so a board that has just
+    received its firmware has no program. Reasons: a reused board never starts an old program on
+    pins that are wired to something else now; and the slot's state after an update does not
+    rest on how the chip's loader treats flash that a file does not name, which is unverified.
+    The other way, which records:research/2026-12-24-first-hour-with-a-board.md@b2c50c8
+    proposed, keeps the slot: a program the new firmware can still run goes on running, and one
+    it cannot is refused with both versions named. Example: someone drags smlmicro-0.2-pico.uf2
+    onto a Pico that blinks; under design 28 it stops blinking until the next smlm run.
+    Plan row F1.5 shows on both boards that the loader erases the unit.
+    """).
+  asks(question: "After someone updates the firmware by dragging the new file, should the program on the board be gone until the next smlm run, or kept when it still fits? Recommended: gone; a board that changed hands never starts an old program on new wiring.").
+}

@@ -1,0 +1,10 @@
+item(id: :app_slot_through_the_loader, title: "The chip's own loader writes the app slot fast and reliably enough", severity: :high) {
+  tag(name: :design).
+  idea(name: :loader_round_trip, claim: "On the KB2040, 200 round trips of entering the loader from the running firmware, erasing the header's unit, writing 4 KiB and the header through picotool, restarting and waiting for the ready line have a median of at most 3 s and fail at most once (plan row F1.1)", verdict: :untested, evidence: "The restart into the loader alone took 0.45 to 0.50 s on the KB2040 (records:measurements/2026-12-21-rp2040-seed-repetitions-kb2040.md); the whole round trip is unmeasured").
+  body(text: """
+    Design 28 rests its writer on this measurement: the chip's loader if it holds, else the
+    firmware over USB serial (tracker load_over_serial). The record also shows how picotool is
+    driven so that the header's unit is erased first and written last, and what that order costs
+    in time.
+    """).
+}

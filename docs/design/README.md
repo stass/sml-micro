@@ -38,6 +38,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [25 Cortex-M55-HP on the Alif DevKit](25-alif-devkit.md)
 - [26 Instruction search](26-instruction-search.md)
 - [27 Avoidable work](27-avoidable-work.md)
+- [28 The app slot and the ready-made firmware](28-app-slot.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)
@@ -79,6 +80,8 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 24 | nRF54L15 |
 | 25 | Cortex-M55-HP on the Alif DevKit |
 | 26 | Instruction search |
+| 27 | Avoidable work |
+| 28 | The app slot and the ready-made firmware |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope
@@ -160,5 +163,5 @@ At boot the host supplies an arena for each memory class it uses, a port and the
 
 ### Trust model
 
-Release 0.1 accepts images produced by the trusted compiler, checked by the verifier at build time, and linked into trusted firmware or authenticated by the platform. A signature establishes provenance. It cannot fix a compiler bug. The VM, host C code, board support package and drivers are trusted. The runtime relies on two promises of the host it cannot check: the arenas are the engine's alone while it owns them, and the bytes of a loaded image stay readable and unchanged until the engine ends, in storage the host designates in the catalog; the loader accepts only storage so designated (sections 10 and 14). Separate process memory blocks contain ordinary exhaustion and language faults. A native memory error can cross all of them. Apps have no instruction for raw addresses, arbitrary C calls or self-modifying bytecode. Hostile downloads must not be admitted until the device-side typed verifier of section 18 exists and has been reviewed. On a POSIX host the same model holds: the host program authorizes each image, as firmware's catalog does, and for `smlm` that is the user who names the image file, as for any program they run; the verifier checks every image whole before it is loaded, which validates it and authorizes nothing; and a native memory error reaches whatever the user's account can (section 21).
+Release 0.1 accepts images produced by the trusted compiler, checked by the verifier at build time, and linked into trusted firmware or authenticated by the platform. One more way exists on development boards alone: the ready-made firmware of a board runs the image that the computer attached to the board wrote into its app slot, on the word of the person who ran `smlm run`, as `smlm` runs a file on a host; it authenticates nothing, and a product's firmware leaves the slot out (section 28). A signature establishes provenance. It cannot fix a compiler bug. The VM, host C code, board support package and drivers are trusted. The runtime relies on two promises of the host it cannot check: the arenas are the engine's alone while it owns them, and the bytes of a loaded image stay readable and unchanged until the engine ends, in storage the host designates in the catalog; the loader accepts only storage so designated (sections 10 and 14). Separate process memory blocks contain ordinary exhaustion and language faults. A native memory error can cross all of them. Apps have no instruction for raw addresses, arbitrary C calls or self-modifying bytecode. Hostile downloads must not be admitted until the device-side typed verifier of section 18 exists and has been reviewed. On a POSIX host the same model holds: the host program authorizes each image, as firmware's catalog does, and for `smlm` that is the user who names the image file, as for any program they run; the verifier checks every image whole before it is loaded, which validates it and authorizes nothing; and a native memory error reaches whatever the user's account can (section 21).
 
