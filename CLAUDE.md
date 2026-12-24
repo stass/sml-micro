@@ -418,7 +418,8 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   regenerates on spec/generator change; never hand-edited. Release
   distribution carries generated sources.
 * **Generated code is code:** readable, ASCII-only, deterministic, no UB,
-  per style guide; from a Ruby generator in tree.
+  per style guide; from a Ruby generator in tree, or from `smlmc` for a
+  product's declarations.
 * **Spec discipline** ([spec/README.md](spec/README.md)): spec + review
   before impl; impl tests derived from it. Spec states facts, generator
   derives every value (written-down value -> generator checks it); every

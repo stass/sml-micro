@@ -12,5 +12,5 @@ item(id: :generated_c_from_smlmc, title: "The working agreement says generated c
     so that the rules on generated code (readable, deterministic, no undefined behavior, never
     committed) plainly bind what smlmc writes too.
     """).
-  asks(question: "May the working agreement's rule on generated code read: from a Ruby generator in tree, or from smlmc for a product's declarations (design 13, Declarations)? Recommended: yes.").
+  closed(as: :done, note: "The owner said yes on 24 December 2026: option (a), the clause in CLAUDE.md now names both.").
 }
