@@ -25,7 +25,10 @@
       [i64] calculation of [int]s that is brought back to [int] is the
       checked one at [int], which overflows where the conversion did;
     - two additions of constants are one, where the first cannot overflow
-      and nothing else reads it: the one overflows where the second did.
+      and nothing else reads it: the one overflows where the second did;
+    - a product that cannot overflow has no test for it ([Low_product]), and
+      a number shifted right by 32 and cut to 32 bits is its high word
+      ([Keep_high_word]).
 
     What the rewrites leave unread is dropped where it cannot fault.  A
     computation that can fault for some value of its operands' ranges keeps

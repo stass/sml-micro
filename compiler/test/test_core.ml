@@ -782,6 +782,21 @@ let refusals =
       ( Operation_type,
         4,
         "a core program converts with no check of what the target holds" );
+    refused "a product that says it cannot overflow"
+      (with_twice_bindings
+         [
+           d_binding;
+           bind [ big ]
+             (Integer_operation
+                {
+                  operation = Low_product;
+                  at = I32;
+                  left = Constant (Integer { integer = I32; value = Exact.of_int 9 });
+                  right = Constant (Integer { integer = I32; value = Exact.of_int 9 });
+                })
+             4;
+         ])
+      (Operation_type, 4, "a core program multiplies with no check for overflow");
     (* A shift's count is a word whatever type it shifts. *)
     refused "a shift by a count of another type"
       (with_twice_bindings

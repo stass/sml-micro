@@ -1,0 +1,12 @@
+item(id: :division_by_other_constants, title: "Division by a constant that is no power of two runs the divider", severity: :low) {
+  body(text: """
+    div and mod by 10, 7, 60, 100 or 65521 load the constant and divide; charger, sha1, thermostat
+    and sensor-filter do so thousands of times. A product with the reciprocal and a shift gives the
+    same quotient: three to five steps against one or two, so it can only pay on a core without a
+    divider, or as one instruction.
+  """).
+  tag(name: :portability).
+  idea(name: :reciprocal_product,
+    claim: "On the RP2040 a floored quotient by a constant as a 64-bit product and a shift of its high word takes fewer cycles than DIV with the helper's division; settled by the cycles of both forms in one loop on the board, then of charger and sha1",
+    verdict: :untested, evidence: "").
+}

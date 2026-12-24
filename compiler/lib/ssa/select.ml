@@ -469,6 +469,10 @@ let integer_operation scratch (operation : Core_ir.integer_operation) integer ~l
   | Remainder, true, true -> divides Opcode_rem64
   | Remainder, false, false -> divides Opcode_remu
   | Remainder, false, true -> divides Opcode_remu64
+  | Low_product, _, wide ->
+      if narrow integer then
+        Internal_error.unlocated "selection met the low bits of a product at a narrow type";
+      binary scratch (if wide then Opcode_mul64 else Opcode_mul) ~left ~right ~after:no_after
   | And, _, _ -> bitwise_step Opcode_and
   | Or, _, _ -> bitwise_step Opcode_or
   | Xor, _, _ -> bitwise_step Opcode_xor
@@ -547,11 +551,20 @@ let conversion ~from ~into (misfit : Core_ir.misfit) operand =
           (min (words_of source) (words_of target), widening ~negative:(signed source))
       | Same_bits | Nearest_float | Rounded _ ->
           Internal_error.unlocated "selection met a float conversion between integers"
+      | Keep_high_word -> Internal_error.unlocated "selection met the high word as a fit"
   in
   {
     nothing with
     parts = [ { operand; words } ];
     steps;
+  }
+
+(* The high word of [operand], a value of 64 bits, copied out of its slots. *)
+let high_word_of scratch operand =
+  let word = from_slot scratch operand 1 in
+  { nothing with
+    scratch = loaded scratch;
+    steps = [ { opcode = Opcode_mov; a = Result_word 0; second = word } ]
   }
 
 let no_float_opcode () = Internal_error.unlocated "selection met a float conversion with no opcode"
@@ -604,7 +617,8 @@ let float_conversion_opcode ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   match (misfit, from, into) with
   | Nearest_float, _, Float target -> into_float from target
   | Rounded rounding, Float source, Integer target -> into_integer source target rounding
-  | (Nearest_float | Rounded _ | Fault_overflow | Keep_low_bits | Always_fits | Same_bits),
+  | (Nearest_float | Rounded _ | Fault_overflow | Keep_low_bits | Always_fits | Keep_high_word
+    | Same_bits),
     (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
      | Owner | Writer | Function _),
     (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
@@ -998,6 +1012,7 @@ let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
               scratch = loaded scratch;
               steps = [ step ];
             }
+      | Keep_high_word -> Selected (high_word_of scratch operand)
       | Fault_overflow | Keep_low_bits | Always_fits -> Selected (conversion ~from ~into misfit operand))
   | Construct { constructor; placement; payload } ->
       at_placement placement (construction layout constructor payload)

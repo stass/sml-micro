@@ -92,6 +92,7 @@ let bitwise () =
       ("andb", And, fun a b -> Some (a land b));
       ("orb", Or, fun a b -> Some (a lor b));
       ("xorb", Xor, fun a b -> Some (a lxor b));
+      ("low product", Low_product, fun a b -> Some (a * b));
       ("<<", Shift_left, shift (fun a b -> a * (1 lsl b)));
       (">>", Shift_right_logical, shift (fun a b -> pattern ((a land 7) lsr b)));
       ( "~>>",
@@ -119,7 +120,7 @@ let bitwise () =
                 | Shift_right_arithmetic ->
                     snd left <= 3 && fst right = snd right && fst right >= 0 && fst right < 3
                 | Quotient | Remainder -> snd right > 0 && fst right >= 0
-                | And | Or | Xor -> fst right >= 0
+                | And | Or | Xor | Low_product -> fst right >= 0
               in
               if bounded && fst right >= 0 && Option.is_none range then
                 fail name left right "no bound";

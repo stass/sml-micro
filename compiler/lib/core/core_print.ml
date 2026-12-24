@@ -119,6 +119,7 @@ let integer_operation_name (operation : Core_ir.integer_operation) =
   | Shift_left -> "shl"
   | Shift_right_logical -> "shr"
   | Shift_right_arithmetic -> "ashr"
+  | Low_product -> "mull"
 
 (* SMLMicro spells each fault as spec/isa names it, each word capitalized
    and the underscores dropped. *)
@@ -234,6 +235,7 @@ let leaf_text cx (computation : Core_ir.computation) =
         | Fault_overflow | Nearest_float -> "convert"
         | Keep_low_bits -> "truncate"
         | Always_fits -> "fit"
+        | Keep_high_word -> "high"
         | Same_bits -> "bits"
         | Rounded rounding -> Float_rounding.name rounding
       in

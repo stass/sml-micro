@@ -347,7 +347,7 @@ let harmless layout collecting (instruction : Ssa_ir.instruction) =
       | Convert { misfit; _ } -> (
           match misfit with
           | Fault_overflow | Rounded _ -> false
-          | Keep_low_bits | Always_fits | Same_bits | Nearest_float -> true)
+          | Keep_low_bits | Always_fits | Keep_high_word | Same_bits | Nearest_float -> true)
       | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Load_window _ | Reverse_bytes _ | Check_field _

@@ -100,6 +100,7 @@ let bitwise (operation : Core_ir.integer_operation) (form : Types.integer_form) 
       | false, false -> None)
   | (Or | Xor) when both_never_negative ->
       Some (of_bits (Exact.bit_length (larger left.greatest right.greatest)))
+  | Low_product -> arithmetic Multiply left right
   | Shift_left ->
       shifted (fun count -> arithmetic Multiply left (point (power count)))
   | Shift_right_logical when never_negative left -> shifted_right ()

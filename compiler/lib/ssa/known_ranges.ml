@@ -124,7 +124,7 @@ let multiple facts ranges operand =
       | ( ( Checked (Add | Subtract | Multiply | Floor_divide | Floor_modulo | Float_divide)
           | Bitwise
               ( Quotient | Remainder | And | Or | Xor | Shift_left | Shift_right_logical
-              | Shift_right_arithmetic ) ),
+              | Shift_right_arithmetic | Low_product ) ),
           (Some _ | None) ) ->
           None)
   | None -> None
@@ -231,7 +231,7 @@ let cheaper facts ranges operation at left right =
     | Checked (Subtract | Float_divide)
     | Bitwise
         ( Quotient | Remainder | And | Or | Xor | Shift_left | Shift_right_logical
-        | Shift_right_arithmetic ) ->
+        | Shift_right_arithmetic | Low_product ) ->
         None
   in
   Option.value found ~default:(Operation (operation, left, right))
@@ -318,6 +318,8 @@ let converted facts ranges var ~source ~target (misfit : Core_ir.misfit) operand
     in
     (with_range facts ranges (Var var) result, misfit)
 
+let bits integer = (Types.integer_form integer).bits
+
 (* What a conversion from the type [from] reads, at its type: the value that
    [operand] was widened from, where it is one of a narrower integer type, and
    else [operand] itself.  The two are one number, so a conversion gives the
@@ -326,7 +328,6 @@ let before_widening facts (from, source) (operand : Core_ir.operand) =
   match origin facts operand with
   | Constant _ -> ((from, source), operand)
   | Var var as narrower -> (
-      let bits integer = (Types.integer_form integer).bits in
       match Core_name.var_type var with
       | Integer integer as leaf when bits integer < bits source -> ((leaf, integer), narrower)
       | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
@@ -360,6 +361,21 @@ let at_int facts ranges operand =
       both operation left right
   | (Some _ | None), (Some _ | None) -> None
 
+(* The number whose high word a conversion of [operand] takes: the low word of
+   that number shifted right by 32, unless it is one known number. *)
+let high_word facts ranges (source, target) operand =
+  match read_here facts operand with
+  | Some { operation; left; right; at = _ }
+    when bits source = 64 && bits target = 32
+         && Option.is_none (known_number facts ranges source operand)
+         && List.mem operation
+              [ Bitwise Shift_right_arithmetic; Bitwise Shift_right_logical ]
+         && Option.equal Exact.equal
+              (known_number facts ranges U32 right)
+              (Some (Exact.of_int 32)) ->
+      Some left
+  | Some _ | None -> None
+
 (* [ranges] after [instruction], and the instruction from now on: none
    where it is a check that always passes. *)
 let instruction facts ranges (instruction : Ssa_ir.instruction) =
@@ -377,8 +393,18 @@ let instruction facts ranges (instruction : Ssa_ir.instruction) =
         facts.same <- Var_map.add result (origin facts value) facts.same;
         copied ranges result value
     | Operation (operation, left, right) ->
-        ( calculated facts ranges result operation at left right,
-          compute (calculation operation at left right) )
+        let ranges = calculated facts ranges result operation at left right in
+        (* A test for overflow that would always pass costs the most in a
+           product. *)
+        let untested =
+          if
+            operation = Checked Multiply && faults operation at
+            && bits at >= 32
+            && Var_map.mem result facts.exact
+          then Bitwise Low_product
+          else operation
+        in
+        (ranges, compute (calculation untested at left right))
   in
   (* The conversion as a constant where it cannot fault and gives one
      number that one place reads, or as the value it goes back to. *)
@@ -409,11 +435,26 @@ let instruction facts ranges (instruction : Ssa_ir.instruction) =
       if target = I32 && misfit = Core_ir.Fault_overflow && not fits then
         at_int facts ranges value
       else None
+    and wide =
+      if misfit = Core_ir.Fault_overflow && not fits then None
+      else high_word facts ranges (source, target) value
     in
-    match as_int with
-    | Some (operation, left, right) ->
+    match (as_int, wide) with
+    | Some (operation, left, right), _ ->
         calculate result operation I32 left right
-    | None -> convert result from into misfit value
+    | None, Some wide ->
+        let given = if fits then given else of_type target in
+        facts.harmless <- Var_set.add result facts.harmless;
+        ( with_range facts ranges (Var result) given,
+          compute
+            (Convert
+               {
+                 from = fst from;
+                 into = fst into;
+                 misfit = Keep_high_word;
+                 operand = wide;
+               }) )
+    | None, None -> convert result from into misfit value
   in
   match work instruction with
   | Calculation { result; operation; at; left; right } ->

@@ -556,6 +556,8 @@ Decisions every reader needs:
 - *A product by a constant* is its other operand for 1; a shift for a power of two, where the product cannot overflow or overflow is no fault; and the operand added to itself for 2 elsewhere, which overflows where the product did.
 - *A product divided by a constant* is one product or one quotient where one of the two constants divides the other, the product cannot overflow and nothing else reads it. So a fixed-point number times a constant one half is a shift by one.
 - *An `i64` calculation brought back to `int` with a test* is the checked calculation at `int`, where its operands are `int`s, it cannot overflow at `i64` and nothing else reads it. The fault keeps its kind and its place, which is the conversion's.
+- *A product that cannot overflow* is computed without the test for overflow, at `i32` and `i64`. Additions and subtractions keep theirs, whose steps are as long without it.
+- *A number of 64 bits shifted right by 32 and cut to 32 bits* is a copy of its high word. This and the product without a test are operations of the SSA form alone, which the checker refuses in a core program.
 - *Two additions of constants* are one where the first cannot overflow and nothing else reads it: the one overflows where the second did.
 - *A conversion of a widened number* reads the number at its type before the widening, and is that value where it goes back to that type. So `U8.truncate (U32.toLarge x)`, the one way to write it, loads no high word.
 - What these leave unread and cannot fault is dropped.

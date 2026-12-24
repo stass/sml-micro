@@ -62,6 +62,7 @@ let work (instruction : Ssa_ir.instruction) =
       | (Arithmetic _ | Ordering _ | Equality _), None -> Other)
   | Compute (Integer_operation { operation; at; left; right }), [ result ] ->
       Calculation { result; operation = Bitwise operation; at; left; right }
+  | Compute (Convert { misfit; _ }), [ _ ] when misfit = Keep_high_word -> Other
   | Compute (Convert { from; into; misfit; operand }), [ result ] -> (
       match (integer_of from, integer_of into) with
       | Some source, Some target ->
@@ -90,13 +91,14 @@ let calculation operation at left right : Core_ir.computation =
 (* Whether an operation's right operand counts bits, a [u32]. *)
 let counts = function
   | Bitwise (Shift_left | Shift_right_logical | Shift_right_arithmetic) -> true
-  | Bitwise (Quotient | Remainder | And | Or | Xor)
+  | Bitwise (Quotient | Remainder | And | Or | Xor | Low_product)
   | Checked (Add | Subtract | Multiply | Floor_divide | Floor_modulo | Float_divide) ->
       false
 
 let divides = function
   | Bitwise (Quotient | Remainder) | Checked (Floor_divide | Floor_modulo) -> true
-  | Bitwise (Shift_left | Shift_right_logical | Shift_right_arithmetic | And | Or | Xor)
+  | Bitwise
+      (Shift_left | Shift_right_logical | Shift_right_arithmetic | And | Or | Xor | Low_product)
   | Checked (Add | Subtract | Multiply | Float_divide) ->
       false
 

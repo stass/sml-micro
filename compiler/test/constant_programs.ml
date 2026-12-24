@@ -254,5 +254,28 @@ let converted_ends =
         ("three times a u64 to int", "U64.toInt (U64.fromInt x * 0w3)", "715827882");
       ]
 
+let high_words =
+  let word = { name = "U64"; signed = false; bits = 64 }
+  and number = { name = "I64"; signed = true; bits = 64 } in
+  [
+    value "the high word of a u64"
+      (hashed word
+         "U32.toInt (U32.truncate (U64.shiftRight (x, 0w32)) mod 0w97)\n\
+         \  + 100 * (U64.toInt (U64.shiftRight (U64.andb (x, 0wx7FFFFFFFFFFFFFFF), 0w32)) mod 89)\n\
+         \  + 10000 * U64.toInt (x mod 0w83)");
+    value "the 32 bits beside the high word of a u64"
+      (hashed word
+         "U32.toInt (U32.truncate (U64.shiftRight (x, 0w31)) mod 0w97)\n\
+         \  + 100 * U32.toInt (U32.truncate (U64.shiftRight (x, 0w33)) mod 0w89)\n\
+         \  + 10000 * U32.toInt (U32.truncate (U64.shiftRight (x, 0w1)) mod 0w83)");
+    value "the high word of an i64, and of a widened int"
+      (hashed number
+         "I64.toInt (x div 4294967296) mod 97\n\
+         \  + 100 * (I64.toInt (Int.toLarge (I64.toInt (x mod 1000) - 500) div 4294967296) + 1)");
+    fault "a high word that no int holds"
+      (hashed word "U64.toInt (U64.shiftRight (x, 0w32)) mod 97");
+  ]
+
 let programs =
   List.concat_map divisions types @ List.concat_map products types @ narrowed @ converted_ends
+  @ high_words

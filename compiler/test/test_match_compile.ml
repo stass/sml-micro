@@ -785,7 +785,8 @@ let integer_operated (operation : Core_ir.integer_operation) at left right =
   | Shift_left -> Integer_arithmetic.shift at Left left right
   | Shift_right_logical -> Integer_arithmetic.shift at Right_logical left right
   | Shift_right_arithmetic -> Integer_arithmetic.shift at Right_arithmetic left right
-  | Quotient | Remainder | Xor -> Alcotest.fail "an operation no bit code makes"
+  | Quotient | Remainder | Xor | Low_product ->
+      Alcotest.fail "an operation no bit code makes"
 
 let integer_type (leaf : Core_type.leaf) =
   match leaf with

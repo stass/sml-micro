@@ -46,6 +46,7 @@ type integer_operation =
   | Shift_left
   | Shift_right_logical
   | Shift_right_arithmetic
+  | Low_product
 
 type fault = Isa.fault
 
@@ -53,6 +54,7 @@ type misfit =
   | Fault_overflow
   | Keep_low_bits
   | Always_fits
+  | Keep_high_word
   | Same_bits
   | Nearest_float
   | Rounded of Float_rounding.rounding

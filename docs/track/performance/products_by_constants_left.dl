@@ -1,0 +1,15 @@
+item(id: :products_by_constants_left, title: "Two shorter forms of products that the compiler does not make", severity: :low) {
+  body(text: """
+    A fixed-point scaling x * k div 65536 is a 64-bit product and a shift; the high word of
+    x * (k * 65536) is the same number, but k * 65536 takes one step more to load and the high word
+    is copied, so it gains only where the constant is held over a loop and the copy falls away.
+    And a product computed with its overflow test, then again where ranges show that it cannot
+    overflow, no longer counts as one value, so it is computed twice.
+  """).
+  idea(name: :high_word_of_a_scaled_constant,
+    claim: "With the constant held over the loop and the high word read in place, the three scalings left in control-loop's motor take one step less each, 6,000 of 164,323; settled by its steps and its cycles on the Alif",
+    verdict: :untested, evidence: "").
+  idea(name: :one_number_for_both_products,
+    claim: "Value numbering that takes the product without a test for equal to one with it, where the tested one comes first, removes a step from some program of the tuning group; settled by the step counts",
+    verdict: :untested, evidence: "").
+}

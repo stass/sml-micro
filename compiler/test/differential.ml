@@ -5837,6 +5837,16 @@ let copies_meet_later_passes runner =
      fun main () = let val r = ref 1234567 in f (!r) end\n"
     [ [Opcode_mulo64; Opcode_div64; Opcode_fits64]; [Opcode_sar] ]
     ~computed:[ 3; 1 ] ~settled:[ 0; 1 ];
+  counted "a product that cannot overflow"
+    "fun f (x : int) = Int.fromLarge (Int.toLarge x * 3276 div 65536)\n\
+     fun main () = let val r = ref 1234567 in f (!r) end\n"
+    [ [Opcode_mulo64; Opcode_fits64]; [Opcode_mul64] ]
+    ~computed:[ 2; 0 ] ~settled:[ 0; 1 ];
+  counted "a high word"
+    "fun f (x : int) = U32.toInt (U32.truncate (U64.shiftRight (U64.fromInt x * 0wx9E3779B97F4A7C15, 0w32)) mod 0w97)\n\
+     fun main () = let val r = ref 1234567 in f (!r) end\n"
+    [ [Opcode_shr64] ]
+    ~computed:[ 1 ] ~settled:[ 0 ];
   if
     answer <> same || also <> again || rotation <> same_rotation || number <> same_number
   then (

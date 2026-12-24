@@ -108,7 +108,11 @@ type limit =
     the signed minimum by [~1]; [rem] is the remainder that goes with it;
     the bitwise operations act on the two's-complement pattern; a shift
     takes a [word] count and is total, a count at or past the width
-    giving 0, or the sign fill for [Shift_right_arithmetic]. *)
+    giving 0, or the sign fill for [Shift_right_arithmetic].
+    [Low_product] is the low bits of the product at a type of 32
+    or 64 bits:
+    Known_ranges makes them of the products that cannot overflow, and
+    Core_check refuses one in a core program. *)
 type integer_operation =
   | Quotient
   | Remainder
@@ -118,6 +122,7 @@ type integer_operation =
   | Shift_left
   | Shift_right_logical
   | Shift_right_arithmetic
+  | Low_product
 
 (** A language fault, from spec/isa's one list of them: what a
     [Fault] ends the process with.  Basis code names [Bounds]; the other
@@ -131,7 +136,9 @@ type fault = Isa.fault
     [fromBits] keep every bit ([Same_bits]).  [Always_fits] is a pass's word
     that the target holds every value the operand can have, so the
     conversion takes no step: Known_ranges makes them of an SSA program, and
-    Core_check refuses one in a core program.  A conversion into a float gives
+    Core_check refuses one in a core program; as it does [Keep_high_word],
+    which gives the high word of an [i64] or a [u64] at a type of 32 bits.
+    A conversion into a float gives
     the nearest float of the target format, ties to even ([Nearest_float]);
     one from a float to an integer gives the integer its rounding names, and
     faults with [Overflow] for a NaN, an infinity or a rounded value the
@@ -140,6 +147,7 @@ type misfit =
   | Fault_overflow
   | Keep_low_bits
   | Always_fits
+  | Keep_high_word
   | Same_bits
   | Nearest_float
   | Rounded of Float_rounding.rounding

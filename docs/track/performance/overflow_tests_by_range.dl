@@ -10,5 +10,5 @@ item(id: :overflow_tests_by_range, title: "A checked addition, subtraction or pr
   """).
   idea(name: :unchecked_where_in_range,
     claim: "Selecting ADD, SUB and MUL where the range shows no overflow takes at least 1% off the host instructions and device cycles of navier-stokes and crypto; settled by both before and after",
-    verdict: :untested, evidence: "").
+    verdict: :inconclusive, evidence: "Products only: MUL and MUL64 where the range shows no overflow take 4.0% off control-loop on the Alif, all of it in 64-bit products; of 32-bit products only 2,400 in debounce changed, those of navier-stokes and crypto are not known to fit. ADD and SUB are not measured (records:measurements/2026-12-24-arithmetic-by-constants.md@d0b07e2)").
 }

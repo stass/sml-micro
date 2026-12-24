@@ -229,6 +229,11 @@ let conversions () =
       let convert misfit = convert ~from:(leaf_of from) ~into:(leaf_of into) misfit operand in
       check_rows "conversion" [ (convert Fault_overflow, fault); (convert Keep_low_bits, keep) ])
     conversion_rows;
+  check_rows "the high word"
+    [
+      (convert ~from:(Integer I64) ~into:(Integer I32) Keep_high_word (var "x" (Integer I64)), " /  / MOV x.1");
+      (convert ~from:(Integer U64) ~into:(Integer U32) Keep_high_word (Constant (Integer { integer = U64; value = Exact.of_int 9 })), " / 9:2 / MOV s1");
+    ];
   check_rows "char and u8"
     [
       (convert ~from:Char ~into:(Integer U8) Fault_overflow (var "x" Char), "x:1 /  / ");
@@ -352,6 +357,8 @@ let operations () =
       (operation (Equality Not_equal_to) (Integer I64) (a I64) (b I64), "a:2 / true:1 / EQ64 b.0, XOR s0");
       (integer_operation Quotient I8 (a I8) (b I8), "a:1 /  / QUOT b.0, FITS 8");
       (integer_operation Remainder U32 (a U32) (b U32), "a:1 /  / REMU b.0");
+      (integer_operation Low_product I32 (a I32) (b I32), "a:1 /  / MUL b.0");
+      (integer_operation Low_product I64 (a I64) (integer I64 5), "5:2 /  / MUL64 a.0");
       (integer_operation And I64 (a I64) (b I64), "a:2 /  / AND b.0, AND@1 b.1");
       (* A constant with no word cheaper than the operation is first; an
          identity word takes no step, an and with a word's low bits is an

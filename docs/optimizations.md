@@ -305,6 +305,7 @@ Sorted by the larger of the Alif and nRF54L15 means.
 | A `ref` that only the object holding it is used through is stored in that object, not as an object of its own (step counts: -0.54% over 40 programs, held-out -0.95%; 33 of the 40 keep their image and count as 0) | compiler | 1.03% | 1.35% | not measured | rows, A -11.8%; astar, N -18.0% | none slower | g | `flat-refs@44c4994d`; tree 02d9419b |
 | Range checks and conversions that ranges prove needless are left out | compiler | 1.02% | 0.90% | not measured | ethernet-udp, A -12.5%, N -11.8% | A +0.01%; N +2.20% (within N's noise) | counts | `ranges-and-loops@f66a337`; tree 940a0359 |
 | A product by a constant, or one divided by a constant, takes its shortest form; a wide calculation of ints is made at int | compiler | 0.48% | 0.46% (1.62% over the images it changed) | not measured alone | control-loop, A -15.6%, N -16.2% | binary-trees A +0.3%; N placement | g | `arithmetic-by-constants@d0b07e2`; tree "Known ranges: scaling by constants". Steps -0.42% |
+| A product that cannot overflow is not tested; the high word of a 64-bit number is read where it lies | compiler | 0.16% | 0.57% over the 5 images it changed (+0.23% over all: placement) | not measured alone | control-loop, A -4.0%, N -4.3% | aes A +0.1%; N placement | g | `arithmetic-by-constants@d0b07e2`; tree "Known ranges: products that need no test". Steps -0.03% |
 
 ## B. Executed steps only: share of steps removed
 
