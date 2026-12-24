@@ -22,69 +22,42 @@
 #include "pin.h"
 #include "port_test.h"
 
-#define	PIN(policy)							\
-	{ .kind = &smlm_board_kinds[SMLM_BOARD_KIND_PIN_OUTPUT],	\
-	    .calls = smlm_alif_hp_pin_calls,				\
-	    .reset = smlm_alif_hp_pin_reset,				\
-	    .state = &leds[(policy)] }
-
 /* Of the pad's word. */
+#define	PAD_FUNCTION	0x7u
 #define	BUS_KEEPER	(3u << 19)
 #define	PAD_OPEN_DRAIN	(1u << 23)
-#define	PAD_UART2_CTS	2u
+#define	PAD_OTHER_PART	2u
 
-static smlm_alif_hp_pin_t leds[] = {
-	[SMLM_PIN_END_OFF] = SMLM_ALIF_HP_LED(SMLM_PIN_END_OFF),
-	[SMLM_PIN_END_ON] = SMLM_ALIF_HP_LED(SMLM_PIN_END_ON),
-	[SMLM_PIN_END_HOLD] = SMLM_ALIF_HP_LED(SMLM_PIN_END_HOLD),
-};
+/* LED 1's red part. */
+const char smlm_port_test_pin_name[] = "D11_R";
 
-const smlm_device_t smlm_port_test_pins[] = {
-	[SMLM_PIN_END_OFF] = PIN(SMLM_PIN_END_OFF),
-	[SMLM_PIN_END_ON] = PIN(SMLM_PIN_END_ON),
-	[SMLM_PIN_END_HOLD] = PIN(SMLM_PIN_END_HOLD),
-};
-
-const smlm_device_t *const smlm_port_test_led =
-    &smlm_alif_hp_devices[SMLM_ALIF_HP_DEVICE_LED];
-
+/* The pad is given to another part, which is not set up: UART2 for the LED's. */
 void
-smlm_port_test_pin_start(const smlm_device_t *pin)
+smlm_port_test_pin_spoil(uint32_t pin, bool high)
 {
-	smlm_alif_hp_pin_reset(pin->state);
-}
-
-/* The pad is given to an input of another part, UART2's CTS. */
-void
-smlm_port_test_pin_spoil(bool high)
-{
-	const uint32_t bit = 1u << SMLM_ALIF_HP_LED_PIN;
-	volatile uint32_t *data = smlm_alif_hp_register(SMLM_ALIF_HP_LED_GPIO,
-	    SMLM_ALIF_HP_GPIO_DR);
-	volatile uint32_t *direction = smlm_alif_hp_register(
-	    SMLM_ALIF_HP_LED_GPIO, SMLM_ALIF_HP_GPIO_DDR);
+	const uint32_t bit = 1u << pin % 8;
+	volatile uint32_t *data = smlm_alif_hp_gpio(pin, SMLM_ALIF_HP_GPIO_DR);
 
 	*data = high ? *data | bit : *data & ~bit;
-	*direction &= ~bit;
-	*smlm_alif_hp_register(SMLM_ALIF_HP_LED_PAD, 0) =
-	    PAD_OPEN_DRAIN | PAD_UART2_CTS;
+	*smlm_alif_hp_gpio(pin, SMLM_ALIF_HP_GPIO_DDR) &= ~bit;
+	*smlm_alif_hp_pad(pin) = PAD_OPEN_DRAIN | PAD_OTHER_PART;
 	__DSB();
 }
 
 bool
-smlm_port_test_pin_high(void)
+smlm_port_test_pin_high(uint32_t pin)
 {
-	volatile uint32_t *pad = smlm_alif_hp_register(SMLM_ALIF_HP_LED_PAD, 0);
-	volatile uint32_t *direction = smlm_alif_hp_register(
-	    SMLM_ALIF_HP_LED_GPIO, SMLM_ALIF_HP_GPIO_DDR);
-	const volatile uint32_t *level = smlm_alif_hp_register(
-	    SMLM_ALIF_HP_LED_GPIO, SMLM_ALIF_HP_GPIO_EXT_PORTA);
+	volatile uint32_t *pad = smlm_alif_hp_pad(pin);
+	volatile uint32_t *direction = smlm_alif_hp_gpio(pin,
+	    SMLM_ALIF_HP_GPIO_DDR);
+	const volatile uint32_t *level = smlm_alif_hp_gpio(pin,
+	    SMLM_ALIF_HP_GPIO_EXT_PORTA);
 	const uint32_t pad_was = *pad, direction_was = *direction;
 	uint32_t read;
 
 	*pad = pad_was | BUS_KEEPER;
 	__DSB();
-	*direction = direction_was & ~(1u << SMLM_ALIF_HP_LED_PIN);
+	*direction = direction_was & ~(1u << pin % 8);
 	__DSB();
 	/* The first read may find what the port took before the change. */
 	(void)*level;
@@ -93,5 +66,24 @@ smlm_port_test_pin_high(void)
 	__DSB();
 	*pad = pad_was;
 	__DSB();
-	return ((read >> SMLM_ALIF_HP_LED_PIN & 1u) != 0);
+	return ((read >> pin % 8 & 1u) != 0);
+}
+
+/* Any function of the pad but the port's counts as driving. */
+bool
+smlm_port_test_pin_driven(uint32_t pin)
+{
+	return ((*smlm_alif_hp_pad(pin) & PAD_FUNCTION) != 0 ||
+	    (*smlm_alif_hp_gpio(pin, SMLM_ALIF_HP_GPIO_DDR) >> pin % 8 &
+	    1u) != 0);
+}
+
+/*
+ * P3_4 and P3_5 go to a translator for open-drain lines, which pulls both up as
+ * soon as they are not driven, and a pin is read here as an input.
+ */
+bool
+smlm_port_test_pin_unreadable(uint32_t pin)
+{
+	return (pin == 3 * 8 + 4 || pin == 3 * 8 + 5);
 }

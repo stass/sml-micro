@@ -56,6 +56,8 @@ find_program(SMLM_LLD NAMES ld.lld HINTS ${smlm_compiler_dir} REQUIRED)
 find_program(SMLM_OBJCOPY NAMES llvm-objcopy HINTS ${smlm_compiler_dir}
     REQUIRED)
 
+smlm_need_kinds("the board's table and its tests")
+
 # The port library, with the port's freestanding flags: startup, the clock
 # with its alarm and idle, the console and the run's frame, over the runtime
 # and the run format's shared lines.  One variant of it per seed of a
@@ -103,8 +105,8 @@ foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
 		set(runtime smlmicro_${variant})
 	endif()
 	add_library(${library} STATIC startup.c vectors.c utimer.c timer.c clock.c
-	    console.c receive.c run.c pin.c
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m/pin_output.c
+	    console.c receive.c run.c pin.c board_devkit.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c)
 	target_compile_options(${library} PRIVATE ${SMLM_FREESTANDING}
 	    -ffunction-sections -fdata-sections)
@@ -112,8 +114,9 @@ foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
 	    ${smlm_defines_${variant}})
 	target_include_directories(${library} SYSTEM PUBLIC ${smlm_cmsis_core})
 	target_include_directories(${library} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m)
-	target_link_libraries(${library} PUBLIC smlm_run_lines ${runtime})
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins)
+	target_link_libraries(${library} PUBLIC smlm_run_lines ${runtime}
+	    smlm_kinds)
 endforeach()
 
 # A firmware: its sources over the libraries given, linked with nothing
@@ -318,15 +321,23 @@ if(SMLM_APP_IMAGES)
 		    SMLM_APP_SEED_${definition})
 	endforeach()
 	get_filename_component(smlm_app_images_dir ${SMLM_APP_IMAGES} DIRECTORY)
-	# The blinking pin (arm-m/test_blink.c), whose images lie beside the app
+	# Every pin of the board's table (arm-m/test_pins.c), with its seed; and
+	# the blinking pin (arm-m/test_blink.c), whose images lie beside the app
 	# test's.  Its seeds: for the board, an end policy that leaves the pin as
 	# it is; and, built only by its test, which expects the stack bound's
 	# refusal, a driver whose function no target of the bound names.
-	foreach(name IN ITEMS blink blink_seed_held seed_stack_driver_unnamed)
-		smlm_alif_hp_port_test(${name} blink plain)
+	foreach(name IN ITEMS pins seed_wrong_pin blink blink_seed_held
+	    seed_stack_driver_unnamed)
+		set(test blink)
+		if(name MATCHES "pin$|pins")
+			set(test pins)
+		endif()
+		smlm_alif_hp_port_test(${name} ${test} plain)
 		target_sources(alif_hp_${name} PRIVATE test_pin.c
 		    ${smlm_app_images_dir}/blink_images.c)
 	endforeach()
+	target_compile_definitions(alif_hp_seed_wrong_pin PRIVATE
+	    SMLM_PINS_SEED_WRONG_PIN)
 	target_compile_definitions(alif_hp_blink_seed_held PRIVATE
 	    SMLM_BLINK_SEED_HELD)
 	set(seed alif_hp_seed_stack_driver_unnamed)
@@ -436,14 +447,16 @@ set_tests_properties(alif_hp_mpu_chokepoint_seed_refused PROPERTIES
 # The build reads no header from outside its named inputs
 # (include_check.rb), so no file of Alif's device pack: the allowed roots
 # are the runtime's sources, CMSIS-Core's headers, the compiler's own
-# headers, the generated sources, the schedule changed for its seed and the
-# compiled programs.  Every target but the seeds is checked.  Its seed: a library whose source includes a stand-in header
+# headers, the generated sources, the table of kinds that smlmc wrote, the
+# schedule changed for its seed and the compiled programs.  Every target but the
+# seeds is checked.  Its seed: a library whose source includes a stand-in header
 # from a directory outside those roots, refused.
 execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
     OUTPUT_VARIABLE smlm_resource_dir OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY)
 set(smlm_include_roots ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/ports/arm-m
+    ${PROJECT_SOURCE_DIR}/ports/pins ${SMLM_KINDS}
     ${smlm_scripted} ${smlm_changed_schedule}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${smlm_cmsis_core} ${smlm_resource_dir} ${PROJECT_BINARY_DIR}/gen

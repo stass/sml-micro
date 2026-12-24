@@ -22,6 +22,10 @@ item(id: :device_call_cost, title: "The cycles of a device call are not measured
     shortest of any driver's. Still owed: those paths, a closure call in the same loop, the flag
     read of an observation, and the reset of a driver with a bus.
 
+    These figures are of a driver whose Pin.set wrote the level alone. It now writes the level and
+    then makes the pin an output, since a released pin has to be driven again, and the port's part is
+    a function of its own: to be measured again on the three boards.
+
     On the RP2040 (records:measurements/2026-12-24-pin-set-cycles-rp2040.md@899daea), greatest cycles:
     Pin.set 246 under goto, its default, and 1,021 under switch; a reset's start 267 under both. No R0
     is derived there, so the record judges no price. The function that calls the driver is the same

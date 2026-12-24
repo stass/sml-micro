@@ -47,7 +47,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: help check spec spec-deep check-gen check-runner check-bench check-isa-search check-avoidable-work avoidable-work avoidable-work-tools check-bench-programs stage-smlmc gate soak board \
+.PHONY: help check kinds-c spec spec-deep check-gen check-runner check-bench check-isa-search check-avoidable-work avoidable-work avoidable-work-tools check-bench-programs stage-smlmc gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
@@ -180,9 +180,9 @@ check-bench:
 
 # The search for instruction patterns (tools/isa-search): its tests, one of
 # them over what the bench counter lists of a program whose starts are known.
-check-isa-search:
+check-isa-search: kinds-c
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
-	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
 	    --target bench_counter bench_counter_seed_operand \
 	    bench_runner_images
@@ -190,13 +190,13 @@ check-isa-search:
 
 # What tools/avoidable-work runs: the build of a program with the place of each
 # instruction, and the bench tracer.
-avoidable-work-tools:
+avoidable-work-tools: kinds-c
 	mkdir -p '$(abspath $(BUILD))'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' \
 	  compiler/test/avoidable_work/traced_build.exe
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
-	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target bench_tracer
 
 # The report itself, written to OUT; BEFORE names the directory of an earlier
@@ -255,14 +255,29 @@ check-compiler:
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' @default @runtest
 
+# The C of the kinds of device, which smlmc kinds writes and every build of the
+# runtime with a board's table compiles.  A file that did not change keeps its
+# time, so nothing is compiled again for it.
+KINDS_C = $(abspath $(BUILD))/kinds-c
+
+kinds-c:
+	mkdir -p '$(KINDS_C)' '$(KINDS_C).new'
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe
+	'$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' kinds \
+	    '$(KINDS_C).new'
+	$(CMAKE) -E copy_if_different '$(KINDS_C).new/smlm_kinds.c' \
+	    '$(KINDS_C).new/smlm_kinds.h' '$(KINDS_C).new/smlm_kind_Pin_output.h' \
+	    '$(KINDS_C)'
+
 # smlmc and the plain build's smlm-verify staged side by side in $(BUILD)/bin,
 # as a release lays them out and as smlmc build looks for the verifier.
-stage-smlmc:
+stage-smlmc: kinds-c
 	mkdir -p '$(abspath $(BUILD))/bin'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
-	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlm-verify
 	cp -f '$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' \
 	    '$(abspath $(BUILD))/bin/smlmc'
@@ -317,13 +332,13 @@ check-end-to-end: stage-smlmc
 # The comparison runs in jobs, one worker process each, as many at a time as
 # DIFFERENTIAL_WORKERS says: unset, a quarter of the host's cores and at most
 # eight, since a gate runs other checks beside it.
-check-differential:
+check-differential: kinds-c
 	mkdir -p '$(abspath $(BUILD))/differential'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/differential.exe \
 	  compiler/test/app_differential.exe compiler/test/bit_vectors.txt
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
-	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
 	    --target differential_runner differential_runner_seeded \
 	    differential_runner_seeded_nan differential_runner_seeded_start_only \
@@ -374,9 +389,9 @@ endif
 
 check-runtime: $(RUNTIME_BUILDS:%=check-runtime-%)
 
-$(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%:
+$(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%: kinds-c
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/$*' -G Ninja \
-	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_$*)
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)' $(RUNTIME_FLAGS_$*)
 	$(CMAKE) --build '$(BUILD)/runtime/$*'
 	$(CTEST) --test-dir '$(BUILD)/runtime/$*' --output-on-failure \
 	    --no-tests=error --timeout 120
@@ -408,10 +423,10 @@ app-images: image-tools
 ARM_TOOLCHAIN ?=
 ARM_MULTILIB = lib/clang-runtimes/arm-none-eabi/armv8.1m.main_hard_fpdp_nomve_unaligned
 
-check-qemu: app-images
+check-qemu: kinds-c app-images
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-qemu: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547-host' -G Ninja \
-	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/an547-host' --target smlm
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547' -G Ninja \
 	    '-DSMLM_HOST_SMLM=$(abspath $(BUILD))/runtime/an547-host/smlm' \
@@ -419,7 +434,7 @@ check-qemu: app-images
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=an547 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/an547/toolchain.cmake)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
-	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/an547'
 	$(CTEST) --test-dir '$(BUILD)/runtime/an547' --output-on-failure \
 	    --no-tests=error --timeout 120
@@ -438,7 +453,7 @@ check-qemu: app-images
 # those are present, and pico-sdk and TinyUSB from make fetch.
 ARM_MULTILIB_RP2040 = lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size
 
-check-rp2040: app-images
+check-rp2040: kinds-c app-images
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-rp2040: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)/lib/libclang_rt.builtins.a' || { echo 'make check-rp2040: $(ARM_TOOLCHAIN) has no multilib armv6m_soft_nofp_size' >&2; exit 2; }
 	@test -d '$(PICO_SDK)' || { echo 'make check-rp2040: pico-sdk $(PICO_SDK_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
@@ -450,7 +465,7 @@ check-rp2040: app-images
 	    '-DSMLM_PICO_SDK=$(PICO_SDK)' '-DSMLM_TINYUSB=$(TINYUSB)' \
 	    '-DSMLM_APP_IMAGES=$(APP_IMAGES)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)' \
-	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/rp2040'
 	$(CTEST) --test-dir '$(BUILD)/runtime/rp2040' --output-on-failure \
 	    --no-tests=error --timeout 120
@@ -469,7 +484,7 @@ check-rp2040: app-images
 # check-qemu, so the gate runs it wherever those are present.
 ARM_MULTILIB_NRF54L15 = lib/clang-runtimes/arm-none-eabi/armv8m.main_hard_fp_unaligned_size
 
-check-nrf54l15: app-images runtime-profile
+check-nrf54l15: kinds-c app-images runtime-profile
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-nrf54l15: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)/lib/libclang_rt.builtins.a' || { echo 'make check-nrf54l15: $(ARM_TOOLCHAIN) has no multilib armv8m.main_hard_fp_unaligned_size' >&2; exit 2; }
 	@test -d '$(NRFX)' -a -d '$(CMSIS)' || { echo 'make check-nrf54l15: nrfx $(NRFX_VERSION) and CMSIS-Core $(CMSIS_VERSION) have not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
@@ -480,7 +495,7 @@ check-nrf54l15: app-images runtime-profile
 	    '-DSMLM_PROFILE=$(PROFILE)' \
 	    '-DSMLM_NRFX=$(NRFX)' '-DSMLM_CMSIS=$(CMSIS)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)' \
-	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15'
 	$(CTEST) --test-dir '$(BUILD)/runtime/nrf54l15' --output-on-failure \
 	    --no-tests=error --timeout 120
@@ -494,7 +509,7 @@ check-nrf54l15: app-images runtime-profile
 # check that the build reads no header from outside its named inputs, with
 # its seed.  It takes the same ARM_TOOLCHAIN as check-qemu, so the gate
 # runs it wherever that is present.
-check-alif-hp: app-images runtime-profile
+check-alif-hp: kinds-c app-images runtime-profile
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-alif-hp: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)/lib/libclang_rt.builtins.a' || { echo 'make check-alif-hp: $(ARM_TOOLCHAIN) has no multilib armv8.1m.main_hard_fpdp_nomve_unaligned' >&2; exit 2; }
 	@test -d '$(CMSIS)' || { echo 'make check-alif-hp: CMSIS-Core $(CMSIS_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
@@ -505,7 +520,7 @@ check-alif-hp: app-images runtime-profile
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/alif-hp/toolchain.cmake)' \
 	    '-DSMLM_CMSIS=$(CMSIS)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
-	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/alif-hp'
 	$(CTEST) --test-dir '$(BUILD)/runtime/alif-hp' --output-on-failure \
 	    --no-tests=error --timeout 120
@@ -555,7 +570,7 @@ SOAK_SEEDS ?= 100000
 SOAK_SEED ?=
 SOAK_KINDS ?= 5000
 
-soak: stage-smlmc
+soak: kinds-c stage-smlmc
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/kind_samples.exe
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlmicro
@@ -565,7 +580,7 @@ soak: stage-smlmc
 	    '$(abspath $(BUILD))/soak/kinds' '$(SOAK_KINDS)' '$(or $(SOAK_SEED),1)'
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/soak' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_HOST_TESTS=ON \
-	    -DSMLM_SANITIZE=ON -DSMLM_FUZZER=ON '-DSMLM_RUBY:STRING=$(RUBY)'
+	    -DSMLM_SANITIZE=ON -DSMLM_FUZZER=ON '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	SOAK_TIME='$(SOAK_TIME)' SOAK_SEEDS='$(SOAK_SEEDS)' \
 	    SOAK_SEED='$(SOAK_SEED)' \
 	    $(CMAKE) --build '$(BUILD)/runtime/soak' --target soak
@@ -592,9 +607,9 @@ board: $(if $(NRF54L15_CONFIG),board-nrf54l15) $(if $(ALIF_HP_CONFIG),board-alif
 BOARD_LOGS ?= $(BUILD)/board
 
 # smlm for this host, whose traces the boards' scripted cases compare with.
-board-host-smlm:
+board-host-smlm: kinds-c
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/board-host' -G Ninja \
-	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/board-host' --target smlm
 
 board-nrf54l15: check-nrf54l15 board-host-smlm
@@ -660,7 +675,7 @@ image-tools: stage-smlmc
 PROFILE ?= $(abspath $(BUILD))/profile
 PROFILED = goto tail
 
-runtime-profile: image-tools
+runtime-profile: kinds-c image-tools
 ifneq ($(PROFILE),OFF)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
 	    --target $(PROFILED:%=profile_images_%) $(PROFILED:%=profile_steps_%)
@@ -681,7 +696,7 @@ define build_programs
 	    '-DSMLM_CMSIS=$(CMSIS)' $(4) \
 	    '-DSMLM_BENCH_PROGRAMS=$(abspath $(BUILD))/programs/$(1)/programs.c' \
 	    '-DSMLM_PROFILE=$(PROFILE)' \
-	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/$(1)-programs' --target $(2)_programs
 endef
 

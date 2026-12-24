@@ -79,19 +79,24 @@ bool		smlm_port_test_quiet(void);
 void		smlm_port_test_pass(void);
 
 /*
- * The pin of the blink test alone (test_blink.c), which its firmware has beside
- * the rest: led is the entry of the pin in the port's own table of devices, whose
- * end policy is off, and pins the same pin by its end policy.  pin_start resets
- * one of these, as a host does before it hands it to an engine, and pin_high
- * reads the level of the pin itself, not what was written for it.  pin_spoil
- * writes a level for the pin and then leaves it as none of the driver's
- * functions does: an input, its control another part's.
+ * The pins of the tests of the board's table alone (test_blink.c, test_pins.c),
+ * which their firmware has beside the rest: the printed name of the pin that
+ * blinks; the level of a pin itself, not what was written for it, meaningful
+ * while the pin is driven, and whether it is.  spoil writes a level for the pin
+ * and then leaves it as none of the driver's functions does: an input, its
+ * control another part's.
  */
-extern const smlm_device_t *const smlm_port_test_led;
-extern const smlm_device_t smlm_port_test_pins[];
-void		smlm_port_test_pin_start(const smlm_device_t *pin);
-void		smlm_port_test_pin_spoil(bool high);
-bool		smlm_port_test_pin_high(void);
+extern const char smlm_port_test_pin_name[];
+bool		smlm_port_test_pin_high(uint32_t pin);
+bool		smlm_port_test_pin_driven(uint32_t pin);
+void		smlm_port_test_pin_spoil(uint32_t pin, bool high);
+
+/*
+ * Whether the board pulls the pin against the port's reading of it, so that
+ * pin_high says nothing of what drives it: a port that reads a pin only while it
+ * does not drive it has such pins, and names them.
+ */
+bool		smlm_port_test_pin_unreadable(uint32_t pin);
 
 /* Writes a line of the test's own text. */
 void		smlm_port_test_say(const char *line);

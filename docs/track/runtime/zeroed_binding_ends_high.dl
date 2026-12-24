@@ -1,0 +1,11 @@
+item(id: :zeroed_binding_ends_high, title: "A binding that states no end policy means a pin that is driven high", severity: :medium) {
+  body(text: """
+    An end policy is numbered by its place in name order, so number 0 of a pin is high, and a host
+    that writes a smlm_binding_t with a field and a device alone gets a pin that is driven high when
+    its app ends, where the kind's default is release. The review of the board's table found it; the
+    guide names it as a trap. To decide with M9a.3, which gives a binding and a request one form:
+    a binding states the number plus one, and none is refused; or the kind's row in the generated
+    table states the default's number, and a binding has a flag that says it states another. The
+    first is smaller and makes the omission a refusal.
+  """).
+}

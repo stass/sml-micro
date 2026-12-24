@@ -1,13 +1,13 @@
-item(id: :runtime_lags_board_table, title: "The runtime and the manifest's reader lag design 13's board table and requests", severity: :medium) {
+item(id: :runtime_lags_board_table, title: "The loader and the manifest's reader lag design 13's bindings and requests", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
-    Design 13: an entry of the board's table has a printed name, a unit, places and what it
-    admits; a unit has pins; policy lists what an app may name; only bound devices are configured,
-    observed and reset. runtime/include/smlmicro.h has a device with its kind, calls, reset and
-    state alone, and says that a host that gives up an engine calls the reset of every device.
-    The manifest's reader has no [devices] table. The pin drivers of the three measured boards
-    take the end policies off, on and hold of runtime/ports/arm-m/pin_output.h, where the kind
-    has release, low, high and hold. Plan rows M9a.2a (the table and the header), M9a.3
-    (requests at load) and M9a.5 (the manifest) bring them in line.
+    The board's table, its checks at smlm_init, and the configuration, the observation and the reset
+    of bound devices alone are in the runtime. Behind design 13 are still: a request in the image;
+    the entries that an app's requests may name; one unit for each pin, so two bindings to two names
+    of one pad are both admitted, and a host must bind one; more than one place of an entry, of
+    which this engine gives the first alone, whatever the entry states; the identity within a unit;
+    a load's refusal that names the holder. The parameters that a binding names are kept by
+    reference until smlm_start() returns: a request's need storage of their own. The manifest's
+    reader has no [devices] table. Plan rows M9a.3 and M9a.5.
     """).
 }

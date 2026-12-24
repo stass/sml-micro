@@ -62,7 +62,8 @@ smlm_process_block(const smlm_class_t *c, uint32_t message_limit,
 	const size_t holding_at = inbox_at +
 	    (c->mailbox != 0 ? sizeof(smlm_inbox_t) : 0);
 	const size_t stack_at = holding_at + (c->needs != 0 ?
-	    sizeof(smlm_holding_t) + c->needs * sizeof(smlm_device_t *) : 0);
+	    sizeof(smlm_holding_t) + c->needs * (sizeof(smlm_device_t *) +
+	    sizeof(smlm_configuration_t)) : 0);
 	const uint32_t ring = c->mailbox != 0 ?
 	    c->mailbox_bytes / SMLM_IMAGE_WORD_BYTES : 0;
 	uint64_t memory, ring_at, registrations_at, bytes;

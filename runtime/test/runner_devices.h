@@ -35,6 +35,8 @@ typedef struct {
 
 typedef struct {
 	smlm_device_t		devices[RUNNER_DEVICES];
+	smlm_board_t		board;
+	char			names[RUNNER_DEVICES][12];
 	runner_device_state_t	states[RUNNER_DEVICES];
 	smlm_binding_t		bindings[RUNNER_DEVICES];
 	char			fields[RUNNER_DEVICES][64];

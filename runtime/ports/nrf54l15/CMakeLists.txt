@@ -51,6 +51,8 @@ if(NOT EXISTS "${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c"
 	    "make fetch unpacked them into")
 endif()
 
+smlm_need_kinds("the board's table and its tests")
+
 # The port library: startup, the console, and nrfx's SystemInit, compiled
 # for the nRF54L15's application core at 128 MHz with every debug access
 # left open (no ENABLE_APPROTECT, ENABLE_SECUREAPPROTECT or their
@@ -85,11 +87,11 @@ foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
 		set(runtime smlmicro_${variant})
 	endif()
 	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c
-	    clock.c counter.c idle.c pin.c
+	    clock.c counter.c idle.c pin.c board_pdk.c
 	    ${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/memory.c
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m/pin_output.c)
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c)
 	target_compile_options(smlm_nrf54l15_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
 	target_compile_definitions(smlm_nrf54l15_${variant} PRIVATE
@@ -99,8 +101,10 @@ foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
 	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
 	    ${SMLM_CMSIS}/CMSIS/Core/Include)
 	target_include_directories(smlm_nrf54l15_${variant} PUBLIC
-	    ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/ports/arm-m)
-	target_link_libraries(smlm_nrf54l15_${variant} PUBLIC smlm_run_lines ${runtime})
+	    ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/ports/arm-m
+	    ${PROJECT_SOURCE_DIR}/ports/pins)
+	target_link_libraries(smlm_nrf54l15_${variant} PUBLIC smlm_run_lines
+	    ${runtime} smlm_kinds)
 	set_target_properties(smlm_nrf54l15_${variant} PROPERTIES
 	    SMLM_RUNTIME ${runtime})
 endforeach()
@@ -235,13 +239,19 @@ if(SMLM_APP_IMAGES)
 		    SMLM_APP_SEED_${definition})
 		target_sources(nrf54l15_app_seed_${seed} PRIVATE ${SMLM_APP_IMAGES})
 	endforeach()
-	# The blinking pin (arm-m/test_blink.c), whose images lie beside the app
+	# Every pin of the board's table (arm-m/test_pins.c), with its seed; and
+	# the blinking pin (arm-m/test_blink.c), whose images lie beside the app
 	# test's.  Its seeds: for the board, an end policy that leaves the pin as
 	# it is; and, built only by its test, which expects the stack bound's
 	# refusal, a driver whose function no target of the bound names.
 	get_filename_component(images ${SMLM_APP_IMAGES} DIRECTORY)
-	foreach(name IN ITEMS blink blink_seed_held seed_stack_driver_unnamed)
-		smlm_nrf54l15_port_test(${name} blink)
+	foreach(name IN ITEMS pins seed_wrong_pin blink blink_seed_held
+	    seed_stack_driver_unnamed)
+		set(test blink)
+		if(name MATCHES "pin$|pins")
+			set(test pins)
+		endif()
+		smlm_nrf54l15_port_test(${name} ${test})
 		target_sources(nrf54l15_${name} PRIVATE test_pin.c
 		    ${images}/blink_images.c)
 		target_compile_definitions(nrf54l15_${name} PRIVATE
@@ -250,6 +260,8 @@ if(SMLM_APP_IMAGES)
 		    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
 		    ${SMLM_CMSIS}/CMSIS/Core/Include)
 	endforeach()
+	target_compile_definitions(nrf54l15_seed_wrong_pin PRIVATE
+	    SMLM_PINS_SEED_WRONG_PIN)
 	target_compile_definitions(nrf54l15_blink_seed_held PRIVATE
 	    SMLM_BLINK_SEED_HELD)
 	set(seed nrf54l15_seed_stack_driver_unnamed)

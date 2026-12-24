@@ -874,10 +874,10 @@ smlm_trace_init_config(const uint8_t *init, smlm_config_t *cfg,
 	CONFIG_FIELD(&rec, cfg, queue_records, QUEUE_RECORDS);
 	CONFIG_FIELD(&rec, cfg, service_cap, SERVICE_CAP);
 	CONFIG_FIELD(&rec, cfg, options, OPTIONS);
-	/* No record states the tables of kinds and of devices. */
+	/* No record states the table of kinds or the board's. */
 	cfg->kinds = NULL;
-	cfg->devices = NULL;
-	cfg->kind_count = cfg->device_count = 0;
+	cfg->board = NULL;
+	cfg->kind_count = cfg->unused = 0;
 	*tick_hz = (uint32_t)smlm_trace_field(&rec,
 	    SMLM_TRACE_INIT_TICK_HZ_OFFSET, SMLM_TRACE_INIT_TICK_HZ_SIZE);
 	*classes = (uint32_t)smlm_trace_field(&rec,
@@ -891,7 +891,7 @@ smlm_trace_init_config(const uint8_t *init, smlm_config_t *cfg,
 static_assert(sizeof(smlm_config_t) == CONFIG(period) + CONFIG(fast_bytes) +
     CONFIG(normal_bytes) + CONFIG(dma_bytes) + CONFIG(apps) + CONFIG(queues) +
     CONFIG(queue_records) + CONFIG(service_cap) + CONFIG(options) +
-    CONFIG(kinds) + CONFIG(devices) + CONFIG(kind_count) +
-    CONFIG(device_count),
+    CONFIG(kinds) + CONFIG(board) + CONFIG(kind_count) +
+    CONFIG(unused),
     "smlm_trace_init_config() gives every member of smlm_config_t");
 #undef CONFIG

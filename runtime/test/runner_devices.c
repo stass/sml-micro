@@ -142,6 +142,18 @@ reset(void *state)
 	(void)state;
 }
 
+static void
+configure(void *state, const int64_t parameters[], uint32_t end)
+{
+	(void)state;
+	(void)parameters;
+	(void)end;
+}
+
+/* What every entry here admits: the first end policy of its kind. */
+static const uint8_t first_end[] = { 0 };
+static const smlm_unit_t one_unit;
+
 static smlm_device_call_t *const pin_calls[] = { pin_set };
 static smlm_device_call_t *const probe_calls[] = { probe_drop, never,
 	probe_read, probe_ready, never, probe_named, never, probe_wide };
@@ -193,7 +205,11 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 			d->devices[at] = (smlm_device_t){ .kind = kind,
 			    .calls = kind == &runner_kinds[PROBE] ?
 			    probe_calls : pin_calls,
-			    .reset = reset, .state = &d->states[at] };
+			    .reset = reset, .configure = configure,
+			    .state = &d->states[at], .name = d->names[at],
+			    .ends = first_end, .end_count = 1, .places = 1 };
+			(void)snprintf(d->names[at], sizeof(d->names[at]),
+			    "D%" PRIu32, at);
 			d->bindings[at] = (smlm_binding_t){
 			    .field = d->fields[at], .class_index = c,
 			    .device = at };
@@ -205,8 +221,9 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 		return (true);
 	cfg->kinds = runner_kinds;
 	cfg->kind_count = RUNNER_KINDS;
-	cfg->devices = d->devices;
-	cfg->device_count = at;
+	d->board = (smlm_board_t){ .devices = d->devices, .units = &one_unit,
+	    .device_count = at, .unit_count = 1 };
+	cfg->board = &d->board;
 	d->policy = (smlm_policy_t){ .bindings = d->bindings,
 	    .binding_count = at };
 	return (true);

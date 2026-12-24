@@ -125,6 +125,9 @@ typedef struct smlm_operation smlm_operation_t;
 typedef struct smlm_parameter smlm_parameter_t;
 typedef struct smlm_kind smlm_kind_t;
 typedef struct smlm_device smlm_device_t;
+typedef struct smlm_range smlm_range_t;
+typedef struct smlm_unit smlm_unit_t;
+typedef struct smlm_board smlm_board_t;
 
 /* A range of RAM the host lends the engine, at most one per memory class. */
 struct smlm_arena {
@@ -214,27 +217,88 @@ typedef uint64_t smlm_device_call_t(void *state, uint32_t first,
  * terms of a call: on its own thread, one at a time, the function never waiting
  * and neither calling nor reading the engine.  One price pays for it, whatever
  * the device.  It may come at any time, with an earlier reset of the device
- * still at work, and then changes nothing that the earlier one settled.  A host
- * that gives up an engine calls it too, for every device.
+ * still at work, and then changes nothing that the earlier one settled.
  */
 typedef void smlm_device_reset_t(void *state);
 
 /*
- * A device: the kind it is of, an entry of the configuration's table of kinds;
- * the driver's functions, one for each operation of the kind in their order,
- * and its reset; and the driver's own state, which the engine passes on and
- * never follows.
+ * Hands a driver what the binding of a device states: a value for each
+ * parameter of its kind, in their order, which the driver copies if it needs
+ * them after the call, and the end policy, by its number in the kind.  The
+ * engine calls it once, at smlm_start() and before any process runs, and calls
+ * no other function of a device that it has not configured.  It answers nothing:
+ * every value is one that the device's entry admits.  From then on the device
+ * is ready for its operations; what a driver does at its hardware before the
+ * first of them, its kind says.
+ */
+typedef void smlm_device_configure_t(void *state, const int64_t parameters[],
+    uint32_t end);
+
+/* What an entry admits of a parameter: the values from least to greatest. */
+struct smlm_range {
+	int64_t		least;
+	int64_t		greatest;	/* at least least */
+};
+
+/* The greatest bytes of a printed name, without the zero byte that ends it. */
+#define SMLM_NAME_BYTES_MAX	31
+
+/*
+ * An entry of a board's table: one use of one thing that the board has.  Its
+ * kind is an entry of the configuration's table of kinds; calls has a function
+ * for each operation of the kind, in their order; state is the driver's own,
+ * which the engine passes on and never follows.  The name is what the board
+ * prints beside the thing: 1 to SMLM_NAME_BYTES_MAX printable ASCII characters,
+ * no space among them, and a zero byte.  A name stands once with one kind.
+ * admits has a range within the kind's own for each parameter, and ends the
+ * numbers of the end policies that a binding may state.  places is how many
+ * holders the entry can have at once; this engine gives it one at a time,
+ * whatever it states.
  */
 struct smlm_device {
 	const smlm_kind_t		*kind;
 	smlm_device_call_t *const	*calls;
 	smlm_device_reset_t		*reset;
 	void				*state;
+	smlm_device_configure_t		*configure;
+	const char			*name;
+	const smlm_range_t		*admits;	/* null without one */
+	const uint8_t			*ends;
+	uint32_t			 end_count;	/* 1 to 256 */
+	uint32_t			 unit;		/* by its place */
+	uint32_t			 places;	/* at least 1 */
+};
+
+/*
+ * What occupies pins: one pin in one direction, or a bus with all its parts.
+ * A pin is a number that the board gives anything that one unit at a time can
+ * have, a pad or a DMA channel; the board's functions that contend for it state
+ * the same number.  A unit that the firmware uses itself admits no binding, nor
+ * does another unit that has one of its pins, and its entries are listed so that
+ * a refusal can say whose the pin is.
+ */
+struct smlm_unit {
+	const uint16_t	*pins;		/* null without one */
+	uint32_t	 pin_count;
+	uint32_t	 firmware;	/* 0 or 1 */
+};
+
+/*
+ * A board's table: everything of the board that an app can be given.  Listing a
+ * thing touches nothing: the engine calls no function of an entry that no
+ * loaded app holds.
+ */
+struct smlm_board {
+	const smlm_device_t	*devices;	/* null without one */
+	const smlm_unit_t	*units;		/* null without one */
+	uint32_t		 device_count;
+	uint32_t		 unit_count;
+	uint32_t		 pin_count;	/* every pin is below it */
 };
 
 /*
  * What the host configures.  The engine copies it at smlm_init(), so it
- * need not outlive the call; the tables of kinds and of devices it keeps by
+ * need not outlive the call; the table of kinds and the board's it keeps by
  * reference: they and what they name lie outside every arena and stay as they
  * are, as does each device's state, until the engine has ended and no driver
  * has work left at its hardware.  A table serves one engine.
@@ -250,9 +314,9 @@ struct smlm_config {
 	uint32_t	service_cap;	/* fuel per period for service turns; 0: none */
 	uint32_t	options;	/* SMLM_OPTION_ bits */
 	const smlm_kind_t	*kinds;		/* null without one */
-	const smlm_device_t	*devices;	/* null without one */
+	const smlm_board_t	*board;		/* null without one */
 	uint32_t	kind_count;
-	uint32_t	device_count;
+	uint32_t	unused;		/* 0; no padding depends on the target */
 };
 
 /*
@@ -299,20 +363,25 @@ struct smlm_image {
 /*
  * The device that policy hands a process: the class, by its number among the
  * image's; the field of the class's record that holds the device, by its name,
- * which ends with a zero byte; and the device, by its place in the
- * configuration's table.
+ * which ends with a zero byte; the device, by its place in the board's table;
+ * and what its driver is handed, a value for each parameter of its kind and an
+ * end policy, all of which the device's entry admits.
  */
 typedef struct smlm_binding smlm_binding_t;
 
 struct smlm_binding {
 	const char	*field;
+	const int64_t	*parameters;	/* null without one */
+	uint32_t	 parameter_count;
+	uint32_t	 end;
 	uint32_t	 class_index;
 	uint32_t	 device;
 };
 
 /*
  * What the host grants an app: a device for each need of its image and nothing
- * more.  The load reads it; it need not outlive the call.
+ * more.  The load reads it, and it need not outlive the call, but for the
+ * parameters that its bindings name, which stay until smlm_start() returns.
  */
 typedef struct smlm_policy smlm_policy_t;
 
@@ -364,11 +433,18 @@ SMLM_LAYOUT_CHECK(kind_size, sizeof(smlm_kind_t) ==
     (2 * SMLM_PTR + 20 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(device_state,
     offsetof(smlm_device_t, state) == 3 * SMLM_PTR);
-SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) == 4 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(device_places,
+    offsetof(smlm_device_t, places) == 8 * SMLM_PTR + 8);
+SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) ==
+    (8 * SMLM_PTR + 12 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+SMLM_LAYOUT_CHECK(range_size, sizeof(smlm_range_t) == 16);
+SMLM_LAYOUT_CHECK(unit_size, sizeof(smlm_unit_t) == SMLM_PTR + 8);
+SMLM_LAYOUT_CHECK(board_size, sizeof(smlm_board_t) ==
+    (2 * SMLM_PTR + 12 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(binding_device,
-    offsetof(smlm_binding_t, device) == SMLM_PTR + 4);
+    offsetof(smlm_binding_t, device) == 2 * SMLM_PTR + 12);
 SMLM_LAYOUT_CHECK(binding_size,
-    sizeof(smlm_binding_t) == SMLM_PTR + 8);
+    sizeof(smlm_binding_t) == 2 * SMLM_PTR + 16);
 SMLM_LAYOUT_CHECK(policy_count,
     offsetof(smlm_policy_t, binding_count) == SMLM_PTR);
 SMLM_LAYOUT_CHECK(policy_size, sizeof(smlm_policy_t) == 2 * SMLM_PTR);
@@ -431,8 +507,9 @@ smlm_err	smlm_size_arenas(smlm_arena_t arenas[], size_t count,
  * ARENA_CLASS, ARENA_ALIGN, ARENA_OVERLAP, ARENA_SIZE) and returns the
  * first refusal, having written nothing to the arenas and left *out
  * unchanged.  With queues, queue_records is a power of two.  A table of kinds
- * or of devices that lacks a part, states a kind twice, passes the bounds of an
- * operation or has a device of no kind of the table is CONFIG.  The arenas
+ * that lacks a part, states a kind twice or passes the bounds of an operation is
+ * CONFIG, and so is a board's table of which any statement above does not hold:
+ * no later call looks again.  The arenas
  * must be quiet: nothing but the calling
  * thread can read or write them.  From the return the engine owns them.
  */
@@ -452,15 +529,16 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
  * image that needs a part this build does not load is SMLM_ERR_UNSUPPORTED, as
  * is a load after smlm_start(); it gives an app no identity, so *out is not
  * written.  policy binds each need of the image to a device of its kind that no
- * app holds, and nothing else, or the load is SMLM_ERR_CATALOG; null binds
- * none.
+ * app holds and the firmware does not use, with values that its entry admits,
+ * and nothing else, or the load is SMLM_ERR_CATALOG; null binds none.  Two
+ * devices whose units occupy one pin are not told apart here: a host binds one.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, smlm_app_id *out);
 
 /*
- * Activates the loaded apps; no process runs before this call, and a
- * second call does nothing.
+ * Activates the loaded apps and configures their devices, each once; no process
+ * runs before this call, and a second call does nothing.
  */
 smlm_err	smlm_start(smlm_engine_t *e);
 
@@ -478,6 +556,14 @@ smlm_result_t	smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline);
  * returns for another reason before that consumes the request all the same.
  */
 void		smlm_request_stop(smlm_engine_t *e);
+
+/*
+ * Calls the reset of every device that smlm_start() configured, and of no other
+ * entry of the board's table, in the engine's place.  A host that gives up an
+ * engine calls it last of all, on the thread that drove the engine, while the
+ * arenas still hold it; then it waits until every unit is quiet.
+ */
+void		smlm_reset_devices(const smlm_engine_t *e);
 
 /*
  * Copies the record event points to into the ring of queue and publishes

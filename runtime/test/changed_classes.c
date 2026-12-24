@@ -389,20 +389,29 @@ image_with_pins(const smlm_class_t classes[2], const char *const names[3],
 	    sizeof(table), classes, 2, needs, out));
 }
 
+static void
+configure(void *state SMLM_UNUSED, const int64_t parameters[] SMLM_UNUSED,
+    uint32_t end SMLM_UNUSED)
+{
+}
+
 /* Makes *e, for one app with a table of three pins, in *arena. */
 static void
 engine_with_pins(smlm_unit_t *unit, smlm_arena_t *arena, smlm_engine_t **e)
 {
 	static smlm_device_call_t *const calls[] = { drive };
 	static const smlm_device_t devices[] = {
-	    { &sample_kinds[PIN], calls, quiet, NULL },
-	    { &sample_kinds[PIN], calls, quiet, NULL },
-	    { &sample_kinds[PIN], calls, quiet, NULL } };
+	    { SAMPLE_DEVICE(PIN, "D0", calls, configure, quiet, NULL, 4) },
+	    { SAMPLE_DEVICE(PIN, "D1", calls, configure, quiet, NULL, 4) },
+	    { SAMPLE_DEVICE(PIN, "D2", calls, configure, quiet, NULL, 4) } };
+	static const smlm_unit_t unit_of_all;
+	static const smlm_board_t board = { .devices = devices,
+	    .units = &unit_of_all, .device_count = 3, .unit_count = 1 };
 	const smlm_port_t port = { .now = now, .alarm = alarm,
 	    .tick_hz = 1000000 };
 	const smlm_config_t cfg = { .apps = 1, .normal_bytes = 1u << 15,
 	    .kinds = sample_kinds, .kind_count = SAMPLE_KINDS,
-	    .devices = devices, .device_count = 3 };
+	    .board = &board };
 
 	*arena = (smlm_arena_t){ .memory_class = SMLM_MEMORY_NORMAL };
 	SMLM_CHECK_EQ(unit, smlm_size_arenas(arena, 1, &cfg), SMLM_OK);
@@ -420,8 +429,8 @@ engine_with_pins(smlm_unit_t *unit, smlm_arena_t *arena, smlm_engine_t **e)
 static void
 test_changed_needs(smlm_unit_t *unit)
 {
-	static const smlm_binding_t bindings[] = { { "led", 0, 0 },
-	    { "aux", 0, 1 }, { "led", 1, 2 } };
+	static const smlm_binding_t bindings[] = { BIND("led", 0, 0),
+	    BIND("aux", 0, 1), BIND("led", 1, 2) };
 	static const char *const names[] = { "led", "aux", "led" };
 	static const char *const alike[] = { "led", "led", "led" };
 	const struct {
@@ -470,8 +479,8 @@ test_changed_needs(smlm_unit_t *unit)
 static void
 test_changed_holders(smlm_unit_t *unit)
 {
-	static const smlm_binding_t bindings[] = { { "led", 0, 0 },
-	    { "aux", 0, 1 }, { "pwr", 0, 2 } };
+	static const smlm_binding_t bindings[] = { BIND("led", 0, 0),
+	    BIND("aux", 0, 1), BIND("pwr", 0, 2) };
 	static const char *const names[] = { "led", "aux", "pwr" };
 	const smlm_class_t before[] = { class_with_pins(3, 1, 1024),
 	    class_with_pins(0, 2, 1024) };

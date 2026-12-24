@@ -46,3 +46,13 @@ smlm_fake_reset(void *state)
 
 	tell(state, &event);
 }
+
+void
+smlm_fake_configure(void *state, const int64_t parameters[], uint32_t end)
+{
+	const smlm_fake_event_t event = { .fake = state,
+	    .operation = SMLM_FAKE_CONFIGURE, .arguments = { end } };
+
+	(void)parameters;
+	tell(state, &event);
+}

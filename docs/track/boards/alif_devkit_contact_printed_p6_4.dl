@@ -1,0 +1,10 @@
+item(id: :alif_devkit_contact_printed_p6_4, title: "A contact of the Alif DevKit seems to be printed P6_4 and is P12_2, the console", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    The user guide's picture of the board, of its revision D, shows P6_4 beside contact 17 of J15,
+    which the schematic of revision E takes to P12_2, the transmit pin of the console. P6_4 itself
+    is at the contact C6_4. The board's table lists P12_2 as the firmware's and has no P6_4, so a
+    person who reads P6_4 is told that the board has no such pin. To do: look at the board, and list
+    the name in the console's unit if it is printed so.
+    """).
+}

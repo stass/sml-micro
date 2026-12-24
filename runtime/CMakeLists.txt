@@ -11,6 +11,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(smlmicro VERSION 0.1 LANGUAGES C)
 
+set(SMLM_KINDS "" CACHE PATH
+    "The directory of the C that smlmc kinds wrote, for a board's table")
 option(SMLM_HOST_TESTS "Build the host tests (needs a hosted C library and objdump)" OFF)
 option(SMLM_SANITIZE "Build everything with ASan and UBSan" OFF)
 option(SMLM_FUZZER "Build the libFuzzer binary and the soak run" OFF)
@@ -221,6 +223,22 @@ add_library(smlm_tables INTERFACE
     ${smlm_tables_dir}/smlm_ops.h ${smlm_tables_dir}/smlm_loop.h
     ${smlm_tables_dir}/smlm_slot.h)
 target_include_directories(smlm_tables INTERFACE ${smlm_tables_dir})
+
+# The table of the kinds of device as smlmc kinds wrote it, for what has a
+# board's table, which says so by smlm_need_kinds.
+if(SMLM_KINDS)
+	add_library(smlm_kinds STATIC ${SMLM_KINDS}/smlm_kinds.c)
+	target_compile_options(smlm_kinds PRIVATE ${SMLM_FREESTANDING}
+	    -ffunction-sections -fdata-sections)
+	target_include_directories(smlm_kinds PUBLIC ${SMLM_KINDS}
+	    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+endif()
+function(smlm_need_kinds what)
+	if(NOT TARGET smlm_kinds)
+		message(FATAL_ERROR "SMLM_KINDS names no directory that smlmc "
+		    "kinds wrote, which ${what} need")
+	endif()
+endfunction()
 
 # One archive of the runtime, its sources compiled with the given
 # definitions.  smlmicro, below, is the archive that ships: one dispatch

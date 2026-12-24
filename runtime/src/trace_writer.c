@@ -164,9 +164,9 @@ smlm_trace_build_init(smlm_trace_writer_t *w, uint64_t fuel,
  */
 #define	CONFIG(m)	sizeof(((smlm_config_t *)0)->m)
 #define	RESULT(m)	sizeof(((smlm_result_t *)0)->m)
-/* The tables of kinds and of devices, which no record has a place for. */
-#define	CONFIG_TABLES	(CONFIG(kinds) + CONFIG(devices) +		\
-    CONFIG(kind_count) + CONFIG(device_count))
+/* The table of kinds and the board's, which no record has a place for. */
+#define	CONFIG_TABLES	(CONFIG(kinds) + CONFIG(board) +		\
+    CONFIG(kind_count) + CONFIG(unused))
 static_assert(sizeof(smlm_config_t) == CONFIG(period) + CONFIG(fast_bytes) +
     CONFIG(normal_bytes) + CONFIG(dma_bytes) + CONFIG(apps) + CONFIG(queues) +
     CONFIG(queue_records) + CONFIG(service_cap) + CONFIG(options) +

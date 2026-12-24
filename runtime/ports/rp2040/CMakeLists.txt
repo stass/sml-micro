@@ -202,6 +202,8 @@ target_link_libraries(smlm_rp2040_console PUBLIC smlm_rp2040_plain)
 target_link_options(smlm_rp2040_console INTERFACE
     -Wl,--wrap=dcd_event_handler)
 
+smlm_need_kinds("the tables of the RP2040's boards")
+
 # The engine on the board: the runtime with the port's clock, alarm, idle
 # and shared words, over the console.  The seeds: a passed time that is
 # armed with no test of the clock after, a match taken for the time itself,
@@ -211,13 +213,13 @@ target_link_options(smlm_rp2040_console INTERFACE
 foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
     engine_hang exchange_probed exchange_unmasked)
 	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c
-	    pin.c ${PROJECT_SOURCE_DIR}/ports/arm-m/pin_output.c)
+	    pin.c board_kb2040.c ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c)
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m)
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins)
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
 	target_link_libraries(smlm_rp2040_${variant} PUBLIC
-	    smlm_rp2040_console smlmicro)
+	    smlm_rp2040_console smlmicro smlm_kinds)
 	if(NOT variant STREQUAL "engine")
 		string(TOUPPER ${variant} seed)
 		target_compile_definitions(smlm_rp2040_${variant} PRIVATE
@@ -330,18 +332,12 @@ foreach(seed IN ITEMS passed_unseen lap_unseen sleep_unbounded)
 	smlm_rp2040_port_test(seed_${seed} test_clock.c ${seed})
 endforeach()
 
-# Every user pin through the driver, with its seed; and the GPIOs that the
-# board keeps, each refused by the compiler where a pin is made of it.
-smlm_rp2040_port_test(pins test_pins.c engine)
-smlm_rp2040_port_test(seed_wrong_pin test_pins.c engine
-    SMLM_RP2040_SEED_WRONG_PIN)
-foreach(gpio IN ITEMS 11 17 25)
-	add_test(NAME pin_refused_${gpio} COMMAND ${CMAKE_COMMAND}
-	    "-DCOMMAND=${CMAKE_C_COMPILER}|--target=${CMAKE_C_COMPILER_TARGET}|${device_flags}|${SMLM_C_STANDARD}|-fsyntax-only|${freestanding_flags}|-DREFUSED=${gpio}|-I${PROJECT_SOURCE_DIR}/include|-I${PROJECT_SOURCE_DIR}/ports/arm-m"
-	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/refused_pin.c
-	    "-DEXPECT=the board uses this GPIO itself or takes it nowhere"
-	    -P ${PROJECT_SOURCE_DIR}/test/expect_compile_error.cmake)
-endforeach()
+# Every pin of the board's table through the driver, with its seed; and the same
+# firmware with the Pico's table, which takes the place of the KB2040's.
+set(pins ${PROJECT_SOURCE_DIR}/ports/arm-m/test_pins.c test_pin.c)
+smlm_rp2040_port_test(pins "${pins}" engine)
+smlm_rp2040_port_test(seed_wrong_pin "${pins}" engine SMLM_PINS_SEED_WRONG_PIN)
+smlm_rp2040_port_test(pins_pico "${pins};board_pico.c" engine)
 
 # The float vectors through the runtime's own steps, with its seed.
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/float_steps.cmake)

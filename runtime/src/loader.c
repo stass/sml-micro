@@ -105,7 +105,7 @@ static smlm_err	hand_devices(const load_t *load, uint32_t index,
     smlm_holding_t *holding);
 static const smlm_kind_t **needs_of(const load_t *load,
     const smlm_grant_t *grant);
-static const smlm_device_t *bound_device(const load_t *load, uint32_t index,
+static const smlm_binding_t *binding_of(const load_t *load, uint32_t index,
     const smlm_need_t *need);
 static smlm_err	plan(load_t *load, smlm_demand_t *demand);
 static size_t	round_up(size_t bytes);
@@ -386,19 +386,16 @@ names_need(const char *field, const smlm_need_t *need)
 	return (field[i] == '\0');
 }
 
-/*
- * The device that policy binds to need, of class index, or NULL.  The one way
- * from a number to a device is the engine's, which gives none that is held.
- */
-static const smlm_device_t *
-bound_device(const load_t *load, uint32_t index, const smlm_need_t *need)
+/* What policy binds to need, of class index, or NULL. */
+static const smlm_binding_t *
+binding_of(const load_t *load, uint32_t index, const smlm_need_t *need)
 {
 	const smlm_binding_t *b;
 
 	for (uint32_t i = 0; i < load->policy->binding_count; i++) {
 		b = &load->policy->bindings[i];
 		if (b->class_index == index && names_need(b->field, need))
-			return (smlm_engine_free_device(load->e, b->device));
+			return (b);
 	}
 	return (NULL);
 }
@@ -408,18 +405,25 @@ bound_device(const load_t *load, uint32_t index, const smlm_need_t *need)
  * the needs from first on, whose kinds are at kinds.  A binding serves one
  * need, though a class may name two alike whose bytes have changed since the
  * names were judged: with a device for each need, and as many bindings as
- * needs, policy and image agree exactly.
+ * needs, policy and image agree exactly.  The one way from a binding's number to
+ * a device is the engine's, which gives none that is held.
  */
 static smlm_err
 hand_devices(const load_t *load, uint32_t index, const smlm_class_t *c,
     const smlm_kind_t *const kinds[], uint32_t first, smlm_holding_t *holding)
 {
+	/* The room behind the devices. */
+	smlm_configuration_t *configurations =
+	    (void *)&holding->devices[c->needs];
+	const smlm_binding_t *binding;
 	const smlm_device_t *device;
 	smlm_need_t need;
 
 	for (uint32_t i = 0; i < c->needs; i++) {
 		need = smlm_need_at(&load->sections, &load->app, first + i);
-		device = bound_device(load, index, &need);
+		binding = binding_of(load, index, &need);
+		device = binding == NULL ? NULL :
+		    smlm_engine_free_device(load->e, binding->device);
 		if (device == NULL || device->kind != kinds[i])
 			return (SMLM_ERR_CATALOG);
 #ifndef SMLM_LOADER_SEED_BINDING_SERVES_TWO
@@ -429,8 +433,11 @@ hand_devices(const load_t *load, uint32_t index, const smlm_class_t *c,
 				return (SMLM_ERR_CATALOG);
 #endif
 		holding->devices[i] = device;
+		configurations[i] = (smlm_configuration_t){
+		    .parameters = binding->parameters, .end = binding->end };
 	}
 	holding->count = c->needs;
+	holding->configurations = configurations;
 	return (SMLM_OK);
 }
 
@@ -516,18 +523,21 @@ smlm_load_demand(const smlm_sections_t *sections, smlm_demand_t *out)
 
 /*
  * The rules of the policy alone: each binding is whole and names a device of
- * the table that nothing holds, and no two bindings the same one.
+ * the table that nothing holds, with values that the device's entry admits, and
+ * no two bindings the same one.
  */
 static smlm_err
 check_policy(const smlm_engine_t *e, const smlm_policy_t *policy)
 {
 	const smlm_binding_t *b = policy->bindings;
+	const smlm_device_t *device;
 
 	if (b == NULL && policy->binding_count != 0)
 		return (SMLM_ERR_CATALOG);
 	for (uint32_t i = 0; i < policy->binding_count; i++) {
-		if (b[i].field == NULL ||
-		    smlm_engine_free_device(e, b[i].device) == NULL)
+		device = smlm_engine_free_device(e, b[i].device);
+		if (b[i].field == NULL || device == NULL ||
+		    !smlm_device_admits(device, &b[i]))
 			return (SMLM_ERR_CATALOG);
 #ifndef SMLM_LOADER_SEED_DEVICE_BOUND_TWICE
 		/* Seeded fault: without this, two classes hold one device. */

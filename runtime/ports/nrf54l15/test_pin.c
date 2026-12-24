@@ -5,56 +5,34 @@
  */
 
 /*
- * The nRF54L15's side of the blink test (port_test.h): LED 0 under each end
- * policy, read back through its input buffer.
+ * The nRF54L15's side of the tests of its pins (port_test.h): a pin is read back
+ * through its input buffer.
  */
-
-#include <stdbool.h>
-#include <stdint.h>
 
 #include "nrf.h"
 
-#include "pin.h"
 #include "port_test.h"
 
-#define	PIN(policy)							\
-	{ .kind = &smlm_board_kinds[SMLM_BOARD_KIND_PIN_OUTPUT],	\
-	    .calls = smlm_nrf54l15_pin_calls,				\
-	    .reset = smlm_nrf54l15_pin_reset,				\
-	    .state = &leds[(policy)] }
+const char smlm_port_test_pin_name[] = "LED0";
 
-static smlm_nrf54l15_pin_t leds[] = {
-	[SMLM_PIN_END_OFF] = SMLM_NRF54L15_LED(SMLM_PIN_END_OFF),
-	[SMLM_PIN_END_ON] = SMLM_NRF54L15_LED(SMLM_PIN_END_ON),
-	[SMLM_PIN_END_HOLD] = SMLM_NRF54L15_LED(SMLM_PIN_END_HOLD),
-};
-
-const smlm_device_t smlm_port_test_pins[] = {
-	[SMLM_PIN_END_OFF] = PIN(SMLM_PIN_END_OFF),
-	[SMLM_PIN_END_ON] = PIN(SMLM_PIN_END_ON),
-	[SMLM_PIN_END_HOLD] = PIN(SMLM_PIN_END_HOLD),
-};
-
-const smlm_device_t *const smlm_port_test_led =
-    &smlm_nrf54l15_devices[SMLM_NRF54L15_DEVICE_LED];
-
-void
-smlm_port_test_pin_start(const smlm_device_t *pin)
+static NRF_GPIO_Type *
+port_of(uint32_t pin)
 {
-	smlm_nrf54l15_pin_reset(pin->state);
+	return (pin < 32 ? NRF_P0_S : pin < 64 ? NRF_P1_S : NRF_P2_S);
 }
 
 /* The RISC-V core, which never runs here, is given the pin. */
 void
-smlm_port_test_pin_spoil(bool high)
+smlm_port_test_pin_spoil(uint32_t pin, bool high)
 {
-	const uint32_t bit = 1u << SMLM_NRF54L15_LED_PIN;
+	NRF_GPIO_Type *port = port_of(pin);
+	const uint32_t bit = 1u << pin % 32;
 
 	if (high)
-		NRF_P2_S->OUTSET = bit;
+		port->OUTSET = bit;
 	else
-		NRF_P2_S->OUTCLR = bit;
-	NRF_P2_S->PIN_CNF[SMLM_NRF54L15_LED_PIN] =
+		port->OUTCLR = bit;
+	port->PIN_CNF[pin % 32] =
 	    GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos |
 	    GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos |
 	    GPIO_PIN_CNF_DRIVE0_D0 << GPIO_PIN_CNF_DRIVE0_Pos |
@@ -62,8 +40,29 @@ smlm_port_test_pin_spoil(bool high)
 	    GPIO_PIN_CNF_CTRLSEL_VPR << GPIO_PIN_CNF_CTRLSEL_Pos;
 }
 
+/* A write reaches the pin some cycles later: the read waits them out. */
 bool
-smlm_port_test_pin_high(void)
+smlm_port_test_pin_high(uint32_t pin)
 {
-	return ((NRF_P2_S->IN >> SMLM_NRF54L15_LED_PIN & 1u) != 0);
+	for (uint32_t i = 0; i < 32; i++)
+		__NOP();
+	return ((port_of(pin)->IN >> pin % 32 & 1u) != 0);
+}
+
+bool
+smlm_port_test_pin_driven(uint32_t pin)
+{
+	const uint32_t cnf = port_of(pin)->PIN_CNF[pin % 32];
+
+	return ((cnf & GPIO_PIN_CNF_DIR_Msk) != 0 ||
+	    (cnf & GPIO_PIN_CNF_CTRLSEL_Msk) !=
+	    GPIO_PIN_CNF_CTRLSEL_GPIO << GPIO_PIN_CNF_CTRLSEL_Pos);
+}
+
+/* A pin is read here while it is driven. */
+bool
+smlm_port_test_pin_unreadable(uint32_t pin)
+{
+	(void)pin;
+	return (false);
 }

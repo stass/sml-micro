@@ -5,7 +5,7 @@
  */
 
 /*
- * Output pins and the board's devices: pin.h.
+ * The RP2040's output pins (pins.h): a pin is its GPIO.
  *
  * The datasheet gives the registers: the processor's (2.3.1.2), where a write
  * of a set or a clear register changes the pins whose bits are 1 and no other,
@@ -14,75 +14,41 @@
  * two out of reset.
  */
 
-#include <stdbool.h>
-#include <stdint.h>
-
 #include "hardware/structs/io_bank0.h"
 #include "hardware/structs/pads_bank0.h"
 #include "hardware/structs/sio.h"
 
-#include "pin.h"
+#include "pins.h"
 
 /*
- * A pad of 4 mA and slow edges, no pull, its output on.  Its input is on too,
- * so that the pin's level can be read back.
+ * The pad as its reset leaves it: 4 mA, slow edges and a pull-down, which holds
+ * what is wired there while nothing drives the pin.  Its input is on, so that
+ * the pin's level can be read back.
  */
 #define	PIN_PAD								\
 	(PADS_BANK0_GPIO0_IE_BITS | PADS_BANK0_GPIO0_SCHMITT_BITS |	\
+	PADS_BANK0_GPIO0_PDE_BITS |					\
 	PADS_BANK0_GPIO0_DRIVE_VALUE_4MA << PADS_BANK0_GPIO0_DRIVE_LSB)
+static_assert(PIN_PAD == PADS_BANK0_GPIO0_RESET, "the pad of a reset");
 
-static void
-drive(const smlm_rp2040_pin_t *pin, bool high)
+void
+smlm_pin_release(uint32_t pin)
 {
-	const uint32_t bit = 1u << pin->number;
+	sio_hw->gpio_oe_clr = 1u << pin;
+	/* The processor's pin, with none of the register's overrides. */
+	io_bank0_hw->io[pin].ctrl = IO_BANK0_GPIO0_CTRL_FUNCSEL_VALUE_SIO_0 <<
+	    IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB;
+	pads_bank0_hw->io[pin] = PIN_PAD;
+}
+
+void
+smlm_pin_drive(uint32_t pin, bool high)
+{
+	const uint32_t bit = 1u << pin;
 
 	if (high)
 		sio_hw->gpio_set = bit;
 	else
 		sio_hw->gpio_clr = bit;
+	sio_hw->gpio_oe_set = bit;
 }
-
-static uint64_t
-pin_set(void *state, uint32_t high, uint32_t second, uint32_t third)
-{
-	(void)second;
-	(void)third;
-	drive(state, high != 0);
-	return (0);
-}
-
-void
-smlm_rp2040_pin_reset(void *state)
-{
-	const smlm_rp2040_pin_t *pin = state;
-
-	/* The level first, so that a pin made an output has no other. */
-	if (pin->end != SMLM_PIN_END_HOLD)
-		drive(pin, pin->end == SMLM_PIN_END_ON);
-	sio_hw->gpio_oe_set = 1u << pin->number;
-	/* The processor's pin, with none of the register's overrides. */
-	io_bank0_hw->io[pin->number].ctrl =
-	    IO_BANK0_GPIO0_CTRL_FUNCSEL_VALUE_SIO_0 <<
-	    IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB;
-	/* The pad last: it may have held the output off. */
-	pads_bank0_hw->io[pin->number] = PIN_PAD;
-}
-
-smlm_device_call_t *const smlm_rp2040_pin_calls[SMLM_PIN_OPERATIONS] = {
-	[SMLM_PIN_SET] = pin_set,
-};
-
-/*
- * The board has no LED that a level lights: its color LED takes a data signal.
- * D2 is a pad for a part that a person wires.
- */
-static smlm_rp2040_pin_t d2 = SMLM_RP2040_PIN(SMLM_RP2040_D2_GPIO,
-    SMLM_PIN_END_OFF);
-
-const smlm_device_t smlm_rp2040_devices[SMLM_RP2040_DEVICES] = {
-	[SMLM_RP2040_DEVICE_D2] = {
-	    .kind = &smlm_board_kinds[SMLM_BOARD_KIND_PIN_OUTPUT],
-	    .calls = smlm_rp2040_pin_calls,
-	    .reset = smlm_rp2040_pin_reset,
-	    .state = &d2 },
-};

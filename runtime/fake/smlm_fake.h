@@ -39,10 +39,16 @@ struct smlm_fake_answer {
 /* What the operation of an event says for a reset. */
 #define	SMLM_FAKE_RESET	UINT32_MAX
 
-/* A call; or a reset, which has no arguments and no answer. */
+/*
+ * What it says for a configuration, whose first argument is the end policy; the
+ * parameters are not told.
+ */
+#define	SMLM_FAKE_CONFIGURE	(UINT32_MAX - 1)
+
+/* A call; or a configuration or a reset, neither of which has an answer. */
 struct smlm_fake_event {
 	const smlm_fake_t	*fake;
-	uint32_t		 operation;	/* or SMLM_FAKE_RESET */
+	uint32_t		 operation;	/* or one of the two above */
 	uint32_t		 arguments[3];
 	uint64_t		 answer;
 	uint32_t		 stray;		/* 1 for a stray, else 0 */
@@ -71,6 +77,9 @@ uint64_t	smlm_fake_call(void *state, uint32_t operation, uint32_t first,
 
 /* The reset of a fake of any kind, which is quiet at once. */
 smlm_device_reset_t	smlm_fake_reset;
+
+/* The configuration of a fake of any kind, which takes no step either. */
+smlm_device_configure_t	smlm_fake_configure;
 
 #ifdef __cplusplus
 }

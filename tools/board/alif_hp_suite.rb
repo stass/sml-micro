@@ -394,6 +394,8 @@ module AlifHpSuite
     plain_case("compiled programs, seed: the apps never started", "app_seed_no_start", failed_at("list: not ended")),
     plain_case("compiled programs, seed: a heap with room enough", "app_seed_room_enough",
                failed_at("heap_limit_beside_return: ended by"), seconds: 15),
+    plain_case("every pin of the board's table", "pins", outcome(:passed), seconds: 15),
+    plain_case("every pin, seed: one driven in another's place", "seed_wrong_pin", failed_at("board_pins: with one high"), seconds: 15),
     plain_case("a blinking pin and its end policies", "blink", outcome(:passed), seconds: 15),
     plain_case("a blinking pin, seed: a policy that holds the level", "blink_seed_held",
                failed_at("board_led: changes, not"), seconds: 15),

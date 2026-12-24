@@ -170,8 +170,8 @@ module Rp2040Suite
                failed_at("heap_limit_beside_return: ended by"), seconds: LONG),
     plain_case("a blinking pin and its end policies", "blink", outcome(:passed)),
     plain_case("a blinking pin, seed: a policy that holds the level", "blink_seed_held", failed_at("board_led: changes, not")),
-    plain_case("every user pin", "pins", outcome(:passed)),
-    plain_case("every user pin, seed: one driven in another's place", "seed_wrong_pin", failed_at("user_pins: high")),
+    plain_case("every pin of the board's table", "pins", outcome(:passed)),
+    plain_case("every pin, seed: one driven in another's place", "seed_wrong_pin", failed_at("board_pins: with one high")),
     returning_case("compiled programs, seed: the engine hangs", "seed_engine_hang", hung_after(/\Alist ok\z/, AFTER_A_TEST)),
     *SCRIPTS.map { |name, *ends| plain_case("scripted #{name}", "script_#{name}", script(name, *ends)) },
     plain_case("scripted, seed: one record changed", "script_seed_changed", method(:script_seed))

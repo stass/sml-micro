@@ -488,8 +488,50 @@ in_an_arena(const smlm_arena_t *by_class[CLASSES], const void *object,
 	return (false);
 }
 
+/* Whether an arena holds a byte of an entry, what it names or its state. */
+static bool
+device_in_an_arena(const smlm_arena_t *by_class[CLASSES],
+    const smlm_device_t *device)
+{
+	const smlm_kind_t *kind = device->kind;
+
+	return (in_an_arena(by_class, device, sizeof(*device)) ||
+	    in_an_arena(by_class, (const void *)device->calls,
+	    kind->operation_count * sizeof(device->calls[0])) ||
+	    in_an_arena(by_class, device->state, 1) ||
+	    in_an_arena(by_class, device->name,
+	    smlm_name_bytes(device->name) + 1) ||
+	    in_an_arena(by_class, device->admits,
+	    kind->parameter_count * sizeof(device->admits[0])) ||
+	    in_an_arena(by_class, device->ends, device->end_count));
+}
+
+/* Whether an arena holds a byte of the board's table or of what it names. */
+static bool
+board_in_an_arena(const smlm_arena_t *by_class[CLASSES],
+    const smlm_board_t *board)
+{
+	const smlm_unit_t *unit;
+
+	if (in_an_arena(by_class, board, sizeof(*board)))
+		return (true);
+	for (uint32_t i = 0; i < board->unit_count; i++) {
+		unit = &board->units[i];
+		if (in_an_arena(by_class, unit, sizeof(*unit)))
+			return (true);
+		for (uint32_t j = 0; j < unit->pin_count; j++)
+			if (in_an_arena(by_class, &unit->pins[j],
+			    sizeof(unit->pins[j])))
+				return (true);
+	}
+	for (uint32_t i = 0; i < board->device_count; i++)
+		if (device_in_an_arena(by_class, &board->devices[i]))
+			return (true);
+	return (false);
+}
+
 /*
- * Refuses the tables of kinds and of devices where an arena holds a byte of
+ * Refuses the table of kinds and the board's where an arena holds a byte of
  * one, of what an entry names or of a device's state: the engine keeps them by
  * reference.  The tables are whole, and are taken entry by entry, so no size
  * here wraps.
@@ -498,7 +540,6 @@ static smlm_err
 check_tables_apart(const smlm_arena_t *by_class[CLASSES],
     const smlm_config_t *cfg)
 {
-	const smlm_device_t *device;
 	const smlm_kind_t *kind;
 
 	for (uint32_t i = 0; i < cfg->kind_count; i++) {
@@ -510,15 +551,8 @@ check_tables_apart(const smlm_arena_t *by_class[CLASSES],
 		    kind->parameter_count * sizeof(kind->parameters[0])))
 			return (SMLM_ERR_ARENA_OVERLAP);
 	}
-	for (uint32_t i = 0; i < cfg->device_count; i++) {
-		device = &cfg->devices[i];
-		if (in_an_arena(by_class, device, sizeof(*device)) ||
-		    in_an_arena(by_class, (const void *)device->calls,
-		    device->kind->operation_count * sizeof(device->calls[0])) ||
-		    in_an_arena(by_class, device->state, 1))
-			return (SMLM_ERR_ARENA_OVERLAP);
-	}
-	return (SMLM_OK);
+	return (cfg->board != NULL && board_in_an_arena(by_class, cfg->board) ?
+	    SMLM_ERR_ARENA_OVERLAP : SMLM_OK);
 }
 
 /*
@@ -865,20 +899,103 @@ holds_device(const smlm_peers_t *peers, const smlm_device_t *device)
 	return (false);
 }
 
+static bool
+share_pin(const smlm_unit_t *a, const smlm_unit_t *b)
+{
+	for (uint32_t i = 0; i < a->pin_count; i++)
+		for (uint32_t j = 0; j < b->pin_count; j++)
+			if (a->pins[i] == b->pins[j])
+				return (true);
+	return (false);
+}
+
+/* Whether unit is the firmware's own or has a pin of one that is. */
+static bool
+firmware_uses(const smlm_board_t *board, const smlm_unit_t *unit)
+{
+	if (unit->firmware != 0)
+		return (true);
+	for (uint32_t i = 0; i < board->unit_count; i++)
+		if (board->units[i].firmware != 0 &&
+		    share_pin(&board->units[i], unit))
+			return (true);
+	return (false);
+}
+
 const smlm_device_t *
 smlm_engine_free_device(const smlm_engine_t *e, uint32_t device)
 {
-	if (device >= e->config.device_count)
+	const smlm_board_t *board = e->config.board;
+	const smlm_device_t *entry;
+
+	if (board == NULL || device >= board->device_count)
 		return (NULL);
+	entry = &board->devices[device];
+#ifndef SMLM_ENGINE_SEED_DEVICE_OF_FIRMWARE
+	/* Seeded fault: without this, an app holds what the firmware uses. */
+	if (firmware_uses(board, &board->units[entry->unit]))
+		return (NULL);
+#else
+	(void)firmware_uses;
+#endif
 #ifndef SMLM_ENGINE_SEED_DEVICE_OF_TWO_APPS
 	/* Seeded fault: without this, two apps hold one device. */
 	for (uint32_t i = 0; i < e->config.apps; i++)
-		if (holds_device(e->apps[i].peers, &e->config.devices[device]))
+		if (holds_device(e->apps[i].peers, entry))
 			return (NULL);
 #else
 	(void)holds_device;
 #endif
-	return (&e->config.devices[device]);
+	return (entry);
+}
+
+/* Hands the driver of each device that a loaded app holds its binding's values. */
+static void
+configure_devices(const smlm_engine_t *e)
+{
+	const smlm_configuration_t *configuration;
+	const smlm_holding_t *holding;
+	const smlm_peers_t *peers;
+
+	for (uint32_t i = 0; i < e->config.apps; i++) {
+		peers = e->apps[i].peers;
+		for (uint32_t s = 0; peers != NULL && s < peers->slot_count;
+		    s++) {
+			holding = peers->slots[s].holding;
+			for (uint32_t d = 0; holding != NULL &&
+			    d < holding->count; d++) {
+				configuration = &holding->configurations[d];
+				holding->devices[d]->configure(
+				    holding->devices[d]->state,
+				    configuration->parameters,
+				    configuration->end);
+			}
+		}
+	}
+}
+
+void
+smlm_reset_devices(const smlm_engine_t *e)
+{
+	const smlm_board_t *board = e->config.board;
+	const smlm_device_t *device;
+	bool held;
+
+	/* Before the start no device is configured, so none has a reset due. */
+	if (!e->started || board == NULL)
+		return;
+	for (uint32_t d = 0; d < board->device_count; d++) {
+		device = &board->devices[d];
+		held = false;
+		for (uint32_t i = 0; i < e->config.apps; i++)
+			held = held || holds_device(e->apps[i].peers, device);
+#ifdef SMLM_ENGINE_SEED_RESET_OF_EVERY_ENTRY
+		/* Seeded fault: an entry that nothing holds is reset too. */
+		held = true;
+#endif
+		if (held)
+			device->reset(device->state);
+	}
 }
 
 const smlm_code_t *
@@ -963,6 +1080,7 @@ smlm_start(smlm_engine_t *e)
 	SMLM_TRACE_WRITE(&e->trace, start, e->fuel);
 	if (!e->started) {
 		e->started = true;
+		configure_devices(e);
 		for (uint32_t i = 0; i < e->config.apps; i++)
 			for (uint32_t p = 0; p < smlm_engine_processes(e, i); p++)
 				(void)smlm_sched_wake(&e->sched, i, p);
@@ -1265,7 +1383,7 @@ reset_tranche(run_t *run)
 	    &(smlm_trace_tranche_fields_t){
 	    .kind = SMLM_TRACE_TRANCHE_KIND_RESET, .account = r->app,
 	    .cost = SMLM_SCHED_RESET_TRANCHE,
-	    .subject = (uint32_t)(device - e->config.devices) });
+	    .subject = (uint32_t)(device - e->config.board->devices) });
 	device->reset(device->state);
 }
 

@@ -1311,34 +1311,57 @@ target_link_libraries(smlm_container_samples PRIVATE smlm_test_base smlmicro
 target_link_libraries(test_container PRIVATE smlm_container_samples)
 
 # The images of the ports' blink test, which the firmware builds take from the
-# Makefile's app-images as they do the compiled programs, and the test itself
-# over a pin and a clock in memory (port_test_host.c).  Its seed is the one that
-# the boards' suites run too.
+# Makefile's app-images as they do the compiled programs; and that test and the
+# one of every pin, over the table of each board with this host's pins and a clock
+# in memory (port_test_host.c).  The seeds, of one board, are those that the
+# boards' suites run too.
+smlm_need_kinds("the tests of the boards' tables")
 add_executable(blink_images blink_images.c)
 target_include_directories(blink_images PRIVATE ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/ports/arm-m)
 target_link_libraries(blink_images PRIVATE smlm_container_samples
-    smlm_test_base smlmicro smlm_tables)
+    smlm_test_base smlmicro smlm_tables smlm_kinds)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c
     COMMAND blink_images > ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c
     VERBATIM)
-foreach(variant IN ITEMS plain SEED_HELD)
-	set(name test_blink_${variant})
+add_library(smlm_blink_images OBJECT
+    ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c)
+target_include_directories(smlm_blink_images PRIVATE
+    ${PROJECT_SOURCE_DIR}/ports/arm-m)
+function(smlm_board_test name table pin test)
 	add_executable(${name} port_test_host.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_blink.c
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m/pin_output.c
-	    ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c)
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/${test}.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c
+	    ${PROJECT_SOURCE_DIR}/ports/${table}.c
+	    $<TARGET_OBJECTS:smlm_blink_images>)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
-	    ${PROJECT_SOURCE_DIR}/ports/arm-m)
-	target_link_libraries(${name} PRIVATE smlmicro smlm_tables)
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins
+	    ${PROJECT_SOURCE_DIR}/ports/posix)
+	target_compile_definitions(${name} PRIVATE SMLM_TEST_PIN="${pin}"
+	    ${ARGN})
+	target_link_libraries(${name} PRIVATE smlmicro smlm_tables smlm_kinds)
 	add_test(NAME ${name} COMMAND ${name})
-	if(NOT variant STREQUAL plain)
-		target_compile_definitions(${name} PRIVATE SMLM_BLINK_${variant})
-		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
-		    "board_led: changes, not 00000006")
-	endif()
+endfunction()
+foreach(row IN ITEMS "kb2040|rp2040/board_kb2040|D2"
+    "pico|rp2040/board_pico|LED" "pdk|nrf54l15/board_pdk|LED0"
+    "devkit|alif-hp/board_devkit|D11_R" "desk|posix/board_desk|D7")
+	string(REPLACE "|" ";" row "${row}")
+	list(GET row 0 board)
+	list(GET row 1 table)
+	list(GET row 2 pin)
+	smlm_board_test(test_blink_${board} ${table} ${pin} test_blink)
+	smlm_board_test(test_pins_${board} ${table} ${pin} test_pins)
 endforeach()
+smlm_board_test(test_blink_seed_held posix/board_desk D7 test_blink
+    SMLM_BLINK_SEED_HELD)
+set_tests_properties(test_blink_seed_held PROPERTIES PASS_REGULAR_EXPRESSION
+    "board_led: changes, not 00000006")
+smlm_board_test(test_pins_seed_wrong_pin posix/board_desk D7 test_pins
+    SMLM_PINS_SEED_WRONG_PIN)
+set_tests_properties(test_pins_seed_wrong_pin PROPERTIES
+    PASS_REGULAR_EXPRESSION "board_pins: with one high")
 target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)
 target_link_libraries(test_messages PRIVATE smlm_container_samples)
@@ -2234,7 +2257,10 @@ smlm_deadline_seeds(test_replies ${reply_seeds})
 # Calls on devices (test_devices.c): over the archives of test_messages, one for
 # each dispatch strategy; and the seeded faults, each a runtime archive compiled
 # with one, which passes only if each of its cases fails on a check of the test:
-# a word trusted to be of its need's kind or to be one of the devices; the
+# a word trusted to be of its need's kind or to be one of the devices; an entry
+# bound that the firmware uses, and one with an end policy that is its kind's
+# alone; every entry reset when an engine is given up; a printed name taken for a
+# longer one that it begins; the
 # driver's part unpaid; the device words left unwritten; a span of an operation
 # or of the device words that may pass the frame; one device in two apps or in
 # two classes; and of the resets that a holder's end owes, one for all of its
@@ -2251,6 +2277,10 @@ set(device_seeds
     "ADMISSION_SEED_ANY_FORM|test_specified"
     "ADMISSION_SEED_ANY_ARGUMENTS|test_needs_refused"
     "ENGINE_SEED_DEVICE_OF_TWO_APPS|test_bindings"
+    "ENGINE_SEED_DEVICE_OF_FIRMWARE|test_bindings"
+    "ENGINE_SEED_RESET_OF_EVERY_ENTRY|test_held_alone"
+    "DEVICES_SEED_NAME_BEGINS|test_tables_whole"
+    "DEVICES_SEED_END_OF_KIND|test_bindings"
     "LOADER_SEED_DEVICE_BOUND_TWICE|test_bindings"
     "ENGINE_SEED_ONE_RESET|test_end_without_fuel|test_restarts|test_many_devices"
     "ENGINE_SEED_RESET_OF_FIRST_HOLDER|test_restarts|test_busy_after_reset"

@@ -6,15 +6,13 @@
 
 /*
  * A firmware of the kinds that smlmc kinds wrote: the engine takes their table
- * with a fake device of each kind, a fake reached through the table that a
- * driver fills answers from its script and logs every call, and the row of
- * Pin.output is the one that the boards' port has by hand.
+ * with a board of a fake device of each kind, and a fake reached through the
+ * table that a driver fills answers from its script and logs every call.
  */
 
 #include <stdio.h>
 #include <string.h>
 
-#include "pin_output.h"
 #include "smlm_fake.h"
 #include "smlm_kind_Bus_device.h"
 #include "smlm_kinds.h"
@@ -51,29 +49,49 @@ keep(void *ctx, const smlm_fake_event_t *event)
 	seen->count++;
 }
 
+/*
+ * An entry of the kind of a mangled name, which admits what its kind does of
+ * each parameter and the first end policy.
+ */
+#define	DEVICE(of)							\
+	.kind = &smlm_kinds_table[SMLM_KINDS_KIND_##of], .name = #of,	\
+	    .calls = smlm_kinds_fake_##of, .reset = smlm_fake_reset,	\
+	    .configure = smlm_fake_configure, .state = &fake,		\
+	    .admits = admits[SMLM_KINDS_KIND_##of],			\
+	    .ends = first_end, .end_count = 1,				\
+	    .places = 1
+
 static int
 test_table(void)
 {
+	static const uint8_t first_end[] = { 0 };
+	static const smlm_unit_t unit;
+	/* No kind here has more parameters than the bus. */
+	smlm_range_t admits[SMLM_KINDS_COUNT][SMLM_KINDS_PARAMETERS_Bus_device];
 	static smlm_fake_t fake;
 	const smlm_device_t devices[] = {
-		{ .kind = &smlm_kinds_table[SMLM_KINDS_KIND_A_b__c],
-		    .calls = smlm_kinds_fake_A_b__c, .reset = smlm_fake_reset,
-		    .state = &fake },
-		{ .kind = &smlm_kinds_table[SMLM_KINDS_KIND_A__b_c],
-		    .calls = smlm_kinds_fake_A__b_c, .reset = smlm_fake_reset,
-		    .state = &fake },
-		{ .kind = &smlm_kinds_table[SMLM_KINDS_KIND_Bus_device],
-		    .calls = smlm_kinds_fake_Bus_device,
-		    .reset = smlm_fake_reset, .state = &fake },
-		{ .kind = &smlm_kinds_table[SMLM_KINDS_KIND_Pin_output],
-		    .calls = smlm_kinds_fake_Pin_output,
-		    .reset = smlm_fake_reset, .state = &fake },
+		{ DEVICE(A_b__c) },
+		{ DEVICE(A__b_c) },
+		{ DEVICE(Bus_device) },
+		{ DEVICE(Pin_output) },
 	};
+	const smlm_board_t board = { .devices = devices, .units = &unit,
+	    .device_count = 4, .unit_count = 1 };
 	smlm_config_t cfg = { .fast_bytes = 0, .normal_bytes = 65536,
 	    .apps = 1, .kinds = smlm_kinds_table,
-	    .kind_count = SMLM_KINDS_COUNT, .devices = devices,
-	    .device_count = 4 };
+	    .kind_count = SMLM_KINDS_COUNT, .board = &board };
 	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
+	const smlm_kind_t *kind;
+
+	for (uint32_t k = 0; k < SMLM_KINDS_COUNT; k++) {
+		kind = &smlm_kinds_table[k];
+		REQUIRE(kind->parameter_count <=
+		    SMLM_KINDS_PARAMETERS_Bus_device);
+		for (uint32_t i = 0; i < kind->parameter_count; i++)
+			admits[k][i] = (smlm_range_t){
+			    kind->parameters[i].least,
+			    kind->parameters[i].greatest };
+	}
 
 	REQUIRE(SMLM_KINDS_COUNT == 4);
 	REQUIRE(smlm_size_arenas(&arena, 1, &cfg) == SMLM_OK);
@@ -86,9 +104,6 @@ static int
 test_rows(void)
 {
 	const smlm_kind_t *bus = &smlm_kinds_table[SMLM_KINDS_KIND_Bus_device];
-	const smlm_kind_t *pin = &smlm_kinds_table[SMLM_KINDS_KIND_Pin_output];
-	const smlm_kind_t *by_hand =
-	    &smlm_board_kinds[SMLM_BOARD_KIND_PIN_OUTPUT];
 	const smlm_operation_t *fill =
 	    &bus->operations[SMLM_KINDS_OPERATION_Bus_device_fill];
 	const smlm_parameter_t *parameters = bus->parameters;
@@ -111,10 +126,6 @@ test_rows(void)
 	    UINT32_MAX);
 	REQUIRE(parameters[SMLM_KINDS_PARAMETER_Bus_device_pull].greatest ==
 	    SMLM_KINDS_WORD_Bus_device_pull_up);
-	REQUIRE(pin->operation_count == by_hand->operation_count &&
-	    memcmp(pin->operations, by_hand->operations,
-	    by_hand->operation_count * sizeof(smlm_operation_t)) == 0);
-	REQUIRE(pin->parameter_count == by_hand->parameter_count);
 	return (0);
 }
 

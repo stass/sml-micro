@@ -24,8 +24,7 @@ class KindsCheck
   FIXTURES = File.join(__dir__, "kinds")
   INCLUDES = %w[runtime/include runtime/fake].map { |path| "-I#{File.join(ROOT, path)}" }
   WARNINGS = %w[-Wall -Wextra -Wpedantic -Wconversion -Wmissing-prototypes -Wundef -Werror].freeze
-  FIRMWARE = [File.join(FIXTURES, "firmware.c"), File.join(ROOT, "runtime/ports/arm-m/pin_output.c"),
-              File.join(ROOT, "runtime/fake/smlm_fake.c")].freeze
+  FIRMWARE = [File.join(FIXTURES, "firmware.c"), File.join(ROOT, "runtime/fake/smlm_fake.c")].freeze
 
   attr_reader :failures
 
@@ -166,7 +165,7 @@ class KindsCheck
   def firmware(from)
     program = File.join(@work, "firmware")
     message, ok = run(@clang, "-std=c23", *WARNINGS, *INCLUDES, "-I#{from}",
-                      "-I#{File.join(ROOT, "runtime/ports/arm-m")}", *FIRMWARE,
+                      *FIRMWARE,
                       *%w[smlm_kinds.c smlm_kinds_fake.c].map { |file| File.join(from, file) },
                       File.join(@runtime, "libsmlmicro.a"), "-o", program)
     message, ok = run(program) if ok

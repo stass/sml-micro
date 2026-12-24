@@ -1,0 +1,13 @@
+item(id: :driver_is_not_told_its_place, title: "No driver's function is told which place of its entry it is called for", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 13 (The board's side): an entry states how many places it has and its driver owns the
+    storage of each, and a device is an entry with its place. An entry has one state, and a
+    driver's functions are handed that state and no place, so a driver of an entry with two places
+    cannot tell its two devices apart. To decide with M9a.3, before a kind with places (a bus, a
+    multiplexed output): the entry states the bytes of a place's state, and the engine hands the
+    state of the first place advanced by the place times that; or the functions take the place as
+    an argument, which every driver then pays for. The first costs a figure in each entry and a
+    state in each holding, and nothing in a call.
+    """).
+}

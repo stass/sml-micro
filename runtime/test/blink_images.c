@@ -13,13 +13,15 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "assembly.h"
 #include "blink_images.h"
 #include "container_samples.h"
-#include "pin_output.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "smlm_kind_Pin_output.h"
+#include "smlm_kinds.h"
 
 enum {
 	/* The word of the process's one device, in the slot it starts with. */
@@ -44,8 +46,7 @@ static const uint32_t schemas[] = { 1, 4, 1, 4 | 4 << 16,
 static size_t
 image_of(uint32_t sets, uint8_t out[SMLM_SAMPLE_MAX])
 {
-	static const smlm_sample_need_t need = {
-	    .kind = SMLM_PIN_OUTPUT_IDENTIFICATION, .field = BLINK_FIELD };
+	smlm_sample_need_t need = { .field = BLINK_FIELD };
 	const smlm_class_t class = { .stack_bytes = SLOTS * sizeof(uint32_t),
 	    .heap_space_bytes = 512, .scratch_bytes = 128, SMLM_STARTS(1),
 	    .needs = 1, .registrations = 1, .mailbox = WORD + 1,
@@ -54,6 +55,8 @@ image_of(uint32_t sets, uint8_t out[SMLM_SAMPLE_MAX])
 	const uint8_t table[] = { 0, 0, 0, SLOTS - 1 };
 	smlm_asm_t p = { 0 };
 
+	(void)memcpy(need.kind, smlm_kinds_table[
+	    SMLM_KINDS_KIND_Pin_output].identification, sizeof(need.kind));
 	smlm_op_li(&p, PERIOD, BLINK_PERIOD_US & UINT16_MAX);
 	smlm_op_lih(&p, PERIOD, BLINK_PERIOD_US >> 16);
 	smlm_op_li(&p, PERIOD + 1, 0);
@@ -62,11 +65,11 @@ image_of(uint32_t sets, uint8_t out[SMLM_SAMPLE_MAX])
 	smlm_op_timer(&p, PERIOD, TICK, WORD);
 	for (uint32_t i = 0; i < sets; i++) {
 		smlm_op_li(&p, LEVEL, i % 2 == 0);
-		smlm_op_device(&p, LEVEL, LED, 0, SMLM_PIN_SET);
+		smlm_op_device(&p, LEVEL, LED, 0, SMLM_KINDS_OPERATION_Pin_output_set);
 		smlm_op_recv(&p, RECEIVED, WORD);
 	}
 	smlm_op_li(&p, NOWHERE, 1);
-	smlm_op_device(&p, LEVEL, NOWHERE, 0, SMLM_PIN_SET);
+	smlm_op_device(&p, LEVEL, NOWHERE, 0, SMLM_KINDS_OPERATION_Pin_output_set);
 	smlm_op_ret(&p, 0, 0);
 	return (smlm_sample_messaging_devices_app(p.bytes, smlm_asm_finish(&p),
 	    table, sizeof(table), &class, 1, schemas,

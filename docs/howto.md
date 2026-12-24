@@ -46,12 +46,13 @@ M0 in progress (repo + skeletons). Today:
   each dispatch strategy, seeds `test_messages_*_seed_*`); a send or a receive
   paused after each step, w/ what others do in between: `test_long_sends.c`,
   `test_long_receives.c` (its schema + shapes = words made w/ `SchemaTables::Writer`).
-* Devices (DEVICE): host's two tables = `smlm_config_t` `kinds` + `devices`
+* Devices (DEVICE): host's two tables = `smlm_config_t` `kinds` + `board`
   (smlmicro.h), kept by reference, checked whole at init
   (`smlm_device_tables_whole`, devices.c; `check_tables_apart`, engine.c).
   Policy's bindings: `check_policy` (before the image is read),
   `hand_devices` (loader.c: a device per need, from one read of the class's
-  count). Held devices = `smlm_holding_t` in the process's block, in its slot
+  count, + its binding's parameters + end policy); `smlm_start` configures each
+  held device once (`configure_devices`), `smlm_reset_devices` resets those alone. Held devices = `smlm_holding_t` in the process's block, in its slot
   (`smlm_process_slot_t.holding`): stays when a process ends;
   `smlm_process_block_start` writes the words 0 upward each time. Kinds of
   the needs = array in the app's tables, lent to `smlm_admit`
@@ -3757,20 +3758,37 @@ Run from repo root.
   change there -> `make check C=qemu`, both boards' builds, and both board
   suites. HP device = SysTick (own table via
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
-* Devices on the boards: kind `Pin.output` = `arm-m/pin_output.{h,c}` (table of
-  kinds `smlm_board_kinds`, end policies); driver + the board's table of
-  devices = `<port>/pin.{h,c}` (LED: nRF54L15 P2.09, Alif P6_2; KB2040 has no
-  plain LED: D2, `SMLM_KB2040_USER_PINS` = its pins, `SMLM_RP2040_PIN` refuses
-  others; `rp2040_pins` drives all 20, nothing may be wired). Blink test
-  `arm-m/test_blink.c` over `<port>/test_pin.c` (pin read back) -> firmware
-  `{nrf54l15,alif_hp,rp2040}_blink`; its images, by hand, = host program
-  `runtime/test/blink_images.c`, written by `make app-images` beside
-  `app_images.c`; the same test on the host = `test_blink_plain`
-  (`port_test_host.c`: pin + clock in memory; seconds, run it first). A new
-  driver's functions -> `stack_targets.txt`; seed
-  `*_seed_stack_driver_unnamed`. Traps: the state of a device is `void *`, so
-  not const (-Wcast-qual); a direct `device->reset` in a firmware is one more
-  indirect call for the bound: call the driver's reset by name.
+* **A board's table** (`smlm_board_t` of `smlmicro.h`: entries `smlm_device_t`,
+  units, pin count; `smlm_device_tables_whole`, devices.c, checks it whole at
+  init) = one file `runtime/ports/<port>/board_<name>.c` defining `smlm_board`;
+  a firmware links one. The one driver of `Pin.output` = `ports/pins/pin_driver.c`
+  over two functions of the port, `smlm_pin_release` + `smlm_pin_drive`
+  (`<port>/pin.c`, which says how it numbers pins); its state for a pin = the
+  pin's place in `smlm_pin_ends`.
+  **To add a board:** (1) fetch the maker's schematic + pinout into the sources
+  volume, version + SHA-256 in appendix C; (2) write `board_<name>.c` from
+  another's: a `ROW(id, "printed", pin)` for each contact that reaches no part
+  of the board but a pull, a translator or an LED, under each name printed or on
+  the pinout (one pad, two names = two rows); console pins = a unit with
+  `.firmware = 1`; the comment names every pin left out + why; (3) add its row in
+  `runtime/test/CMakeLists.txt` (`test_blink_<name>`, `test_pins_<name>`: any
+  board's table over this host's pins, seconds); (4) a new port: `pin.c`,
+  `test_pin.c` (level, driven, spoil) and firmware `blink` + `pins`; (5) a second
+  reader gets the document + the table alone and compares pin by pin (look at the
+  silkscreen artwork, not only at the pinout: the KB2040 prints `7` for D7).
+  Tests: `arm-m/test_blink.c` (images `runtime/test/blink_images.c`, written by
+  `make app-images`), `arm-m/test_pins.c` (each entry high alone, nothing may be
+  wired) -> firmware `{nrf54l15,alif_hp,rp2040}_{blink,pins}`,
+  `rp2040_pins_pico` built only.
+  A driver's functions -> `stack_targets.txt` (`call_device`, `reset_tranche`,
+  `configure_devices`, `smlm_reset_devices`); seed `*_seed_stack_driver_unnamed`.
+  Traps: a device's state is `void *`, so not const (-Wcast-qual); a zeroed
+  `smlm_binding_t` states end policy 0, for a pin `high`; a direct
+  `device->reset` in a firmware is one more indirect call for the bound.
+* **C of the kinds** (`make kinds-c` -> `BUILD/kinds-c/smlm_kinds.{h,c}`,
+  `smlm_kind_*.h`): a prerequisite of every make target that configures the
+  runtime; by hand pass `-DSMLM_KINDS=DIR` (`smlmc kinds DIR`), else
+  `smlm_need_kinds` stops the host tests and the boards' builds.
 * **Runtime laid out by a profile** (`runtime/cmake/profile.cmake`): toolchain
   file names strategies in `SMLM_PROFILED` (nRF54L15 goto, Alif HP tail);
   their archives get `-fprofile-instr-use=<SMLM_PROFILE>/<strategy>.profdata`,
