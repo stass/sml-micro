@@ -17,7 +17,7 @@
 #include "port_test.h"
 
 /* The board has no LED that a level lights: a pad for a part that one wires. */
-const char smlm_port_test_pin_name[] = "D2";
+const char smlm_port_test_pin_name[] = "D7";
 
 /*
  * The pin is given to a state machine, which never runs here and whose output

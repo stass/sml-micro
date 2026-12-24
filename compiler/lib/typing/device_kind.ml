@@ -32,6 +32,11 @@ type t = {
 
 type structure = { structure : string; kinds : t list }
 
+let named structures kind =
+  List.find
+    (fun ({ name; _ } : t) -> String.equal name kind)
+    (List.concat_map (fun { kinds; _ } -> kinds) structures)
+
 let scalar_words = function
   | Bool -> 1
   | Integer integer ->

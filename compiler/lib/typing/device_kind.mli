@@ -39,6 +39,9 @@ type t = {
 
 type structure = { structure : string; kinds : t list }
 
+(** The kind of the name, with its structure's, that one of the structures declares. *)
+val named : structure list -> string -> t
+
 (** The words that an operation's arguments cross in, and those of its answer:
     a status where it can fail, and the widest of its results and of what a case
     carries. *)

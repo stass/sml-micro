@@ -33,10 +33,13 @@ extern const smlm_blink_image_t smlm_blink_ends_high;
 extern const smlm_blink_image_t smlm_blink_ends_low;
 
 /*
- * The images of one program, runtime/test/device_apps/blink.sml, each of which
- * asks for the pin of its name for the field "led", to be released at the end:
- * those that the build was given, which is none where there is no compiler.
+ * The images of one program, runtime/test/device_apps/blink.sml, each built with
+ * its project file, in which the line of the field "led" names the pin: those that
+ * the build was given, which is none where there is no compiler.  The pin
+ * BLINK_NO_PIN is on no board.
  */
+#define	BLINK_NO_PIN		"D77"
+
 typedef struct smlm_asked_image {
 	const char	*pin;
 	const uint8_t	*image;

@@ -83,7 +83,7 @@ let unidentified (structure : Kind.structure) =
 
 let read_back (structure, text, reordered) =
   let within = List.for_all (fun (kind : Kind.t) -> List.for_all fits kind.operations) structure.Kind.kinds in
-  match (Kind.read text, Kind.read reordered) with
+  match (Kind.read ~path:"k.toml" text, Kind.read ~path:"k.toml" reordered) with
   | Ok read, Ok again ->
     within && unidentified read = structure && read = again && written_c_is_ours read
   | Error _, Error _ -> not within
@@ -109,7 +109,7 @@ let text_gen =
 let is_ascii_line text = String.for_all (fun c -> c >= ' ' && c <= '~') text
 
 let answered text =
-  match Kind.read text with
+  match Kind.read ~path:"k.toml" text with
   | Error reason -> is_ascii_line reason
   | Ok ({ kinds; _ } as read) ->
     kinds <> []
@@ -146,7 +146,7 @@ let longest_c () =
     in
     if String.length text > Toml_table.max_bytes then declared (count - 1) else text
   in
-  match Kind.read (declared 256) with
+  match Kind.read ~path:"k.toml" (declared 256) with
   | Error reason -> Alcotest.fail reason
   | Ok structure ->
     let written = List.fold_left (fun sum { Kinds_c.contents; _ } -> sum + String.length contents) 0 in

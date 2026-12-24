@@ -37,7 +37,7 @@ let swapped from into =
   | pieces -> Alcotest.failf "%s is there %d times" from (List.length pieces - 1)
 
 let read text =
-  match Kind.read text with
+  match Kind.read ~path:"k.toml" text with
   | Ok structure -> structure
   | Error reason -> Alcotest.failf "%s\nrefused: %s" text reason
 
@@ -168,124 +168,124 @@ let two_kinds other =
   ^ " = { form = \"call\", price = 1 }\n"
 
 let refusals =
-  [ ("", "has no key structure, which has no default");
-    ("structure = \"Bus\"\n", "the declaration has no [kind.NAME] table");
-    ("structure = \"Bus\"\nkind = 1\n", "line 2: kind is not a table");
-    ("structure = \"Bus\"\n[kind]\n", "line 2: [kind] has no kind");
-    ("structure = \"Bus\"\n[kind]\na = 1\n", "line 3: [kind] a is not a table");
-    ("[kind", "not TOML: ");
-    (bus ^ "[driver]\n", "line 20: driver: a kind's declaration has no such key");
-    (swapped "structure = \"Bus\"" "structure = 1", "line 1: structure is not a string");
-    (swapped "\nends" "\nend", "line 3: [kind.device] end: a kind's declaration has no such key");
+  [ ("", "k.toml: has no key structure, which has no default");
+    ("structure = \"Bus\"\n", "k.toml: the declaration has no [kind.NAME] table");
+    ("structure = \"Bus\"\nkind = 1\n", "k.toml:2:1: kind is not a table");
+    ("structure = \"Bus\"\n[kind]\n", "k.toml:2:1: [kind] has no kind");
+    ("structure = \"Bus\"\n[kind]\na = 1\n", "k.toml:3:1: [kind] a is not a table");
+    ("[kind", "k.toml:1:6: not TOML: ");
+    (bus ^ "[driver]\n", "k.toml:20:1: driver: a kind's declaration has no such key");
+    (swapped "structure = \"Bus\"" "structure = 1", "k.toml:1:1: structure is not a string");
+    (swapped "\nends" "\nend", "k.toml:3:1: [kind.device] end: a kind's declaration has no such key");
     (swapped "form = \"call\"" "number = 0\nform = \"call\"",
-     "line 10: [kind.device.operations.probe] number: a kind's declaration has no such key");
+     "k.toml:10:1: [kind.device.operations.probe] number: a kind's declaration has no such key");
     (swapped "[\"cancel\", \"abort\"]" "[]",
-     "line 3: [kind.device] ends is empty, and every device has an end policy");
+     "k.toml:3:1: [kind.device] ends is empty, and every device has an end policy");
     (swapped "default_end = \"cancel\"\n" "",
-     "line 2: [kind.device] has no key default_end, which has no default");
+     "k.toml:2:1: [kind.device] has no key default_end, which has no default");
     (swapped "default_end = \"cancel\"" "default_end = \"Cancel\"",
-     "line 4: [kind.device] default_end: Cancel is none of the end policies");
-    (swapped "[\"cancel\", \"abort\"]" "[1]", "line 3: [kind.device] ends is not an array of strings");
+     "k.toml:4:1: [kind.device] default_end: Cancel is none of the end policies");
+    (swapped "[\"cancel\", \"abort\"]" "[1]", "k.toml:3:1: [kind.device] ends is not an array of strings");
     (swapped "\"abort\"]" "\"abort\", \"Abort\"]",
-     "line 3: [kind.device] ends names abort and Abort, which are one but for the case of letters");
+     "k.toml:3:1: [kind.device] ends names abort and Abort, which are one but for the case of letters");
     (swapped "\"abort\"]" "\"abort\", \"abort\"]",
-     "line 3: [kind.device] ends names abort and abort, which are one but for the case of letters");
+     "k.toml:3:1: [kind.device] ends names abort and abort, which are one but for the case of letters");
     (swapped "\"abort\"" "\"a b\"",
-     "line 3: [kind.device] ends: a b is no name: at most 32 letters, digits and _ from a letter on");
+     "k.toml:3:1: [kind.device] ends: a b is no name: at most 32 letters, digits and _ from a letter on");
     (swapped "pull" "on",
-     "line 8: [kind.device.parameters] on: a project file has the key for every device, so no parameter \
+     "k.toml:8:1: [kind.device.parameters] on: a project file has the key for every device, so no parameter \
       has the name");
     (swapped "pull" "end",
-     "line 8: [kind.device.parameters] end: a project file has the key for every device, so no parameter \
+     "k.toml:8:1: [kind.device.parameters] end: a project file has the key for every device, so no parameter \
       has the name");
     (swapped "pull = {" "Address = {",
-     "line 8: [kind.device.parameters] Address: address and Address differ only in the case of their \
+     "k.toml:8:1: [kind.device.parameters] Address: address and Address differ only in the case of their \
       letters");
     (swapped "type = \"u8\"" "type = \"void *\"",
-     "line 7: [kind.device.parameters.address] type: void * is no type of a declaration: it has bool, \
+     "k.toml:7:13: [kind.device.parameters.address] type: void * is no type of a declaration: it has bool, \
       i8, i16, i32, i64, u8, u16, u32, u64");
     (swapped "type = \"u8\"" "type = \"u64\"",
-     "line 7: [kind.device.parameters.address] type: a parameter's value has 32 bits at most");
+     "k.toml:7:13: [kind.device.parameters.address] type: a parameter's value has 32 bits at most");
     (swapped "type = \"u8\", " "",
-     "line 7: [kind.device.parameters.address] has no key type, which has no default");
+     "k.toml:7:1: [kind.device.parameters.address] has no key type, which has no default");
     (swapped "least" "lowest",
-     "line 7: [kind.device.parameters.address] lowest: a kind's declaration has no such key");
-    (swapped "least = 8" "least = -1", "line 7: [kind.device.parameters.address] least is not from 0 to 255");
-    (swapped "0x77" "0x100", "line 7: [kind.device.parameters.address] greatest is not from 8 to 255");
-    (swapped "0x77" "7", "line 7: [kind.device.parameters.address] greatest is not from 8 to 255");
-    (swapped "\"u8\", least = 8" "\"i8\", least = 0x7FFFFFFFFFFFFF80", "not TOML: ");
+     "k.toml:7:26: [kind.device.parameters.address] lowest: a kind's declaration has no such key");
+    (swapped "least = 8" "least = -1", "k.toml:7:26: [kind.device.parameters.address] least is not from 0 to 255");
+    (swapped "0x77" "0x100", "k.toml:7:37: [kind.device.parameters.address] greatest is not from 8 to 255");
+    (swapped "0x77" "7", "k.toml:7:37: [kind.device.parameters.address] greatest is not from 8 to 255");
+    (swapped "\"u8\", least = 8" "\"i8\", least = 0x7FFFFFFFFFFFFF80", "k.toml:7:1: not TOML: ");
     (swapped "0x77" "0x77, default = 120",
-     "line 7: [kind.device.parameters.address] default is not from 8 to 119");
+     "k.toml:7:54: [kind.device.parameters.address] default is not from 8 to 119");
     (swapped "\"u8\", least = 8, greatest = 0x77" "\"bool\", greatest = 1",
-     "line 7: [kind.device.parameters.address] greatest: a bool has none");
+     "k.toml:7:28: [kind.device.parameters.address] greatest: a bool has none");
     (swapped "\"u8\", least = 8, greatest = 0x77" "\"bool\", default = 1",
-     "line 7: [kind.device.parameters.address] default is not true or false");
+     "k.toml:7:28: [kind.device.parameters.address] default is not true or false");
     (swapped "words =" "least = 0, words =",
-     "line 8: [kind.device.parameters.pull] least: a closed list of words has none");
-    (swapped "[\"up\", \"none\"]" "[]", "line 8: [kind.device.parameters.pull] words is empty");
+     "k.toml:8:10: [kind.device.parameters.pull] least: a closed list of words has none");
+    (swapped "[\"up\", \"none\"]" "[]", "k.toml:8:10: [kind.device.parameters.pull] words is empty");
     (swapped "\"none\"]" "\"Up\"]",
-     "line 8: [kind.device.parameters.pull] words names up and Up, which are one but for the case of \
+     "k.toml:8:10: [kind.device.parameters.pull] words names up and Up, which are one but for the case of \
       letters");
     (swapped "default = \"up\"" "default = \"down\"",
-     "line 8: [kind.device.parameters.pull] default: down is none of the words");
+     "k.toml:8:34: [kind.device.parameters.pull] default: down is none of the words none, up");
     (swapped "default = \"up\"" "default = 1",
-     "line 8: [kind.device.parameters.pull] default is not a string");
+     "k.toml:8:34: [kind.device.parameters.pull] default is not a string");
     (swapped "identity = [\"address\"]" "identity = [\"adress\"]",
-     "line 5: [kind.device] identity: adress is no parameter of the kind");
+     "k.toml:5:1: [kind.device] identity: adress is no parameter of the kind");
     (swapped "\"call\"" "\"stream\"",
-     "line 10: [kind.device.operations.probe] form is not \"call\", \"take\", \"take_prefix\" or \"fill\"");
+     "k.toml:10:1: [kind.device.operations.probe] form is not \"call\", \"take\", \"take_prefix\" or \"fill\"");
     (swapped "form = \"call\"\n" "",
-     "line 9: [kind.device.operations.probe] has no key form, which has no default");
+     "k.toml:9:1: [kind.device.operations.probe] has no key form, which has no default");
     (swapped "price = 3\n" "",
-     "line 9: [kind.device.operations.probe] has no key price, which has no default");
-    (swapped "price = 3" "price = -1", "line 13: [kind.device.operations.probe] price is not from 0 to 13");
-    (swapped "price = 3" "price = 14", "line 13: [kind.device.operations.probe] price is not from 0 to 13");
-    (swapped "price = 3" "price = 3.0", "line 13: [kind.device.operations.probe] price is not an integer");
+     "k.toml:9:1: [kind.device.operations.probe] has no key price, which has no default");
+    (swapped "price = 3" "price = -1", "k.toml:13:1: [kind.device.operations.probe] price is not from 0 to 13");
+    (swapped "price = 3" "price = 14", "k.toml:13:1: [kind.device.operations.probe] price is not from 0 to 13");
+    (swapped "price = 3" "price = 3.0", "k.toml:13:1: [kind.device.operations.probe] price is not an integer");
     (swapped "[\"u8\", \"u64\"]" "[\"u64\", \"u64\"]",
-     "line 11: [kind.device.operations.probe] arguments take 4 words, and a call has registers for 3");
+     "k.toml:11:1: [kind.device.operations.probe] arguments take 4 words, and a call has registers for 3");
     (swapped "\"i16\"" "\"i64\"",
-     "line 9: [kind.device.operations.probe] answers in 3 words, one of them a status where it can fail, \
+     "k.toml:9:1: [kind.device.operations.probe] answers in 3 words, one of them a status where it can fail, \
       and a call has registers for 2");
     (swapped "Busy = [\"u8\"]" "Busy = [\"u8\", \"u8\"]",
-     "line 9: [kind.device.operations.probe] answers in 3 words, one of them a status where it can fail, \
+     "k.toml:9:1: [kind.device.operations.probe] answers in 3 words, one of them a status where it can fail, \
       and a call has registers for 2");
     (swapped "price = 5\n\
    errors = { Unavailable = [], Busy = [] }\n" "price = 5\n",
-     "line 15: [kind.device.operations.exchange] declares no case of an error, and a driver needs one \
+     "k.toml:15:1: [kind.device.operations.exchange] declares no case of an error, and a driver needs one \
       to decline a take or a fill with");
     (swapped "price = 5\n\
    errors = { Unavailable = [], Busy = [] }\n" "price = 5\nerrors = { Busy = [], Callback = [] }\n",
-     "line 19: [kind.device.operations.exchange] errors: Callback is the case of every fill for the \
+     "k.toml:19:1: [kind.device.operations.exchange] errors: Callback is the case of every fill for the \
       error of its callback, and none declares it");
     (swapped "form = \"call\"" "form = \"take\"",
-     "line 12: [kind.device.operations.probe] results: a take and a fill have none, their callback's value \
+     "k.toml:12:1: [kind.device.operations.probe] results: a take and a fill have none, their callback's value \
       being what comes back");
     (swapped "Busy = []" "UNAVAILABLE = []",
-     "line 19: [kind.device.operations.exchange.errors] UNAVAILABLE: Unavailable and UNAVAILABLE differ \
+     "k.toml:19:30: [kind.device.operations.exchange.errors] UNAVAILABLE: Unavailable and UNAVAILABLE differ \
       only in the case of their letters");
     (swapped "Busy = []" "Err = []",
-     "line 19: [kind.device.operations.exchange.errors] Err: Err is no name that a program can declare: it \
+     "k.toml:19:30: [kind.device.operations.exchange.errors] Err: Err is no name that a program can declare: it \
       is a reserved word, an operator or a built-in constructor");
     (swapped "Busy = []" "Busy = 1",
-     "line 19: [kind.device.operations.exchange.errors] Busy is not an array of strings");
+     "k.toml:19:30: [kind.device.operations.exchange.errors] Busy is not an array of strings");
     (swapped "operations.probe" "operations.val",
-     "line 9: [kind.device.operations] val: val is no name that a program can declare: it is a reserved \
+     "k.toml:9:1: [kind.device.operations] val: val is no name that a program can declare: it is a reserved \
       word, an operator or a built-in constructor");
     (two_kinds "Probe",
-     "line 24: [kind.probe.operations] Probe: Bus.device has the operation probe, and the kinds of one \
+     "k.toml:24:1: [kind.probe.operations] Probe: Bus.device has the operation probe, and the kinds of one \
       structure have no two of one name, whatever the case of its letters");
     (two_kinds "exchange",
-     "line 24: [kind.probe.operations] exchange: Bus.device has the operation exchange, and the kinds of \
+     "k.toml:24:1: [kind.probe.operations] exchange: Bus.device has the operation exchange, and the kinds of \
       one structure have no two of one name, whatever the case of its letters");
-    (many_operations 257, "line 3: [kind.a.operations] has more than 256 names");
+    (many_operations 257, "k.toml:3:1: [kind.a.operations] has more than 256 names");
     ("structure = \"Bus\"\n[kind.a]\ndefault_end = \"a0\"\nends = [" ^ String.concat "," (List.init 257 (Printf.sprintf "\"a%d\""))
      ^ "]\n[kind.a.operations]\nset = { form = \"call\", price = 1 }\n",
-     "line 4: [kind.a] ends has more than 256 names") ]
+     "k.toml:4:1: [kind.a] ends has more than 256 names") ]
 
 let refused () =
   List.iter
     (fun (text, reason) ->
-      match Kind.read text with
+      match Kind.read ~path:"k.toml" text with
       | Ok _ -> Alcotest.failf "%s\nread" text
       | Error refusal when String.ends_with ~suffix:": " reason ->
         Alcotest.(check bool) reason true (String.starts_with ~prefix:reason refusal)
@@ -318,7 +318,7 @@ let hostile_names () =
     (fun (from, into) ->
       List.iter
         (fun name ->
-          match Kind.read (swapped from (into name)) with
+          match Kind.read ~path:"k.toml" (swapped from (into name)) with
           | Ok _ -> Alcotest.failf "%S read in place of %s" name from
           | Error reason ->
             Alcotest.(check bool) reason true (String.for_all (fun c -> c >= ' ' && c <= '~') reason))
@@ -351,7 +351,7 @@ let of_a_build () =
     [ ("p.toml", swapped "\"Bus\"" "\"PIN\"") ];
   check "twice" (Error "c.toml: structure Bus: another of the files has a structure Bus")
     [ ("b.toml", bus); ("c.toml", bus_reversed) ];
-  check "a refused file" (Error "a\\010b: line 1: structure is not a string")
+  check "a refused file" (Error "a\\010b:1:1: structure is not a string")
     [ ("b.toml", bus); ("a\nb", swapped "\"Bus\"" "1") ]
 
 (* Every structure that the Basis leaves a program is taken, wherever its files

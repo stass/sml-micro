@@ -2,7 +2,7 @@
    DIRECTORY/N.toml, each one that Kind.read admits, for the check that compiles
    what smlmc kinds writes of each. *)
 
-let admitted text = Result.is_ok (Kind.read text)
+let admitted text = Result.is_ok (Kind.read ~path:"k.toml" text)
 
 let () =
   let directory = Sys.argv.(1) in

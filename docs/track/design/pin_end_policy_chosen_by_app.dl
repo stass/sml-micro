@@ -10,7 +10,8 @@ item(id: :pin_end_policy_chosen_by_app, title: "Who states what a pin does when 
     cannot know the polarity of what is wired. The designer kept the request: whoever wired the
     part is the one who knows what it needs, the table of a board on a shelf cannot, and a table
     that admits one policy for an entry gives the consult's behavior exactly. Under either, a
-    product's maker fixes it by policy's binding.
+    product's maker fixes it by policy's binding. Until the answer, smlmc build refuses the key
+    (compiler/lib/driver/device_table.ml, refuse_unknown) and writes the kind's default.
     """).
   asks(question: "May an app's project file state what its pin does when the app ends (release, low, high or hold, as far as the board's table admits), or does the board's table alone decide, always release on a ready-made firmware? Recommended: the project file may, with release as the default.").
 }

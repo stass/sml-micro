@@ -2,8 +2,9 @@
     functions the processes of the app start at, how many there are, and how
     much memory each has.  The text is untrusted.
 
-    This reader takes one part of the manifest format, the [app] table and the
-    [[process]] tables, at least one, each a process class.  [app] states
+    This reader takes one part of the manifest format: the [app] table; the
+    [[process]] tables, at least one, each a process class; and the [devices]
+    table, which is judged against the program that is built (Device_table).  [app] states
     [max_message_bytes], the most bytes a message of the app encodes to, from
     [Image.least_message_limit] to [Image.greatest_message_limit].  These keys
     of a [[process]] are required:
@@ -62,6 +63,7 @@ type process_class = {
 type t = {
   max_message_bytes : int;
   classes : process_class list;  (** in the order the manifest lists them *)
+  devices : Device_table.t;
 }
 
 (** The app's message limit, under which its image is made and the figures of
@@ -69,7 +71,7 @@ type t = {
     compiled without a manifest. *)
 val message_limit : t option -> int
 
-(** [read text] is the manifest [text] spells, or why it is refused, as
-    [Toml_table.read] says it.  A text of more than [Toml_table.max_bytes] is
-    the caller's to refuse. *)
-val read : string -> (t, string) result
+(** [read ~path text] is the manifest that [text], the file at [path], spells,
+    or why it is refused, as [Toml_table.read] says it.  A text of more than
+    [Toml_table.max_bytes] is the caller's to refuse. *)
+val read : path:string -> string -> (t, string) result

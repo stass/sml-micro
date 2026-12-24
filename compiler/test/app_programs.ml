@@ -1,7 +1,6 @@
 type t = {
   name : string;
-  limit : int;
-  classes : Manifest.process_class list;
+  manifest : Manifest.t;
   text : string;
   settled : int list;
   shows : string list;
@@ -24,7 +23,8 @@ let class_ ?(start = 1) ?(ring = 128) ?(heap = 4096) ?(mailbox = true) ?registra
   }
 
 let program ?(limit = 64) ?(settled = []) ?(shows = []) name classes text =
-  { name; limit; classes; text; settled; shows }
+  { name; text; settled; shows;
+    manifest = { max_message_bytes = limit; classes; devices = App_fixture.no_devices } }
 
 (* ---- Messages of one type, there and back ---- *)
 

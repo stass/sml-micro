@@ -1,3 +1,7 @@
+[devices]
+probe = "PROBE"
+led = "D7"
+
 [app]
 max_message_bytes = 48
 

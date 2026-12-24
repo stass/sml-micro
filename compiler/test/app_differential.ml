@@ -221,7 +221,7 @@ let record_bytes message = Image.record_framing_bytes + ((message + 3) / 4 * 4)
 
 (* The evaluator takes a full mailbox as the runtime says it.  Here a message
    that entered had room, and one refused for want of room had none. *)
-let mailboxes_hold ({ classes; _ } : App_programs.t) lines =
+let mailboxes_hold ({ manifest = { classes; _ }; _ } : App_programs.t) lines =
   let rings = Array.of_list (rings classes) in
   let queues = Array.map (fun _ -> Queue.create ()) rings in
   let slot_of : App_run.destination -> int = function
@@ -323,13 +323,10 @@ let orders_of_blocks =
     ("in SSA order", { Driver.chosen with order = Ssa_order; branches = Compare_then_branch });
   ]
 
-let manifest ({ limit; classes; _ } : App_programs.t) : Manifest.t =
-  { max_message_bytes = limit; classes }
-
 type built = Image of string | Not_built of string
 
 let build options (program : App_programs.t) =
-  match Driver.app options ~kinds:App_fixture.kinds ~manifest:(manifest program) ~path:"p.sml" program.text with
+  match Driver.app options ~kinds:App_fixture.kinds ~manifest:program.manifest ~path:"p.sml" program.text with
   | Error (Refused texts) -> Not_built (String.concat "; " texts)
   | Error (Internal text) -> fail "internal error: %s" text
   | Ok built -> (
@@ -339,7 +336,7 @@ let build options (program : App_programs.t) =
       | Error (Internal text) -> fail "internal error: %s" text)
 
 let evaluated program =
-  App_fixture.app ~step_bound:Eval.step_bound (manifest program) program.App_programs.text
+  App_fixture.app ~step_bound:Eval.step_bound program.App_programs.manifest program.App_programs.text
 
 (* Fails unless the evaluator agrees with the whole record and the mailboxes
    had room as it says. *)
@@ -371,7 +368,7 @@ let run_program ?runs:stated ~runners ~work_dir ~builds tally (program : App_pro
   let app = lazy (evaluated program) in
   let first = ref None in
   let check image run =
-    let record = recorded ~runners ~image program.classes run in
+    let record = recorded ~runners ~image program.manifest.classes run in
     let events = (recording record).events in
     judged program (Lazy.force app) record;
     let settled = List.map (fun slot -> acts_of slot events) program.settled in
@@ -415,7 +412,7 @@ let caught ~runners ~work_dir seed programs =
   let still = { runner; fuel = whole_grant; options = 0; pace = 0 } in
   let paced = List.map (fun run -> { run with runner }) paced_runs in
   let differs (program : App_programs.t) image run =
-    match recorded ~runners ~image program.classes run with
+    match recorded ~runners ~image program.manifest.classes run with
     | exception Failed _ -> None
     | { whole = false; _ } -> None
     | record -> (
@@ -444,10 +441,10 @@ let of_directory directory =
   let read name = read_file (Filename.concat directory name) in
   let program source =
     let name = Filename.chop_suffix source ".sml" in
-    match Manifest.read (read (name ^ ".toml")) with
-    | Error text -> fail "%s.toml: %s" name text
-    | Ok { max_message_bytes = limit; classes } ->
-        { App_programs.name; limit; classes; text = read source; settled = [];
+    match Manifest.read ~path:(name ^ ".toml") (read (name ^ ".toml")) with
+    | Error text -> fail "%s" text
+    | Ok manifest ->
+        { App_programs.name; manifest; text = read source; settled = [];
           shows = [ "returns" ] }
   in
   let sources =

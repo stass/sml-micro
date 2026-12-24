@@ -188,12 +188,9 @@ val build : options -> prepared -> (t, refusal) result
     compiled once, and, in its image, those process classes in the
     manifest's order; refused too when the stack of a class cannot hold its
     entry's frame, a refusal of a build, so the program is built again as
-    [program] says.  [requests] are what the image asks for a need, by the name
-    of its field, in every class that has one; a field without one asks for
-    nothing.  Raises [Invalid_argument] for a request of a field that no class
-    has. *)
+    [program] says.  The need of each device is with its request, which the
+    manifest's table of devices states and [Device_table] judges. *)
 val app :
-  ?requests:(string * Container.request) list ->
   options ->
   kinds:Device_kind.structure list ->
   manifest:Manifest.t ->

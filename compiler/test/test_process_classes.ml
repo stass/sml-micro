@@ -23,7 +23,7 @@ let two = [ class_ "sensor" "sense"; class_ "log" "Log.run" ]
 
 let build classes text =
   match
-    Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~manifest:{ max_message_bytes = 64; classes } ~path:"p.sml" text
+    Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~manifest:{ max_message_bytes = 64; classes; devices = App_fixture.no_devices } ~path:"p.sml" text
   with
   | Ok built -> Ok built
   | Error (Refused texts) -> Error texts

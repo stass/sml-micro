@@ -14,7 +14,7 @@ let class_ ?(start = 1) ?registrations name : Manifest.process_class =
   }
 
 let app ?(limit = 64) ?(step_bound = Eval.step_bound) classes text =
-  App_fixture.app ~step_bound { max_message_bytes = limit; classes } text
+  App_fixture.app ~step_bound { max_message_bytes = limit; classes; devices = App_fixture.no_devices } text
 
 let slot slot : Value.address = { slot; generation = 0 }
 let turn ?(supplied = App_run.Nothing) n : App_run.choice = Turn { process = slot n; supplied }

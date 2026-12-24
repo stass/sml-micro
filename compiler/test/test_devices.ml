@@ -2,21 +2,39 @@
    it is refused: each program is an app of one process, built as smlmc builds
    one, with the kinds of App_fixture. *)
 
-let classes : Manifest.process_class list =
+(* The project file of an app of one class, whose [devices] table is [lines]. *)
+let manifest lines =
   let text =
     "[app]\nmax_message_bytes = 48\n[[process]]\nname = \"p\"\nentry = \"main\"\nstart = 1\n\
      stack_bytes = 1024\nheap_space_bytes = 2048\nscratch_bytes = 1024\nmailbox_bytes = 128\n\
-     registrations = 1\non_fault = \"stop\"\n"
+     registrations = 1\non_fault = \"stop\"\n[devices]\n" ^ lines
   in
-  match Manifest.read text with
-  | Ok { classes; _ } -> classes
+  match Manifest.read ~path:"p.toml" text with
+  | Ok manifest -> manifest
   | Error reason -> failwith reason
 
-let built ?(classes = classes) body =
+(* A line for each device that the entry of [body] takes, as [entry] writes it. *)
+let lines_of body =
+  let device = Str.regexp "[{,] ?\\([a-z0-9]+\\) : \\(Pin.output\\|Probe.device\\)" in
+  let rec from at =
+    match Str.search_forward device body at with
+    | exception Not_found -> ""
+    | (_ : int) ->
+      let field = Str.matched_group 1 body in
+      let next = Str.match_end () in
+      Printf.sprintf "%s = \"%s\"\n" field field ^ from next
+  in
+  from 0
+
+let app ?(start = 1) ~lines body =
+  let ({ classes; _ } : Manifest.t) as manifest = manifest lines in
+  let started (stated : Manifest.process_class) = { stated with start; slots = start } in
   Driver.app Driver.chosen ~kinds:App_fixture.kinds
-    ~manifest:{ max_message_bytes = 48; classes }
+    ~manifest:{ manifest with classes = List.map started classes }
     ~path:"p.sml"
     ("datatype msg = M\n" ^ body)
+
+let built ?start body = app ?start ~lines:(lines_of body) body
 
 let admitted body () =
   match built body with
@@ -24,13 +42,13 @@ let admitted body () =
   | Error (Refused texts) -> Alcotest.failf "refused: %s" (String.concat "\n" texts)
   | Error (Internal text) -> Alcotest.failf "internal error: %s" text
 
-let refused ?classes body reason () =
+let refused ?start body reason () =
   let holds text =
     match Str.search_forward (Str.regexp_string reason) text 0 with
     | (_ : int) -> true
     | exception Not_found -> false
   in
-  match built ?classes body with
+  match built ?start body with
   | Ok _ -> Alcotest.fail "admitted"
   | Error (Refused texts) when List.exists holds texts -> ()
   | Error (Refused texts) -> Alcotest.failf "refused for another reason: %s" (String.concat "\n" texts)
@@ -44,9 +62,6 @@ let no_scope operation =
     "Probe.device.%s is not compiled yet: the engine has no instruction for an operation whose \
      driver lends memory to a callback"
     operation
-
-let twice : Manifest.process_class list =
-  List.map (fun (stated : Manifest.process_class) -> { stated with start = 2; slots = 2 }) classes
 
 let thirteen =
   "{" ^ String.concat ", " (List.init 13 (Printf.sprintf "d%d : Pin.output")) ^ "}"
@@ -149,31 +164,28 @@ let no_address () =
       List.iter (fun kind -> List.iter check (Device_kind.calls kind)) kinds)
     App_fixture.kinds
 
-(* A request goes into the image of the need of its field, once. *)
+(* What the project file states goes into the image of the need, once. *)
 let requested () =
-  let app requests =
-    Driver.app ~requests Driver.chosen ~kinds:App_fixture.kinds
-      ~manifest:{ max_message_bytes = 48; classes }
-      ~path:"p.sml"
-      ("datatype msg = M\n" ^ with_probe "()")
-  in
-  let image requests =
-    match app requests with
+  let image =
+    match app ~lines:"d = \"D7\"\n" (with_probe "()") with
     | Ok built -> Result.get_ok (Driver.image built)
-    | Error _ -> Alcotest.fail "refused"
+    | Error (Refused texts) -> Alcotest.fail (String.concat "\n" texts)
+    | Error (Internal text) -> Alcotest.fail text
   in
-  let request : Container.request = { device = "D7"; values = [ -2 ]; end_policy = 4 } in
-  let bytes = "\001\000\004\002\254\255\255\255\255\255\255\255D7" in
-  let holds image =
-    match Str.search_forward (Str.regexp_string bytes) image 0 with
-    | (_ : int) -> true
-    | exception Not_found -> false
+  let request = "\000\000\001\002D7" in
+  let rec count at =
+    match Str.search_forward (Str.regexp_string request) image at with
+    | place -> 1 + count (place + 1)
+    | exception Not_found -> 0
   in
-  Alcotest.(check (pair bool bool)) "with and without" (true, false)
-    (holds (image [ ("d", request) ]), holds (image []));
-  match app [ ("lamp", request) ] with
-  | _ -> Alcotest.fail "a request of no field"
-  | exception Invalid_argument _ -> ()
+  Alcotest.(check int) "one" 1 (count 0);
+  match app ~lines:"lamp = \"D7\"\n" (with_probe "()") with
+  | Error (Refused [ text ]) ->
+    Alcotest.(check string) "the whole line"
+      "p.toml:14:1: [devices] lamp: no entry of the program takes a device of this name, only d \
+       (Probe.device)"
+      text
+  | Ok _ | Error (Refused _ | Internal _) -> Alcotest.fail "a line of no field"
 
 let () =
   let case (name, body) = Alcotest.test_case name `Quick (admitted body) in
@@ -182,7 +194,7 @@ let () =
     [ ("admitted", List.map case admits);
       ( "refused",
         Alcotest.test_case "two processes with one device" `Quick
-          (refused ~classes:twice (with_probe "()")
+          (refused ~start:2 (with_probe "()")
              "so the class states start = 1 and slots = 1")
         :: List.map refusal refusals );
       ("requests", [ Alcotest.test_case "in the image" `Quick requested ]);

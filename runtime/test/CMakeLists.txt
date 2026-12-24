@@ -1355,7 +1355,7 @@ function(smlm_board_test name table pin test)
 	target_link_libraries(${name} PRIVATE smlmicro smlm_tables smlm_kinds)
 	add_test(NAME ${name} COMMAND ${name})
 endfunction()
-foreach(row IN ITEMS "kb2040|rp2040/board_kb2040|D2"
+foreach(row IN ITEMS "kb2040|rp2040/board_kb2040|D7"
     "pico|rp2040/board_pico|LED" "pdk|nrf54l15/board_pdk|LED0"
     "devkit|alif-hp/board_devkit|D11_R" "desk|posix/board_desk|D7")
 	string(REPLACE "|" ";" row "${row}")

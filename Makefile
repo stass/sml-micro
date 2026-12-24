@@ -406,20 +406,22 @@ check-cbmc:
 # each built from its source and manifest and run on this host; and beside them
 # the images of the blink test (test_blink.c), written by hand.
 APP_IMAGES = $(abspath $(BUILD))/app-images/app_images.c
-# The pins that blink, one for each board (smlm_port_test_pin_name).
-BLINK_PINS = D2 LED0 D11_R
+# The pins that blink, one for each board (smlm_port_test_pin_name), and one that
+# no board has: each takes the place of the pin that the program's project file
+# names.
+BLINK_PINS = D7 LED0 D11_R D77
+BLINK = runtime/test/device_apps/blink
 
 app-images: image-tools
 	$(RUBY) runtime/ports/arm-m/app_images.rb \
 	    --smlmc '$(abspath $(BUILD))/bin/smlmc' \
 	    --runner '$(abspath $(BUILD))/runtime/plain/test/engine_runner' \
 	    --out '$(dir $(APP_IMAGES))'
-	$(DUNE) build --root . --build-dir '$(abspath $(BUILD))/compiler' \
-	    compiler/test/asked_image.exe
 	set -e; for pin in $(BLINK_PINS); do \
-	    '$(abspath $(BUILD))/compiler/default/compiler/test/asked_image.exe' \
-	    runtime/test/device_apps/blink.toml runtime/test/device_apps/blink.sml \
-	    led "$$pin" release '$(dir $(APP_IMAGES))'"blink_$$pin.img"; done
+	    project='$(dir $(APP_IMAGES))'"blink_$$pin.toml"; \
+	    sed "s/^led = .*/led = \"$$pin\"/" $(BLINK).toml > "$$project"; \
+	    '$(abspath $(BUILD))/bin/smlmc' build "$$project" $(BLINK).sml \
+	    '$(dir $(APP_IMAGES))'"blink_$$pin.img"; done
 	'$(BUILD)/runtime/plain/test/blink_images' $(foreach pin,$(BLINK_PINS),$(pin) \
 	    '$(dir $(APP_IMAGES))blink_$(pin).img') > '$(dir $(APP_IMAGES))blink_images.c'
 

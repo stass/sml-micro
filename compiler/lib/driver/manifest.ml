@@ -22,6 +22,7 @@ type process_class = {
 type t = {
   max_message_bytes : int;
   classes : process_class list;
+  devices : Device_table.t;
 }
 
 let file = "a manifest"
@@ -218,7 +219,7 @@ let processes tables =
   classes
 
 let judged top =
-  takes_only top [ "app"; "process" ] ~file ~idle:idle_tables;
+  takes_only top [ "app"; "process"; Device_table.key ] ~file ~idle:idle_tables;
   let one_of tables = refuse top "the manifest has no %s table" tables in
   let classes =
     if not (states top "process") then one_of "[[process]]"
@@ -233,6 +234,6 @@ let judged top =
   | None -> refuse top "app is not an [app] table"
   | Some app ->
     let max_message_bytes = max_message_bytes app in
-    { max_message_bytes; classes = processes classes }
+    { max_message_bytes; classes = processes classes; devices = Device_table.of_top top }
 
 let read = Toml_table.read judged

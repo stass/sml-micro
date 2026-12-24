@@ -1396,7 +1396,7 @@ let refused_by_the_stack () =
       (String.concat " + " names)
   in
   let manifest : Manifest.t =
-    { Manifest.max_message_bytes = 64; classes = [ {
+    { Manifest.max_message_bytes = 64; devices = App_fixture.no_devices; classes = [ {
       name = "app";
       entry = Driver.entry;
       start = 1;

@@ -2,8 +2,7 @@ item(id: :runtime_lags_board_table, title: "The manifest's reader lags design 13
   tag(name: :stopgap).
   body(text: """
     The loader binds an app's needs by policy or by the request in the image, and refuses with the
-    holder; Driver.app takes the requests. The manifest's reader has no [devices] table, so no
-    smlmc build writes a request: tests make them through Driver.app (compiler/test/asked_image.ml).
-    Plan row M9a.5.
+    holder. The manifest's reader had no [devices] table, so no smlmc build wrote a request.
     """).
+  closed(as: :done, note: "smlmc build reads [devices], holds it to the kinds and to the devices that the program's entries take, and writes each need's request (Device_table); blink is built from its source and project file for each board.").
 }

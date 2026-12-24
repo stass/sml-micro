@@ -9,3 +9,6 @@ val kinds : Device_kind.structure list
     the program has an error.  That its messages can be sent is not checked
     here: a build checks it (Driver.app). *)
 val app : step_bound:int -> Manifest.t -> string -> App_run.t
+
+(** The devices table of a project file that has none. *)
+val no_devices : Device_table.t

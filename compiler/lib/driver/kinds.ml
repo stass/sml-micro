@@ -5,10 +5,9 @@ let max_files = 16
 let release () =
   List.map
     (fun (path, text) ->
-      match Kind.read text with
+      match Kind.read ~path text with
       | Ok structure -> structure
-      | Error reason ->
-        Internal_error.unlocated (path ^ " is refused: " ^ reason))
+      | Error reason -> Internal_error.unlocated ("refused: " ^ reason))
     Kinds_text.files
 
 let same_identification structures =
@@ -45,8 +44,8 @@ let with_product files =
         (List.map (fun { Kind.structure; _ } -> structure) release)
   in
   let add (taken, structures) (path, text) =
-    match Kind.read text with
-    | Error reason -> refuse path reason
+    match Kind.read ~path text with
+    | Error reason -> raise (Refused reason)
     | Ok ({ structure; _ } as declared) ->
       Option.iter
         (fun (owner, name) ->

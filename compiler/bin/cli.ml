@@ -253,8 +253,8 @@ let with_manifest ~read { manifest; _ } next =
   | Some path ->
     input "build" ~read ~word:"the manifest" ~path
       ~limit:Toml_table.max_bytes (fun text ->
-        match Manifest.read text with
-        | Error reason -> input_refused "build" ("the manifest: " ^ reason)
+        match Manifest.read ~path text with
+        | Error reason -> input_refused "build" reason
         | Ok manifest -> next (Some manifest))
 
 let build_files ~read ({ source; image; listing; _ } as build) =

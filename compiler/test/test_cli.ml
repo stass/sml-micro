@@ -161,7 +161,7 @@ let app_states_its_message_limit () =
   let source = "fun main () = 7\n" in
   listed "the app's limit"
     (Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~path:"p.sml" source
-       ~manifest:(Result.get_ok (Manifest.read manifest)))
+       ~manifest:(Result.get_ok (Manifest.read ~path:"M" manifest)))
     "message limit 200 bytes\n";
   listed "no manifest"
     (Driver.program Driver.chosen ~path:"p.sml" source)
@@ -210,8 +210,8 @@ let registrations_told_apart () =
     ^ class_table ~name:"b" ~entry:"main" ~start:65535 512
     ^ class_table ~name:"c" ~entry:"main" ~start:last 512 ~rest:"registrations = 32768\n"
   in
-  Alcotest.(check bool) "2^32" true (Result.is_ok (Manifest.read (app 2)));
-  Alcotest.(check bool) "more" true (Result.is_error (Manifest.read (app 3)))
+  Alcotest.(check bool) "2^32" true (Result.is_ok (Manifest.read ~path:"M" (app 2)));
+  Alcotest.(check bool) "more" true (Result.is_error (Manifest.read ~path:"M" (app 3)))
 
 (* Each refusal names the line of its key, or of the table that lacks one. *)
 let manifests_refused () =
@@ -220,111 +220,111 @@ let manifests_refused () =
       let outcome = build_app text in
       check_no_write outcome;
       check_outcome ~status:1 ~stdout:""
-        ~stderr:("smlmc build: the manifest: " ^ reason ^ "\n") outcome)
-    [ ("", "the manifest has no [[process]] table");
-      ("process = []\n", "the manifest has no [[process]] table");
-      (process_table ^ app_table ^ process_table, "line 12: [[process]] name: two classes are named sum");
-      (process_table, "the manifest has no [app] table");
-      ("app = 1\n" ^ process_table, "app is not an [app] table");
-      ("[app]\n" ^ process_table, "line 1: [app] has no key max_message_bytes, which has no default");
+        ~stderr:("smlmc build: " ^ reason ^ "\n") outcome)
+    [ ("", "app.toml: the manifest has no [[process]] table");
+      ("process = []\n", "app.toml: the manifest has no [[process]] table");
+      (process_table ^ app_table ^ process_table, "app.toml:12:1: [[process]] name: two classes are named sum");
+      (process_table, "app.toml: the manifest has no [app] table");
+      ("app = 1\n" ^ process_table, "app.toml: app is not an [app] table");
+      ("[app]\n" ^ process_table, "app.toml:1:1: [app] has no key max_message_bytes, which has no default");
       ("[app]\nmax_message_bytes = \"64\"\n" ^ process_table,
-       "line 2: [app] max_message_bytes is not an integer");
+       "app.toml:2:1: [app] max_message_bytes is not an integer");
       ("[app]\nmax_message_bytes = 0\n" ^ process_table,
-       "line 2: [app] max_message_bytes is not from 1 to 256");
+       "app.toml:2:1: [app] max_message_bytes is not from 1 to 256");
       ("[app]\nmax_message_bytes = 257\n" ^ process_table,
-       "line 2: [app] max_message_bytes is not from 1 to 256");
+       "app.toml:2:1: [app] max_message_bytes is not from 1 to 256");
       (manifest ^ class_table ~name:"b" ~entry:"main" ~start:1 6,
-       "line 15: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
-      ("[app]\nid = \"a\"\n" ^ process_table, "line 2: [app] id: nothing in this smlmc acts on the key, so it is refused");
-      ("[board]\n" ^ manifest, "line 1: board: a manifest has no such key");
+       "app.toml:15:1: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+      ("[app]\nid = \"a\"\n" ^ process_table, "app.toml:2:1: [app] id: nothing in this smlmc acts on the key, so it is refused");
+      ("[board]\n" ^ manifest, "app.toml:1:1: board: a manifest has no such key");
       (manifest ^ "mailbox_bytes = 6\n",
-       "line 11: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "app.toml:11:1: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "mailbox_bytes = 4294967296\n",
-       "line 11: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "app.toml:11:1: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "\"\\u001b[2J\" = 1\n",
-       "line 11: [[process]] \\027[2J: a manifest has no such key");
+       "app.toml:11:1: [[process]] \\027[2J: a manifest has no such key");
       (swapped ~from:"stack_bytes = 1024\n" ~into:"",
-       "line 3: [[process]] has no key stack_bytes, which has no default");
+       "app.toml:3:1: [[process]] has no key stack_bytes, which has no default");
       (swapped ~from:"start = 1\n" ~into:"",
-       "line 3: [[process]] has no key start, which has no default");
+       "app.toml:3:1: [[process]] has no key start, which has no default");
       (swapped ~from:"start = 1" ~into:"start = 65536",
-       "line 6: [[process]] start is not from 0 to 65535");
+       "app.toml:6:1: [[process]] start is not from 0 to 65535");
       (swapped ~from:"start = 1" ~into:"start = -1",
-       "line 6: [[process]] start is not from 0 to 65535");
+       "app.toml:6:1: [[process]] start is not from 0 to 65535");
       (swapped ~from:"start = 1" ~into:"start = 0",
-       "line 3: [[process]] has no key slots, which a class with start = 0 states");
+       "app.toml:3:1: [[process]] has no key slots, which a class with start = 0 states");
       (swapped ~from:"start = 1" ~into:"start = 0\nslots = 0",
-       "line 7: [[process]] slots is not from 1 to 65535");
+       "app.toml:7:1: [[process]] slots is not from 1 to 65535");
       (swapped ~from:"start = 1" ~into:"start = 1\nslots = 2",
-       "line 7: [[process]] slots is 2 and start is 1: a class starts a process in every slot, or with start = 0 in none");
+       "app.toml:7:1: [[process]] slots is 2 and start is 1: a class starts a process in every slot, or with start = 0 in none");
       (swapped ~from:"\"sum\"" ~into:"\"case\"",
-       "line 4: [[process]] name: case is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+       "app.toml:4:1: [[process]] name: case is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
       (swapped ~from:"\"sum\"" ~into:"\"a-b\"",
-       "line 4: [[process]] name: a-b is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+       "app.toml:4:1: [[process]] name: a-b is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
       (swapped ~from:"\"sum\"" ~into:"\"true\"",
-       "line 4: [[process]] name: true is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+       "app.toml:4:1: [[process]] name: true is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
       (swapped ~from:"\"sum\"" ~into:"\"div\"",
-       "line 4: [[process]] name: div is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
-      (manifest ^ "memory = \"dma\"\n", "line 11: [[process]] memory is not \"normal\" or \"fast\"");
-      (manifest ^ "memory = 1\n", "line 11: [[process]] memory is not a string");
+       "app.toml:4:1: [[process]] name: div is no name that a program can give a value: letters, digits, _ and ' from a letter on, and no reserved word, operator or built-in constructor");
+      (manifest ^ "memory = \"dma\"\n", "app.toml:11:1: [[process]] memory is not \"normal\" or \"fast\"");
+      (manifest ^ "memory = 1\n", "app.toml:11:1: [[process]] memory is not a string");
       (swapped ~from:"1024" ~into:"0",
-       "line 7: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "app.toml:7:1: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (swapped ~from:"4096" ~into:"4294967296",
-       "line 8: [[process]] heap_space_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
+       "app.toml:8:1: [[process]] heap_space_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (swapped ~from:"= 64" ~into:"= 63",
-       "line 9: [[process]] scratch_bytes is not a whole number of 4-byte words from 0 to 4294967292 bytes");
-      (swapped ~from:"1024" ~into:"\"1024\"", "line 7: [[process]] stack_bytes is not an integer");
+       "app.toml:9:1: [[process]] scratch_bytes is not a whole number of 4-byte words from 0 to 4294967292 bytes");
+      (swapped ~from:"1024" ~into:"\"1024\"", "app.toml:7:1: [[process]] stack_bytes is not an integer");
       (swapped ~from:"1024" ~into:"99999999999999999999",
-       "not TOML: 99999999999999999999 is not an integer within the supported range");
+       "app.toml:7:1: not TOML: 99999999999999999999 is not an integer within the supported range");
       (swapped ~from:"\"main\"" ~into:"\"main ()\"",
-       "line 5: [[process]] entry is not the name of a function");
-      (manifest ^ "registrations = -1\n", "line 11: [[process]] registrations is not from 0 to 65535");
-      (manifest ^ "registrations = 65536\n", "line 11: [[process]] registrations is not from 0 to 65535");
+       "app.toml:5:1: [[process]] entry is not the name of a function");
+      (manifest ^ "registrations = -1\n", "app.toml:11:1: [[process]] registrations is not from 0 to 65535");
+      (manifest ^ "registrations = 65536\n", "app.toml:11:1: [[process]] registrations is not from 0 to 65535");
       (* 65,538 slots of 65,535 numbers each pass 2^32 by 65,534 *)
       (manifest ^ "mailbox_bytes = 1048576\nregistrations = 65535\n"
        ^ class_table ~name:"b" ~entry:"main" ~start:65535 512 ^ class_table ~name:"c" ~entry:"main" ~start:2 512,
-       "line 12: [[process]] registrations is 65535, and the app has 65538 process slots: the two may multiply to at most 4294967296");
+       "app.toml:12:1: [[process]] registrations is 65535, and the app has 65538 process slots: the two may multiply to at most 4294967296");
       (* a comment of 4,000 lines, whose place a search by halves finds *)
       (manifest ^ String.concat "" (List.init 4000 (fun _ -> "#\n")) ^ "a = 1\n",
-       "line 4011: [[process]] a: a manifest has no such key");
+       "app.toml:4011:1: [[process]] a: a manifest has no such key");
       (* a value of more lines than the search passes: the refusal has no line *)
       (manifest ^ "a = [" ^ String.make 100 '\n' ^ "]\nmemory = 1\n",
-       "[[process]] a: a manifest has no such key");
+       "app.toml: [[process]] a: a manifest has no such key");
       (manifest ^ "heartbeat_ms = 10\n",
-       "line 11: [[process]] heartbeat_ms: nothing in this smlmc acts on the key, so it is refused");
+       "app.toml:11:1: [[process]] heartbeat_ms: nothing in this smlmc acts on the key, so it is refused");
       (swapped ~from:"on_fault = \"stop\"\n" ~into:"",
-       "line 3: [[process]] has no key on_fault, which every class states: \"restart\", \"restart-app\" or \"stop\", as in on_fault = \"stop\"");
+       "app.toml:3:1: [[process]] has no key on_fault, which every class states: \"restart\", \"restart-app\" or \"stop\", as in on_fault = \"stop\"");
       (swapped ~from:"on_fault = \"stop\"" ~into:"on_fault = \"restart_app\"",
-       "line 10: [[process]] on_fault is not \"restart\", \"restart-app\" or \"stop\"");
+       "app.toml:10:1: [[process]] on_fault is not \"restart\", \"restart-app\" or \"stop\"");
       (manifest ^ "on_exit = \"restart-app\"\n",
-       "line 11: [[process]] on_exit is not \"restart\" or \"stop\"");
+       "app.toml:11:1: [[process]] on_exit is not \"restart\" or \"stop\"");
       (manifest ^ "on_exit = \"restart\"\n",
-       "line 11: [[process]] on_exit is not \"stop\", and a class that restarts states how often, as in restart_limit = 3 and restart_window_ms = 60000");
+       "app.toml:11:1: [[process]] on_exit is not \"stop\", and a class that restarts states how often, as in restart_limit = 3 and restart_window_ms = 60000");
       (swapped ~from:"on_fault = \"stop\"" ~into:"on_fault = \"restart\"",
-       "line 10: [[process]] on_fault is not \"stop\", and a class that restarts states how often, as in restart_limit = 3 and restart_window_ms = 60000");
+       "app.toml:10:1: [[process]] on_fault is not \"stop\", and a class that restarts states how often, as in restart_limit = 3 and restart_window_ms = 60000");
       (manifest ^ "restart_limit = 1\n",
-       "line 11: [[process]] restart_limit is stated without restart_window_ms");
+       "app.toml:11:1: [[process]] restart_limit is stated without restart_window_ms");
       (manifest ^ "restart_window_ms = 1\n",
-       "line 11: [[process]] restart_window_ms is stated without restart_limit");
+       "app.toml:11:1: [[process]] restart_window_ms is stated without restart_limit");
       (manifest ^ "restart_limit = 0\nrestart_window_ms = 1\n",
-       "line 11: [[process]] restart_limit is not from 1 to 16");
+       "app.toml:11:1: [[process]] restart_limit is not from 1 to 16");
       (manifest ^ "restart_limit = 17\nrestart_window_ms = 1\n",
-       "line 11: [[process]] restart_limit is not from 1 to 16");
+       "app.toml:11:1: [[process]] restart_limit is not from 1 to 16");
       (manifest ^ "restart_limit = 1\nrestart_window_ms = 0\n",
-       "line 12: [[process]] restart_window_ms is not from 1 to 4294967295");
+       "app.toml:12:1: [[process]] restart_window_ms is not from 1 to 4294967295");
       (manifest ^ "restart_limit = 1\nrestart_window_ms = 4294967296\n",
-       "line 12: [[process]] restart_window_ms is not from 1 to 4294967295");
+       "app.toml:12:1: [[process]] restart_window_ms is not from 1 to 4294967295");
       (swapped ~from:"start = 1" ~into:"start = 0\nslots = 1\non_exit = \"restart\"",
-       "line 8: [[process]] on_exit is not \"stop\", and a class with start = 0 restarts no process");
+       "app.toml:8:1: [[process]] on_exit is not \"stop\", and a class with start = 0 restarts no process");
       (manifest ^ "[[route]]\nname = \"a\"\n",
-       "line 11: route: nothing in this smlmc acts on the key, so it is refused");
+       "app.toml:11:1: route: nothing in this smlmc acts on the key, so it is refused");
       (manifest ^ "\n# start\nregistration = 1\n",
-       "line 13: [[process]] registration: a manifest has no such key");
+       "app.toml:13:1: [[process]] registration: a manifest has no such key");
       (* lines that a string holds are no keys *)
       ("[app]\nmax_message_bytes = 64\n[[process]]\nentry = \"\"\"\nstart = 1\n\"\"\"\nstart = -1\n",
-       "line 7: [[process]] start is not from 0 to 65535") ];
+       "app.toml:7:1: [[process]] start is not from 0 to 65535") ];
   let with_stack stack_bytes : Manifest.t =
-    let read = Result.get_ok (Manifest.read manifest) in
+    let read = Result.get_ok (Manifest.read ~path:"M" manifest) in
     let classes =
       List.map
         (fun (stated : Manifest.process_class) -> { stated with stack_bytes })
@@ -391,7 +391,7 @@ let kinds_judged () =
     check_no_write outcome
   in
   refused ~files:[ ("a.toml", lock_kinds ^ "drive = 1\n") ]
-    "a.toml: line 7: [kind.door.operations] drive is not a table" [ "a.toml" ];
+    "a.toml:7:1: [kind.door.operations] drive is not a table" [ "a.toml" ];
   refused ~files:[ ("a.toml", lock_kinds); ("b.toml", lock_kinds) ]
     "b.toml: structure Lock: another of the files has a structure Lock" [ "a.toml"; "b.toml" ];
   refused ~files:[ ("a.toml", String.make 8193 '#') ] "a.toml is larger than 8192 bytes" [ "a.toml" ];
@@ -441,7 +441,7 @@ let kinds_written () =
   refused ~status:1
     ~files:[ ("lock.toml", lock_kinds); ("b.toml", "structure = \"B;\"\n") ]
     ~stderr:
-      "smlmc kinds: b.toml: line 1: structure: B; is no name: at most 32 letters, digits and _ from a letter on"
+      "smlmc kinds: b.toml:1:1: structure: B; is no name: at most 32 letters, digits and _ from a letter on"
     [ "--kinds"; "lock.toml"; "--kinds"; "b.toml"; "out" ]
 
 (* No text stops the reader: texts that made the TOML library raise what it
@@ -449,14 +449,14 @@ let kinds_written () =
    own words in every order a fixed seed gives, whole and spliced into a
    manifest. *)
 let any_manifest_answered () =
-  let answered text = match Manifest.read text with Ok _ | Error _ -> () in
+  let answered text = match Manifest.read ~path:"M" text with Ok _ | Error _ -> () in
   List.iter
-    (fun text ->
-      match Manifest.read text with
-      | Error reason ->
-        Alcotest.(check string) text "not TOML: " (String.sub reason 0 10)
+    (fun (text, start) ->
+      match Manifest.read ~path:"M" text with
+      | Error reason -> Alcotest.(check bool) reason true (String.starts_with ~prefix:start reason)
       | Ok _ -> Alcotest.fail "read")
-    [ "a.b = 1\n[[a]]\n"; "[process.x]\n[[process]]\n"; "a = \"\"\"x\"" ];
+    [ ("a.b = 1\n[[a]]\n", "M:2:1: not TOML: "); ("[process.x]\n[[process]]\n", "M:2:1: not TOML: ");
+      ("a = \"\"\"x\"", "M:1:1: not TOML: ") ];
   answered ("a = " ^ String.make (Toml_table.max_bytes - 4) '[');
   answered (String.concat "." (List.init (Toml_table.max_bytes / 2) (fun _ -> "a")));
   let words =
@@ -736,7 +736,12 @@ let refusals =
    and its operation of one word, for one unit. *)
 let build_hands_over_kinds () =
   let source = "fun main ({led : Pin.output}, _ : int Process.mailbox) : unit = Pin.set (led, true)\n" in
-  match (build_app ~source manifest).output with
+  check_outcome ~status:1 ~stdout:""
+    ~stderr:
+      "smlmc build: app.toml:1:9: [devices] lamp: no entry of the program takes a device of this name, only \
+       led (Pin.output)\n"
+    (build_app ~source ("devices.lamp = \"D7\"\n" ^ manifest));
+  match (build_app ~source ("[devices]\nled = \"D7\"\n" ^ manifest)).output with
   | Image { kinds = Some { path; contents; role }; _ } ->
     Alcotest.(check string) "path" "p.img.kinds" path;
     Alcotest.(check string) "role" "the verifier's table of kinds" (Cli.role_word role);

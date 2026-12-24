@@ -65,7 +65,7 @@ class KindsCheck
       default_end = "low"
       operations = { set = { form = "call", price = 0 } }
     TOML
-    refused("a refused declaration", into, bad, /\Asmlmc kinds: .*refused\.toml: line 3: \[kind\.a\] ends: /)
+    refused("a refused declaration", into, bad, /\Asmlmc kinds: .*refused\.toml:3:1: \[kind\.a\] ends: /)
     inside = File.join(into, "smlm_kinds.h")
     FileUtils.cp(File.join(FIXTURES, "bus.toml"), inside)
     refused("a declaration that a file would replace", into, inside, /is one of KINDS/)

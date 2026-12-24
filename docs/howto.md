@@ -207,6 +207,13 @@ M0 in progress (repo + skeletons). Today:
   a product's (`smlmc build --kinds FILE`, judged; the program is not told of
   them). Tests `test/test_kind.ml` (one change / one fault at a time),
   `test/fuzz_kind.ml`, random declarations `test/kind_gen.ml`.
+  Every TOML text = `Toml_table.read ~path`; refusal = `FILE:LINE:COLUMN: ...`
+  (line by parsing openings again, column = the key on it); a judge that needs
+  more than the text (types, kinds) keeps the table and runs under
+  `Toml_table.judged`. `[devices]` of a project file: `Device_table`, judged in
+  `Driver.app` against the entries' devices + kinds -> each need's request; the
+  key words `on`, `end` = `Kind.name_key`, `Kind.end_key`. Tests
+  `test/test_device_table.ml` (each refusal by its whole text; hostile tables).
   C of the kinds: `smlmc kinds [--kinds FILE]... DIRECTORY` (`Kinds_c.files`,
   pure; `Cli.kinds`; written all or none by `Smlmc.all_files`): a header per
   kind, `smlm_kinds.{h,c}` (the table), `smlm_kinds_fake.{h,c}` (adapters of
@@ -3800,11 +3807,11 @@ Run from repo root.
   = the ready-made firmware's). Refusal = `smlm_health`'s `refusal`; its line =
   `smlm_refusal_put` (`refusal_text.c`, the one escape of an image's names).
   Tests `runtime/test/test_requests.c`. A request written for a test: C
-  `smlm_sample_need_t.asked`; SM `Driver.app ?requests`, as a file
-  `compiler/test/asked_image.ml MANIFEST SOURCE FIELD PIN END OUT` (`make
-  app-images` builds `device_apps/blink.sml` with it for each pin of
-  `BLINK_PINS`, run by `test_blink.c` on the boards; host builds of that test
-  have none). A new `blink` board: its pin in `BLINK_PINS`.
+  `smlm_sample_need_t.asked`; SM `[devices]` in the project file (`make
+  app-images` builds `device_apps/blink.sml` with the pin of `blink.toml`
+  changed to each of `BLINK_PINS`, D77 = a pin of no board, run by
+  `test_blink.c` on the boards; host builds of that test have none). A new
+  `blink` board: its pin in `BLINK_PINS`.
 * **smlm-verify and kinds**: `--kinds FILE`, FILE = `smlm_kinds.table` that
   `smlmc kinds DIR` writes (layout in spec/image, reader
   `tools/smlm-verify/kinds_file.c`); `smlmc build` writes it beside the partial

@@ -394,7 +394,7 @@
   %{project_root}/bench/twenty-four/twenty_four.sml
   %{project_root}/bench/navier-stokes/navier_stokes.sml
   %{project_root}/bench/splay/splay.sml)
- (libraries syntax typing core eval lower driver basis_testing alcotest))
+ (libraries app_testing syntax typing core eval lower driver basis_testing alcotest))
 
 (test
  (name test_combinator_expansion)
@@ -482,7 +482,7 @@
 (test
  (name test_inlining)
  (modules test_inlining)
- (libraries syntax typing core driver ssa_testing alcotest))
+ (libraries app_testing syntax typing core driver ssa_testing alcotest))
 
 ; The stages before slot assignment (Ssa_pipeline), for the tests of slot
 ; assignment and emission.
@@ -818,12 +818,12 @@
 (test
  (name test_process_classes)
  (modules test_process_classes)
- (libraries syntax typing code driver alcotest))
+ (libraries app_testing syntax typing code driver alcotest))
 
 (test
  (name test_message_steps)
  (modules test_message_steps)
- (libraries syntax typing code tables core ssa emit lower driver alcotest))
+ (libraries app_testing syntax typing code tables core ssa emit lower driver alcotest))
 
 ; Compiled apps of several processes against the evaluator, run by
 ; `make check-differential` with the app runners of the runtime's build.
@@ -833,8 +833,8 @@
  (modules app_differential app_programs app_gen)
  (libraries tables eval typing driver host app_testing))
 
-; Builds an app whose image asks for a pin by name (the boards' blink test).
-(executable
- (name asked_image)
- (modules asked_image)
- (libraries tables typing code driver))
+
+(test
+ (name test_device_table)
+ (modules test_device_table)
+ (libraries tables syntax typing code driver alcotest qcheck-core qcheck-alcotest))

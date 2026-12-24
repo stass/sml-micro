@@ -54,7 +54,7 @@ let holds_function place =
 let allocating text =
   let manifest =
     match
-      Manifest.read
+      Manifest.read ~path:"m.toml"
         "[app]\nmax_message_bytes = 64\n[[process]]\nname = \"one\"\nentry = \"main\"\nstart = 1\n\
          stack_bytes = 1024\nheap_space_bytes = 2048\nscratch_bytes = 1024\nmailbox_bytes = 128\n\
          on_fault = \"stop\"\n"

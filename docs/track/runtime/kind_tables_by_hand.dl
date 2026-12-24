@@ -7,6 +7,6 @@ item(id: :kind_tables_by_hand, title: "The runners' table of kinds is written by
     identifications are copied bytes that a changed declaration must bring along.
 
     To do: the runners compile the generated file for the kinds of their tests; their driver may
-    become the fake with M9a.5.
+    become the fake with M9a.5b.
     """).
 }

@@ -3,8 +3,7 @@
 
 type t = {
   name : string;
-  limit : int;  (** the app's message limit, in bytes *)
-  classes : Manifest.process_class list;
+  manifest : Manifest.t;
   text : string;
   settled : int list;
       (** the slots of the processes whose acts no schedule changes *)

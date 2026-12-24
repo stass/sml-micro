@@ -214,7 +214,9 @@ let operation_of operations operation ~header =
   judged
 
 (* The keys that a device's line of a project file has beside its parameters. *)
-let line_keys = [ "on"; "end" ]
+let name_key = "on"
+let end_key = "end"
+let line_keys = [ name_key; end_key ]
 
 let parameter_keys = [ "type"; "least"; "greatest"; "words"; "default" ]
 
@@ -257,14 +259,16 @@ let values_of table =
       has_none table [ "least"; "greatest" ] "a bool";
       Flag
 
-let default_of table = function
-  | Flag -> Bool.to_int (flag table "default")
-  | Integers { least; greatest; _ } -> between table "default" ~least ~most:greatest
+let value_at table key = function
+  | Flag -> Bool.to_int (flag table key)
+  | Integers { least; greatest; _ } -> between table key ~least ~most:greatest
   | Words words -> (
-    let word = text table "default" in
+    let word = text table key in
     match List.find_index (String.equal word) words with
     | Some place -> place
-    | None -> refuse_key table "default" ": %s is none of the words" (shown word))
+    | None ->
+      refuse_key table key ": %s is none of the words %s" (shown word)
+        (String.concat ", " words))
 
 let parameter_of parameters parameter ~header =
   let table = subtable parameters parameter ~header:(header ("." ^ parameter)) in
@@ -272,7 +276,7 @@ let parameter_of parameters parameter ~header =
   let values = values_of table in
   { parameter; values;
     default =
-      (if states table "default" then Some (default_of table values) else None) }
+      (if states table "default" then Some (value_at table "default" values) else None) }
 
 let parameters_of table ~header =
   if not (states table "parameters") then []

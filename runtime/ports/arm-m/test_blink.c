@@ -14,7 +14,8 @@
  * that the policy changes and, for the one that keeps a level, from both.
  * Before them, a pin that other code left in any state must be configured to be
  * driven by nothing, and then follow the driver.  After them, the program written
- * in SM whose image asks for the pin.
+ * in SM whose project file names the pin, and the refusals of a pin in use and of
+ * one that the board lacks.
  *
  * Seeds: SMLM_BLINK_SEED_HELD binds the pin under a policy that leaves it as it
  * is, and SMLM_BLINK_SEED_UNNAMED gives it a driver of this file's, whose
@@ -49,6 +50,8 @@ enum {
 	ASKED_CHANGES = 4,
 	/* More than a line of a refusal has. */
 	LINE = 1024,
+	/* What the console is given of one at a time, less than its own bound. */
+	PIECE = 128,
 };
 
 typedef struct {
@@ -286,12 +289,31 @@ test_pin(const case_t *c)
 }
 
 /*
- * The refusal of a second app that asks for the pin of the first, on the
- * console, and as a check that it names that app and its field.
+ * A line on the console, as several where it is longer than a piece: a refusal
+ * can list every pin of a board.
+ */
+static void
+say_pieces(const char *line)
+{
+	char piece[PIECE + 1];
+	size_t length;
+
+	while (*line != '\0') {
+		for (length = 0; length < PIECE && line[length] != '\0'; length++)
+			piece[length] = line[length];
+		piece[length] = '\0';
+		smlm_port_test_say(piece);
+		line += length;
+	}
+}
+
+/*
+ * The refusal, on the console, of an app that policy lets ask for any pin: by
+ * rule, with the holder of what it asked for.
  */
 static bool
-refused_beside(smlm_engine_t *engine, const smlm_image_t *image,
-    const smlm_policy_t *policy)
+refused(smlm_engine_t *engine, const smlm_image_t *image,
+    const smlm_policy_t *policy, uint32_t rule, uint32_t holder)
 {
 	static const char *const nouns[SMLM_KINDS_COUNT] = {
 		[SMLM_KINDS_KIND_Pin_output] = "output pin" };
@@ -302,27 +324,38 @@ refused_beside(smlm_engine_t *engine, const smlm_image_t *image,
 	smlm_health_report_t report;
 
 	if (smlm_load(engine, image, policy, NULL) != SMLM_ERR_CATALOG)
-		return (smlm_port_test_fail("asked", "not refused", 0));
+		return (smlm_port_test_fail("asked", "not refused", rule));
 	smlm_health(engine, &report);
 	smlm_refusal_put(&report.refusal, &words, line, sizeof(line));
-	smlm_port_test_say(line);
-	return ((report.refusal.rule == SMLM_RULE_REQUESTED_PLACES_TAKEN &&
-	    report.refusal.holder == SMLM_HOLDER_APP) ||
+	say_pieces(line);
+	return ((report.refusal.rule == rule &&
+	    report.refusal.holder == holder) ||
 	    smlm_port_test_fail("asked", "rule", report.refusal.rule));
+}
+
+/* The image that asks for the pin of a name, or one of no bytes. */
+static smlm_image_t
+asking_for(const char *name)
+{
+	for (size_t i = 0; i < smlm_blink_asked_count; i++)
+		if (same(smlm_blink_asked[i].pin, name))
+			return ((smlm_image_t){ .bytes = smlm_blink_asked[i].image,
+			    .size = smlm_blink_asked[i].bytes });
+	return ((smlm_image_t){ .size = 0 });
 }
 
 /*
  * A program written in SM whose image asks for the pin by its printed name,
  * under a policy that lets it: its load, timed, drives nothing; a second one is
- * refused; and the pin changes at each set, and is released.
+ * refused, and one that asks for a pin that no board has; and the pin changes at
+ * each set, and is released.
  */
 static bool
-test_asked(const smlm_asked_image_t *asked)
+test_asked(const smlm_image_t *image)
 {
 	const case_t c = { .name = "asked" };
 	const smlm_policy_t policy = { .entry_count = SMLM_EVERY_ENTRY };
-	const smlm_image_t image = { .bytes = asked->image,
-	    .size = asked->bytes };
+	const smlm_image_t unknown = asking_for(BLINK_NO_PIN);
 	const smlm_config_t config = { .apps = 2, .normal_bytes = 2 * APP_BYTES,
 	    .kinds = smlm_kinds_table, .kind_count = SMLM_KINDS_COUNT,
 	    .board = &smlm_board };
@@ -335,14 +368,17 @@ test_asked(const smlm_asked_image_t *asked)
 	if (engine == NULL)
 		return (false);
 	from = smlm_port_test_now();
-	err = smlm_load(engine, &image, &policy, NULL);
+	err = smlm_load(engine, image, &policy, NULL);
 	took = (uint32_t)(smlm_port_test_now() - from);
 	if (err != SMLM_OK)
 		return (smlm_port_test_fail(c.name, "load", err));
 	smlm_port_test_value(c.name, "bytes of the image",
-	    (uint32_t)asked->bytes);
+	    (uint32_t)image->size);
 	smlm_port_test_value(c.name, "ticks of the load", took);
-	if (!refused_beside(engine, &image, &policy) ||
+	if (!refused(engine, image, &policy, SMLM_RULE_REQUESTED_PLACES_TAKEN,
+	    SMLM_HOLDER_APP) ||
+	    !refused(engine, &unknown, &policy, SMLM_RULE_REQUEST_FINDS_NO_ENTRY,
+	    SMLM_HOLDER_NONE) ||
 	    !runs(&c, engine, &seen))
 		return (false);
 	smlm_port_test_value(c.name, "changes of the pin", seen.changes);
@@ -357,9 +393,10 @@ test_asked(const smlm_asked_image_t *asked)
 static bool
 test_asked_images(void)
 {
-	for (size_t i = 0; i < smlm_blink_asked_count; i++)
-		if (same(smlm_blink_asked[i].pin, smlm_port_test_pin_name))
-			return (test_asked(&smlm_blink_asked[i]));
+	const smlm_image_t image = asking_for(smlm_port_test_pin_name);
+
+	if (image.size != 0)
+		return (test_asked(&image));
 	return (smlm_blink_asked_count == 0 ||
 	    smlm_port_test_fail("asked", "no image for the pin", 0));
 }

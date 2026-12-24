@@ -872,14 +872,12 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
                "mailbox_bytes is %d, and the mailbox needs %d, for %s" bytes least holds)
       | Some bytes -> Some { descriptor = number; bytes; registrations })
 
-let app ?(requests = []) options ~kinds ~(manifest : Manifest.t) ~path text =
-  let need_of ({ field; kind } : Process_entry.device) : Container.need =
-    let is_named ({ name; _ } : Device_kind.t) = String.equal name kind in
-    let declared = List.concat_map (fun ({ kinds; _ } : Device_kind.structure) -> kinds) kinds in
-    { kind = (List.find is_named declared).identification; name = field;
-      request = List.assoc_opt field requests }
+let app options ~kinds ~(manifest : Manifest.t) ~path text =
+  let need_of requests ({ field; kind } : Process_entry.device) : Container.need =
+    { kind = (Device_kind.named kinds kind).identification; name = field;
+      request = Some (List.assoc field requests) }
   in
-  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox devices entry =
+  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox needs entry =
     let frame = 4 * ((List.nth emitted.functions entry).code.last_slot + 1) in
     if stated.stack_bytes < frame then
       refuse
@@ -896,23 +894,27 @@ let app ?(requests = []) options ~kinds ~(manifest : Manifest.t) ~path text =
       stack_bytes = stated.stack_bytes;
       heap_space_bytes = stated.heap_space_bytes;
       scratch_bytes = stated.scratch_bytes;
-      needs = List.map need_of devices;
+      needs;
     }
   in
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
   let message_limit = Manifest.message_limit (Some manifest) in
   let classes mono messages =
     let mailboxes = List.mapi (mailbox_of messages ~message_limit) manifest.classes in
-    let needs = Mono.needs mono in
-    let is_field name ({ field; _ } : Process_entry.device) = String.equal name field in
-    List.iter
-      (fun (name, _) ->
-        if not (List.exists (List.exists (is_field name)) needs) then
-          invalid_arg "Driver.app: a request of a field that no class has")
-      requests;
-    let given = List.combine mailboxes needs in
+    let taken = Mono.needs mono in
+    let requests =
+      match
+        Device_table.requests manifest.devices ~kinds
+          (List.map2
+             (fun (stated : Manifest.process_class) devices -> (stated.name, devices))
+             manifest.classes taken)
+      with
+      | Ok requests -> requests
+      | Error reason -> refuse reason
+    in
+    let given = List.combine mailboxes (List.map (List.map (need_of requests)) taken) in
     fun emitted ids ->
-      List.map2 (fun (stated, (mailbox, devices)) id -> class_of emitted stated mailbox devices id)
+      List.map2 (fun (stated, (mailbox, needs)) id -> class_of emitted stated mailbox needs id)
         (List.combine manifest.classes given) ids
   in
   let services =

@@ -2,8 +2,10 @@
 
     Every file that smlmc takes in TOML is read through here, so all are
     bounded alike and refused alike: one line of printable ASCII, which opens
-    with the line of the table at fault, or the one where the value of the key
-    at fault ends, and shows text of the file escaped. *)
+    with the file's path, the line and the column at fault, and shows text of
+    the file escaped.  The place is the header of a table, or the key of a value;
+    a value of several lines is placed at its last.  A text that is not TOML and
+    has a string of three quotes is refused without a place. *)
 
 (** The most bytes of a text: a caller reads no more. *)
 val max_bytes : int
@@ -12,15 +14,19 @@ val max_bytes : int
     it. *)
 type t
 
-(** [read judge text] is what [judge] makes of the top level of [text], or why
-    the text is refused: it is not TOML, or [judge] refused it.  The reason has
-    no line where the whole text is at fault or is too tangled to find the
-    place soon. *)
-val read : (t -> 'a) -> string -> ('a, string) result
+(** [read judge ~path text] is what [judge] makes of the top level of [text], the
+    file at [path], or why the text is refused: it is not TOML, or [judge]
+    refused it.  The reason has no line where the whole text is at fault or is
+    too tangled to find the place soon. *)
+val read : (t -> 'a) -> path:string -> string -> ('a, string) result
+
+(** [judged judge] is what [judge] makes of tables that a [read] kept, or its
+    refusal of them, as [read] words it. *)
+val judged : (unit -> 'a) -> ('a, string) result
 
 (** {1 Refusals}
 
-    They end the [read] they are raised in. *)
+    They end the [read] or [judged] they are raised in. *)
 
 (** [refuse table format] refuses [table], which the text calls by its header
     first.  The top level has no header and no line. *)
@@ -50,6 +56,10 @@ val takes_only : t -> string list -> file:string -> idle:string list -> unit
     Each refuses the key that the table lacks and a value of another type. *)
 
 val text : t -> string -> string
+
+(** [None] for a value that is no string. *)
+val text_or_none : t -> string -> string option
+
 val number : t -> string -> int
 val flag : t -> string -> bool
 val between : t -> string -> least:int -> most:int -> int

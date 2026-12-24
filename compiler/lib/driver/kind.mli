@@ -71,7 +71,18 @@ val argument_words : operation -> int
 
 val answer_words : operation -> int
 
-(** [read text] is what [text] declares, or why it is refused, as
-    [Toml_table.read] says it.  A text of more than [Toml_table.max_bytes] is
-    the caller's to refuse. *)
-val read : string -> (structure, string) result
+(** The keys that a device's line of a project file has beside its parameters,
+    none of which has the name of one: that of the board's name for the device, and
+    that of its end policy. *)
+val name_key : string
+
+val end_key : string
+
+(** [value_at table key values] is the number of the value at [key], one that
+    [values] admits: an integer, 0 or 1 for a flag, or the place of a word. *)
+val value_at : Toml_table.t -> string -> values -> int
+
+(** [read ~path text] is what [text], the file at [path], declares, or why it is
+    refused, as [Toml_table.read] says it.  A text of more than
+    [Toml_table.max_bytes] is the caller's to refuse. *)
+val read : path:string -> string -> (structure, string) result
