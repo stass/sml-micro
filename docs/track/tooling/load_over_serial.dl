@@ -12,5 +12,10 @@ item(id: :load_over_serial, title: "Loading an app through the board's console, 
     the board's names (design 13, Choosing a device), so the tool also needs the table's names
     from the device. The host's tool is a job of its own (smlm runs an image on a POSIX host);
     design 19 calls it smlm-load until it is named. A product's firmware leaves the loader out.
+
+      The proposal before the owner is records:research/2026-12-24-first-hour-with-a-board.md@b2c50c8, which weighs this way against the chip's own
+      loader writing an app slot and recommends the chip's loader, with frames over serial as the
+      fallback if its round trip measures slow or unreliable; its tool is smlm run. This item
+      decides nothing between them.
     """).
 }

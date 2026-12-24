@@ -37,7 +37,7 @@ Top-level values are computed at build time and kept as constant data in the ima
 
 ## Planning report
 
-A small source change can turn a latent sizing problem into an intermittent restart, and a new app can disturb the timing of the rest. `smlmc plan` exists so that the first is found at build time and the second in a workload test. It reads the manifests of a firmware build, the board description and, when available, measurements from a run. Its output is machine-readable, and a build can be compared with an accepted one against thresholds.
+A small source change can turn a latent sizing problem into an intermittent restart, and a new app can disturb the timing of the rest. `smlmc plan` exists so that the first is found at build time and the second in a workload test. It reads the manifests of a firmware build, the board description and, when available, measurements from a run. The board description is no file that anyone writes: the firmware's build reports it from its C, as it reports the structure sizes, with the host's window, the fuel of a period, the recovery selections, and the board's table with the storage of its devices (section 13). Its output is machine-readable, and a build can be compared with an accepted one against thresholds.
 
 The memory part reports, per process, app and memory class: the reservation and its placement; the largest single allocation by type and the largest object each heap space can hold; frame cost per call chain, and the sites where recursion makes the stack depth unknown; the maximum of each region, the count its limit states where the limit is constant and `computed` where the program computes it (section 5, "Overview"), and each loop or recursive cycle whose allocations accumulate in a region (section 5, "Tail calls and loops"); the largest message each mailbox can encode and decode; datatypes whose representation changed between flat and boxed; metadata and alignment overhead; observed high-water marks against the configured sizes, and for each heap the most words one collection kept against its space (the collection counters of section 6), which shows how near a process runs to the sensitivity above; and the difference from the previous build. Each line says whether it is measured from the C build, generated from the configuration, or outside the arenas.
 
@@ -157,7 +157,7 @@ B and E depend on the configuration and on nothing else, and each part of them h
 | Writing back and reloading the interpreter's state | Once | A constant |
 | `settle` and `dispatch`: the search for an owner's first ready worker | Once each | The process slots of the app that has the most, or the number of sources |
 | The end of a turn and the verdict on one app | Once | A constant |
-| An observation: one `port.now`, the allowances at a period boundary, the published index of each queue, the ready flag of each device | Once, and only after a unit | The apps, the queues and the devices |
+| An observation: one `port.now`, the allowances at a period boundary, the published index of each queue, the ready flag of each device that an admitted app holds | Once, and only after a unit | The apps, the queues and the devices |
 | A dispatch: the first eligible app, and the start of a round | Once | The apps |
 | The asking of a cost | Twice | A constant: a call with a quantum of zero |
 | The end of a call that runs out of fuel: the check that finds no fuel for the next step or run, and the pricing of the pending step (section 9) | Once | A constant |

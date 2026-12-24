@@ -16,4 +16,5 @@ item(id: :board_description_after_board_table, title: "Facts of a firmware that 
     design 8's opening and design 16's planning inputs still name a board description that
     holds devices; spec/trace follows with trace_spec_lags_devices.
     """).
+  closed(as: :done, note: "Aligned with the board's table: the environment that smlm_init names by its digest takes the manifest's place in designs 10, 14 and 17; a product's USB identity and test features are its build's configuration (designs 23, 24); a record's writer is named by policy (design 14); design 8 names a device's operations and the kinds' declarations; the board description that smlmc plan reads is reported by the firmware's build (design 16); design 20's entry of 24 December 2026 states what changes in three earlier entries. spec/budget and spec/trace follow with budget_spec_lags_devices and trace_spec_lags_devices.").
 }

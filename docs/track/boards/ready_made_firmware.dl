@@ -14,6 +14,11 @@ item(id: :ready_made_firmware, title: "A firmware of each supported board that n
     debug probe on the board; the Alif DevKit needs the vendor's own tool, which a user runs
     (design 25). The plan has no row for it: a release target needs the port functional and
     vetted (rp2040_release_scope), and 0.1's scope is the owner's.
+
+      The proposal before the owner is records:research/2026-12-24-first-hour-with-a-board.md@b2c50c8: one UF2 file for each board, which boards come
+      first, and the order of the work. It makes a board's file from one build for each chip and
+      a small description of the board, where design 13 has the board's table in C; this item
+      does not decide that.
     """).
   asks(question: "Is a ready-made firmware, with loading of an app through the board's own USB connector, part of 0.1, and for which board first? Recommended: yes, for the RP2040 (KB2040) first, whose boot ROM takes a firmware with no probe and whose console is already USB; the nRF54L15 and the Alif board after it.").
 }

@@ -11,5 +11,10 @@ item(id: :app_store_on_device, title: "A place on the device that keeps an app's
     and a fresh engine after a change, which is enough (no replacement of an app while others
     run). It is a design question for sections 10 and 14 (what authorizes an image that no build
     listed, what a product leaves out), to be settled by the design's own gate before code.
+
+      The proposal before the owner is records:research/2026-12-24-first-hour-with-a-board.md@b2c50c8: one app slot in flash, written by the chip's own
+      loader and admitted at every start. It differs from design 13 in one point that this item
+      does not decide: its slot holds the pin choices beside the image, where design 13 has them
+      in the image, as requests.
     """).
 }
