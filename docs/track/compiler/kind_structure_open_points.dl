@@ -1,0 +1,26 @@
+item(id: :kind_structure_open_points, title: "What a kind's declaration cannot say yet, or leaves unclear in the structure made from it", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The reader of a kind's declaration (compiler/lib/driver/kind.ml) follows design 13, which leaves
+    these open for the structure that is made from it (plan rows M9a.2b, M9b.2 and M9b.3a):
+    (1) Each operation has its own closed error type, and all are names of one structure. I2c.exchange
+    and I2c.answer both have a case for a device that is unavailable, so I2c.Unavailable can name only
+    one of them, and design 13's example writes I2c.Busy and I2c.Timeout unqualified by the operation.
+    Options: a structure for each operation's errors; a case shared by one type for the structure; a
+    rule that two operations of a structure have no case of one name.
+    The same namespace holds the operations: a case named as an operation of the structure is read
+    today, and a constructor and a function cannot have one name.
+    (2) A stream's take, whose close gives the driver the count its callback returns, and a take of an
+    outcome whole are both form = "take". The declaration needs a word that tells them apart, and it
+    belongs in the identification.
+    (3) The case of a fill's error that carries the callback's own error has no spelling: a case
+    carries scalars alone.
+    (4) Every device has a watch, written I2c.watch, so an operation named watch, or two kinds of one
+    structure, Stream.reader and Stream.writer, meet in that name.
+    (5) A field whose type is a size of storage is refused as an unknown type until the build declares
+    that storage (M9a.2a).
+    (6) The reader refuses names that differ only in the case of their letters. Names that compose
+    alike, as structure A_b with kind c and structure A with kind b_c joined by underscores, and
+    names that are words of C, are the writer's of the C to keep apart (M9a.2b, M9a.2a).
+    """).
+}
