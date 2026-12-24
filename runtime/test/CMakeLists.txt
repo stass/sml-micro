@@ -1263,7 +1263,8 @@ add_library(smlm_container_samples STATIC container_samples.c
     exchange_samples.c fuzz_container.c)
 target_include_directories(smlm_container_samples PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_container_samples PRIVATE smlmicro smlm_tables)
+target_link_libraries(smlm_container_samples PRIVATE smlm_test_base smlmicro
+    smlm_tables)
 target_link_libraries(test_container PRIVATE smlm_container_samples)
 target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)

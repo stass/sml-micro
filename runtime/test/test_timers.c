@@ -301,7 +301,6 @@ test_matches(smlm_unit_t *unit)
 #define	PERIOD		1000u
 #define	RECEIVERS	3u
 
-#define	OP		SMLM_EXCHANGE_OP
 #define	FUNCTION	SMLM_EXCHANGE_FUNCTION
 
 /* The engine, the clock its port reads, and its trace. */
@@ -347,12 +346,6 @@ polled(void *ctx, uint32_t spent)
 	h->polled = spent;
 }
 
-/* Receives a word and returns. */
-static const uint16_t receiver_code[] = {
-	OP(RECV, 0, 0), SMLM_EXCHANGE_WORD, OP(RET, 0, 1),
-};
-static const uint32_t receiver_functions[] = { FUNCTION(0, 12) };
-
 #define	RECEIVER(n) {							\
 	.stack_bytes = 64, .heap_space_bytes = 512,			\
 	.scratch_bytes = 128, SMLM_STARTS(n),				\
@@ -361,27 +354,44 @@ static const uint32_t receiver_functions[] = { FUNCTION(0, 12) };
 
 /* An app of RECEIVERS processes in two classes, two slots and then one. */
 static const smlm_class_t receiver_classes[] = { RECEIVER(2), RECEIVER(1) };
-static const smlm_exchange_t receivers = {
-	receiver_code, COUNT(receiver_code), receiver_functions, 1,
-	smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
-	receiver_classes, COUNT(receiver_classes), NULL, 0,
-};
 
-/* The first process receives what the second sends, and both return. */
-static const uint16_t exchange_code[] = {
-	OP(RECV, 0, 0), SMLM_EXCHANGE_WORD, OP(RET, 0, 1),
-	OP(SENDS, 1, 0), SMLM_EXCHANGE_WORD, OP(RET, 0, 1),
-};
-static const uint32_t exchange_functions[] = { FUNCTION(0, 12),
-    FUNCTION(3, 12) };
+/* Writes to code the program of receivers that each receive a word. */
+static smlm_exchange_t
+receivers(smlm_asm_t *code)
+{
+	static const uint32_t functions[] = { FUNCTION(0, 12) };
+
+	smlm_op_recv(code, 0, SMLM_EXCHANGE_WORD);
+	smlm_op_ret(code, 0, 1);
+	return ((smlm_exchange_t){ code->bytes, smlm_asm_finish(code),
+	    functions, 1, smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
+	    receiver_classes, COUNT(receiver_classes), NULL, 0 });
+}
+
 static const smlm_class_t exchange_classes[] = { RECEIVER(1),
 	{ .entry = 1, .stack_bytes = 64, .heap_space_bytes = 512,
 	    .scratch_bytes = 128, SMLM_STARTS(1) } };
-static const smlm_exchange_t exchange = {
-	exchange_code, COUNT(exchange_code), exchange_functions, 2,
-	smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
-	exchange_classes, COUNT(exchange_classes), NULL, 0,
-};
+
+/*
+ * Writes to code and functions the program whose first process receives what
+ * the second sends, and both return.
+ */
+static smlm_exchange_t
+exchange(smlm_asm_t *code, uint32_t functions[2])
+{
+	smlm_label_t sender;
+
+	smlm_op_recv(code, 0, SMLM_EXCHANGE_WORD);
+	smlm_op_ret(code, 0, 1);
+	sender = smlm_asm_here(code);
+	smlm_op_sends(code, 1, 0, SMLM_EXCHANGE_WORD);
+	smlm_op_ret(code, 0, 1);
+	functions[0] = FUNCTION(0, 12);
+	functions[1] = FUNCTION(smlm_asm_pc(code, sender), 12);
+	return ((smlm_exchange_t){ code->bytes, smlm_asm_finish(code),
+	    functions, 2, smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
+	    exchange_classes, COUNT(exchange_classes), NULL, 0 });
+}
 
 /* An engine of two apps of p, all of whose processes have run until idle. */
 static void
@@ -444,9 +454,11 @@ idle(smlm_result_t r, uint64_t wake)
 static void
 waiting_open(smlm_unit_t *unit, host_t *h, smlm_config_t cfg)
 {
+	smlm_asm_t code = { .size = 0 };
+	const smlm_exchange_t p = receivers(&code);
 	smlm_result_t r;
 
-	host_open(unit, h, &receivers, cfg);
+	host_open(unit, h, &p, cfg);
 	r = run_at(h, 0, GRANT);
 	SMLM_CHECK(unit, r.reason == SMLM_RUN_IDLE && r.wake == SMLM_NEVER);
 	h->gap = 0;
@@ -703,9 +715,12 @@ test_ended_process(smlm_unit_t *unit)
 	const uint32_t *stack;
 	smlm_result_t r;
 	smlm_call_t end;
+	smlm_asm_t code = { .size = 0 };
+	uint32_t functions[2];
+	const smlm_exchange_t p = exchange(&code, functions);
 	host_t h;
 
-	host_open(unit, &h, &exchange, (smlm_config_t){ 0 });
+	host_open(unit, &h, &p, (smlm_config_t){ 0 });
 	arm(&h, 0, 0, 100);
 	r = run_at(&h, 1, GRANT);
 	SMLM_CHECK(unit, smlm_engine_ended(h.e, 0, 0, &end, &stack) &&
@@ -731,9 +746,12 @@ static void
 test_ended_when_due(smlm_unit_t *unit)
 {
 	smlm_result_t r;
+	smlm_asm_t code = { .size = 0 };
+	uint32_t functions[2];
+	const smlm_exchange_t p = exchange(&code, functions);
 	host_t h;
 
-	host_open(unit, &h, &exchange, (smlm_config_t){ .period = PERIOD,
+	host_open(unit, &h, &p, (smlm_config_t){ .period = PERIOD,
 	    .service_cap = SMLM_ISA_MAXSTEP });
 	arm(&h, 1, 0, 1);
 	arm(&h, 0, 0, 2);

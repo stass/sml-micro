@@ -31,7 +31,6 @@
 #define	GRANT		1000000
 #define	COUNT(a)	((uint32_t)(sizeof(a) / sizeof((a)[0])))
 
-#define	OP		SMLM_EXCHANGE_OP
 #define	FUNCTION	SMLM_EXCHANGE_FUNCTION
 
 typedef smlm_exchange_t program_t;
@@ -137,15 +136,7 @@ static const uint32_t word_schema[] = { 1, 4, 1, 4 | 4 << 16,
 static void
 test_addresses(smlm_unit_t *unit)
 {
-	static const uint16_t code[] = {
-		OP(SELF, 0, 0),
-		OP(LI, 11, 0), 0, OP(WHEREIS, 2, 11),
-		OP(LI, 11, 0), 1, OP(WHEREIS, 5, 11),
-		OP(LI, 11, 0), 2, OP(WHEREIS, 8, 11),
-		OP(LI, 11, 0), 0xFFFF, OP(WHEREIS, 11, 11),
-		OP(LI, 14, 0), 0, OP(WHEREIS, 14, 14),
-		OP(RET, 0, 1),
-	};
+	smlm_asm_t code = { .size = 0 };
 	static const uint32_t functions[] = { FUNCTION(0, 17) };
 	static const smlm_class_t classes[] = {
 		{ .stack_bytes = 80, .heap_space_bytes = 64, SMLM_STARTS(2) },
@@ -155,9 +146,24 @@ test_addresses(smlm_unit_t *unit)
 		{ .stack_bytes = 80, .heap_space_bytes = 64, SMLM_STARTS(1),
 		    .mailbox = 1, .mailbox_bytes = 64 },
 	};
-	const program_t p = { code, COUNT(code), functions, 1, word_schema,
-	    COUNT(word_schema), classes, 4, NULL, 0 };
+	program_t p;
 	host_t h;
+
+	smlm_op_self(&code, 0);
+	smlm_op_li(&code, 11, 0);
+	smlm_op_whereis(&code, 2, 11);
+	smlm_op_li(&code, 11, 1);
+	smlm_op_whereis(&code, 5, 11);
+	smlm_op_li(&code, 11, 2);
+	smlm_op_whereis(&code, 8, 11);
+	smlm_op_li(&code, 11, 0xFFFF);
+	smlm_op_whereis(&code, 11, 11);
+	smlm_op_li(&code, 14, 0);
+	smlm_op_whereis(&code, 14, 14);
+	smlm_op_ret(&code, 0, 1);
+	p = (program_t){ code.bytes, smlm_asm_finish(&code),
+	    functions, 1, word_schema,
+	    COUNT(word_schema), classes, 4, NULL, 0 };
 
 	host_open(unit, &h, &p, 64, 0);
 	SMLM_CHECK_EQ(unit, smlm_run(h.e, GRANT, SMLM_NEVER).reason,
@@ -268,9 +274,9 @@ test_end_of_a_slot(smlm_unit_t *unit)
 	.scratch_bytes = 128, SMLM_STARTS(n) }
 
 #define	PROGRAM(code, functions, classes)				\
-	{ code, COUNT(code), functions, COUNT(functions),		\
-	    smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,		\
-	    classes, COUNT(classes), NULL, 0 }
+	{ (code).bytes, smlm_asm_finish(&(code)), functions,		\
+	    COUNT(functions), smlm_exchange_schemas,			\
+	    SMLM_EXCHANGE_SCHEMA_WORDS, classes, COUNT(classes), NULL, 0 }
 
 /* The prices of a send and of a receive of bytes bytes, and of a wait. */
 #define	SEND_PRICE		12
@@ -342,25 +348,39 @@ waits(const host_t *h, uint32_t p)
 static void
 test_ping_pong(smlm_unit_t *unit)
 {
-	static const uint16_t code[] = {
-		/* 0: ping. */
-		OP(LI, 0, 0), 0, OP(LI, 6, 0), 10,
-		/* 4: */
-		OP(LI, 1, 0), 1, OP(SENDS, 1, 0), WORD,
-		OP(RECV, 2, 0), WORD, OP(MOV, 0, 2),
-		OP(LI, 7, 0), 1, OP(SUB, 6, 7), OP(JNZ, 6, 0), (uint16_t)-12,
-		OP(RET, 0, 1),
-		/* 17: pong. */
-		OP(RECV, 0, 0), WORD, OP(LI, 4, 0), 1, OP(ADD, 0, 4),
-		OP(LI, 4, 0), 0, OP(WHEREIS, 5, 4),
-		OP(SEND, 6, 0), WORD, OP(JMP, 0, 0), (uint16_t)-12,
-	};
-	static const uint32_t functions[] = { FUNCTION(0, 8), FUNCTION(17, 8) };
+	smlm_asm_t code = { .size = 0 };
+	uint32_t functions[2];
 	static const smlm_class_t classes[] = { CLASS(0, 1, WORD, RING(1)),
 	    CLASS(1, 1, WORD, RING(1)) };
-	static const program_t p = PROGRAM(code, functions, classes);
+	program_t p;
 	uint32_t all = 0;
 	host_t h;
+	smlm_label_t again, pong;
+
+	/* ping. */
+	smlm_op_li(&code, 0, 0);
+	smlm_op_li(&code, 6, 10);
+	again = smlm_asm_here(&code);
+	smlm_op_li(&code, 1, 1);
+	smlm_op_sends(&code, 1, 0, WORD);
+	smlm_op_recv(&code, 2, WORD);
+	smlm_op_mov(&code, 0, 2);
+	smlm_op_li(&code, 7, 1);
+	smlm_op_sub(&code, 6, 7);
+	smlm_op_jnz(&code, 6, again);
+	smlm_op_ret(&code, 0, 1);
+	/* pong. */
+	pong = smlm_asm_here(&code);
+	smlm_op_recv(&code, 0, WORD);
+	smlm_op_li(&code, 4, 1);
+	smlm_op_add(&code, 0, 4);
+	smlm_op_li(&code, 4, 0);
+	smlm_op_whereis(&code, 5, 4);
+	smlm_op_send(&code, 6, 0, WORD);
+	smlm_op_jmp(&code, pong);
+	functions[0] = FUNCTION(0, 8);
+	functions[1] = FUNCTION(smlm_asm_pc(&code, pong), 8);
+	p = (program_t)PROGRAM(code, functions, classes);
 
 	for (uint32_t run = 0; run < 2 + 60; run++) {
 		/* First two that stop at polls, then grants of 60 down to 1. */
@@ -394,25 +414,41 @@ test_ping_pong(smlm_unit_t *unit)
 static void
 test_two_senders(smlm_unit_t *unit)
 {
-	static const uint16_t code[] = {
-		/* 0: takes four. */
-		OP(RECV, 0, 0), WORD, OP(RECV, 4, 0), WORD,
-		OP(RECV, 8, 0), WORD, OP(RECV, 12, 0), WORD, OP(RET, 0, 1),
-		/* 9: sends its slot, times 16, and that plus 1. */
-		OP(SELF, 0, 0), OP(ADD, 0, 0), OP(ADD, 0, 0), OP(ADD, 0, 0),
-		OP(ADD, 0, 0), OP(LI, 2, 0), 0, OP(SENDS, 2, 0), WORD,
-		OP(YIELD, 0, 0), OP(LI, 3, 0), 1, OP(ADD, 0, 3),
-		OP(LI, 3, 0), 0, OP(SENDS, 3, 0), WORD, OP(RET, 0, 4),
-	};
-	static const uint32_t functions[] = { FUNCTION(0, 16),
-	    FUNCTION(9, 4) };
+	smlm_asm_t code = { .size = 0 };
+	uint32_t functions[2];
 	static const smlm_class_t classes[] = { CLASS(0, 1, WORD, RING(4)),
 	    WITHOUT_MAILBOX(1, 2) };
-	static const program_t p = PROGRAM(code, functions, classes);
+	program_t p;
 	const uint32_t *stack;
 	uint32_t next[3] = { 0, 16, 32 };
 	smlm_call_t end;
 	host_t h;
+	smlm_label_t sends;
+
+	/* Takes four. */
+	smlm_op_recv(&code, 0, WORD);
+	smlm_op_recv(&code, 4, WORD);
+	smlm_op_recv(&code, 8, WORD);
+	smlm_op_recv(&code, 12, WORD);
+	smlm_op_ret(&code, 0, 1);
+	/* Sends its slot, times 16, and that plus 1. */
+	sends = smlm_asm_here(&code);
+	smlm_op_self(&code, 0);
+	smlm_op_add(&code, 0, 0);
+	smlm_op_add(&code, 0, 0);
+	smlm_op_add(&code, 0, 0);
+	smlm_op_add(&code, 0, 0);
+	smlm_op_li(&code, 2, 0);
+	smlm_op_sends(&code, 2, 0, WORD);
+	smlm_op_yield(&code);
+	smlm_op_li(&code, 3, 1);
+	smlm_op_add(&code, 0, 3);
+	smlm_op_li(&code, 3, 0);
+	smlm_op_sends(&code, 3, 0, WORD);
+	smlm_op_ret(&code, 0, 4);
+	functions[0] = FUNCTION(0, 16);
+	functions[1] = FUNCTION(smlm_asm_pc(&code, sends), 4);
+	p = (program_t)PROGRAM(code, functions, classes);
 
 	host_open(unit, &h, &p, LIMIT, 0);
 	(void)run_out(unit, &h, GRANT);
@@ -437,17 +473,8 @@ test_two_senders(smlm_unit_t *unit)
 static void
 test_full_then_room(smlm_unit_t *unit)
 {
-	static const uint16_t code[] = {
-		OP(LI, 0, 0), 7, OP(LI, 1, 0), 0, OP(SENDS, 1, 0), WORD,
-		OP(LI, 0, 0), 8, OP(LI, 2, 0), 0, OP(SENDS, 2, 0), WORD,
-		OP(YIELD, 0, 0),
-		OP(LI, 0, 0), 9, OP(LI, 3, 0), 0, OP(SENDS, 3, 0), WORD,
-		OP(RET, 0, 1),
-		/* 20: takes two. */
-		OP(RECV, 0, 0), WORD, OP(RECV, 4, 0), WORD, OP(RET, 0, 1),
-	};
-	static const uint32_t functions[] = { FUNCTION(0, 4),
-	    FUNCTION(20, 8) };
+	smlm_asm_t code = { .size = 0 };
+	uint32_t functions[2];
 	static const smlm_class_t alone[] = { WITHOUT_MAILBOX(0, 2),
 	    CLASS(1, 1, WORD, RING(1)) };
 	static const smlm_class_t marked[] = { WITHOUT_MAILBOX(0, 2),
@@ -456,9 +483,30 @@ test_full_then_room(smlm_unit_t *unit)
 	 * The class of two has no service, and its second process, which runs
 	 * right after the first each time, finds the ring full.
 	 */
-	static const program_t programs[] = {
-	    PROGRAM(code, functions, alone), PROGRAM(code, functions, marked) };
+	program_t programs[2];
 	host_t h;
+	smlm_label_t takes;
+
+	smlm_op_li(&code, 0, 7);
+	smlm_op_li(&code, 1, 0);
+	smlm_op_sends(&code, 1, 0, WORD);
+	smlm_op_li(&code, 0, 8);
+	smlm_op_li(&code, 2, 0);
+	smlm_op_sends(&code, 2, 0, WORD);
+	smlm_op_yield(&code);
+	smlm_op_li(&code, 0, 9);
+	smlm_op_li(&code, 3, 0);
+	smlm_op_sends(&code, 3, 0, WORD);
+	smlm_op_ret(&code, 0, 1);
+	/* Takes two. */
+	takes = smlm_asm_here(&code);
+	smlm_op_recv(&code, 0, WORD);
+	smlm_op_recv(&code, 4, WORD);
+	smlm_op_ret(&code, 0, 1);
+	functions[0] = FUNCTION(0, 4);
+	functions[1] = FUNCTION(smlm_asm_pc(&code, takes), 8);
+	programs[0] = (program_t)PROGRAM(code, functions, alone);
+	programs[1] = (program_t)PROGRAM(code, functions, marked);
 
 	for (size_t i = 0; i < COUNT(programs); i++) {
 		host_open(unit, &h, &programs[i], LIMIT, 0);
@@ -484,23 +532,30 @@ test_full_then_room(smlm_unit_t *unit)
 static void
 test_registrations_delivered(smlm_unit_t *unit)
 {
-	static const uint16_t code[] = {
-		OP(RECV, 0, 0), WORD, OP(RECV, 4, 0), WORD, OP(RET, 0, 1),
-		/* 5: a receive under another descriptor. */
-		OP(RECV, 0, 0), BYTES, OP(RET, 0, 1),
-	};
-	static const uint32_t functions[] = { FUNCTION(0, 8), FUNCTION(5, 8) };
+	smlm_asm_t code = { .size = 0 };
+	uint32_t functions[2];
 	static const smlm_class_t takes[] = {
 	    CLASS(0, 1, WORD, RING(2), .registrations = 2) };
 	static const smlm_class_t refused[] = {
 	    CLASS(1, 1, WORD, RING(2), .registrations = 2) };
-	static const program_t programs[] = {
-	    PROGRAM(code, functions, takes),
-	    PROGRAM(code, functions, refused) };
+	program_t programs[2];
 	smlm_registrations_t *set;
 	smlm_inbox_t *inbox;
 	uint32_t once, again;
 	host_t h;
+	smlm_label_t other;
+
+	smlm_op_recv(&code, 0, WORD);
+	smlm_op_recv(&code, 4, WORD);
+	smlm_op_ret(&code, 0, 1);
+	/* A receive under another descriptor. */
+	other = smlm_asm_here(&code);
+	smlm_op_recv(&code, 0, BYTES);
+	smlm_op_ret(&code, 0, 1);
+	functions[0] = FUNCTION(0, 8);
+	functions[1] = FUNCTION(smlm_asm_pc(&code, other), 8);
+	programs[0] = (program_t)PROGRAM(code, functions, takes);
+	programs[1] = (program_t)PROGRAM(code, functions, refused);
 
 	for (size_t i = 0; i < COUNT(programs); i++) {
 		host_open(unit, &h, &programs[i], LIMIT, 0);
@@ -543,26 +598,41 @@ test_registrations_delivered(smlm_unit_t *unit)
 static void
 test_closed(smlm_unit_t *unit)
 {
-	static const uint16_t code[] = {
-		OP(RET, 0, 0),
-		/* 1: */
-		OP(LI, 0, 0), 5,
-		OP(LI, 1, 0), 0, OP(SENDS, 1, 0), WORD,
-		OP(LI, 2, 0), 0, OP(LI, 3, 0), 0, OP(SEND, 2, 0), WORD,
-		OP(LI, 3, 0), 1, OP(LI, 4, 0), 1, OP(SEND, 3, 0), WORD,
-		OP(LI, 4, 0), 0xFFFF, OP(LI, 5, 0), 0, OP(SEND, 4, 0), WORD,
-		OP(LI, 5, 0), 0xFFFF, OP(SENDS, 5, 0), WORD,
-		OP(LI, 6, 0), 2, OP(SENDS, 6, 0), WORD,
-		OP(LI, 0, 0), 6, OP(SELF, 7, 0), OP(SEND, 7, 0), WORD,
-		OP(RECV, 9, 0), WORD, OP(RET, 0, 1),
-	};
-	static const uint32_t functions[] = { FUNCTION(0, 1),
-	    FUNCTION(1, 13) };
+	smlm_asm_t code = { .size = 0 };
+	uint32_t functions[2];
 	static const smlm_class_t classes[] = { CLASS(0, 1, WORD, RING(1)),
 	    CLASS(1, 1, WORD, RING(4)) };
-	static const program_t p = PROGRAM(code, functions, classes);
+	program_t p;
 	const uint32_t closed = SMLM_ISA_SEND_OUTCOME_CLOSED;
 	host_t h;
+	smlm_label_t sender;
+
+	smlm_op_ret(&code, 0, 0);
+	sender = smlm_asm_here(&code);
+	smlm_op_li(&code, 0, 5);
+	smlm_op_li(&code, 1, 0);
+	smlm_op_sends(&code, 1, 0, WORD);
+	smlm_op_li(&code, 2, 0);
+	smlm_op_li(&code, 3, 0);
+	smlm_op_send(&code, 2, 0, WORD);
+	smlm_op_li(&code, 3, 1);
+	smlm_op_li(&code, 4, 1);
+	smlm_op_send(&code, 3, 0, WORD);
+	smlm_op_li(&code, 4, 0xFFFF);
+	smlm_op_li(&code, 5, 0);
+	smlm_op_send(&code, 4, 0, WORD);
+	smlm_op_li(&code, 5, 0xFFFF);
+	smlm_op_sends(&code, 5, 0, WORD);
+	smlm_op_li(&code, 6, 2);
+	smlm_op_sends(&code, 6, 0, WORD);
+	smlm_op_li(&code, 0, 6);
+	smlm_op_self(&code, 7);
+	smlm_op_send(&code, 7, 0, WORD);
+	smlm_op_recv(&code, 9, WORD);
+	smlm_op_ret(&code, 0, 1);
+	functions[0] = FUNCTION(0, 1);
+	functions[1] = FUNCTION(smlm_asm_pc(&code, sender), 13);
+	p = (program_t)PROGRAM(code, functions, classes);
 
 	host_open(unit, &h, &p, LIMIT, 0);
 	(void)run_out(unit, &h, GRANT);
@@ -570,6 +640,91 @@ test_closed(smlm_unit_t *unit)
 	    closed, closed, closed, closed, SMLM_ISA_SEND_OUTCOME_SENT, 0,
 	    6, 0, 0, 0 }, 13));
 	host_close(&h);
+}
+
+/* A string of the byte 'A' in the slots from 0. */
+static void
+a_string(smlm_asm_t *p)
+{
+	smlm_op_li(p, 0, 8);
+	smlm_op_build(p, 0, 0);
+	smlm_op_li(p, 3, 'A');
+	smlm_op_put(p, 3, 7);
+	smlm_op_seal(p, 0);
+}
+
+/* The fuel of a_string(), and of an LI and the send of a byte string. */
+#define	STRING_FUEL	(1 + 3 + 1 + 2 + 3)
+#define	SENT_FUEL	(1 + SEND_PRICE)
+
+/* A receive under another descriptor, with an empty ring. */
+static void
+receive_other_descriptor(smlm_asm_t *p)
+{
+	smlm_op_recv(p, 0, WORD);
+	smlm_op_ret(p, 0, 0);
+}
+
+/* A send under another descriptor. */
+static void
+send_other_descriptor(smlm_asm_t *p)
+{
+	smlm_op_li(p, 1, 0);
+	smlm_op_sends(p, 1, 0, WORD);
+	smlm_op_ret(p, 0, 0);
+}
+
+/* A send to a process without a mailbox. */
+static void
+send_without_mailbox(smlm_asm_t *p)
+{
+	smlm_op_li(p, 1, 1);
+	smlm_op_sends(p, 1, 0, WORD);
+	smlm_op_ret(p, 0, 0);
+}
+
+/* A send of words that name no byte string. */
+static void
+send_no_string(smlm_asm_t *p)
+{
+	smlm_op_li(p, 4, 0);
+	smlm_op_sends(p, 4, 0, BYTES);
+	smlm_op_ret(p, 0, 0);
+}
+
+/* A receive into a region where none is open. */
+static void
+receive_without_region(smlm_asm_t *p)
+{
+	a_string(p);
+	smlm_op_li(p, 4, 0);
+	smlm_op_sends(p, 4, 0, BYTES);
+	smlm_op_recvr(p, 4, BYTES);
+	smlm_op_ret(p, 0, 0);
+}
+
+/* A receive while a build is open. */
+static void
+receive_while_building(smlm_asm_t *p)
+{
+	a_string(p);
+	smlm_op_li(p, 4, 0);
+	smlm_op_sends(p, 4, 0, BYTES);
+	smlm_op_li(p, 5, 8);
+	smlm_op_build(p, 5, 0);
+	smlm_op_recv(p, 4, BYTES);
+	smlm_op_ret(p, 0, 0);
+}
+
+/* A heap below the largest message, whatever this one takes. */
+static void
+receive_in_small_heap(smlm_asm_t *p)
+{
+	a_string(p);
+	smlm_op_li(p, 4, 0);
+	smlm_op_sends(p, 4, 0, BYTES);
+	smlm_op_recv(p, 4, BYTES);
+	smlm_op_ret(p, 0, 0);
 }
 
 /*
@@ -580,66 +735,48 @@ test_closed(smlm_unit_t *unit)
 static void
 test_faults(smlm_unit_t *unit)
 {
-#define	STRING	OP(LI, 0, 0), 8, OP(BUILD, 0, 0), OP(LI, 3, 0), 'A',	\
-	    OP(PUT, 3, 7), OP(SEAL, 0, 0)
-	/* The fuel of STRING, and of an LI and the send of a byte string. */
-#define	STRING_FUEL	(1 + 3 + 1 + 2 + 3)
-#define	SENT_FUEL	(1 + SEND_PRICE)
 	/* What the other process pays, for its YIELD and its RET. */
 #define	OTHER_FUEL	4
 	static const struct {
-		uint16_t	 code[20];
-		uint32_t	 units;
+		void		 (*write)(smlm_asm_t *p);
 		smlm_isa_fault_t fault;
 		uint32_t	 fuel;
 		uint32_t	 heap;
 	} rows[] = {
-		/* A receive under another descriptor, with an empty ring. */
-		{ { OP(RECV, 0, 0), WORD, OP(RET, 0, 0) }, 3,
-		    SMLM_ISA_FAULT_BAD_MESSAGE, WAIT_PRICE, 512 },
-		/* A send under another descriptor. */
-		{ { OP(LI, 1, 0), 0, OP(SENDS, 1, 0), WORD, OP(RET, 0, 0) }, 5,
-		    SMLM_ISA_FAULT_BAD_MESSAGE, 1 + SEND_PRICE, 512 },
-		/* A send to a process without a mailbox. */
-		{ { OP(LI, 1, 0), 1, OP(SENDS, 1, 0), WORD, OP(RET, 0, 0) }, 5,
-		    SMLM_ISA_FAULT_BAD_MESSAGE, 1 + SEND_PRICE, 512 },
-		/* A send of words that name no byte string. */
-		{ { OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES, OP(RET, 0, 0) }, 5,
-		    SMLM_ISA_FAULT_BAD_MESSAGE, SENT_FUEL, 512 },
-		/* A receive into a region where none is open. */
-		{ { STRING, OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES,
-		    OP(RECVR, 4, 0), BYTES, OP(RET, 0, 0) }, 14,
-		    SMLM_ISA_FAULT_REGION_LIMIT,
+		{ receive_other_descriptor, SMLM_ISA_FAULT_BAD_MESSAGE,
+		    WAIT_PRICE, 512 },
+		{ send_other_descriptor, SMLM_ISA_FAULT_BAD_MESSAGE,
+		    1 + SEND_PRICE, 512 },
+		{ send_without_mailbox, SMLM_ISA_FAULT_BAD_MESSAGE,
+		    1 + SEND_PRICE, 512 },
+		{ send_no_string, SMLM_ISA_FAULT_BAD_MESSAGE, SENT_FUEL, 512 },
+		{ receive_without_region, SMLM_ISA_FAULT_REGION_LIMIT,
 		    STRING_FUEL + SENT_FUEL + TAKE_PRICE(5), 512 },
-		/* A receive while a build is open. */
-		{ { STRING, OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES,
-		    OP(LI, 5, 0), 8, OP(BUILD, 5, 0), OP(RECV, 4, 0), BYTES,
-		    OP(RET, 0, 0) }, 17, SMLM_ISA_FAULT_BOUNDS,
+		{ receive_while_building, SMLM_ISA_FAULT_BOUNDS,
 		    STRING_FUEL + SENT_FUEL + 4 + TAKE_PRICE(5), 512 },
-		/* A heap below the largest message, whatever this one takes. */
-		{ { STRING, OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES,
-		    OP(RECV, 4, 0), BYTES, OP(RET, 0, 0) }, 14,
-		    SMLM_ISA_FAULT_HEAP_LIMIT,
+		{ receive_in_small_heap, SMLM_ISA_FAULT_HEAP_LIMIT,
 		    STRING_FUEL + SENT_FUEL + TAKE_PRICE(5), 64 },
 	};
 
 	for (uint32_t i = 0; i < COUNT(rows); i++) {
-		const uint32_t functions[] = { FUNCTION(0, 10),
-		    FUNCTION(rows[i].units, 1) };
 		smlm_class_t classes[] = { CLASS(0, 1, BYTES, 128),
 		    WITHOUT_MAILBOX(1, 1) };
-		uint16_t code[24];
-		const program_t p = { code, rows[i].units + 2, functions, 2,
-		    smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
-		    classes, 2, NULL, 0 };
+		smlm_asm_t code = { .size = 0 };
+		smlm_label_t other;
+		uint32_t functions[2];
+		program_t p;
 		uint32_t spent;
 		host_t h;
 
 		classes[0].heap_space_bytes = rows[i].heap;
-		memcpy(code, rows[i].code, sizeof(rows[i].code));
+		rows[i].write(&code);
 		/* The other process lives on while the first runs. */
-		code[rows[i].units] = OP(YIELD, 0, 0);
-		code[rows[i].units + 1] = OP(RET, 0, 0);
+		other = smlm_asm_here(&code);
+		smlm_op_yield(&code);
+		smlm_op_ret(&code, 0, 0);
+		functions[0] = FUNCTION(0, 10);
+		functions[1] = FUNCTION(smlm_asm_pc(&code, other), 1);
+		p = (program_t)PROGRAM(code, functions, classes);
 		host_open(unit, &h, &p, LIMIT, 0);
 		spent = run_out(unit, &h, GRANT);
 		if (!faulted(&h, 0, rows[i].fault))
@@ -651,10 +788,18 @@ test_faults(smlm_unit_t *unit)
 #endif
 		host_close(&h);
 	}
-#undef STRING
-#undef STRING_FUEL
-#undef SENT_FUEL
 #undef OTHER_FUEL
+}
+
+/* A string of n zero bytes in the slots from 0. */
+static void
+zeros(smlm_asm_t *p, uint32_t n)
+{
+	smlm_op_li(p, 0, 8 * n);
+	smlm_op_build(p, 0, 0);
+	smlm_op_li(p, 3, 8 * n);
+	smlm_op_putz(p, 3);
+	smlm_op_seal(p, 0);
 }
 
 /*
@@ -665,27 +810,29 @@ test_faults(smlm_unit_t *unit)
 static void
 test_order_of_outcomes(smlm_unit_t *unit)
 {
-	/* A string of n zero bytes in the slots from 0. */
-#define	ZEROS(n)	OP(LI, 0, 0), 8 * (n), OP(BUILD, 0, 0),		\
-	    OP(LI, 3, 0), 8 * (n), OP(PUTZ, 3, 0), OP(SEAL, 0, 0)
-	static const uint16_t code[] = {
-		ZEROS(LIMIT - 4 + 1),
-		OP(LI, 4, 0), 0, OP(SENDS, 4, 0), BYTES,
-		ZEROS(LIMIT - 4),
-		OP(LI, 5, 0), 0, OP(SENDS, 5, 0), BYTES,
-		OP(LI, 6, 0), 0, OP(SENDS, 6, 0), BYTES,
-		OP(LI, 0, 0), 0,
-		OP(LI, 7, 0), 0xFFFF, OP(SENDS, 7, 0), BYTES,
-		OP(LI, 8, 0), 0, OP(SENDS, 8, 0), BYTES,
-		OP(RET, 0, 0),
-	};
-#undef ZEROS
-	static const uint32_t functions[] = { FUNCTION(0, 9) };
+	smlm_asm_t code = { .size = 0 };
+	const uint32_t functions[] = { FUNCTION(0, 9) };
 	static const smlm_class_t classes[] = { CLASS(0, 1, BYTES, 96) };
-	static const program_t p = PROGRAM(code, functions, classes);
+	program_t p;
 	const uint32_t *stack;
 	smlm_call_t end;
 	host_t h;
+
+	zeros(&code, LIMIT - 4 + 1);
+	smlm_op_li(&code, 4, 0);
+	smlm_op_sends(&code, 4, 0, BYTES);
+	zeros(&code, LIMIT - 4);
+	smlm_op_li(&code, 5, 0);
+	smlm_op_sends(&code, 5, 0, BYTES);
+	smlm_op_li(&code, 6, 0);
+	smlm_op_sends(&code, 6, 0, BYTES);
+	smlm_op_li(&code, 0, 0);
+	smlm_op_li(&code, 7, 0xFFFF);
+	smlm_op_sends(&code, 7, 0, BYTES);
+	smlm_op_li(&code, 8, 0);
+	smlm_op_sends(&code, 8, 0, BYTES);
+	smlm_op_ret(&code, 0, 0);
+	p = (program_t)PROGRAM(code, functions, classes);
 
 	host_open(unit, &h, &p, LIMIT, 0);
 	(void)run_out(unit, &h, GRANT);
@@ -706,14 +853,18 @@ test_order_of_outcomes(smlm_unit_t *unit)
 static void
 test_origin_in_frame(smlm_unit_t *unit)
 {
-	static const uint16_t code[] = { OP(RECV, 1, 0), WORD, OP(RET, 0, 0) };
+	smlm_asm_t code = { .size = 0 };
 	const uint32_t fits[] = { FUNCTION(0, 5) };
 	const uint32_t past[] = { FUNCTION(0, 4) };
 	static const smlm_class_t classes[] = { CLASS(0, 1, WORD, RING(1)) };
-	program_t p = PROGRAM(code, fits, classes);
 	uint8_t image[IMAGE_MAX];
 	smlm_image_t bytes = { .bytes = image };
 	host_t h;
+	program_t p;
+
+	smlm_op_recv(&code, 1, WORD);
+	smlm_op_ret(&code, 0, 0);
+	p = (program_t)PROGRAM(code, fits, classes);
 
 	host_open(unit, &h, &p, LIMIT, 0);
 	host_close(&h);
@@ -734,42 +885,65 @@ test_origin_in_frame(smlm_unit_t *unit)
 static void
 test_collects_between(smlm_unit_t *unit)
 {
-	enum { ROUNDS = 40, LDW_BYTE = 7 };
-	static const uint16_t code[] = {
-		/* 0: sends ROUNDS + 1 strings, each of its count, from 1 on. */
-		OP(LI, 6, 0), 1,
-		/* 2: */
-		OP(LI, 0, 0), 8, OP(BUILD, 0, 0), OP(PUT, 6, 7), OP(SEAL, 0, 0),
-		/* 7: */
-		OP(LI, 3, 0), 1, OP(SENDS, 3, 0), BYTES, OP(YIELD, 0, 0),
-		OP(JNZ, 3, 0), (uint16_t)-7,
-		OP(LI, 4, 0), 1, OP(ADD, 6, 4), OP(LI, 5, 0), ROUNDS + 2,
-		OP(SUB, 5, 6), OP(JNZ, 5, 0), (uint16_t)-20,
-		OP(RET, 0, 0),
-		/* 23: takes the first, then the others over each other. */
-		OP(LI, 13, 0), 0, OP(LI, 12, 0), ROUNDS - 1,
-		OP(RESERVE, 0, 0), BYTES_WORDS, OP(RECV, 0, 0), BYTES,
-		/* 31: */
-		OP(RESERVE, 0, 0), BYTES_WORDS, OP(RECV, 3, 0), BYTES,
-		OP(LDW, 9, 3), LDW_BYTE, OP(ADD, 13, 9),
-		OP(LI, 9, 0), 1, OP(SUB, 12, 9), OP(JNZ, 12, 0), (uint16_t)-12,
-		/* 43: */
-		OP(LI, 9, 0), 128, OP(ENTER, 9, 0), OP(RECVR, 3, 0), BYTES,
-		OP(LDW, 9, 3), LDW_BYTE, OP(LEAVE, 0, 0), OP(LDW, 12, 0),
-		LDW_BYTE, OP(RET, 0, 1),
-	};
-	static const uint32_t functions[] = { FUNCTION(0, 7),
-	    FUNCTION(23, 14) };
-	/* The kept string, live at the RESERVE of the loop, and BUILD's none. */
-	static const uint32_t maps[] = { 31 << 3, 1 };
+	enum { ROUNDS = 40, BYTE_WIDTH = 8 };
+	smlm_asm_t code = { .size = 0 };
+	uint32_t functions[2];
+	uint32_t maps[2];
 	static const smlm_class_t classes[] = { WITHOUT_MAILBOX(0, 1),
 	    CLASS(1, 1, BYTES, 96) };
-	static const program_t p = { code, COUNT(code), functions, 2,
-	    smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
-	    classes, 2, maps, 1 };
+	program_t p;
 	const uint32_t *stack;
 	smlm_call_t end;
 	host_t h;
+	smlm_label_t next, send, takes, each;
+
+	/* Sends ROUNDS + 1 strings, each of its count, from 1 on. */
+	smlm_op_li(&code, 6, 1);
+	next = smlm_asm_here(&code);
+	smlm_op_li(&code, 0, 8);
+	smlm_op_build(&code, 0, 0);
+	smlm_op_put(&code, 6, 7);
+	smlm_op_seal(&code, 0);
+	send = smlm_asm_here(&code);
+	smlm_op_li(&code, 3, 1);
+	smlm_op_sends(&code, 3, 0, BYTES);
+	smlm_op_yield(&code);
+	smlm_op_jnz(&code, 3, send);
+	smlm_op_li(&code, 4, 1);
+	smlm_op_add(&code, 6, 4);
+	smlm_op_li(&code, 5, ROUNDS + 2);
+	smlm_op_sub(&code, 5, 6);
+	smlm_op_jnz(&code, 5, next);
+	smlm_op_ret(&code, 0, 0);
+	/* Takes the first, then the others over each other. */
+	takes = smlm_asm_here(&code);
+	smlm_op_li(&code, 13, 0);
+	smlm_op_li(&code, 12, ROUNDS - 1);
+	smlm_op_reserve(&code, BYTES_WORDS);
+	smlm_op_recv(&code, 0, BYTES);
+	each = smlm_asm_here(&code);
+	smlm_op_reserve(&code, BYTES_WORDS);
+	smlm_op_recv(&code, 3, BYTES);
+	smlm_op_ldw(&code, 9, 3, BYTE_WIDTH, 0);
+	smlm_op_add(&code, 13, 9);
+	smlm_op_li(&code, 9, 1);
+	smlm_op_sub(&code, 12, 9);
+	smlm_op_jnz(&code, 12, each);
+	smlm_op_li(&code, 9, 128);
+	smlm_op_enter(&code, 9);
+	smlm_op_recvr(&code, 3, BYTES);
+	smlm_op_ldw(&code, 9, 3, BYTE_WIDTH, 0);
+	smlm_op_leave(&code);
+	smlm_op_ldw(&code, 12, 0, BYTE_WIDTH, 0);
+	smlm_op_ret(&code, 0, 1);
+	functions[0] = FUNCTION(0, 7);
+	functions[1] = FUNCTION(smlm_asm_pc(&code, takes), 14);
+	/* The kept string, live at the RESERVE of the loop, and BUILD's none. */
+	maps[0] = smlm_asm_pc(&code, each) << 3;
+	maps[1] = 1;
+	p = (program_t){ code.bytes, smlm_asm_finish(&code), functions, 2,
+	    smlm_exchange_schemas, SMLM_EXCHANGE_SCHEMA_WORDS,
+	    classes, 2, maps, 1 };
 
 	for (uint32_t grant = 1; grant <= GRANT; grant *= 10) {
 		host_open(unit, &h, &p, LIMIT, 0);
@@ -791,8 +965,11 @@ test_collects_between(smlm_unit_t *unit)
 static void
 test_exchange_seeds(smlm_unit_t *unit)
 {
+	smlm_exchanges_t exchanges;
+
+	smlm_exchanges_write(&exchanges);
 	for (uint32_t i = 0; i < SMLM_EXCHANGES; i++) {
-		const smlm_named_exchange_t *seed = &smlm_exchanges[i];
+		const smlm_named_exchange_t *seed = &exchanges.named[i];
 		const uint32_t *stack;
 		smlm_call_t end;
 		host_t h;

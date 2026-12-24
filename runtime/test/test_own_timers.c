@@ -71,14 +71,14 @@ timer(program_t *p, uint32_t a, uint32_t via, uint64_t us, bool repeats,
 	pair_in(p, a, us);
 	word_in(p, a + 2, repeats);
 	word_in(p, via, value);
-	message_op(p, OP(TIMER, a, via), WORD);
+	smlm_op_timer(&p->code, a, via, WORD);
 }
 
 /* The next message and its origin, in the four slots from a. */
 static void
 receive(program_t *p, uint32_t a)
 {
-	message_op(p, OP(RECV, a, 0), WORD);
+	smlm_op_recv(&p->code, a, WORD);
 }
 
 /* The same with a deadline at the instant at, in the five slots from a. */
@@ -87,7 +87,7 @@ receive_until(program_t *p, uint32_t a, uint64_t at)
 {
 	pair_in(p, a, at);
 	word_in(p, a + 2, 0);
-	message_op(p, OP(RECVBY, a, 0), WORD);
+	smlm_op_recvby(&p->code, a, WORD);
 }
 
 /* A byte string of bytes zeros in slots 0 to 2, by way of slot 3. */
@@ -95,26 +95,27 @@ static void
 zeros_in(program_t *p, uint32_t bytes)
 {
 	word_in(p, 0, bytes * 8);
-	EMIT(p, BUILD, 0, 0);
+	smlm_op_build(&p->code, 0, 0);
 	word_in(p, 3, bytes * 8);
-	EMIT(p, PUTZ, 3, 0);
-	EMIT(p, SEAL, 0, 0);
+	smlm_op_putz(&p->code, 3);
+	smlm_op_seal(&p->code, 0);
 }
 
 static void
 yields(program_t *p, uint32_t count)
 {
 	while (count-- > 0)
-		EMIT(p, YIELD, 0, 0);
+		smlm_op_yield(&p->code);
 }
 
 /* Yields for ever. */
 static void
 spin(program_t *p)
 {
-	EMIT(p, YIELD, 0, 0);
-	EMIT(p, JMP, 0, 0);
-	unit_of(p, (uint16_t)-3);
+	const smlm_label_t again = smlm_asm_here(&p->code);
+
+	smlm_op_yield(&p->code);
+	smlm_op_jmp(&p->code, again);
 }
 
 /* The first token of slot in a class of slots registration slots. */
@@ -146,14 +147,14 @@ test_once(smlm_unit_t *unit)
 		const uint64_t due = durations[i] == 0 ? 1 : durations[i];
 		const uint32_t token = first_token(2, 0);
 		const uint32_t want[] = { 7, TIMER_KIND, token, 0 };
-		program_t p = { .units = 0 };
+		program_t p = { .code.size = 0 };
 		uint32_t spent = 0;
 		host_t h;
 
 		registering(&p, 8, 2);
 		timer(&p, 0, 3, durations[i], false, 7);
 		receive(&p, 4);
-		EMIT(&p, RET, 0, 1);
+		smlm_op_ret(&p.code, 0, 1);
 		host_open(unit, &h, &p, TICK_HZ, 0);
 		SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == due);
 		SMLM_CHECK_EQ(unit, spent, 4 * CONSTANT + TIMER_PRICE +
@@ -181,7 +182,7 @@ test_late(smlm_unit_t *unit)
 
 	for (uint32_t i = 0; i < COUNT(smlm_timer_late); i++) {
 		const smlm_timer_late_t *row = &smlm_timer_late[i];
-		program_t p = { .units = 0 };
+		program_t p = { .code.size = 0 };
 		uint32_t spent = 0;
 		host_t h;
 
@@ -192,7 +193,7 @@ test_late(smlm_unit_t *unit)
 		timer(&p, 0, 3, row->period, true, 7);
 		receive(&p, 4);
 		receive(&p, 8);
-		EMIT(&p, RET, 0, 1);
+		smlm_op_ret(&p.code, 0, 1);
 		host_open(unit, &h, &p, TICK_HZ, 0);
 		SMLM_CHECK(unit, run_out(unit, &h, row->due - row->period,
 		    GRANT, &spent) == row->due);
@@ -235,20 +236,20 @@ test_every_grant(smlm_unit_t *unit)
 	};
 
 	for (uint32_t i = 0; i < COUNT(rows); i++) {
-		program_t p = { .units = 0 };
+		program_t p = { .code.size = 0 };
 		uint32_t all = 0;
 
 		registering(&p, 16, 1);
 		timer(&p, 0, 3, 10, true, 7);
 		/* The first with a deadline that its tick comes before. */
 		receive_until(&p, 4, 1000);
-		EMIT(&p, MOV, 1, 8);
+		smlm_op_mov(&p.code, 1, 8);
 		receive(&p, 4);
-		EMIT(&p, MOV, 2, 7);
+		smlm_op_mov(&p.code, 2, 7);
 		receive(&p, 4);
-		EMIT(&p, CANCEL, 0, 0);
+		smlm_op_cancel(&p.code, 0);
 		receive_until(&p, 8, 2000);
-		EMIT(&p, RET, 0, 1);
+		smlm_op_ret(&p.code, 0, 1);
 		for (uint32_t grant = 60; grant > 0; grant--) {
 			const uint32_t *frame;
 			uint32_t spent;
@@ -283,7 +284,7 @@ test_merged(smlm_unit_t *unit)
 		uint64_t	clock;
 		uint32_t	missed;
 	} rows[] = { { 10, 0 }, { 19, 0 }, { 20, 1 }, { 35, 2 }, { 1000, 99 } };
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	smlm_inbox_t *inbox;
 	smlm_firing_t firing;
 	host_t h;
@@ -335,25 +336,24 @@ long_message(program_t *p, uint32_t registrations, bool bad)
 	p->classes[0].heap_space_bytes = 1024;
 	p->classes[0].registrations = registrations;
 	word_in(p, 0, 8 * TEXT_BYTES);
-	EMIT(p, BUILD, 0, 0);
+	smlm_op_build(&p->code, 0, 0);
 	word_in(p, 3, 8 * (TEXT_BYTES - 1));
-	EMIT(p, PUTZ, 3, 0);
+	smlm_op_putz(&p->code, 3);
 	word_in(p, 3, bad ? 0x80 : 0x41);
-	EMIT(p, PUT, 3, 7);
-	EMIT(p, SEAL, 0, 0);
+	smlm_op_put(&p->code, 3, 7);
+	smlm_op_seal(&p->code, 0);
 	pair_in(p, 4, 100);
 	word_in(p, 6, 0);
 	word_in(p, 3, TEXT_BYTES);
-	EMIT(p, MOV, 7, 3);
-	message_op(p, OP(TIMER, 4, 0), 0);
+	smlm_op_mov(&p->code, 7, 3);
+	smlm_op_timer(&p->code, 4, 0, 0);
 	pair_in(p, 4, 200);
-	message_op(p, OP(TIMER, 4, 0), 0);
+	smlm_op_timer(&p->code, 4, 0, 0);
 	word_in(p, 7, 0);
-	message_op(p, OP(SENDS, 7, 0), 0);
-	EMIT(p, RESERVE, 0, 0);
-	unit_of(p, TEXT_BYTES / 4 + 3);
-	message_op(p, OP(RECV, 8, 0), 0);
-	EMIT(p, RET, 0, 1);
+	smlm_op_sends(&p->code, 7, 0, 0);
+	smlm_op_reserve(&p->code, TEXT_BYTES / 4 + 3);
+	smlm_op_recv(&p->code, 8, 0);
+	smlm_op_ret(&p->code, 0, 1);
 }
 
 /*
@@ -446,20 +446,20 @@ test_long_on_every_grant(smlm_unit_t *unit)
 static void
 test_two_processes(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;
 
 	registering(&p, 8, 2);
 	timer(&p, 0, 3, 50, false, 5);
 	receive(&p, 4);
-	EMIT(&p, RET, 0, 1);
+	smlm_op_ret(&p.code, 0, 1);
 	registering(&p, 8, 3);
 	timer(&p, 0, 3, 10, false, 6);
 	timer(&p, 0, 3, 20, true, 9);
-	EMIT(&p, CANCEL, 0, 0);
+	smlm_op_cancel(&p.code, 0);
 	receive(&p, 4);
-	EMIT(&p, RET, 0, 1);
+	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 10);
 	SMLM_CHECK(unit, run_out(unit, &h, 10, GRANT, &spent) == 50);
@@ -475,7 +475,7 @@ static void
 test_tick_rate(smlm_unit_t *unit)
 {
 	for (uint32_t repeats = 0; repeats < 2; repeats++) {
-		program_t p = { .units = 0 };
+		program_t p = { .code.size = 0 };
 		uint32_t spent = 0;
 		host_t h;
 
@@ -484,7 +484,7 @@ test_tick_rate(smlm_unit_t *unit)
 		timer(&p, 0, 3, 100, repeats != 0, 7);
 		receive(&p, 4);
 		receive(&p, 4);
-		EMIT(&p, RET, 0, 1);
+		smlm_op_ret(&p.code, 0, 1);
 		host_open(unit, &h, &p, 32768, 0);
 		SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 4);
 		SMLM_CHECK(unit, run_out(unit, &h, 4, GRANT, &spent) ==
@@ -498,18 +498,18 @@ static void
 test_into_region(smlm_unit_t *unit)
 {
 	const uint32_t want[] = { 7, TIMER_KIND, first_token(1, 0), 0 };
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;
 
 	registering(&p, 12, 1);
 	timer(&p, 0, 3, 5, false, 7);
 	word_in(&p, 8, 128);
-	EMIT(&p, ENTER, 8, 0);
-	message_op(&p, OP(RECVR, 4, 0), WORD);
+	smlm_op_enter(&p.code, 8);
+	smlm_op_recvr(&p.code, 4, WORD);
 	/* Waits, so that the frame stays. */
-	message_op(&p, OP(RECVR, 8, 0), WORD);
-	EMIT(&p, RET, 0, 1);
+	smlm_op_recvr(&p.code, 8, WORD);
+	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 5);
 	SMLM_CHECK(unit, run_out(unit, &h, 5, GRANT, &spent) == SMLM_NEVER);
@@ -536,7 +536,7 @@ run_canceled(smlm_unit_t *unit, const canceled_t *c, bool fires,
     uint32_t grant, uint32_t *spent)
 {
 	const uint32_t messages = (uint32_t)c->before + c->after;
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	uint32_t want[3] = { 0 }, n = 0;
 	uint64_t wake;
 	host_t h;
@@ -551,25 +551,25 @@ run_canceled(smlm_unit_t *unit, const canceled_t *c, bool fires,
 		send_word(&p, 0, 1);
 	timer(&p, 0, 3, 1, false, 99);
 	if (!fires)
-		EMIT(&p, CANCEL, 0, 0);
+		smlm_op_cancel(&p.code, 0);
 	yields(&p, 4);
 	if (c->after)
 		send_word(&p, 0, 2);
 	if (fires)
-		EMIT(&p, CANCEL, 0, 0);
+		smlm_op_cancel(&p.code, 0);
 	for (uint32_t i = 0; i <= messages; i++) {
 		if (c->by)
 			receive_until(&p, 7, 100000);
 		else
 			receive(&p, 8);
-		EMIT(&p, MOV, i, 8);
+		smlm_op_mov(&p.code, i, 8);
 	}
-	EMIT(&p, RET, 0, 3);
+	smlm_op_ret(&p.code, 0, 3);
 	/* The sender's own wait ends past every deadline of the first. */
 	function(&p, 7, WORD, 32);
 	receive_until(&p, 0, 200000);
 	send_word(&p, 0, 7);
-	EMIT(&p, RET, 0, 1);
+	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	h.step = 1;
 	*spent = 0;
@@ -617,16 +617,16 @@ static void
 test_marker_before_room(smlm_unit_t *unit)
 {
 	for (uint32_t wrong = 0; wrong < 2; wrong++) {
-		program_t p = { .units = 0 };
+		program_t p = { .code.size = 0 };
 		uint32_t spent = 0;
 		host_t h;
 
 		registering(&p, 10, 1);
 		timer(&p, 0, 3, 1, false, 99);
 		yields(&p, 4);
-		EMIT(&p, CANCEL, 0, 0);
-		message_op(&p, OP(RECVR, 4, 0), wrong != 0 ? BYTES : WORD);
-		EMIT(&p, RET, 0, 1);
+		smlm_op_cancel(&p.code, 0);
+		smlm_op_recvr(&p.code, 4, wrong != 0 ? BYTES : WORD);
+		smlm_op_ret(&p.code, 0, 1);
 		host_open(unit, &h, &p, TICK_HZ, 0);
 		h.step = 1;
 		(void)run_out(unit, &h, 0, GRANT, &spent);
@@ -646,7 +646,7 @@ test_marker_before_room(smlm_unit_t *unit)
 static void
 test_marker_before_build(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;
 
@@ -655,13 +655,13 @@ test_marker_before_build(smlm_unit_t *unit)
 	zeros_in(&p, 0);
 	pair_in(&p, 4, 1);
 	word_in(&p, 6, 0);
-	message_op(&p, OP(TIMER, 4, 0), BYTES);
+	smlm_op_timer(&p.code, 4, 0, BYTES);
 	yields(&p, 4);
-	EMIT(&p, CANCEL, 4, 0);
+	smlm_op_cancel(&p.code, 4);
 	word_in(&p, 0, 8);
-	EMIT(&p, BUILD, 0, 0);
-	message_op(&p, OP(RECV, 4, 0), BYTES);
-	EMIT(&p, RET, 0, 1);
+	smlm_op_build(&p.code, 0, 0);
+	smlm_op_recv(&p.code, 4, BYTES);
+	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	h.step = 1;
 	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == SMLM_NEVER);
@@ -682,33 +682,33 @@ test_slot_again(smlm_unit_t *unit)
 	const uint32_t token = first_token(1, 0) + 1;
 	const uint32_t want[] = { token, 5, TIMER_KIND, token, 2,
 	    SMLM_ISA_ORIGIN_KIND_PEER };
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;
 
 	registering(&p, 13, 1);
 	timer(&p, 0, 3, 1, true, 99);
 	yields(&p, 4);
-	EMIT(&p, CANCEL, 0, 0);
-	EMIT(&p, MOV, 4, 0);
+	smlm_op_cancel(&p.code, 0);
+	smlm_op_mov(&p.code, 4, 0);
 	send_word(&p, 0, 2);
 	timer(&p, 0, 3, 1, false, 5);
-	EMIT(&p, CANCEL, 4, 0);
+	smlm_op_cancel(&p.code, 4);
 	word_in(&p, 4, 0);
-	EMIT(&p, CANCEL, 4, 0);
+	smlm_op_cancel(&p.code, 4);
 	word_in(&p, 4, UINT32_MAX);
-	EMIT(&p, CANCEL, 4, 0);
+	smlm_op_cancel(&p.code, 4);
 	yields(&p, 4);
 	receive(&p, 9);
-	EMIT(&p, MOV, 1, 9);
-	EMIT(&p, MOV, 2, 10);
-	EMIT(&p, MOV, 3, 11);
+	smlm_op_mov(&p.code, 1, 9);
+	smlm_op_mov(&p.code, 2, 10);
+	smlm_op_mov(&p.code, 3, 11);
 	receive(&p, 9);
-	EMIT(&p, MOV, 4, 9);
-	EMIT(&p, MOV, 5, 10);
+	smlm_op_mov(&p.code, 4, 9);
+	smlm_op_mov(&p.code, 5, 10);
 	/* A timer that has been delivered: its slot is free, its token over. */
-	EMIT(&p, CANCEL, 0, 0);
-	EMIT(&p, RET, 0, 6);
+	smlm_op_cancel(&p.code, 0);
+	smlm_op_ret(&p.code, 0, 6);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	h.step = 1;
 	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == SMLM_NEVER);
@@ -747,7 +747,7 @@ test_refusals(smlm_unit_t *unit)
 	};
 
 	for (uint32_t i = 0; i < COUNT(rows); i++) {
-		program_t p = { .units = 0 };
+		program_t p = { .code.size = 0 };
 		uint32_t spent = 0;
 		host_t h;
 
@@ -764,9 +764,9 @@ test_refusals(smlm_unit_t *unit)
 		for (uint32_t t = 0; t < rows[i].timers; t++) {
 			pair_in(&p, 4, 5);
 			word_in(&p, 6, 0);
-			message_op(&p, OP(TIMER, 4, 0), BYTES);
+			smlm_op_timer(&p.code, 4, 0, BYTES);
 		}
-		EMIT(&p, RET, 0, 1);
+		smlm_op_ret(&p.code, 0, 1);
 		host_open(unit, &h, &p, TICK_HZ, 0);
 		(void)run_out(unit, &h, 0, GRANT, &spent);
 		SMLM_CHECK(unit, rows[i].fault == 0 ? returned(&h, 0) :
@@ -782,7 +782,7 @@ test_refusals(smlm_unit_t *unit)
 static void
 test_ended(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;
 
@@ -790,7 +790,7 @@ test_ended(smlm_unit_t *unit)
 	timer(&p, 0, 3, 5, true, 7);
 	timer(&p, 0, 3, 5, false, 7);
 	timer(&p, 0, 3, 9, true, 7);
-	EMIT(&p, RET, 0, 1);
+	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 5);
 	SMLM_CHECK(unit, returned(&h, 0));
@@ -820,14 +820,14 @@ test_alone(smlm_unit_t *unit)
 static void
 test_end_of_time(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;
 
 	registering(&p, 8, 1);
 	timer(&p, 0, 3, UINT64_MAX, true, 7);
 	receive(&p, 4);
-	EMIT(&p, RET, 0, 1);
+	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	SMLM_CHECK(unit, run_out(unit, &h, 9, GRANT, &spent) ==
 	    SMLM_CLOCK_END);
@@ -848,8 +848,9 @@ static void
 test_accounts(smlm_unit_t *unit)
 {
 	enum { TICKS = 1000 };
-	program_t p[2] = { { .units = 0 }, { .units = 0 } };
+	program_t p[2] = { { .code.size = 0 }, { .code.size = 0 } };
 	const smlm_process_slot_t *victim;
+	smlm_label_t again;
 	bool loaded = false;
 	host_t h;
 
@@ -859,9 +860,9 @@ test_accounts(smlm_unit_t *unit)
 	spin(&p[0]);
 	registering(&p[1], 8, 1);
 	timer(&p[1], 0, 3, 100, true, 7);
+	again = smlm_asm_here(&p[1].code);
 	receive(&p[1], 4);
-	EMIT(&p[1], JMP, 0, 0);
-	unit_of(&p[1], (uint16_t)-4);
+	smlm_op_jmp(&p[1].code, again);
 	hosts_load(unit, &h, p, 2, TICK_HZ, (smlm_config_t){ 0 }, &loaded);
 	SMLM_CHECK(unit, loaded);
 	SMLM_CHECK_EQ(unit, smlm_start(h.e), SMLM_OK);
@@ -893,7 +894,7 @@ test_accounts(smlm_unit_t *unit)
 static void
 test_costs(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;
 
@@ -901,10 +902,10 @@ test_costs(smlm_unit_t *unit)
 	timer(&p, 0, 3, 5, false, 7);
 	receive(&p, 4);
 	timer(&p, 0, 3, 5, true, 7);
-	EMIT(&p, CANCEL, 0, 0);
-	EMIT(&p, CANCEL, 0, 0);
+	smlm_op_cancel(&p.code, 0);
+	smlm_op_cancel(&p.code, 0);
 	receive(&p, 4);
-	EMIT(&p, RET, 0, 1);
+	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	smlm_timers_work = (smlm_timers_work_t){ 0 };
 	(void)run_out(unit, &h, 0, GRANT, &spent);
@@ -1057,7 +1058,7 @@ model_wake(const model_t *m)
 static void
 test_random(smlm_unit_t *unit)
 {
-	program_t p = { .units = 0 };
+	program_t p = { .code.size = 0 };
 	model_t m = { .length = 0 };
 	uint32_t seed = 20011, took = 0, removed = 0, full = 0;
 	const smlm_peers_t *peers;

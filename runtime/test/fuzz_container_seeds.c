@@ -62,6 +62,7 @@ main(int argc, char *argv[])
 	uint8_t image[SMLM_SAMPLE_MAX];
 	char name[32];
 	size_t count, size;
+	smlm_exchanges_t exchanges;
 
 	if (argc != 2) {
 		fprintf(stderr, "usage: fuzz_container_seeds DIRECTORY\n");
@@ -83,15 +84,16 @@ main(int argc, char *argv[])
 		if (size != 0 && !write_seed(argv[1], name, image, size))
 			return (1);
 	}
+	smlm_exchanges_write(&exchanges);
 	for (size_t i = 0; i < SMLM_EXCHANGES; i++) {
-		size = smlm_exchange_image(&smlm_exchanges[i].program,
+		size = smlm_exchange_image(&exchanges.named[i].program,
 		    SMLM_EXCHANGE_LIMIT, image, sizeof(image));
 		if (size == 0) {
 			fprintf(stderr, "fuzz_container_seeds: %s does not "
-			    "fit\n", smlm_exchanges[i].name);
+			    "fit\n", exchanges.named[i].name);
 			return (1);
 		}
-		if (!write_seed(argv[1], smlm_exchanges[i].name, image, size))
+		if (!write_seed(argv[1], exchanges.named[i].name, image, size))
 			return (1);
 	}
 	size = smlm_fixture_hex(SMLM_DEVICES_EVERY_HEX, image, sizeof(image));

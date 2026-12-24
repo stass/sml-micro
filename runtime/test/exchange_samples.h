@@ -5,7 +5,7 @@
  */
 
 /*
- * Images of apps whose processes send and receive messages, assembled by hand,
+ * Images of apps whose processes send and receive messages, written by hand,
  * and the programs that seed the container's fuzz target with the messaging
  * rows.
  */
@@ -17,20 +17,22 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "smlm_isa.h"
 
-/* A code unit of an instruction, and a word of the function table. */
-#define	SMLM_EXCHANGE_OP(name, a, b)					\
-	(uint16_t)(SMLM_ISA_OPCODE_##name << 8 | (a) << 4 | (b))
+/* A word of the function table. */
 #define	SMLM_EXCHANGE_FUNCTION(entry, slots)				\
 	((uint32_t)(entry) | ((uint32_t)(slots) - 1) << 24)
 
-/* The sections of an image under test, in the host's byte order. */
+/*
+ * The sections of an image under test: the bytes of its code, and the rest in
+ * the host's byte order.
+ */
 typedef struct smlm_exchange smlm_exchange_t;
 
 struct smlm_exchange {
-	const uint16_t		*code;
-	uint32_t		 units;
+	const uint8_t		*code;
+	uint32_t		 code_bytes;
 	const uint32_t		*functions;
 	uint32_t		 function_count;
 	const uint32_t		*schemas;
@@ -73,11 +75,20 @@ struct smlm_named_exchange {
 
 #define	SMLM_EXCHANGES	3
 
+/* The exchanges, and the code that their programs point into. */
+typedef struct smlm_exchanges smlm_exchanges_t;
+
+struct smlm_exchanges {
+	smlm_asm_t		code[SMLM_EXCHANGES];
+	smlm_named_exchange_t	named[SMLM_EXCHANGES];
+};
+
 /*
- * SENDS, SEND and RECV of a word; and of a byte string, with RECVR too; and
- * DUE and RECVBY, which takes a word, and then times out once the clock has come
- * to the wake time.
+ * Writes to out, which stays where it is while its programs are used: SENDS,
+ * SEND and RECV of a word; and of a byte string, with RECVR too; and DUE and
+ * RECVBY, which takes a word, and then times out once the clock has come to the
+ * wake time.
  */
-extern const smlm_named_exchange_t smlm_exchanges[SMLM_EXCHANGES];
+void	smlm_exchanges_write(smlm_exchanges_t *out);
 
 #endif

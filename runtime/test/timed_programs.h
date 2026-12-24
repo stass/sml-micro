@@ -6,7 +6,7 @@
 
 /*
  * Programs in logical time, for the tests of what an app does with the clock:
- * images assembled by hand, run by the engine's own entries on a clock that the
+ * images written by hand, run by the engine's own entries on a clock that the
  * test moves to the wake time each run returns.
  */
 
@@ -30,11 +30,9 @@
 
 #define	IMAGE_MAX	4096
 #define	GRANT		100000u
-#define	UNITS_MAX	512
 /* A tick is a microsecond, but where a test says otherwise. */
 #define	TICK_HZ		1000000u
 
-#define	OP		SMLM_EXCHANGE_OP
 #define	FUNCTION	SMLM_EXCHANGE_FUNCTION
 #define	WORD		SMLM_EXCHANGE_WORD
 #define	BYTES		SMLM_EXCHANGE_BYTES
@@ -44,8 +42,7 @@
 
 /* The code of an image as it is laid out, and where its functions start. */
 typedef struct {
-	uint16_t	code[UNITS_MAX];
-	uint32_t	units;
+	smlm_asm_t	code;
 	uint32_t	functions[4];
 	uint32_t	function_count;
 	smlm_class_t	classes[4];
@@ -56,24 +53,12 @@ typedef struct {
 	uint32_t	limit;
 } program_t;
 
-static inline void
-unit_of(program_t *p, uint16_t unit)
-{
-	if (p->units == UNITS_MAX)
-		abort();
-	p->code[p->units++] = unit;
-}
-
-#define	EMIT(p, name, a, b)	unit_of((p), OP(name, a, b))
-
 /* Slot a becomes value, in two instructions. */
 static inline void
 word_in(program_t *p, uint32_t a, uint32_t value)
 {
-	EMIT(p, LI, a, 0);
-	unit_of(p, (uint16_t)value);
-	EMIT(p, LIH, a, 0);
-	unit_of(p, (uint16_t)(value >> 16));
+	smlm_op_li(&p->code, a, value & UINT16_MAX);
+	smlm_op_lih(&p->code, a, value >> 16);
 }
 
 static inline void
@@ -83,28 +68,21 @@ pair_in(program_t *p, uint32_t a, uint64_t value)
 	word_in(p, a + 1, (uint32_t)(value >> 32));
 }
 
-/* An instruction that names descriptor. */
-static inline void
-message_op(program_t *p, uint16_t unit, uint32_t descriptor)
-{
-	unit_of(p, unit);
-	unit_of(p, (uint16_t)descriptor);
-}
-
 /* A send of the word value to service, in slots 5 and 6. */
 static inline void
 send_word(program_t *p, uint32_t service, uint32_t value)
 {
 	word_in(p, 5, value);
 	word_in(p, 6, service);
-	message_op(p, OP(SENDS, 6, 5), WORD);
+	smlm_op_sends(&p->code, 6, 5, WORD);
 }
 
 /* Starts a function of slots slots, and a class of one process that enters it. */
 static inline void
 function(program_t *p, uint32_t slots, uint32_t descriptor, uint32_t ring)
 {
-	p->functions[p->function_count] = FUNCTION(p->units, slots);
+	p->functions[p->function_count] = FUNCTION(smlm_asm_next_pc(&p->code),
+	    slots);
 	p->classes[p->class_count++] = (smlm_class_t){
 	    .entry = p->function_count++, .stack_bytes = 64,
 	    .heap_space_bytes = 512, .scratch_bytes = 128, SMLM_STARTS(1),
@@ -137,11 +115,12 @@ alarm(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
 }
 
 static inline size_t
-image_of(const program_t *p, uint8_t *out)
+image_of(program_t *p, uint8_t *out)
 {
 	const bool own = p->schemas != NULL;
-	const smlm_exchange_t x = { p->code, p->units, p->functions,
-	    p->function_count, own ? p->schemas : smlm_exchange_schemas,
+	const smlm_exchange_t x = { p->code.bytes,
+	    smlm_asm_finish(&p->code), p->functions, p->function_count,
+	    own ? p->schemas : smlm_exchange_schemas,
 	    own ? p->schema_words : SMLM_EXCHANGE_SCHEMA_WORDS, p->classes,
 	    p->class_count, NULL, 0 };
 
@@ -154,7 +133,7 @@ image_of(const program_t *p, uint8_t *out)
  * memory config completes; *loaded says whether it took them all.
  */
 static inline void
-hosts_load(smlm_unit_t *unit, host_t *h, const program_t *p, uint32_t apps,
+hosts_load(smlm_unit_t *unit, host_t *h, program_t *p, uint32_t apps,
     uint32_t hz, smlm_config_t cfg, bool *loaded)
 {
 	const smlm_port_t port = { .ctx = h, .now = now, .alarm = alarm,
@@ -179,7 +158,7 @@ hosts_load(smlm_unit_t *unit, host_t *h, const program_t *p, uint32_t apps,
 }
 
 static inline void
-host_load(smlm_unit_t *unit, host_t *h, const program_t *p, uint32_t hz,
+host_load(smlm_unit_t *unit, host_t *h, program_t *p, uint32_t hz,
     uint32_t options, bool *loaded)
 {
 	hosts_load(unit, h, p, 1, hz, (smlm_config_t){ .options = options },
@@ -187,7 +166,7 @@ host_load(smlm_unit_t *unit, host_t *h, const program_t *p, uint32_t hz,
 }
 
 static inline void
-host_open(smlm_unit_t *unit, host_t *h, const program_t *p, uint32_t hz,
+host_open(smlm_unit_t *unit, host_t *h, program_t *p, uint32_t hz,
     uint32_t options)
 {
 	bool loaded = false;

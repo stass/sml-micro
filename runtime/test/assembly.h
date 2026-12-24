@@ -32,7 +32,7 @@
 #include <stdint.h>
 
 /* The most bytes of code, labels and branches of one program. */
-#define	SMLM_ASM_BYTES		512
+#define	SMLM_ASM_BYTES		1024
 #define	SMLM_ASM_LABELS		32
 #define	SMLM_ASM_BRANCHES	32
 

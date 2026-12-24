@@ -26,7 +26,6 @@
 #include "unit.h"
 #include "unstopped.h"
 
-#define	OP		SMLM_EXCHANGE_OP
 #define	FUNCTION	SMLM_EXCHANGE_FUNCTION
 #define	COUNT(a)	((uint32_t)(sizeof(a) / sizeof((a)[0])))
 
@@ -48,19 +47,17 @@ static const uint32_t text_schema[] = { 1, 4,
     3 | 1 << 8 | (TEXT_BYTES / 4 + 3) << 16, 4 | 508 << 16,
     SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_STRING << 16 };
 
-/* A text of n zero bytes in the slots from 0, then the end of a call. */
-#define	TEXT	OP(LI, 0, 0), 8 * TEXT_BYTES, OP(BUILD, 0, 0),		\
-	    OP(LI, 3, 0), 8 * TEXT_BYTES, OP(PUTZ, 3, 0),		\
-	    OP(SEAL, 0, 0), OP(YIELD, 0, 0)
-
-static const uint16_t code[] = {
-	OP(RESERVE, 0, 0), TEXT_BYTES / 4 + 3, OP(RECV, 0, 0), 0,
-	    OP(RET, 0, 0),
-	/* The first process of slot 0. */
-	TEXT, OP(LI, 4, 0), RECEIVER, OP(LI, 5, 0), 0, OP(SEND, 4, 0), 0,
-	    OP(RET, 0, 0),
-	TEXT, OP(LI, 4, 0), 0, OP(SENDS, 4, 0), 0, OP(RET, 0, 0),
-};
+/* A text of zero bytes in the slots from 0, then the end of a call. */
+static void
+write_text(smlm_asm_t *p)
+{
+	smlm_op_li(p, 0, 8 * TEXT_BYTES);
+	smlm_op_build(p, 0, 0);
+	smlm_op_li(p, 3, 8 * TEXT_BYTES);
+	smlm_op_putz(p, 3);
+	smlm_op_seal(p, 0);
+	smlm_op_yield(p);
+}
 
 #define	SENDER_CLASS(function)						\
 	{ .entry = (function), .stack_bytes = 80, .heap_space_bytes = 1024, \
@@ -103,22 +100,43 @@ step(const fixture_t *f, uint32_t slot, uint32_t *price)
 static void
 fixture_open(smlm_unit_t *unit, fixture_t *f, uint32_t rooms)
 {
-	static const uint32_t functions[] = { FUNCTION(0, 7),
-	    FUNCTION(5, 7), FUNCTION(20, 7) };
+	smlm_asm_t code = { .size = 0 };
+	smlm_label_t by_address, by_service;
+	uint32_t functions[3];
 	const smlm_class_t classes[] = {
 		{ .entry = 0, .stack_bytes = 80, .heap_space_bytes = 1024,
 		    .scratch_bytes = 64, SMLM_STARTS(1), .mailbox = 1,
 		    .mailbox_bytes = rooms * RECORD_WORDS * 4 },
 		SENDER_CLASS(1), SENDER_CLASS(2),
 	};
-	const smlm_exchange_t p = { code, COUNT(code), functions,
-	    COUNT(functions), text_schema, COUNT(text_schema), classes,
-	    COUNT(classes), NULL, 0 };
+	smlm_exchange_t p;
 	const smlm_config_t cfg = { .apps = 1, .normal_bytes = 1 << 17 };
 	const smlm_port_t port = { .now = now, .alarm = alarm,
 	    .tick_hz = 1000000 };
 	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
 	smlm_image_t image;
+
+	smlm_op_reserve(&code, TEXT_BYTES / 4 + 3);
+	smlm_op_recv(&code, 0, 0);
+	smlm_op_ret(&code, 0, 0);
+	/* The first process of slot 0. */
+	by_address = smlm_asm_here(&code);
+	write_text(&code);
+	smlm_op_li(&code, 4, RECEIVER);
+	smlm_op_li(&code, 5, 0);
+	smlm_op_send(&code, 4, 0, 0);
+	smlm_op_ret(&code, 0, 0);
+	by_service = smlm_asm_here(&code);
+	write_text(&code);
+	smlm_op_li(&code, 4, 0);
+	smlm_op_sends(&code, 4, 0, 0);
+	smlm_op_ret(&code, 0, 0);
+	functions[0] = FUNCTION(0, 7);
+	functions[1] = FUNCTION(smlm_asm_pc(&code, by_address), 7);
+	functions[2] = FUNCTION(smlm_asm_pc(&code, by_service), 7);
+	p = (smlm_exchange_t){ code.bytes, smlm_asm_finish(&code), functions,
+	    COUNT(functions), text_schema, COUNT(text_schema), classes,
+	    COUNT(classes), NULL, 0 };
 
 	*f = (fixture_t){ .image = smlm_unit_alloc(IMAGE_MAX) };
 	SMLM_CHECK_EQ(unit, smlm_size_arenas(&arena, 1, &cfg), SMLM_OK);

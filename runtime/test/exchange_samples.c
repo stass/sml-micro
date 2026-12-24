@@ -13,7 +13,6 @@
 #include "smlm_image.h"
 
 #define	COUNT(a)	((uint32_t)(sizeof(a) / sizeof((a)[0])))
-#define	OP		SMLM_EXCHANGE_OP
 #define	WORD		SMLM_EXCHANGE_WORD
 #define	BYTES		SMLM_EXCHANGE_BYTES
 #define	BYTES_WORDS	SMLM_EXCHANGE_BYTES_WORDS
@@ -23,9 +22,9 @@ smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit, uint8_t *out,
     size_t room)
 {
 	uint32_t quotas[1 + 4 * 8] = { limit };
-	smlm_sample_t s = smlm_sample_image((const uint8_t *)p->code,
-	    p->units * 2, (const uint8_t *)p->functions,
-	    p->function_count * 4, NULL, 0, NULL, 0);
+	smlm_sample_t s = smlm_sample_image(p->code, p->code_bytes,
+	    (const uint8_t *)p->functions, p->function_count * 4, NULL, 0,
+	    NULL, 0);
 	uint32_t at;
 
 	if (p->class_count > 4)
@@ -71,32 +70,62 @@ const uint32_t smlm_exchange_schemas[SMLM_EXCHANGE_SCHEMA_WORDS] = { 2,
     SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_U32 << 16,
     SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_BYTES << 16 };
 
-static const uint16_t word_code[] = {
-	OP(LI, 0, 0), 7, OP(LI, 1, 0), 0, OP(SENDS, 1, 0), WORD,
-	OP(SELF, 2, 0), OP(SEND, 2, 0), WORD,
-	OP(RECV, 4, 0), WORD, OP(RECV, 8, 0), WORD, OP(RET, 0, 1),
-};
+static void
+write_word(smlm_asm_t *p)
+{
+	smlm_op_li(p, 0, 7);
+	smlm_op_li(p, 1, 0);
+	smlm_op_sends(p, 1, 0, WORD);
+	smlm_op_self(p, 2);
+	smlm_op_send(p, 2, 0, WORD);
+	smlm_op_recv(p, 4, WORD);
+	smlm_op_recv(p, 8, WORD);
+	smlm_op_ret(p, 0, 1);
+}
 
-static const uint16_t bytes_code[] = {
+static void
+write_bytes(smlm_asm_t *p)
+{
 	/* A string of the byte 9 in slots 0 to 2. */
-	OP(LI, 6, 0), 9, OP(LI, 0, 0), 8, OP(BUILD, 0, 0), OP(PUT, 6, 7),
-	OP(SEAL, 0, 0),
-	OP(LI, 3, 0), 0, OP(SENDS, 3, 0), BYTES,
-	OP(SELF, 4, 0), OP(SEND, 4, 0), BYTES,
+	smlm_op_li(p, 6, 9);
+	smlm_op_li(p, 0, 8);
+	smlm_op_build(p, 0, 0);
+	smlm_op_put(p, 6, 7);
+	smlm_op_seal(p, 0);
+	smlm_op_li(p, 3, 0);
+	smlm_op_sends(p, 3, 0, BYTES);
+	smlm_op_self(p, 4);
+	smlm_op_send(p, 4, 0, BYTES);
 	/* The first into the heap, the second into a region. */
-	OP(RESERVE, 0, 0), BYTES_WORDS, OP(RECV, 7, 0), BYTES,
-	OP(LI, 13, 0), 128, OP(ENTER, 13, 0), OP(RECVR, 7, 0), BYTES,
-	OP(LDW, 13, 7), 7, OP(LEAVE, 0, 0), OP(RET, 0, 1),
-};
+	smlm_op_reserve(p, BYTES_WORDS);
+	smlm_op_recv(p, 7, BYTES);
+	smlm_op_li(p, 13, 128);
+	smlm_op_enter(p, 13);
+	smlm_op_recvr(p, 7, BYTES);
+	smlm_op_ldw(p, 13, 7, 8, 0);
+	smlm_op_leave(p);
+	smlm_op_ret(p, 0, 1);
+}
 
 /* Takes a word it sent, before a deadline, and then waits until another. */
-static const uint16_t deadline_code[] = {
-	OP(LI, 0, 0), 7, OP(LI, 1, 0), 0, OP(SENDS, 1, 0), WORD,
-	OP(LI, 2, 0), 100, OP(LI, 3, 0), 0, OP(DUE, 2, 2), OP(LI, 4, 0), 0,
-	OP(RECVBY, 2, 0), WORD,
-	OP(LI, 7, 0), 50, OP(LI, 8, 0), 0, OP(DUE, 7, 7), OP(LI, 9, 0), 0,
-	OP(RECVBY, 7, 0), WORD, OP(RET, 0, 1),
-};
+static void
+write_deadline(smlm_asm_t *p)
+{
+	smlm_op_li(p, 0, 7);
+	smlm_op_li(p, 1, 0);
+	smlm_op_sends(p, 1, 0, WORD);
+	smlm_op_li(p, 2, 100);
+	smlm_op_li(p, 3, 0);
+	smlm_op_due(p, 2, 2);
+	smlm_op_li(p, 4, 0);
+	smlm_op_recvby(p, 2, WORD);
+	smlm_op_li(p, 7, 50);
+	smlm_op_li(p, 8, 0);
+	smlm_op_due(p, 7, 7);
+	smlm_op_li(p, 9, 0);
+	smlm_op_recvby(p, 7, WORD);
+	smlm_op_ret(p, 0, 1);
+}
 
 static const uint32_t word_functions[] = { SMLM_EXCHANGE_FUNCTION(0, 12) };
 static const uint32_t deadline_functions[] = { SMLM_EXCHANGE_FUNCTION(0, 12) };
@@ -112,18 +141,29 @@ static const smlm_class_t word_class = SELF_CLASS(WORD, 32);
 static const smlm_class_t deadline_class = SELF_CLASS(WORD, 32);
 static const smlm_class_t bytes_class = SELF_CLASS(BYTES, 96);
 
-#define	SELF_PROGRAM(kind) {						\
-	.code = kind##_code, .units = COUNT(kind##_code),		\
+#define	SELF_PROGRAM(kind, written) {					\
+	.code = (written)->bytes,					\
+	.code_bytes = smlm_asm_finish(written),				\
 	.functions = kind##_functions, .function_count = 1,		\
 	.schemas = smlm_exchange_schemas,				\
 	.schema_words = SMLM_EXCHANGE_SCHEMA_WORDS,			\
 	.classes = &kind##_class, .class_count = 1 }
 
-const smlm_named_exchange_t smlm_exchanges[SMLM_EXCHANGES] = {
-	{ .name = "exchange_word", .program = SELF_PROGRAM(word),
-	    .last = 8, .value = 7 },
-	{ .name = "exchange_bytes", .program = SELF_PROGRAM(bytes),
-	    .last = 13, .value = 9 },
-	{ .name = "exchange_deadline", .program = SELF_PROGRAM(deadline),
-	    .last = 3, .value = 7 },
-};
+void
+smlm_exchanges_write(smlm_exchanges_t *out)
+{
+	smlm_asm_t *word = &out->code[0], *bytes = &out->code[1];
+	smlm_asm_t *deadline = &out->code[2];
+
+	*out = (smlm_exchanges_t){ 0 };
+	write_word(word);
+	write_bytes(bytes);
+	write_deadline(deadline);
+	out->named[0] = (smlm_named_exchange_t){ .name = "exchange_word",
+	    .program = SELF_PROGRAM(word, word), .last = 8, .value = 7 };
+	out->named[1] = (smlm_named_exchange_t){ .name = "exchange_bytes",
+	    .program = SELF_PROGRAM(bytes, bytes), .last = 13, .value = 9 };
+	out->named[2] = (smlm_named_exchange_t){ .name = "exchange_deadline",
+	    .program = SELF_PROGRAM(deadline, deadline), .last = 3,
+	    .value = 7 };
+}

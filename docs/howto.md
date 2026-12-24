@@ -4360,7 +4360,9 @@ Run from repo root.
   `smlm_asm_next_pc(&p)` = that of the next instruction (a root map's). A
   label holds its program's address: do not copy a program that has labels.
   Slots 0-255 (prefix written as needed); LDW takes the width
-  itself. Malformed on purpose: `smlm_asm_malformed_place(&p,
+  itself. Declarations come before statements (a warning is an error): a
+  label and what is made from it (function table, root maps, sections) are
+  declared first, assigned after the calls. Malformed on purpose: `smlm_asm_malformed_place(&p,
   label, units)` = a branch target before PC 0. isa/yield as an app
   returning a value: `smlm_vector_yield_app` (vectors.h). Mistake (wide operand, label w/o place or of another program) aborts w/ message; number
   as label or missing operand does not compile. Functions =
