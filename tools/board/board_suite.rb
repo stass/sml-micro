@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require "optparse"
 require_relative "board_run"
 require_relative "run_format"
 require_relative "serial_console"
 
 # What the boards' suites share: the consoles that damage a runner's line,
-# the parts of a report a case looks at, and the checks no board changes. A
-# check is given a run's report and the suite's context, and returns nil or
-# what was wrong. A suite's module extends itself with this one.
+# the parts of a report a case looks at, the checks no board changes, and
+# the running of the cases. A check is given a run's report and the suite's
+# context, and returns nil or what was wrong. A suite's module extends itself
+# with this one.
 module BoardSuite
   # The console with each runner line of one kind replaced by what damage
   # makes of it; every other line and every read pass through.
@@ -134,4 +136,47 @@ module BoardSuite
 
   # A case's verdict as a line of the suite's output.
   def verdict(name, wrong) = "== #{name}: #{wrong ? "WRONG: #{wrong}" : 'as expected'}"
+
+  # What a case's check may use besides its report: the reports of the
+  # cases before it by name, its firmware's ELF, the firmware's directory,
+  # smlm for this host, and the directory where smlm's traces are kept.
+  Context = Data.define(:earlier, :elf, :firmware, :smlm, :logs)
+
+  # An ELF a check could not read is that case's own failure.
+  def judge(kase, report, context)
+    kase.expect.call(report, context)
+  rescue BoardRun::Refusal, ElfImage::Malformed => e
+    e.message
+  end
+
+  # Runs the cases in order, each over its firmware's ELF (prefix and the
+  # case's firmware), the block giving its report, until one leaves a board
+  # that needs a hand; returns whether every case was as expected.
+  def run_cases(cases, prefix:, firmware:, smlm: nil, logs: nil, out: $stdout)
+    reports = {}
+    failures = 0
+    cases.each do |c|
+      elf = File.join(firmware, "#{prefix}#{c.firmware}.elf")
+      report = reports[c.name] = yield(c, elf)
+      wrong = judge(c, report, Context.new(earlier: reports, elf:, firmware:, smlm:, logs:))
+      failures += 1 if wrong
+      out.puts verdict(c.name, wrong)
+      break if report.session.state == :needs_hand
+    end
+    left = cases.drop(reports.size).map(&:name)
+    out.puts "not run, since the board needs a hand: #{left.join('; ')}" unless left.empty?
+    out.puts "#{reports.size - failures} of #{cases.size} cases as expected"
+    failures.zero? && left.empty?
+  end
+
+  # A suite's command line, whose four options are all needed.
+  def suite_options(argv, program)
+    options = {}
+    OptionParser.new do |o|
+      %i[config firmware logs smlm].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
+    end.parse!(argv)
+    abort "#{program}: give --config, --firmware, --logs and --smlm" unless options.size == 4
+
+    options
+  end
 end

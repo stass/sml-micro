@@ -7,8 +7,9 @@
 /*
  * The RP2040's side of the ports' shared tests (port_test.h), and their
  * firmware's entry.  The timer's third alarm plays the device.  The watchdog
- * is fed by the idle and by every line written, so a program that wrote
- * nothing for the watchdog's period would end its run in BOOTSEL.
+ * is fed by the test's own loop, once a pass, by the idle and by every line
+ * written, and never by the engine: a run of the engine that does not return
+ * within the watchdog's period ends in BOOTSEL.
  */
 
 #include "hardware/structs/nvic.h"
@@ -136,6 +137,12 @@ bool
 smlm_port_test_quiet(void)
 {
 	return (smlm_rp2040_quiet());
+}
+
+void
+smlm_port_test_pass(void)
+{
+	smlm_rp2040_feed();
 }
 
 void

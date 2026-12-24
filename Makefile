@@ -53,7 +53,7 @@ endif
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
 	check-comments \
 	check-ascii check-region-authority check-jlink-starts fetch \
-	board-nrf54l15 board-alif-hp board-host-smlm \
+	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
 	app-images image-tools runtime-profile alif-hp-programs measure-alif-hp \
 	nrf54l15-programs measure-nrf54l15
 
@@ -108,8 +108,8 @@ help:
 	@echo '                           with libFuzzer; SOAK_TIME= seconds,'
 	@echo '                           SOAK_SEEDS= count, SOAK_SEED= seed)'
 	@echo 'make board                 the board cases on the boards configured'
-	@echo '                           (NRF54L15_CONFIG=, ALIF_HP_CONFIG= their'
-	@echo '                           files; ARM_TOOLCHAIN= as check-nrf54l15)'
+	@echo '                           (NRF54L15_CONFIG=, ALIF_HP_CONFIG=,'
+	@echo '                           RP2040_CONFIG= their files; ARM_TOOLCHAIN= as check-nrf54l15)'
 	@echo 'Build output: $(BUILD) (set BUILD= to move it)'
 
 check:
@@ -165,6 +165,8 @@ check-runner:
 	$(RUBY) tools/board/test_programs.rb
 	$(RUBY) tools/board/test_nrf54l15.rb
 	$(RUBY) tools/board/test_nrf54l15_suite.rb
+	$(RUBY) tools/board/test_rp2040.rb
+	$(RUBY) tools/board/test_rp2040_suite.rb
 	$(RUBY) tools/board/test_alif_hp.rb
 	$(RUBY) tools/board/test_alif_hp_setup_check.rb
 	$(RUBY) tools/board/test_alif_hp_suite.rb
@@ -525,14 +527,16 @@ soak:
 	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/run_format'
 	$(RUBY) tools/board/fuzz_nrf54l15.rb --time '$(SOAK_TIME)' \
 	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/nrf54l15'
+	$(RUBY) tools/board/fuzz_rp2040.rb --time '$(SOAK_TIME)' \
+	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/rp2040'
 	$(RUBY) tools/board/fuzz_alif_hp.rb --time '$(SOAK_TIME)' \
 	    --seed '$(SOAK_SEED)' --dir '$(BUILD)/soak/alif_hp'
 
 # The board cases on each board whose configuration is given:
 # NRF54L15_CONFIG, the nRF54L15-PDK's, and ALIF_HP_CONFIG, the Alif
 # DevKit's.
-board: $(if $(NRF54L15_CONFIG),board-nrf54l15) $(if $(ALIF_HP_CONFIG),board-alif-hp)
-	@test -n '$(NRF54L15_CONFIG)$(ALIF_HP_CONFIG)' || { echo 'make board: set NRF54L15_CONFIG or ALIF_HP_CONFIG to a board configuration' >&2; exit 2; }
+board: $(if $(NRF54L15_CONFIG),board-nrf54l15) $(if $(ALIF_HP_CONFIG),board-alif-hp) $(if $(RP2040_CONFIG),board-rp2040)
+	@test -n '$(NRF54L15_CONFIG)$(ALIF_HP_CONFIG)$(RP2040_CONFIG)' || { echo 'make board: set NRF54L15_CONFIG, ALIF_HP_CONFIG or RP2040_CONFIG to a board configuration' >&2; exit 2; }
 
 # The board cases on the nRF54L15-PDK that NRF54L15_CONFIG names (probe,
 # device identifier, console), over the port's firmware that
@@ -562,6 +566,17 @@ board-alif-hp: check-alif-hp board-host-smlm
 	mkdir -p '$(BOARD_LOGS)'
 	$(RUBY) tools/board/alif_hp_suite.rb --config '$(ALIF_HP_CONFIG)' \
 	    --firmware '$(BUILD)/runtime/alif-hp/ports/alif-hp' \
+	    --logs '$(BOARD_LOGS)' \
+	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
+
+# The board cases on the one RP2040 board attached to this host (a Mac), over
+# the port's firmware that check-rp2040 builds, with the runner's transcripts
+# in BOARD_LOGS.  RP2040_CONFIG names picotool; no other RP2040 or RP2350 may
+# be attached.  It starts no run on a board that needs a hand.
+board-rp2040: check-rp2040 board-host-smlm
+	mkdir -p '$(BOARD_LOGS)'
+	$(RUBY) tools/board/rp2040_suite.rb --config '$(RP2040_CONFIG)' \
+	    --firmware '$(BUILD)/runtime/rp2040/ports/rp2040' \
 	    --logs '$(BOARD_LOGS)' \
 	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
 

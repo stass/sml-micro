@@ -32,7 +32,7 @@ class TestAlifHpSuite < Minitest::Test
     end
   end
 
-  def context(elf, earlier: {}) = S::Context.new(earlier:, elf:, firmware: @dir, smlm: nil, logs: @dir)
+  def context(elf, earlier: {}) = BoardSuite::Context.new(earlier:, elf:, firmware: @dir, smlm: nil, logs: @dir)
 
   def started(sp, pc) = report(:passed, ["out start sp #{sp}\n", *("out start pc #{pc}\n" if pc)])
 
@@ -176,11 +176,11 @@ class TestAlifHpSuite < Minitest::Test
   def test_the_suite_stops_at_a_board_that_needs_a_hand
     cases = %w[one two three].map { S.plain_case(_1, "frame", S.outcome(:passed)) }
     out = StringIO.new
-    run = ->(states) { S.run_cases(cases, firmware: @dir, out:) { report(:passed, state: states.shift) } }
+    run = ->(states) { S.run_cases(cases, prefix: "alif_hp_", firmware: @dir, out:) { report(:passed, state: states.shift) } }
     refute run.call(%i[ready needs_hand])
     assert_match(/^not run, since the board needs a hand: three\n2 of 3 cases as expected$/, out.string)
     assert run.call(%i[ready recovered ready])
-    refute(S.run_cases(cases, firmware: @dir, out:) { report(:failed) })
+    refute(S.run_cases(cases, prefix: "alif_hp_", firmware: @dir, out:) { report(:failed) })
   end
 
   def refused(ticks, cycles)

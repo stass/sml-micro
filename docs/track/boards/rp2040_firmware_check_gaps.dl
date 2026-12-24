@@ -20,9 +20,7 @@ item(id: :rp2040_firmware_check_gaps, title: "The RP2040 firmware's link check: 
     type: a Debug build would link the C library's assert path from pico-sdk's clocks.c and
     pll.c; define it on the port library or refuse every C library name but the memory
     functions. (7) rp2040.ld: no assertion that the vectors sit at the stage 2's VTOR (flash + 256); the
-    crystal's start-up delay has no check that it fits 14 bits. (8) The witness has no
-    execution identity: the host clears it with zeros; a fresh nonce checked on read-back would
-    refuse a stale record. (9) A seed variant's definition SMLM_RP2040_SEED_<NAME> comes from
+    crystal's start-up delay has no check that it fits 14 bits. (9) A seed variant's definition SMLM_RP2040_SEED_<NAME> comes from
     its name in CMakeLists.txt: a misspelled name builds the plain startup silently; one
     SMLM_RP2040_SEED=<name> and a closed #if chain ending in #error in startup.c would refuse
     it. (10) The flash probe holds its own copy of the boot ROM table's addresses and lookup,

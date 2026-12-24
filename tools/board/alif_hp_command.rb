@@ -232,13 +232,9 @@ module AlifHp
     # The debugger's output whole, up to what ToolRun keeps, a line of the
     # log for each line of it.
     def log_debugger(outcome)
-      ending = if outcome.missing then "not started"
-               elsif outcome.timed_out then "stopped at its deadline"
-               else "exit #{outcome.status.inspect}"
-               end
       @debugger.push("$ #{outcome.argv.join(' ')}", *outcome.output.each_line.map { "  #{TargetText.new(_1).escaped}" },
-                     *("  (output past #{ToolRun::OUTPUT_BYTES} bytes dropped)" if outcome.truncated), "  #{ending}")
-      @transcript.say "debugger: #{ending}"
+                     *("  (output past #{ToolRun::OUTPUT_BYTES} bytes dropped)" if outcome.truncated), "  #{outcome.ending}")
+      @transcript.say "debugger: #{outcome.ending}"
     end
 
     # Writes both logs and returns the path of the debugger's, nil when no

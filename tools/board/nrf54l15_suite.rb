@@ -32,7 +32,6 @@
 # labeled nRF54L15; no other run's figures are printed.
 
 require "fileutils"
-require "optparse"
 require "securerandom"
 require_relative "board_suite"
 require_relative "measurements"
@@ -254,13 +253,7 @@ module Nrf54l15Suite
   ].freeze
 
   def main(argv)
-    options = {}
-    OptionParser.new do |o|
-      %i[config firmware logs smlm].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
-    end.parse!(argv)
-    abort "nrf54l15_suite.rb: give --config, --firmware, --logs and --smlm" unless options.size == 4
-
-    on_board(CASES, **options) ? 0 : 1
+    on_board(CASES, **suite_options(argv, "nrf54l15_suite.rb")) ? 0 : 1
   end
 
   # The cases run in order on the board config names; whether each was as

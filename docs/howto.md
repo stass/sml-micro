@@ -4135,8 +4135,8 @@ Run from repo root.
   `rp2040_{loop,post,app}` (arm-m tests over `port_test_rp2040.c`),
   `rp2040_clock` (+ a 20 s idle), `rp2040_script_*`, seeds
   `rp2040_seed_*`, `rp2040_app_seed_*`. The watchdog is fed by the idle, by
-  console writes and `smlm_rp2040_feed()`, not by `smlm_run`: a run of > 8 s
-  in one grant resets.
+  console writes and `smlm_rp2040_feed()` (a test loop's pass), never by
+  `smlm_run`: one grant of > 8 s resets.
 * RP2040 USB console (`runtime/ports/rp2040/console.c`; frame of a run
   `run.c`; firmware `rp2040_console` from `test_console.c`): TinyUSB from
   `make fetch` (`SMLM_TINYUSB`), config `sdk/tusb_config.h`; all interfaces
@@ -4152,16 +4152,25 @@ Run from repo root.
   the host: `ioreg -r -c IOUSBHostDevice -n "SMLMicro test firmware" -l`
   -> `IOCalloutDevice`; ready line comes when the console is opened; leave
   w/ `picotool reboot -f -u`.
-* KB2040 by hand (until R1.5's runner): count one RP2040 (`ioreg -p IOUSB -l
-  -w0`, vendor 11914) before each board-changing command; clear witness
-  `picotool load -o 0x20040000 zero40.bin`; `picotool load -x FW.elf`; wait
-  for `RP2 Boot` to reappear; `picotool save -r 0x20040000 0x20040028 w.bin`
-  (10 LE words: magic, starts, reason, progress, us, bootsel magic, bootsel
-  reason, value, early_left, detail). Boot ROM version: `picotool save -r
-  0x0 0x20 rom.bin`, byte 0x13 (owner's board: 3 = B2; source pinned at
-  pico-bootrom-rp2040 tag b2). Driver + results:
-  `records:measurements/2026-12-21-rp2040-seed-repetitions-kb2040*`
-  (`ruby seeds.rb BUILD/runtime/rp2040/ports/rp2040 LOGDIR RUNS CASE...`).
+* KB2040 runner (`tools/board/rp2040.rb`, one run; macOS): `make board
+  RP2040_CONFIG=FILE BUILD=DIR ...` = `check-rp2040`, then
+  `rp2040_suite.rb` (some 6 min; stops at a board that needs a
+  hand). FILE: one line `picotool /usr/local/bin/picotool`. By hand:
+  `ruby tools/board/rp2040.rb --config FILE --elf
+  DIR/runtime/rp2040/ports/rp2040/rp2040_X.elf --logs DIR [--deadline S]`.
+  Exactly one device w/ USB vendor 0x2e8a may be attached (a Pico debug
+  probe counts too); runs hold `BoardLocks`' `board-rp2040`. Back = BOOTSEL under another `sessionID` of `ioreg`: a
+  fault returns before the host drops the device. Readers of
+  `ioreg`/`picotool`/witness: `rp2040_host.rb`; fuzz target
+  `fuzz_rp2040.rb`; host tests `test_rp2040.rb` (one stand-in for USB list +
+  picotool + console), `test_rp2040_suite.rb`. Witness (0x20040000, 10 LE
+  words, `Rp2040Host::FIELDS`) = what a firmware w/o console leaves; clear w/
+  `picotool load -o`, read w/ `picotool save -r 0x20040000 0x20040028 F`.
+  New case: firmware in the port's CMakeLists.txt + a line in `CASES`.
+  A shared test's loop that works for long calls `smlm_port_test_pass()`
+  before each piece: the RP2040 feeds its watchdog there, never inside a run.
+  Boot ROM version: `picotool save -r 0x0 0x20 rom.bin`, byte 0x13 (owner's
+  board: 3 = B2; source pinned at pico-bootrom-rp2040 tag b2).
 * RP2040 stage 2 (in `check-rp2040`): pico-sdk's
   `boot_stage2/compile_time_choice.S` (board header picks W25Q080)
   assembled by CC, linked by the SDK's `boot_stage2.ld` (refuses > 252

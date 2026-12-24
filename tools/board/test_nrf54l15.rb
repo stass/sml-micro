@@ -368,7 +368,7 @@ class TestNrf54l15 < Minitest::Test
   def test_transcript_marks_dropped_tool_lines
     run_board(tool: Tool.new(@log, reset: [0, "#{'x' * 600}\n" + ("ok\n" * 300)]))
     text = File.read(Dir[File.join(@dir, "case-*.log")].first)
-    assert_match(/46 lines of probe-rs output dropped/, text)
+    assert_match(/46 lines of output dropped/, text)
   end
 
   def test_two_runs_keep_two_transcripts

@@ -1,0 +1,11 @@
+item(id: :rp2040_slow_reader_on_board, title: "No board case has a host that reads slowly or stops reading", severity: :low) {
+  tag(name: :residual).
+  idea(name: :writer_outlasts_a_period, claim: "A firmware that writes more than the host's terminal driver and TinyUSB hold, read by a console that pauses for longer than the watchdog's period, still reports passed, and one whose reader never comes back is in BOOTSEL after its run deadline with no result; two firmwares and a pausing console in the suite settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The writer that waits for room feeds the watchdog until the run deadline (design 23, The feed).
+    By hand a flood from the host and a console closed after the start line behaved so; no case of
+    make board repeats it, since no test firmware writes enough to fill the host's own buffers.
+    Displaced images (design 23, Verification) have no case on the board either.
+    """).
+}

@@ -133,9 +133,10 @@ run_apps(smlm_engine_t *engine, const char *name, uint32_t grant)
 
 	if (err != SMLM_OK)
 		return (smlm_port_test_fail(name, "start", err));
-	do
+	do {
+		smlm_port_test_pass();
 		run = smlm_run(engine, grant, SMLM_NEVER);
-	while (run.reason == SMLM_RUN_GRANT ||
+	} while (run.reason == SMLM_RUN_GRANT ||
 	    (run.reason == SMLM_RUN_IDLE && run.wake != SMLM_NEVER));
 	return (run.reason == SMLM_RUN_IDLE ||
 	    smlm_port_test_fail(name, "run stopped", run.reason));

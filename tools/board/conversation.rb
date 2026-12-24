@@ -17,8 +17,10 @@ class Conversation
   # sent, whole or not; unwritten: whether the console took a line only in
   # part or not at all; opened: the block's begin line as RunFormat::Line, or nil; shown:
   # the boot lines the board sent, and block: the lines read after the
-  # start line, as TargetText.
-  Heard = Data.define(:outcome, :status, :started, :unwritten, :opened, :shown, :block) do
+  # start line, as TargetText; lost: whether the console went away or took no
+  # line.
+  Heard = Data.define(:outcome, :status, :started, :unwritten, :opened, :shown, :block, :lost) do
+    def initialize(lost: false, **rest) = super
     def result? = RunFormat::RESULTS.each_value.any? { _1.name == outcome }
   end
 
@@ -145,7 +147,7 @@ class Conversation
   def heard(lost: false)
     reading = @opening.started? ? @reader.finish : nil
     Heard.new(outcome: outcome(reading, lost), status: reading&.status, started: @opening.started?, unwritten: @unwritten,
-              opened: @opened, shown: @showing.lines, block: @reader.lines)
+              opened: @opened, shown: @showing.lines, block: @reader.lines, lost:)
   end
 
   private

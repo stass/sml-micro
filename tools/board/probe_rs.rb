@@ -4,27 +4,19 @@
 # What a board runner reads from probe-rs's output: its version, whether
 # a probe is attached, the words a read returned, and a verify's verdict.
 # The output is untrusted text about the device: each reader looks only at
-# the first LINES lines of at most LINE_BYTES, accepts a line only in its
+# the lines ToolRun.lines keeps, accepts a line only in its
 # exact form, and returns nil (or :none) rather than guess. Nothing here
 # displays the output; that goes through TargetText.
+require_relative "tool_run"
+
 module ProbeRs
-  LINES = 256
-  LINE_BYTES = 512
   FLOOR = [0, 32, 0].freeze # the oldest release whose behavior was read
 
   module_function
 
-  # The output's lines, newline and a trailing carriage return removed,
-  # those past LINE_BYTES dropped whole.
-  def lines(output)
-    output.b.each_line.first(LINES)
-          .map { _1.delete_suffix("\n").delete_suffix("\r") }
-          .select { _1.bytesize <= LINE_BYTES }
-  end
-
   # [major, minor, patch] from "probe-rs X.Y.Z ...", or nil.
   def version(output)
-    found = lines(output).first&.match(/\Aprobe-rs (\d{1,4})\.(\d{1,4})\.(\d{1,4})(?: |\z)/n)
+    found = ToolRun.lines(output).first&.match(/\Aprobe-rs (\d{1,4})\.(\d{1,4})\.(\d{1,4})(?: |\z)/n)
     found&.captures&.map(&:to_i)
   end
 
@@ -36,7 +28,7 @@ module ProbeRs
   # Whether probe-rs list names the probe with this selector
   # (VID:PID:serial) on a line of its own.
   def listed?(output, selector)
-    lines(output).any? do |line|
+    ToolRun.lines(output).any? do |line|
       line.match(/\A\[\d{1,3}\]: .{1,64} -- ([0-9a-f]{4}:[0-9a-f]{4}:[0-9A-Za-z]{1,64})(?: |\z)/n)
         &.captures&.first == selector
     end
@@ -47,7 +39,7 @@ module ProbeRs
   # one such line holds exactly count words.
   def words(output, address, count)
     head = format("%08x: ", address)
-    found = lines(output).select { _1.start_with?(head) }
+    found = ToolRun.lines(output).select { _1.start_with?(head) }
     return nil unless found.size == 1
 
     values = found.first.byteslice(head.bytesize..).split(" ", -1)
@@ -61,7 +53,7 @@ module ProbeRs
   # alone, :mismatch on a line that begins "Verification failed", :none
   # on anything else, both lines included.
   def verify_verdict(output)
-    found = lines(output)
+    found = ToolRun.lines(output)
     success = found.include?("Verification successful")
     failure = found.any? { _1.start_with?("Verification failed") }
     return :none if success == failure

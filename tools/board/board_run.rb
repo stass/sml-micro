@@ -4,6 +4,7 @@
 require "optparse"
 require_relative "elf_image"
 require_relative "target_text"
+require_relative "tool_run"
 
 # What every board's runner shares around its own steps: the refusal, the
 # host's configuration files, the ELF and its build identifier, the logs
@@ -45,6 +46,17 @@ module BoardRun
     def initialize = @lines = []
     def say(text) = @lines << text
     def console(direction, bytes) = @lines << "#{direction} #{TargetText.new(bytes).escaped}"
+
+    # A host tool's run: its command, its output's lines and how it ended.
+    def tool(outcome)
+      say "$ #{outcome.argv.join(' ')}"
+      kept = ToolRun.lines(outcome.output)
+      kept.each { say "  #{TargetText.new(_1).escaped}" }
+      dropped = outcome.output.b.each_line.count - kept.size
+      say "  (#{dropped} lines of output dropped: past #{ToolRun::LINES} lines or #{ToolRun::LINE_BYTES} bytes)" if dropped.positive?
+      say "  (output past #{ToolRun::OUTPUT_BYTES} bytes dropped)" if outcome.truncated
+      say "  #{outcome.ending}"
+    end
   end
 
   module_function

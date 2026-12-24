@@ -160,6 +160,12 @@ smlm_port_test_quiet(void)
 	return (true);
 }
 
+/* No watchdog runs. */
+void
+smlm_port_test_pass(void)
+{
+}
+
 void
 smlm_port_test_say(const char *line)
 {

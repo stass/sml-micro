@@ -19,12 +19,21 @@ module ToolRun
   OUTPUT_BYTES = 65_536 # the most of one run's output kept
   GRACE = 10            # seconds from SIGTERM to SIGKILL, and from SIGKILL to giving up
   POLL = 0.05
+  LINES = 256           # the most lines of a tool's output read, and of a line's bytes
+  LINE_BYTES = 512
 
   # status: the exit status, or nil when the tool was stopped at its
   # deadline or ended by a signal. missing: the program could not be
   # started. output: the first OUTPUT_BYTES of stdout and stderr together.
   Outcome = Data.define(:argv, :status, :timed_out, :missing, :output, :truncated) do
     def ok? = status&.zero? || false
+
+    def ending
+      return "not started" if missing
+      return "stopped at its deadline" if timed_out
+
+      "exit #{status.inspect}"
+    end
   end
 
   # A tool that SIGKILL did not end within GRACE: it may still be using
@@ -34,6 +43,14 @@ module ToolRun
   module_function
 
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  # The output's first LINES lines, newline and a trailing carriage return
+  # removed, those past LINE_BYTES dropped whole.
+  def lines(output)
+    output.b.each_line.first(LINES)
+          .map { _1.delete_suffix("\n").delete_suffix("\r") }
+          .select { _1.bytesize <= LINE_BYTES }
+  end
 
   # inherit: open files the tool keeps too, so a lock held on one lasts as
   # long as the tool even when the caller is killed. chdir: the directory

@@ -111,6 +111,12 @@ smlm_port_test_quiet(void)
 	return (smlm_nrf54l15_grtc_quiet() && smlm_nrf54l15_lines_quiet());
 }
 
+/* No watchdog runs. */
+void
+smlm_port_test_pass(void)
+{
+}
+
 void
 smlm_port_test_say(const char *line)
 {

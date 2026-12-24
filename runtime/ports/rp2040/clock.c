@@ -94,9 +94,20 @@ smlm_rp2040_alarm_reached(uint32_t alarm, uint64_t at)
 	return (true);
 }
 
+#ifdef SMLM_RP2040_SEED_ENGINE_HANG
+/* The engines attached so far. */
+static uint32_t engines;
+#endif
+
 static uint64_t
 port_now([[maybe_unused]] void *ctx)
 {
+#ifdef SMLM_RP2040_SEED_ENGINE_HANG
+	/* The seed: the second engine never returns from its first run. */
+	if (engines == 2)
+		for (;;)
+			;
+#endif
 	return (smlm_rp2040_now_us());
 }
 
@@ -184,6 +195,9 @@ attach(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	if (err != SMLM_OK)
 		return (err);
 	atomic_store_explicit(&served, engine, memory_order_release);
+#ifdef SMLM_RP2040_SEED_ENGINE_HANG
+	engines++;
+#endif
 	if (alarm) {
 		timer_hw->inte = 1u << SMLM_RP2040_ALARM_ENGINE;
 		nvic_hw->iser = SMLM_RP2040_ALARM_LINE(SMLM_RP2040_ALARM_ENGINE);

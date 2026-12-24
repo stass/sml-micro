@@ -283,21 +283,8 @@ module Nrf54l15
 
     def step(name, argv)
       outcome = @tool.call(argv, STEP.fetch(name))
-      @transcript.say "$ #{argv.join(' ')}"
-      kept = ProbeRs.lines(outcome.output)
-      kept.each { @transcript.say "  #{TargetText.new(_1).escaped}" }
-      dropped = outcome.output.b.each_line.count - kept.size
-      @transcript.say "  (#{dropped} lines of probe-rs output dropped: past #{ProbeRs::LINES} lines or #{ProbeRs::LINE_BYTES} bytes)" if dropped.positive?
-      @transcript.say "  (output past #{ToolRun::OUTPUT_BYTES} bytes dropped)" if outcome.truncated
-      @transcript.say "  #{ending(outcome)}"
+      @transcript.tool(outcome)
       outcome
-    end
-
-    def ending(outcome)
-      return "not started" if outcome.missing
-      return "stopped at its deadline" if outcome.timed_out
-
-      "exit #{outcome.status.inspect}"
     end
 
     def ended(state, why)

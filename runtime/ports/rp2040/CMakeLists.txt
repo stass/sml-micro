@@ -205,11 +205,11 @@ target_link_options(smlm_rp2040_console INTERFACE
 # The engine on the board: the runtime with the port's clock, alarm, idle
 # and shared words, over the console.  The seeds: a passed time that is
 # armed with no test of the clock after, a match taken for the time itself,
-# whatever its lap, and a sleep that nothing bounds before the next feed.  The
-# last two have a test device interrupt inside the stop's exchange,
+# whatever its lap, a sleep that nothing bounds before the next feed, and an
+# engine that hangs in its clock.  The last two have a test device interrupt inside the stop's exchange,
 # and the second of them has the exchange leave interrupts on.
 foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
-    exchange_probed exchange_unmasked)
+    engine_hang exchange_probed exchange_unmasked)
 	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c)
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
@@ -337,6 +337,7 @@ if(SMLM_APP_IMAGES)
 		smlm_rp2040_port_test(app_seed_${seed} "${app}" engine
 		    SMLM_APP_SEED_${definition})
 	endforeach()
+	smlm_rp2040_port_test(seed_engine_hang "${app}" engine_hang)
 endif()
 
 # The scripted mode (ports/scripted): a firmware for each schedule and one of

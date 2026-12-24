@@ -70,6 +70,14 @@ bool		smlm_port_test_source_on(uint32_t number);
 void		smlm_port_test_sources_off(void);
 bool		smlm_port_test_quiet(void);
 
+/*
+ * A pass of a test's loop that works for long and writes nothing meanwhile,
+ * called before each piece of the work: a port whose watchdog runs feeds it
+ * here.  An engine that does not return
+ * makes no pass.
+ */
+void		smlm_port_test_pass(void);
+
 /* Writes a line of the test's own text. */
 void		smlm_port_test_say(const char *line);
 

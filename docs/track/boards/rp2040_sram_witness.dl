@@ -1,4 +1,5 @@
 item(id: :rp2040_sram_witness, title: "The RP2040 port's SRAM witness is a mechanism design 23 does not name", severity: :medium) {
+  closed(as: :done, note: "It stays: the observation of the test firmwares with no console, which the board's runner clears before a load and reads back from BOOTSEL; design 23, The witness, says so. The host-loop and engine tests use the console alone.").
   tag(name: :design).
   body(text: """
     Design 23 observes test firmware through console lines (ready, progress, result), which need

@@ -32,7 +32,6 @@
 # The measurement cases print the figures of a block that passed, each
 # labeled with the board and its part; no other run's figures are printed.
 
-require "optparse"
 require_relative "alif_hp"
 require_relative "board_suite"
 require_relative "measurements"
@@ -55,11 +54,6 @@ module AlifHpSuite
   Case = Data.define(:name, :firmware, :run, :console, :expect, :seconds) do
     def initialize(seconds: DEADLINE, **rest) = super
   end
-
-  # What a case's check may use besides its report: the reports of the
-  # cases before it by name, its firmware's ELF, the firmware's directory,
-  # smlm for this host, and the directory where smlm's traces are kept.
-  Context = Data.define(:earlier, :elf, :firmware, :smlm, :logs)
 
   # Longer than the firmware waits for the rest of a line it has begun.
   SPLIT_SECONDS = 0.5
@@ -417,46 +411,14 @@ module AlifHpSuite
     plain_case("measurements, seed: the tick rate halved", "costs_seed_half_rate", refused_for(HALF_RATE))
   ].freeze
 
-  # An ELF a check could not read is that case's own failure.
-  def judge(kase, report, context)
-    kase.expect.call(report, context)
-  rescue AlifHp::Refusal, ElfImage::Malformed => e
-    e.message
-  end
-
-  # Runs the cases in order, run giving each one's report, until one leaves
-  # a board that needs a hand; returns whether every case was as expected.
-  def run_cases(cases, firmware:, smlm: nil, logs: nil, out: $stdout)
-    reports = {}
-    failures = 0
-    cases.each do |c|
-      elf = File.join(firmware, "alif_hp_#{c.firmware}.elf")
-      report = reports[c.name] = yield(c, elf)
-      wrong = judge(c, report, Context.new(earlier: reports, elf:, firmware:, smlm:, logs:))
-      failures += 1 if wrong
-      out.puts verdict(c.name, wrong)
-      break if report.session.state == :needs_hand
-    end
-    left = cases.drop(reports.size).map(&:name)
-    out.puts "not run, since the board needs a hand: #{left.join('; ')}" unless left.empty?
-    out.puts "#{reports.size - failures} of #{cases.size} cases as expected"
-    failures.zero? && left.empty?
-  end
-
   def main(argv)
-    options = {}
-    OptionParser.new do |o|
-      %i[config firmware logs smlm].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
-    end.parse!(argv)
-    abort "alif_hp_suite.rb: give --config, --firmware, --logs and --smlm" unless options.size == 4
-
-    on_board(CASES, **options) ? 0 : 1
+    on_board(CASES, **suite_options(argv, "alif_hp_suite.rb")) ? 0 : 1
   end
 
   # The cases run on the board config names; whether each was as expected.
   def on_board(cases, config:, firmware:, logs:, smlm: nil)
     config = AlifHp.config(BoardRun.config_text(config))
-    run_cases(cases, firmware:, smlm:, logs:) do |c, elf|
+    run_cases(cases, prefix: "alif_hp_", firmware:, smlm:, logs:) do |c, elf|
       c.run.call(config:, elf:, logs:, deadline: c.seconds, console: c.console || SerialConsole.method(:open))
        .call { AlifHp.print_report(_1) }
     end
