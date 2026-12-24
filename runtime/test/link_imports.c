@@ -13,7 +13,8 @@
  * words, __aeabi_memclr8 to zero doublewords and __aeabi_memset8 to fill
  * them); it divides and takes the remainder of 32-bit and of 64-bit integers,
  * signed and unsigned, multiplies 64-bit integers and shifts them both ways,
- * which a core without the instruction does in a helper; it loads, stores and
+ * and counts the leading zeros of a 32-bit integer, which a core without the
+ * instruction does in a helper; it loads, stores and
  * exchanges a 32-bit atomic, which a core without exclusive access does in
  * the three functions its port supplies, and no other atomic
  * operation; and it fills a buffer on the stack, which a stack protector
@@ -60,6 +61,7 @@ uint64_t smlm_imports_product(uint64_t a, uint64_t b);
 uint64_t smlm_imports_shift_left(uint64_t a, unsigned n);
 uint64_t smlm_imports_shift_right(uint64_t a, unsigned n);
 int64_t	smlm_imports_shift_right_signed(int64_t a, unsigned n);
+int	smlm_imports_leading_zeros(uint32_t a);
 uint32_t smlm_imports_shared_load(_Atomic uint32_t *w);
 void	smlm_imports_shared_store(_Atomic uint32_t *w, uint32_t v);
 uint32_t smlm_imports_shared_exchange(_Atomic uint32_t *w, uint32_t v);
@@ -111,6 +113,12 @@ int64_t
 smlm_imports_shift_right_signed(int64_t a, unsigned n)
 {
 	return (a >> (n & 63));
+}
+
+int
+smlm_imports_leading_zeros(uint32_t a)
+{
+	return (a == 0 ? 32 : __builtin_clz(a));
 }
 
 uint32_t
