@@ -13,4 +13,5 @@ item(id: :device_call_details_in_design, title: "Design 13 leaves four facts of 
     (4) The scalars of a call: at most three slots of arguments and two of results, which cross in
     registers by value. Design 13 bounds neither.
     """).
+  closed(as: :done, note: "Design 13 states each as the specs have it: Bounds for a bad device word (design 4's row too), the first eight bytes of the digest, a price in two parts, and three argument and two result words by value.").
 }
