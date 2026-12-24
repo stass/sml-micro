@@ -8,4 +8,5 @@ item(id: :one_name_for_cancel, title: "Reply.cancel would be a second name of th
     a timer's token cannot be named as a target. Names are the owner's
     (records:reviews/2026-12-23-time-and-timer-surface-opus-max.md@27a52c5, sections 4.4 and 8).
   """).
+  closed(as: :done, note: "A target has a token type of its own, Reply.token, which Reply.cancel ends, and Process.cancel ends the others: a newcomer looks for the operation in the structure that gave the token, each token has one name that ends it, and a timer cannot be named where a wait closes a target. Design 12, Alternatives considered.").
 }
