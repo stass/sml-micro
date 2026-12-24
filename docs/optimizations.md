@@ -309,7 +309,10 @@ Mean is over the programs stated. A step saved is not a cycle saved. Sorted by m
 | A mutable cell that never leaves its function becomes a plain value | compiler | 3.02% | 41 programs (3 written for it) | thermostat -32.3% | none slower | e | tracker `local_refs_as_values`; tree 16217767. Without the three: 0.55% |
 | An operation whose result can only be one value becomes that constant | compiler | 2.01% | 38 programs | sha256 -17.5% | none slower | d | `optimizer-against-mlton@703a87d`; tree 7ead9cac |
 | Comparing a text with itself answers without reading it | compiler | 0.89% | 38 programs | todo -16.68% | none slower | d | tree dcb51f60 |
+| A value built of constants alone lies ready in the image and is not built at run time | compiler | 0.41% | 41 programs | binary-trees -10.9%, half its allocations | none slower | e | tree 8a4a68a7 |
+| A number widened and narrowed again is read as it was | compiler | 0.24% | 41 programs | frame-decoder -5.6% | none slower | e | tree e94e64e1 |
 | Calls inside pattern guards are inlined too | compiler | 0.22% | 38 programs | grid -3.40% | none slower | d | tree 0b97e78c |
+| A match on a value just built takes its case at once; an object nobody reads is not built | compiler | 0.10% | 41 programs | boyer -1.8% | none slower | e | tree 6c8b84ad |
 | Code blocks ordered so none jumps back without need | compiler | not given | 5 programs | binary-trees -4.54% | four unchanged | counts | tracker `emission_block_order`; tree 319be7ab |
 | Library functions that take a function apply it in a local loop | compiler (library) | not given | tuning set | boyer -0.19% | none slower | counts | `basis-loops-apply-only@ee51ee4`; tree 8f3cd363 |
 
