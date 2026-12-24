@@ -4336,6 +4336,20 @@ Run from repo root.
   (`tools/board/fuzz/run_format/`). New line kind/field: edit
   `spec/run/run.dl` + a case; Ruby follows; a new form needs a
   matcher in `RunFormat::FORMS` (load fails otherwise).
+* App slot (ready-made firmware + `smlm`): `spec/slot` = one source
+  (header, place + capacity per chip, identity line + its flash place,
+  report lines + their order). C: `smlm_slot.h` via `gen.rb c`:
+  `SMLM_SLOT_RP2040_*` addresses, `smlm_slot_put_header` = the header's
+  one writer. Readers, library `smlm_slot` (freestanding):
+  `runtime/src/slot_header.c` (`smlm_slot_read_header` over the whole
+  erase unit -> none/foreign/present), `runtime/src/slot_report.c`
+  (`smlm_slot_reader_take`, a byte at a time -> whole report;
+  `smlm_slot_read_identity`, flash bytes). Host test `test_slot` +
+  `test_slot_seed_*`; fuzz target `fuzz_slot` (first byte picks the
+  reader), findings `runtime/test/fuzz/slot/`. New line kind/field: edit
+  `spec/slot/slot.dl` (`line_kind`, `field_of`, `follow`), then
+  `state_line()` in the reader and the writer in `fuzz_slot.c`; a change
+  of place, capacity, header or lines raises `format`.
 * Soak: `make soak CC=<clang w/ libFuzzer> BUILD=DIR` (Mac: Homebrew
   `/usr/local/opt/llvm/bin/clang`; FreeBSD: `clang23`; Apple clang
   refused at configure; CC change -> remove `DIR/runtime/soak`).

@@ -1,0 +1,34 @@
+# The header's erase unit as a start may find it, and the state each gives.
+
+unit(id: :erased, chip: :rp2040, header_erased: 1, magic: 0xFFFFFFFF, format: 0xFFFFFFFF, length: 0xFFFFFFFF, rest_erased: 1).
+expected(unit: :erased, state: :none).
+
+# The header's bytes are erased, others are not.
+unit(id: :erased_start, chip: :rp2040, header_erased: 1, magic: 0xFFFFFFFF, format: 0xFFFFFFFF, length: 0xFFFFFFFF, rest_erased: 0).
+expected(unit: :erased_start, state: :foreign).
+
+unit(id: :program, chip: :rp2040, header_erased: 0, magic: 0x744C6D73, format: 1, length: 4096, rest_erased: 1).
+expected(unit: :program, state: :present).
+
+# The loader judges an image of no bytes, as it judges every image.
+unit(id: :empty_program, chip: :rp2040, header_erased: 0, magic: 0x744C6D73, format: 1, length: 0, rest_erased: 1).
+expected(unit: :empty_program, state: :present).
+
+unit(id: :largest, chip: :rp2040, header_erased: 0, magic: 0x744C6D73, format: 1, length: 0x40000, rest_erased: 1).
+expected(unit: :largest, state: :present).
+
+unit(id: :too_large, chip: :rp2040, header_erased: 0, magic: 0x744C6D73, format: 1, length: 0x40001, rest_erased: 1).
+expected(unit: :too_large, state: :foreign).
+
+# A write cut after the format: the length still reads as erased flash.
+unit(id: :cut_write, chip: :rp2040, header_erased: 0, magic: 0x744C6D73, format: 1, length: 0xFFFFFFFF, rest_erased: 1).
+expected(unit: :cut_write, state: :foreign).
+
+unit(id: :other_format, chip: :rp2040, header_erased: 0, magic: 0x744C6D73, format: 2, length: 4096, rest_erased: 1).
+expected(unit: :other_format, state: :foreign).
+
+unit(id: :other_bytes, chip: :rp2040, header_erased: 0, magic: 0x464C457F, format: 1, length: 4096, rest_erased: 1).
+expected(unit: :other_bytes, state: :foreign).
+
+unit(id: :bytes_after, chip: :rp2040, header_erased: 0, magic: 0x744C6D73, format: 1, length: 4096, rest_erased: 0).
+expected(unit: :bytes_after, state: :foreign).

@@ -1538,6 +1538,58 @@ target_compile_definitions(test_run_line PRIVATE
     "SMLM_FUZZ_RUN_LINE_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/run_line\"")
 add_executable(fuzz_run_line_seeds fuzz_run_line_seeds.c)
 target_link_libraries(fuzz_run_line_seeds PRIVATE smlm_fuzz_run_line)
+
+# The app slot's readers (src/slot_header.h, src/slot_report.h): test_slot, the
+# fuzz target of all three (fuzz_slot.h), whose committed findings test_slot
+# reads, and fuzz_slot_seeds, which writes its seed corpus.
+add_library(smlm_fuzz_slot STATIC fuzz_slot.c)
+target_include_directories(smlm_fuzz_slot PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(smlm_fuzz_slot PUBLIC smlm_slot)
+target_link_libraries(test_slot PRIVATE smlm_fuzz_slot)
+target_compile_definitions(test_slot PRIVATE
+    "SMLM_FUZZ_SLOT_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/slot\"")
+add_executable(fuzz_slot_seeds fuzz_slot_seeds.c)
+target_link_libraries(fuzz_slot_seeds PRIVATE smlm_fuzz_slot)
+
+# The seeded faults of the app slot's readers: test_slot built over readers
+# compiled with one fault, which passes only if the named case fails on a check
+# of test_slot.c.  Of the header: a length past the capacity, another format,
+# and bytes after the header taken.  Of the identity line in flash: a line of
+# another kind, a control byte, and a line whose newline has not come taken.
+# Of the report: a line out of order and a number in capitals taken, and a
+# report that keeps what an unfinished one before it said.
+foreach(seed_case IN ITEMS
+    "capacity|test_header_length"
+    "format|test_header_fields"
+    "rest|test_header_rest"
+    "any_kind|test_identity_refused"
+    "control_byte|test_identity_refused"
+    "no_newline|test_identity_bound"
+    "order|test_report_order"
+    "keep_report|test_report_order"
+    "upper_hex|test_report_values")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_slot_seed_${seed})
+	add_executable(${name} test_slot.c fuzz_slot.c
+	    ${PROJECT_SOURCE_DIR}/src/slot_header.c
+	    ${PROJECT_SOURCE_DIR}/src/slot_report.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables)
+	target_compile_definitions(${name} PRIVATE SMLM_SLOT_SEED_${seed_macro}
+	    "SMLM_FUZZ_SLOT_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/slot\"")
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_slot\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 # The seeded faults of the trace writer (src/trace_writer.c): test_trace_writer
 # built over a writer compiled with one fault, which passes only if the named
 # case fails on a check of test_trace_writer.c: a field stored at a narrower
@@ -2451,6 +2503,10 @@ if(SMLM_FUZZER)
 	target_link_libraries(fuzz_run_line PRIVATE smlm_run_lines)
 	target_link_options(fuzz_run_line PRIVATE -fsanitize=fuzzer)
 
+	add_executable(fuzz_slot fuzz_slot.c)
+	target_link_libraries(fuzz_slot PRIVATE smlm_slot)
+	target_link_options(fuzz_slot PRIVATE -fsanitize=fuzzer)
+
 	add_executable(fuzz_schemas fuzz_schemas.c)
 	target_link_libraries(fuzz_schemas PRIVATE smlm_schema_text)
 	target_link_options(fuzz_schemas PRIVATE -fsanitize=fuzzer)
@@ -2484,6 +2540,7 @@ if(SMLM_FUZZER)
 	        --fuzz trace:$<TARGET_FILE:fuzz_trace>:$<TARGET_FILE:fuzz_trace_seeds>
 	        --fuzz shapes:$<TARGET_FILE:fuzz_shapes>:$<TARGET_FILE:fuzz_shapes_seeds>
 	        --fuzz run_line:$<TARGET_FILE:fuzz_run_line>:$<TARGET_FILE:fuzz_run_line_seeds>
+	        --fuzz slot:$<TARGET_FILE:fuzz_slot>:$<TARGET_FILE:fuzz_slot_seeds>
 	        --fuzz schemas:$<TARGET_FILE:fuzz_schemas>:$<TARGET_FILE:fuzz_schemas_seeds>
 	        --fuzz tables:$<TARGET_FILE:fuzz_tables>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
 	        --fuzz messages:$<TARGET_FILE:fuzz_messages>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages_seeds
@@ -2494,7 +2551,7 @@ if(SMLM_FUZZER)
 	add_dependencies(soak fuzz_admission fuzz_admission_seeds
 	    fuzz_container fuzz_container_seeds fuzz_trace fuzz_trace_seeds
 	    fuzz_shapes fuzz_shapes_seeds fuzz_run_line fuzz_run_line_seeds
-	    fuzz_schemas fuzz_schemas_seeds fuzz_tables
+	    fuzz_slot fuzz_slot_seeds fuzz_schemas fuzz_schemas_seeds fuzz_tables
 	    fuzz_messages fuzz_decode test_schedules)
 endif()
 

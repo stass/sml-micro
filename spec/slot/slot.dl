@@ -1,0 +1,407 @@
+# spec/slot: the app slot of a board's flash and what the ready-made
+# firmware says about it: the slot's place on each chip, the header that
+# stands in the slot's first erase unit, the states that the bytes of that
+# unit put the slot in, and the lines of the firmware's report, of which
+# the first is the identity line that also lies in the firmware's flash.
+#
+# A line is printable ASCII ended by one newline (0x0a): its tag, then each
+# field preceded by one space. A number is lower-case hex of an exact count
+# of digits, so every value has one spelling.
+
+# ---------------------------------------------------------------- constants
+
+relation constant(name: symbol, value: 0x00..0xFFFFFFFF) lone per name.
+
+# The one number of everything a writer must know before it writes: the
+# slot's place and capacity on each chip and the header's layout. It
+# changes with any of them.
+constant(name: :format, value: 1).
+
+constant(name: :magic, value: 0x744C6D73).       # the bytes "smLt"
+constant(name: :erased_byte, value: 0xFF).       # what a byte of erased flash reads as
+
+constant(name: :line_bytes, value: 128).         # past the longest line, its newline included
+constant(name: :report_processes, value: 64).    # the most processes one report lists
+constant(name: :report_names, value: 64).        # the most device names one report lists
+
+# ---------------------------------------------------------------- the header
+#
+# The slot's first bytes. Numbers are little-endian. The rest of the erase
+# unit is erased.
+
+relation header_field(position: 1..8, name: symbol, size: 1..32, type: symbol, meaning: string)
+  lone per position, lone per name.
+
+header_field(position: 1, name: :magic, size: 4, type: :u32,
+             meaning: "The constant magic: these bytes are a slot header.").
+header_field(position: 2, name: :format, size: 4, type: :u32,
+             meaning: "The constant format.").
+header_field(position: 3, name: :length, size: 4, type: :u32,
+             meaning: "The bytes of the image, which starts at the second erase unit.").
+header_field(position: 4, name: :digest, size: 32, type: :sha256,
+             meaning: "The SHA-256 of those bytes.").
+
+relation layout(name: symbol, bytes: integer) lone per name.
+relation field(layout: symbol, offset: integer, name: symbol, size: integer, type: symbol,
+               meaning: string)
+  lone per (layout, name).
+
+relation header_offset(position: integer, offset: integer) lone per position.
+
+header_offset(position: 1, offset: 0).
+header_offset(position: q, offset: o + s) if
+  header_offset(position: p, offset: o), header_field(position: p, size: s), q = p + 1,
+  header_field(position: q).
+
+layout(name: :header, bytes: b) if b = sum(s) { header_field(size: s) }.
+field(layout: :header, offset: o, name: n, size: s, type: y, meaning: m) if
+  header_field(position: p, name: n, size: s, type: y, meaning: m), header_offset(position: p, offset: o).
+
+forbid header_gap if header_field(position: p, name: n), not header_offset(position: p).
+
+# ---------------------------------------------------------------- the slot's place
+#
+# Per chip: where its flash is mapped, the smallest flash of a supported
+# board, the flash's erase unit, the bytes that the chip fixes at the start
+# of a firmware (on the RP2040 the second-stage loader's 256 and the
+# vector table's 192), where the identity line stands, where the slot
+# stands and the most bytes of its image. The offsets are from flash_base.
+# The firmware ends at or below the slot.
+
+relation chip(name: symbol, flash_base: 0x00..0xFFFFFFFF, flash_bytes: integer, erase_bytes: integer,
+              start_bytes: integer, identity_offset: integer, slot_offset: integer, capacity: integer)
+  lone per name.
+
+chip(name: :rp2040, flash_base: 0x10000000, flash_bytes: 2097152, erase_bytes: 4096,
+     start_bytes: 448, identity_offset: 512, slot_offset: 1048576, capacity: 262144).
+
+# A chip's figures for the C, as absolute addresses and byte counts.
+relation chip_figure(chip: symbol, name: string, value: integer) lone per (chip, name).
+
+chip_figure(chip: c, name: "_erase_bytes", value: e) if chip(name: c, erase_bytes: e).
+chip_figure(chip: c, name: "_identity_address", value: b + i) if
+  chip(name: c, flash_base: b, identity_offset: i).
+chip_figure(chip: c, name: "_header_address", value: b + s) if
+  chip(name: c, flash_base: b, slot_offset: s).
+chip_figure(chip: c, name: "_image_address", value: b + s + e) if
+  chip(name: c, flash_base: b, slot_offset: s, erase_bytes: e).
+chip_figure(chip: c, name: "_capacity", value: k) if chip(name: c, capacity: k).
+
+constant(name: n, value: v) if
+  chip_figure(chip: c, name: f, value: v), n = symbol(cat(string(c), f)).
+
+# The slot is whole erase units, header's and image's, inside the smallest flash.
+forbid slot_unaligned if chip(name: c, slot_offset: s, erase_bytes: e), q = s / e, q * e != s.
+forbid capacity_unaligned if chip(name: c, capacity: k, erase_bytes: e), q = k / e, q * e != k.
+forbid capacity_empty if chip(name: c, capacity: k), k < 1.
+forbid slot_past_flash if
+  chip(name: c, flash_bytes: f, erase_bytes: e, slot_offset: s, capacity: k), s + e + k > f.
+forbid header_past_unit if layout(name: :header, bytes: b), chip(name: c, erase_bytes: e), b > e.
+
+# The identity line has room for the longest line inside the firmware's
+# first erase unit, past what the chip fixes there, and so below the slot.
+forbid identity_over_start if chip(name: c, start_bytes: s, identity_offset: i), i < s.
+forbid identity_past_unit if
+  chip(name: c, erase_bytes: e, identity_offset: i), constant(name: :line_bytes, value: m), i + m > e.
+forbid slot_over_identity if chip(name: c, erase_bytes: e, slot_offset: s), s < e.
+
+# ---------------------------------------------------------------- the slot's states
+#
+# The state is decided from the header's erase unit alone.
+
+relation slot_state(name: symbol).
+
+slot_state(name: :none).     # the whole unit is erased: no program
+slot_state(name: :foreign).  # anything else: bytes that are no header of this format, or a cut write of one
+slot_state(name: :present).  # a header of this format, its length within the capacity, the rest erased
+
+# A unit's bytes, as far as the decision looks at them: whether all of the
+# header's bytes are erased, the fields it reads as, and whether every byte
+# after the header is erased.
+relation unit(id: symbol, chip: symbol, header_erased: 0..1, magic: 0x00..0xFFFFFFFF, format: 0x00..0xFFFFFFFF,
+              length: 0x00..0xFFFFFFFF, rest_erased: 0..1)
+  lone per id.
+relation expected(unit: symbol, state: slot_state) lone per unit.
+
+relation unit_erased(unit: symbol).
+
+unit_erased(unit: u) if unit(id: u, header_erased: 1, rest_erased: 1).
+
+relation holds_header(unit: symbol).
+
+holds_header(unit: u) if
+  unit(id: u, chip: c, header_erased: 0, magic: m, format: f, length: n, rest_erased: 1),
+  constant(name: :magic, value: m), constant(name: :format, value: f), chip(name: c, capacity: k), n <= k.
+
+relation decided(unit: symbol, state: slot_state).
+
+decided(unit: u, state: :none) if unit_erased(unit: u).
+decided(unit: u, state: :present) if holds_header(unit: u).
+decided(unit: u, state: :foreign) if unit(id: u), not unit_erased(unit: u), not holds_header(unit: u).
+
+forbid state_differs if expected(unit: u, state: s), not decided(unit: u, state: s).
+forbid state_not_one if unit(id: u), n = count { decided(unit: u) }, n != 1.
+
+# An erased unit is no header, and no length of a present header, however
+# large its field reads, puts the image's end past the flash.
+forbid magic_reads_erased if constant(name: :magic, value: 0xFFFFFFFF).
+forbid present_past_flash if
+  decided(unit: u, state: :present), unit(id: u, chip: c, length: n),
+  chip(name: c, flash_bytes: f, erase_bytes: e, slot_offset: s), s + e + n > f.
+
+# ---------------------------------------------------------------- the forms of a field
+
+relation alphabet(name: symbol).
+
+alphabet(name: :hex).        # a number: 0 to 9 and a to f
+alphabet(name: :visible).    # any printable ASCII byte but the space
+alphabet(name: :printable).  # any printable ASCII byte, spaces included, to the line's end
+alphabet(name: :state).      # the name of a member of the field's closed set
+
+# least, most: the characters a field of the form has.
+relation form(name: symbol, alphabet: alphabet, least: 1..64, most: 1..64) lone per name.
+
+form(name: :word, alphabet: :hex, least: 8, most: 8).             # a 32-bit value
+form(name: :digest, alphabet: :hex, least: 64, most: 64).         # a SHA-256, its bytes in order
+form(name: :name, alphabet: :visible, least: 1, most: 48).        # a word of the firmware's own
+form(name: :text, alphabet: :printable, least: 1, most: 48).
+form(name: :app_state, alphabet: :state, least: 1, most: 10).
+form(name: :process_state, alphabet: :state, least: 1, most: 10).
+
+# An app's state; escalated is a stop that an escalation made.
+relation app_state(name: symbol).
+
+app_state(name: :admitted).
+app_state(name: :running).
+app_state(name: :restarting).
+app_state(name: :stopped).
+app_state(name: :escalated).
+
+# A live process runs or waits. The report does not say which: that changes
+# at every turn, and each change would be cause for a report.
+relation process_state(name: symbol).
+
+process_state(name: :live).
+process_state(name: :restarting).
+process_state(name: :stopped).
+
+relation state_word(form: form, word: string).
+
+state_word(form: :app_state, word: w) if app_state(name: n), w = string(n).
+state_word(form: :process_state, word: w) if process_state(name: n), w = string(n).
+
+forbid number_not_fixed if form(name: f, alphabet: :hex, least: l, most: m), l != m.
+forbid state_word_long if state_word(form: f, word: w), form(name: f, most: m), length(w) > m.
+forbid state_without_words if form(name: f, alphabet: :state), not state_word(form: f).
+
+# ---------------------------------------------------------------- the lines
+
+relation line_kind(name: symbol, tag: string) lone per name, lone per tag.
+
+line_kind(name: :identity, tag: "smlmicro").  # this is SMLMicro: which format, version and board
+line_kind(name: :none, tag: "none").          # the slot's state
+line_kind(name: :foreign, tag: "foreign").
+line_kind(name: :present, tag: "present").    # with the digest that the header states
+line_kind(name: :damaged, tag: "damaged").    # the image's bytes have another digest
+line_kind(name: :refused, tag: "refused").    # the loader refused the image, by this rule
+line_kind(name: :need, tag: "need").          # the refusal's need, by its number
+line_kind(name: :holder, tag: "holder").      # the need that holds the device already
+line_kind(name: :reserved, tag: "reserved").  # the firmware holds the device
+line_kind(name: :name, tag: "name").          # a name that the board has for the need's kind
+line_kind(name: :app, tag: "app").            # the image was admitted
+line_kind(name: :process, tag: "process").    # a process slot, the number of its class, its state and restarts
+line_kind(name: :returned, tag: "returned").  # how that process last ended: by returning,
+line_kind(name: :faulted, tag: "faulted").    # by a fault, at this code offset,
+line_kind(name: :ended, tag: "ended").        # or from outside
+line_kind(name: :more, tag: "more").          # the process slots that the report leaves out
+line_kind(name: :close, tag: "end").
+
+relation field_of(kind: line_kind, position: 1..8, name: symbol, form: form)
+  lone per (kind, position), lone per (kind, name).
+
+field_of(kind: :identity, position: 1, name: :format, form: :word).
+field_of(kind: :identity, position: 2, name: :version, form: :name).
+field_of(kind: :identity, position: 3, name: :board, form: :text).
+field_of(kind: :present, position: 1, name: :digest, form: :digest).
+field_of(kind: :refused, position: 1, name: :rule, form: :name).
+field_of(kind: :need, position: 1, name: :number, form: :word).
+field_of(kind: :holder, position: 1, name: :number, form: :word).
+field_of(kind: :name, position: 1, name: :entry, form: :name).
+field_of(kind: :app, position: 1, name: :state, form: :app_state).
+field_of(kind: :process, position: 1, name: :slot, form: :word).
+field_of(kind: :process, position: 2, name: :class, form: :word).
+field_of(kind: :process, position: 3, name: :state, form: :process_state).
+field_of(kind: :process, position: 4, name: :restarts, form: :word).
+field_of(kind: :faulted, position: 1, name: :fault, form: :name).
+field_of(kind: :faulted, position: 2, name: :offset, form: :word).
+field_of(kind: :more, position: 1, name: :count, form: :word).
+
+# Each field of each kind as one member, for the C tables.
+relation line_field(id: symbol, kind: line_kind, position: 1..8, form: form) lone per id.
+
+line_field(id: i, kind: k, position: p, form: f) if
+  field_of(kind: k, position: p, name: n, form: f), i = symbol(cat(string(k), "_", string(n))).
+
+relation letter(char: string).
+
+letter(char: "a").  letter(char: "b").  letter(char: "c").  letter(char: "d").
+letter(char: "e").  letter(char: "f").  letter(char: "g").  letter(char: "h").
+letter(char: "i").  letter(char: "j").  letter(char: "k").  letter(char: "l").
+letter(char: "m").  letter(char: "n").  letter(char: "o").  letter(char: "p").
+letter(char: "q").  letter(char: "r").  letter(char: "s").  letter(char: "t").
+letter(char: "u").  letter(char: "v").  letter(char: "w").  letter(char: "x").
+letter(char: "y").  letter(char: "z").
+
+relation tag_position(at: 1..16).
+
+tag_position(at: 1).
+tag_position(at: j) if tag_position(at: i), j = i + 1, j <= 16.
+
+relation tag_letter(tag: string, at: integer).
+
+tag_letter(tag: t, at: j) if
+  line_kind(tag: t), tag_position(at: j), j <= length(t), c = substr(t, j, 1), letter(char: c).
+
+# A tag is 1 to 16 letters, so it ends at the first space or the newline.
+forbid tag_not_letters if line_kind(tag: t), n = count { tag_letter(tag: t) }, n != length(t).
+forbid tag_not_letters if line_kind(tag: t), length(t) < 1.
+
+forbid field_gap if field_of(kind: k, position: p), p > 1, q = p - 1, not field_of(kind: k, position: q).
+
+# Only text holds spaces, so it runs to the line's end.
+forbid text_not_last if
+  field_of(kind: k, position: p, form: f), form(name: f, alphabet: :printable), q = p + 1,
+  field_of(kind: k, position: q).
+
+# The longest line of each kind: the tag, each field with the space before
+# it, and the newline.
+relation longest(kind: line_kind, bytes: integer) lone per kind.
+
+longest(kind: k, bytes: b) if
+  line_kind(name: k, tag: t), s = sum(m) { field_of(kind: k, form: f), form(name: f, most: m) },
+  n = count { field_of(kind: k) }, b = length(t) + s + n + 1.
+
+# A reader that holds line_bytes less one of a longer line holds more than
+# any line of the format, so it needs no mark that the line was cut.
+forbid line_bound_short if longest(kind: k, bytes: b), constant(name: :line_bytes, value: m), b >= m.
+
+# ---------------------------------------------------------------- the report
+#
+# A report is a path from the opening line to the closing one, each line
+# one that may follow the line before it. A line that takes the reader
+# nowhere on this path ends the reading; an opening line starts another
+# report wherever it stands. On the console a newline goes before it, which
+# ends a line that was cut there; so an empty line opens nothing and says
+# nothing. Process lines stand in the order of their slots, and more
+# follows only when they are report_processes.
+
+relation opening(kind: line_kind) one.
+relation closing(kind: line_kind) one.
+
+opening(kind: :identity).
+closing(kind: :close).
+
+# The line that says each state of the slot.
+relation state_line(state: slot_state, kind: line_kind) lone per state, lone per kind.
+
+state_line(state: :none, kind: :none).
+state_line(state: :foreign, kind: :foreign).
+state_line(state: :present, kind: :present).
+
+relation follow(from: line_kind, to: line_kind).
+
+follow(from: :identity, to: :none).
+follow(from: :identity, to: :foreign).
+follow(from: :identity, to: :present).
+follow(from: :none, to: :close).
+follow(from: :foreign, to: :close).
+follow(from: :present, to: :damaged).
+follow(from: :present, to: :refused).
+follow(from: :present, to: :app).
+follow(from: :damaged, to: :close).
+follow(from: :refused, to: :need).
+follow(from: :refused, to: :close).
+follow(from: :need, to: :holder).
+follow(from: :need, to: :reserved).
+follow(from: :need, to: :name).
+follow(from: :need, to: :close).
+follow(from: :holder, to: :close).
+follow(from: :reserved, to: :close).
+follow(from: :name, to: :name).
+follow(from: :name, to: :close).
+follow(from: :app, to: :process).
+follow(from: :app, to: :close).
+follow(from: :process, to: :process).
+follow(from: :process, to: :returned).
+follow(from: :process, to: :faulted).
+follow(from: :process, to: :ended).
+follow(from: :process, to: :more).
+follow(from: :process, to: :close).
+follow(from: :returned, to: :process).
+follow(from: :returned, to: :more).
+follow(from: :returned, to: :close).
+follow(from: :faulted, to: :process).
+follow(from: :faulted, to: :more).
+follow(from: :faulted, to: :close).
+follow(from: :ended, to: :process).
+follow(from: :ended, to: :more).
+follow(from: :ended, to: :close).
+follow(from: :more, to: :close).
+
+# Each pair as one member, for the C tables.
+relation line_order(id: symbol, from: line_kind, to: line_kind) lone per id.
+
+line_order(id: i, from: a, to: b) if
+  follow(from: a, to: b), i = symbol(cat(string(a), "_", string(b))).
+
+# The kinds that may stand more than once, and the constant that bounds how
+# often. The reader has a place for each.
+relation repeated(kind: line_kind, bound: symbol) lone per kind.
+
+repeated(kind: :process, bound: :report_processes).
+repeated(kind: :name, bound: :report_names).
+
+relation reached(kind: line_kind).
+
+reached(kind: k) if opening(kind: k).
+reached(kind: b) if reached(kind: a), follow(from: a, to: b).
+
+relation closes(kind: line_kind).
+
+closes(kind: k) if closing(kind: k).
+closes(kind: a) if closes(kind: b), follow(from: a, to: b).
+
+# The kinds that a kind leads to by lines that no bound counts.
+relation uncounted(from: line_kind, to: line_kind).
+
+uncounted(from: a, to: b) if follow(from: a, to: b), not repeated(kind: b).
+uncounted(from: a, to: c) if uncounted(from: a, to: b), follow(from: b, to: c), not repeated(kind: c).
+
+forbid line_unreached if line_kind(name: k), not reached(kind: k).
+forbid line_never_closes if line_kind(name: k), not closes(kind: k).
+forbid opening_follows if opening(kind: k), follow(from: a, to: k).
+forbid line_after_close if closing(kind: k), follow(from: k, to: b).
+forbid repeat_unbounded if uncounted(from: k, to: k).
+forbid repeat_without_bound if repeated(kind: k, bound: b), not constant(name: b).
+
+# A case: the kinds of a report's lines, and whether it is whole.
+relation report(id: symbol, whole: 0..1) lone per id.
+relation said(report: symbol, at: 1..16, kind: line_kind) lone per (report, at).
+
+relation misplaced(report: symbol).
+
+misplaced(report: r) if said(report: r, at: 1, kind: k), not opening(kind: k).
+misplaced(report: r) if
+  said(report: r, at: i, kind: a), j = i + 1, said(report: r, at: j, kind: b), not follow(from: a, to: b).
+
+relation taken_whole(report: symbol).
+
+taken_whole(report: r) if said(report: r, kind: k), closing(kind: k), not misplaced(report: r).
+
+forbid whole_differs if report(id: r, whole: 1), not taken_whole(report: r).
+forbid whole_differs if report(id: r, whole: 0), taken_whole(report: r).
+
+# The second line of every report is the slot's state, and every state has one.
+forbid state_unsaid if slot_state(name: s), not state_line(state: s).
+forbid state_line_out_of_place if state_line(kind: k), opening(kind: o), not follow(from: o, to: k).
+forbid second_line_no_state if opening(kind: o), follow(from: o, to: k), not state_line(kind: k).

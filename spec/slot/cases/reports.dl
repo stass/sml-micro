@@ -1,0 +1,236 @@
+# Reports as sequences of line kinds, and whether each is whole. The whole
+# ones use every pair that may stand together; each other one breaks the
+# order at one place.
+
+report(id: :no_program, whole: 1).
+said(report: :no_program, at: 1, kind: :identity).
+said(report: :no_program, at: 2, kind: :none).
+said(report: :no_program, at: 3, kind: :close).
+
+report(id: :foreign_bytes, whole: 1).
+said(report: :foreign_bytes, at: 1, kind: :identity).
+said(report: :foreign_bytes, at: 2, kind: :foreign).
+said(report: :foreign_bytes, at: 3, kind: :close).
+
+report(id: :damaged_image, whole: 1).
+said(report: :damaged_image, at: 1, kind: :identity).
+said(report: :damaged_image, at: 2, kind: :present).
+said(report: :damaged_image, at: 3, kind: :damaged).
+said(report: :damaged_image, at: 4, kind: :close).
+
+report(id: :refused_whole_image, whole: 1).
+said(report: :refused_whole_image, at: 1, kind: :identity).
+said(report: :refused_whole_image, at: 2, kind: :present).
+said(report: :refused_whole_image, at: 3, kind: :refused).
+said(report: :refused_whole_image, at: 4, kind: :close).
+
+report(id: :other_kind, whole: 1).
+said(report: :other_kind, at: 1, kind: :identity).
+said(report: :other_kind, at: 2, kind: :present).
+said(report: :other_kind, at: 3, kind: :refused).
+said(report: :other_kind, at: 4, kind: :need).
+said(report: :other_kind, at: 5, kind: :close).
+
+report(id: :held_by_a_need, whole: 1).
+said(report: :held_by_a_need, at: 1, kind: :identity).
+said(report: :held_by_a_need, at: 2, kind: :present).
+said(report: :held_by_a_need, at: 3, kind: :refused).
+said(report: :held_by_a_need, at: 4, kind: :need).
+said(report: :held_by_a_need, at: 5, kind: :holder).
+said(report: :held_by_a_need, at: 6, kind: :close).
+
+report(id: :held_by_the_firmware, whole: 1).
+said(report: :held_by_the_firmware, at: 1, kind: :identity).
+said(report: :held_by_the_firmware, at: 2, kind: :present).
+said(report: :held_by_the_firmware, at: 3, kind: :refused).
+said(report: :held_by_the_firmware, at: 4, kind: :need).
+said(report: :held_by_the_firmware, at: 5, kind: :reserved).
+said(report: :held_by_the_firmware, at: 6, kind: :close).
+
+report(id: :name_unknown, whole: 1).
+said(report: :name_unknown, at: 1, kind: :identity).
+said(report: :name_unknown, at: 2, kind: :present).
+said(report: :name_unknown, at: 3, kind: :refused).
+said(report: :name_unknown, at: 4, kind: :need).
+said(report: :name_unknown, at: 5, kind: :name).
+said(report: :name_unknown, at: 6, kind: :name).
+said(report: :name_unknown, at: 7, kind: :close).
+
+report(id: :no_process, whole: 1).
+said(report: :no_process, at: 1, kind: :identity).
+said(report: :no_process, at: 2, kind: :present).
+said(report: :no_process, at: 3, kind: :app).
+said(report: :no_process, at: 4, kind: :close).
+
+report(id: :no_end_yet, whole: 1).
+said(report: :no_end_yet, at: 1, kind: :identity).
+said(report: :no_end_yet, at: 2, kind: :present).
+said(report: :no_end_yet, at: 3, kind: :app).
+said(report: :no_end_yet, at: 4, kind: :process).
+said(report: :no_end_yet, at: 5, kind: :close).
+
+report(id: :every_end, whole: 1).
+said(report: :every_end, at: 1, kind: :identity).
+said(report: :every_end, at: 2, kind: :present).
+said(report: :every_end, at: 3, kind: :app).
+said(report: :every_end, at: 4, kind: :process).
+said(report: :every_end, at: 5, kind: :process).
+said(report: :every_end, at: 6, kind: :returned).
+said(report: :every_end, at: 7, kind: :process).
+said(report: :every_end, at: 8, kind: :faulted).
+said(report: :every_end, at: 9, kind: :process).
+said(report: :every_end, at: 10, kind: :ended).
+said(report: :every_end, at: 11, kind: :process).
+said(report: :every_end, at: 12, kind: :more).
+said(report: :every_end, at: 13, kind: :close).
+
+report(id: :returned_last, whole: 1).
+said(report: :returned_last, at: 1, kind: :identity).
+said(report: :returned_last, at: 2, kind: :present).
+said(report: :returned_last, at: 3, kind: :app).
+said(report: :returned_last, at: 4, kind: :process).
+said(report: :returned_last, at: 5, kind: :returned).
+said(report: :returned_last, at: 6, kind: :close).
+
+report(id: :returned_before_more, whole: 1).
+said(report: :returned_before_more, at: 1, kind: :identity).
+said(report: :returned_before_more, at: 2, kind: :present).
+said(report: :returned_before_more, at: 3, kind: :app).
+said(report: :returned_before_more, at: 4, kind: :process).
+said(report: :returned_before_more, at: 5, kind: :returned).
+said(report: :returned_before_more, at: 6, kind: :more).
+said(report: :returned_before_more, at: 7, kind: :close).
+
+report(id: :faulted_last, whole: 1).
+said(report: :faulted_last, at: 1, kind: :identity).
+said(report: :faulted_last, at: 2, kind: :present).
+said(report: :faulted_last, at: 3, kind: :app).
+said(report: :faulted_last, at: 4, kind: :process).
+said(report: :faulted_last, at: 5, kind: :faulted).
+said(report: :faulted_last, at: 6, kind: :close).
+
+report(id: :faulted_before_more, whole: 1).
+said(report: :faulted_before_more, at: 1, kind: :identity).
+said(report: :faulted_before_more, at: 2, kind: :present).
+said(report: :faulted_before_more, at: 3, kind: :app).
+said(report: :faulted_before_more, at: 4, kind: :process).
+said(report: :faulted_before_more, at: 5, kind: :faulted).
+said(report: :faulted_before_more, at: 6, kind: :more).
+said(report: :faulted_before_more, at: 7, kind: :close).
+
+report(id: :ended_last, whole: 1).
+said(report: :ended_last, at: 1, kind: :identity).
+said(report: :ended_last, at: 2, kind: :present).
+said(report: :ended_last, at: 3, kind: :app).
+said(report: :ended_last, at: 4, kind: :process).
+said(report: :ended_last, at: 5, kind: :ended).
+said(report: :ended_last, at: 6, kind: :close).
+
+report(id: :ended_before_more, whole: 1).
+said(report: :ended_before_more, at: 1, kind: :identity).
+said(report: :ended_before_more, at: 2, kind: :present).
+said(report: :ended_before_more, at: 3, kind: :app).
+said(report: :ended_before_more, at: 4, kind: :process).
+said(report: :ended_before_more, at: 5, kind: :ended).
+said(report: :ended_before_more, at: 6, kind: :more).
+said(report: :ended_before_more, at: 7, kind: :close).
+
+# The closing line has not come.
+report(id: :unfinished, whole: 0).
+said(report: :unfinished, at: 1, kind: :identity).
+said(report: :unfinished, at: 2, kind: :present).
+said(report: :unfinished, at: 3, kind: :app).
+
+report(id: :no_state, whole: 0).
+said(report: :no_state, at: 1, kind: :identity).
+said(report: :no_state, at: 2, kind: :close).
+
+report(id: :no_outcome, whole: 0).
+said(report: :no_outcome, at: 1, kind: :identity).
+said(report: :no_outcome, at: 2, kind: :present).
+said(report: :no_outcome, at: 3, kind: :close).
+
+report(id: :no_opening, whole: 0).
+said(report: :no_opening, at: 1, kind: :none).
+said(report: :no_opening, at: 2, kind: :close).
+
+report(id: :app_of_none, whole: 0).
+said(report: :app_of_none, at: 1, kind: :identity).
+said(report: :app_of_none, at: 2, kind: :none).
+said(report: :app_of_none, at: 3, kind: :app).
+said(report: :app_of_none, at: 4, kind: :close).
+
+report(id: :app_of_foreign, whole: 0).
+said(report: :app_of_foreign, at: 1, kind: :identity).
+said(report: :app_of_foreign, at: 2, kind: :foreign).
+said(report: :app_of_foreign, at: 3, kind: :app).
+said(report: :app_of_foreign, at: 4, kind: :close).
+
+report(id: :damaged_runs, whole: 0).
+said(report: :damaged_runs, at: 1, kind: :identity).
+said(report: :damaged_runs, at: 2, kind: :present).
+said(report: :damaged_runs, at: 3, kind: :damaged).
+said(report: :damaged_runs, at: 4, kind: :app).
+said(report: :damaged_runs, at: 5, kind: :close).
+
+report(id: :refused_runs, whole: 0).
+said(report: :refused_runs, at: 1, kind: :identity).
+said(report: :refused_runs, at: 2, kind: :present).
+said(report: :refused_runs, at: 3, kind: :refused).
+said(report: :refused_runs, at: 4, kind: :app).
+said(report: :refused_runs, at: 5, kind: :close).
+
+report(id: :holder_of_no_need, whole: 0).
+said(report: :holder_of_no_need, at: 1, kind: :identity).
+said(report: :holder_of_no_need, at: 2, kind: :present).
+said(report: :holder_of_no_need, at: 3, kind: :refused).
+said(report: :holder_of_no_need, at: 4, kind: :holder).
+said(report: :holder_of_no_need, at: 5, kind: :close).
+
+report(id: :names_of_no_need, whole: 0).
+said(report: :names_of_no_need, at: 1, kind: :identity).
+said(report: :names_of_no_need, at: 2, kind: :present).
+said(report: :names_of_no_need, at: 3, kind: :refused).
+said(report: :names_of_no_need, at: 4, kind: :name).
+said(report: :names_of_no_need, at: 5, kind: :close).
+
+report(id: :holder_and_names, whole: 0).
+said(report: :holder_and_names, at: 1, kind: :identity).
+said(report: :holder_and_names, at: 2, kind: :present).
+said(report: :holder_and_names, at: 3, kind: :refused).
+said(report: :holder_and_names, at: 4, kind: :need).
+said(report: :holder_and_names, at: 5, kind: :holder).
+said(report: :holder_and_names, at: 6, kind: :name).
+said(report: :holder_and_names, at: 7, kind: :close).
+
+report(id: :end_of_no_process, whole: 0).
+said(report: :end_of_no_process, at: 1, kind: :identity).
+said(report: :end_of_no_process, at: 2, kind: :present).
+said(report: :end_of_no_process, at: 3, kind: :app).
+said(report: :end_of_no_process, at: 4, kind: :returned).
+said(report: :end_of_no_process, at: 5, kind: :close).
+
+report(id: :two_ends, whole: 0).
+said(report: :two_ends, at: 1, kind: :identity).
+said(report: :two_ends, at: 2, kind: :present).
+said(report: :two_ends, at: 3, kind: :app).
+said(report: :two_ends, at: 4, kind: :process).
+said(report: :two_ends, at: 5, kind: :returned).
+said(report: :two_ends, at: 6, kind: :faulted).
+said(report: :two_ends, at: 7, kind: :close).
+
+report(id: :more_of_none, whole: 0).
+said(report: :more_of_none, at: 1, kind: :identity).
+said(report: :more_of_none, at: 2, kind: :present).
+said(report: :more_of_none, at: 3, kind: :app).
+said(report: :more_of_none, at: 4, kind: :more).
+said(report: :more_of_none, at: 5, kind: :close).
+
+report(id: :process_after_more, whole: 0).
+said(report: :process_after_more, at: 1, kind: :identity).
+said(report: :process_after_more, at: 2, kind: :present).
+said(report: :process_after_more, at: 3, kind: :app).
+said(report: :process_after_more, at: 4, kind: :process).
+said(report: :process_after_more, at: 5, kind: :more).
+said(report: :process_after_more, at: 6, kind: :process).
+said(report: :process_after_more, at: 7, kind: :close).

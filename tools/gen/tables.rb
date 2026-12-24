@@ -3,7 +3,7 @@
 
 require "strata"
 
-# The tables of spec/isa, spec/image, spec/trace, spec/codec, spec/sched and spec/run, read from the checked Strata model
+# The tables of spec/isa, spec/image, spec/trace, spec/codec, spec/sched, spec/run and spec/slot, read from the checked Strata model
 # into a value both renderers (c.rb, ocaml.rb) share. Every name, number and
 # type comes from the model and the declarations of its relations; SOURCES
 # says only which relations are tables and what shape each has. gen.rb is
@@ -102,9 +102,9 @@ module Gen
   # :sized (each layout states its bytes and each field its offset and size),
   # :indexed (fields are numbered and typed, and the spec derives `offset`,
   # `fixed_bytes`, `carry` and `max_carry`, and names the codes of an
-  # enumerated field in `enum_value`, as spec/trace does), or false. Only
-  # :indexed layouts get encoders: ours write them, while the :sized ones
-  # of spec/image are only read in C.
+  # enumerated field in `enum_value`, as spec/trace does), or false.
+  # encoders: whether C of ours writes the layouts, as it does those of
+  # spec/trace and spec/slot, while those of spec/image are only read in C.
   # sets: columns the members gain from other relations (SetColumn);
   # joins: columns they gain from a relation of one row per member
   # (JoinColumn).
@@ -135,9 +135,9 @@ module Gen
   # nil for the whole file. languages: the renderers whose output has a
   # consumer; spec/sched has none in OCaml, so it renders no OCaml module.
   Source = Data.define(:spec, :path, :uses, :constants, :enums, :layouts, :section,
-                       :languages) do
+                       :languages, :encoders) do
     def initialize(spec:, path:, uses:, constants:, enums:, layouts:, section: nil,
-                   languages: %w[c ocaml])
+                   languages: %w[c ocaml], encoders: layouts == :indexed)
       super
     end
 
@@ -277,6 +277,21 @@ module Gen
               EnumSource.new(relation: :result, name: :name),
               EnumSource.new(relation: :refusal, name: :name)],
       layouts: false
+    ),
+    # The app slot: the ready-made firmware reads its header and writes the
+    # report's lines; smlm writes the header and reads the lines.
+    Source.new(
+      spec: :slot, path: "spec/slot/slot.dl", uses: [], languages: %w[c],
+      constants: :constant,
+      enums: [EnumSource.new(relation: :slot_state, name: :name),
+              EnumSource.new(relation: :app_state, name: :name),
+              EnumSource.new(relation: :process_state, name: :name),
+              EnumSource.new(relation: :alphabet, name: :name),
+              EnumSource.new(relation: :form, name: :name),
+              EnumSource.new(relation: :line_kind, name: :name),
+              EnumSource.new(relation: :line_field, name: :id),
+              EnumSource.new(relation: :line_order, name: :id)],
+      layouts: :sized, encoders: true
     )
   ].freeze
 
@@ -297,7 +312,7 @@ module Gen
         spec: Name.of(source.spec), path: source.path,
         constants: constants(source, program, model),
         enums: source.enums.map { enum(_1, program, model, enum_relations) },
-        layouts:, encoders: source.layouts == :indexed,
+        layouts:, encoders: source.encoders,
         text: source.layouts == :indexed ? text_kinds(model, layouts) : []
       )
     end
@@ -472,11 +487,12 @@ module Gen
       end
     end
 
+    # A field of more bytes than the widest number has is bytes in their order.
     def field(layout, field)
       origin = "field #{layout.name} #{field.name}"
       Field.new(name: Name.of(field.name), offset: field.offset,
                 size: field.size, type: Gen.plain(field.type.to_s, origin:),
-                meaning: Gen.plain(field.meaning, origin:), codes: [], octets: false)
+                meaning: Gen.plain(field.meaning, origin:), codes: [], octets: field.size > 8)
     end
 
     def hex?(column) = (column.type in Strata::Interval[base: :hex])
