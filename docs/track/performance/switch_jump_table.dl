@@ -17,6 +17,9 @@ item(id: :switch_jump_table, title: "A switch over a table of jumps for dense ma
     costs about 3d steps (a constant, a comparison, a branch at each level), so a match of 8
     constructors costs about 9 steps where the switch costs 2.
 
+    Over 38 tuning programs 0.91% of steps are tests that follow a test of the same slot: 9.1% in twenty-four, 5.3 in
+    charger (records:reviews/2026-12-23-optimizers-art-r8.md@a1caa5b, section 4). No choice of dense matches alone.
+
     Sparse switches (audit finding, records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d,
     finding 3). A switch that compares searches its sorted keys (design 8, "A switch by
     comparisons searches its keys"; compiler/lib/emit/emit.ml `search`), as SML/NJ

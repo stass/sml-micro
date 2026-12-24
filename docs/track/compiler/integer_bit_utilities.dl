@@ -8,5 +8,9 @@ item(id: :integer_bit_utilities, title: "Small bit utilities on the unsigned str
     operations take no opcode). Left out on purpose: floorLog2 and ceilPow2 (precedents disagree at
     0), clrsb, abs_diff, midpoint.
     Related: word_bit_counting (the counting instructions these build on).
+    A rotation has its measured share: two shifts of one value by complementary counts and an or are
+    46.7% of the steps of sha256, 38.1 of aes, 27.6 of sha1 and 9.2 of md5, eight steps each; no other
+    tuning program has one (records:reviews/2026-12-23-optimizers-art-r8.md@a1caa5b, section 3).
     """).
+  idea(name: :rotation_instruction, claim: "With the rotates in the Basis as primitives and one instruction for them, sha256 takes about 17% fewer steps after constant folding, aes 16, sha1 11 and md5 5 (computed, not built), and the added row costs no other program cycles under switch on the nRF54L15; the four programs built with it, and a board run of the others, settle it", verdict: :untested, evidence: "").
 }

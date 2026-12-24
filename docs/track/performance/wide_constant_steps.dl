@@ -9,6 +9,8 @@ item(id: :wide_constant_steps, title: "A constant of more than 16 bits takes two
     The compiler comes first: folding arithmetic on constants (core_shrink_pass) and keeping a
     constant in a slot across a loop need no opcode. What stays is the case for an instruction
     that loads 32 bits.
+    Over 38 tuning programs the pair is 4.27% of steps, so one instruction with a 32-bit constant could
+    save 2.14%, and it could take the row of LIH (records:reviews/2026-12-23-optimizers-art-r8.md@a1caa5b, section 4).
     """).
   idea(name: :wide_constants_after_folding, claim: "Once arithmetic on constants is folded and a loop's constants are loaded before it, the pair of LI and LIH starts at less than 0.3% over the tuning group, so no instruction for it is worth a row; the pattern search's report after those passes settles it", verdict: :untested, evidence: "").
 }
