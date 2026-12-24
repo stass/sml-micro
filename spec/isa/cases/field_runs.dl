@@ -1,0 +1,21 @@
+# The field rows of two and three neighboring words over a table of five
+# shapes (IDs from 4): a constructor, a cell and a closure of three words, a
+# cell of two and an array. Each run lies inside its shape's payload, up to the
+# last word, and its slots in the frame, up to the last slot; a load's slots
+# may take in its reference's. Admitted; the samples of samples.rb break one
+# rule each.
+program(id: :field_runs, role: :test) {
+  shape(id: 4, kind: :constructor, words: 3).
+  shape(id: 5, kind: :cell, words: 3).
+  shape(id: 6, kind: :closure, words: 3).
+  shape(id: 7, kind: :cell, words: 2).
+  shape(id: 8, kind: :array, words: 0).
+  function(id: 0, last_slot: 5) {
+    code(at: 0,  size: 6, value: 0xE40400040001).  # LDF2 r4,r0,4,1
+    code(at: 6,  size: 6, value: 0xE60300050000).  # LDF3 r3,r0,5,0
+    code(at: 12, size: 6, value: 0xE50400070000).  # STF2 r4,r0,7,0
+    code(at: 18, size: 6, value: 0xE70300050000).  # STF3 r3,r0,5,0
+    code(at: 24, size: 6, value: 0xE60000060000).  # LDF3 r0,r0,6,0
+    code(at: 30, size: 2, value: 0x0700).          # HALT r0
+  }
+}

@@ -200,7 +200,6 @@ static bool	map_has(const uint8_t *map, size_t at);
 static void	map_set(uint8_t *map, size_t at);
 static smlm_isa_reason_t operand_breach(const smlm_code_t *code,
     const smlm_decoded_t *decoded, uint32_t last_slot);
-static uint32_t	operand_span(const smlm_isa_operand_info_t *info);
 static void	refuse_form(smlm_refusal_t *refusal,
     smlm_image_form_rule_t rule, bool names_function,
     smlm_function_id_t function);
@@ -1693,7 +1692,7 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
  * when it accepts a kind, which spec/isa checks both ways, so the generated
  * mask of accepted kinds decides it.  The mask has bit n for the kind
  * numbered n in a shape entry, as the decoded kind is.  The index is a byte
- * and a span at most 2, so their sum is exact.
+ * and a span at most the most words of a field step, so their sum is exact.
  * The seeded faults of the admission tests (test/CMakeLists.txt) drop one
  * rule each: SMLM_ADMISSION_SEED_ANY_KIND skips the row's kinds,
  * SMLM_ADMISSION_SEED_NO_FIELD_RULE the field's extent, and
@@ -1802,10 +1801,10 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 		return;
 	(void)smlm_isa_operand_lookup(decoded->row.a, &value);
 #if defined(SMLM_ADMISSION_SEED_NARROW_SUM)
-	if ((uint8_t)(decoded->after + operand_span(&value)) > shape.slots)
+	if ((uint8_t)(decoded->after + smlm_operand_span(&value)) > shape.slots)
 		breach(least, SMLM_ISA_REASON_FIELD_OUTSIDE_SHAPE);
 #elif !defined(SMLM_ADMISSION_SEED_NO_FIELD_RULE)
-	if (decoded->after + operand_span(&value) > shape.slots)
+	if (decoded->after + smlm_operand_span(&value) > shape.slots)
 		breach(least, SMLM_ISA_REASON_FIELD_OUTSIDE_SHAPE);
 #endif
 }
@@ -1892,13 +1891,6 @@ operation_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 #endif
 }
 
-/* The slots an operand of this role spans: the more it reads or writes. */
-static uint32_t
-operand_span(const smlm_isa_operand_info_t *info)
-{
-	return (info->reads > info->writes ? info->reads : info->writes);
-}
-
 /* An operand plus a span, in field_breach below. */
 static_assert((uint64_t)SMLM_ISA_OPERAND_VALUES * 2 <= UINT32_MAX,
     "an operand and a span do not fit a uint32_t");
@@ -1927,7 +1919,7 @@ field_breach(smlm_isa_reason_t *least, const smlm_row_t *row,
 
 	/* Every use has its row. */
 	(void)smlm_isa_operand_lookup(use, &info);
-	span = operand_span(&info);
+	span = smlm_operand_span(&info);
 	if (info.counted)
 		span = count;
 	if (span == 0 && !info.immediate && v != 0)

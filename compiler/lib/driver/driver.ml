@@ -66,6 +66,7 @@ type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
   merging : Emit.merging;
+  fields : Emit.field_steps;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   refs : Local_refs.switch;
@@ -90,6 +91,7 @@ let chosen =
     search = Search_tree;
     order = Tests_last;
     merging = Merge_equal;
+    fields = Fields_together;
     arity = Raise;
     value_calls = All;
     refs = Hold_values;
@@ -363,8 +365,8 @@ let raised options names layout checked =
 
 let emitted options layout shapes constants assigned =
   match
-    Emit.program options.search options.order options.merging layout shapes
-      constants assigned
+    Emit.program options.search options.order options.merging options.fields
+      layout shapes constants assigned
   with
   | Ok program -> program
   | Error refusal -> refuse (Emit.describe refusal)

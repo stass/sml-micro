@@ -115,6 +115,13 @@ type block_order = Tests_last | Chained | Ssa_order
     also runs).  Both run the same instructions for every program. *)
 type merging = Merge_equal | Emit_every
 
+(** How neighboring fields of one object that instructions side by side load
+    or store are moved: by steps of up to three words, each testing the object
+    once ([Fields_together]), or by a step a word ([Fields_apart], the off
+    switch, which the differential test also runs).  Both leave the same words
+    in the same places. *)
+type field_steps = Fields_together | Fields_apart
+
 (** The functions emitted, by ID; the function ID that names each function
     of the program in a call or a closure's shape, under merging the ID of
     the function kept for its class; and the duplicate function bytes: the
@@ -126,7 +133,7 @@ type program = {
   duplicate_bytes : int;
 }
 
-(** [program search merging layout shapes constants checked] is the code,
+(** [program search order merging fields layout shapes constants checked] is the code,
     the last slot and the origins of every function of [checked] that
     [merging] emits, in its order, or the first
     function, in that order, that cannot be emitted.  [shapes] numbers the
@@ -134,7 +141,7 @@ type program = {
     slot assignment never builds stops as an internal error.  A constant
     object is its image reference in [constants]. *)
 val program :
-  switch_search -> block_order -> merging -> Layout.t -> Layout.shapes ->
+  switch_search -> block_order -> merging -> field_steps -> Layout.t -> Layout.shapes ->
   Constant_section.t -> Slots_check.t ->
   (program, refusal) result
 

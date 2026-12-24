@@ -66,18 +66,21 @@ let placed_constants shapes checked =
   | Ok placed -> placed
   | Error refusal -> Alcotest.fail (Constant_section.describe refusal)
 
-(* [checked] emitted with every function kept, its constants placed. *)
-let emit_every ?(search = Emit.Search_tree) ?(order = Emit.Tests_last) layout shapes checked =
-  Emit.program search order Emit_every layout shapes
+(* [checked] emitted with every function kept, its constants placed, and
+   with a step for each field, which the listings of these tests name one by
+   one, unless [fields] says otherwise. *)
+let emit_every ?(search = Emit.Search_tree) ?(order = Emit.Tests_last)
+    ?(fields = Emit.Fields_apart) layout shapes checked =
+  Emit.program search order Emit_every fields layout shapes
     (placed_constants shapes checked)
     checked
 
 (* The code and last slot of each emitted function. *)
 let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
-let emitted_exn ?basis ?switches ?self ?(search = Emit.Search_tree) ?order text =
+let emitted_exn ?basis ?switches ?self ?(search = Emit.Search_tree) ?order ?fields text =
   let layout, shapes, checked = assigned_exn ?basis ?switches ?self text in
-  match emit_every ~search ?order layout shapes checked with
+  match emit_every ~search ?order ?fields layout shapes checked with
   | Ok emitted -> (checked, codes emitted.functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
@@ -505,6 +508,115 @@ let nested_match_listing () =
       "LDF r2,r0,4,1";
       "JMP -47";
     ]
+
+(* The field steps of [text]'s functions under [fields], by opcode, with the
+   words they move. *)
+let field_steps fields text =
+  let _, functions = emitted_exn ~basis:true ~fields text in
+  let steps =
+    List.concat_map
+      (fun (func : Code_sections.func) ->
+        match decoded func.code with
+        | Ok instructions -> List.map (fun (_, (i : Instruction.t)) -> i.opcode) instructions
+        | Error why -> Alcotest.fail why)
+      functions
+  in
+  let count opcode = List.length (List.filter (fun other -> other = opcode) steps) in
+  List.map count
+    [ Isa_types.Opcode_ldf; Opcode_ldf2; Opcode_ldf3; Opcode_stf; Opcode_stf2; Opcode_stf3 ]
+
+(* Neighboring fields of one object move in steps of up to three words: the
+   five words a case reads as three and two, a cell's three as three each way,
+   and two objects' fields never in one step. *)
+let field_runs () =
+  List.iter
+    (fun (what, text, apart, together) ->
+      Alcotest.(check (list int)) (what ^ ", apart") apart (field_steps Fields_apart text);
+      Alcotest.(check (list int)) (what ^ ", together") together (field_steps Fields_together text))
+    [ ( "a case of five fields",
+        {|datatype t = Empty | Node of int * int * int * int * int
+fun sum t = case t of Empty => 0 | Node (a, b, c, d, e) => a + b * c - d * e
+fun make n = if n = 0 then Empty else Node (n, n + 1, n + 2, n + 3, n + 4)
+fun main () = sum (make 1) + sum (make 2)|},
+        [ 5; 0; 0; 0; 0; 0 ],
+        [ 0; 1; 1; 0; 0; 0 ] );
+      ( "a cell of three words",
+        {|fun copy (r : (int * int * int) ref, s : (int * int * int) ref) = r := !s
+fun main () = let val r = ref (1, 2, 3) val s = ref (4, 5, 6) in copy (r, s); #1 (!r) end|},
+        [ 6; 0; 0; 3; 0; 0 ],
+        [ 1; 1; 1; 0; 0; 1 ] );
+      ( "two cells",
+        {|fun swap (r : int ref, s : int ref) = let val a = !r in r := !s; s := a end
+fun main () = let val r = ref 1 val s = ref 2 in swap (r, s); swap (s, r); !r end|},
+        [ 3; 0; 0; 2; 0; 0 ],
+        [ 3; 0; 0; 2; 0; 0 ] ) ]
+
+(* What field steps leave: the slots and the words stored.  A word loaded is a
+   number that its object and its index give, so a load through a slot already
+   overwritten shows. *)
+let run_fields instructions =
+  let slots = Array.init 8 (fun slot -> slot + 1) in
+  let stored = Hashtbl.create 8 in
+  let step (instruction : Instruction.t) =
+    let value = Instruction.value instruction in
+    let a = value Slot_a and index = value Word_index and base = slots.(value Slot_b) in
+    let word i =
+      Option.value (Hashtbl.find_opt stored (base, index + i))
+        ~default:((base * 1009) + ((index + i) * 13) + 100)
+    in
+    let load words = Array.iteri (fun i word -> slots.(a + i) <- word) (Array.init words word) in
+    let store words =
+      for i = 0 to words - 1 do
+        Hashtbl.replace stored (base, index + i) slots.(a + i)
+      done
+    in
+    let words = [ (Isa_types.Opcode_ldf, load, 1); (Opcode_ldf2, load, 2); (Opcode_ldf3, load, 3);
+                  (Opcode_stf, store, 1); (Opcode_stf2, store, 2); (Opcode_stf3, store, 3) ] in
+    let _, move, count = List.find (fun (opcode, _, _) -> opcode = instruction.opcode) words in
+    move count
+  in
+  List.iter step instructions;
+  (Array.to_list slots, List.sort compare (List.of_seq (Hashtbl.to_seq stored)))
+
+(* Lists of single field steps over few slots and words, so that words and
+   slots repeat, loads overwrite the reference and the order is any: together
+   they leave what the steps leave one by one, and some are fused. *)
+let field_run_meaning () =
+  let random = Random.State.make [| 20 |] in
+  let below n = Random.State.int random n in
+  let fused = ref 0 in
+  for _ = 1 to 20_000 do
+    let opcode : Isa.opcode = if below 2 = 0 then Opcode_ldf else Opcode_stf in
+    let base = below 6 in
+    let single _ =
+      let opcode = if below 12 = 0 then Isa_types.Opcode_ldf else opcode in
+      let base = if below 12 = 0 then below 6 else base in
+      let index = below 5 in
+      let slot = if below 3 = 0 then below 6 else index in
+      match
+        Instruction.make opcode (function
+          | Slot_a -> slot
+          | Slot_b -> base
+          | Shape -> 4
+          | Word_index -> index
+          | Immediate | Constant | Delta | Function | Descriptor | Need | Index_slot | Operation
+          | Width | Displacement ->
+              Alcotest.fail "a field step has no other operand")
+      with
+      | Ok instruction -> ((), instruction)
+      | Error _ -> Alcotest.fail "a field step does not encode"
+    in
+    let steps = List.init (1 + below 6) single in
+    let together = Field_runs.together steps in
+    if List.compare_lengths together steps < 0 then incr fused;
+    let left = run_fields (List.map snd steps) in
+    if run_fields (List.map snd together) <> left then
+      Alcotest.fail
+        (String.concat "\n"
+           (List.map (fun (_, i) -> text_of { code = Instruction.encode i; last_slot = 7; root_maps = [] })
+              steps))
+  done;
+  Alcotest.(check bool) "many runs are fused" true (!fused > 2_000)
 
 (* The off switch keeps SSA order: block 0 jumps over blocks 1 and 2 to
    block 3, and blocks 1 and 2 come before block 4, so block 4's Empty
@@ -2365,7 +2477,7 @@ let merged_and_every text =
   let layout, shapes, checked = assigned_exn ~basis:true text in
   let constants = placed_constants shapes checked in
   let emitted merging =
-    match Emit.program Search_tree Tests_last merging layout shapes constants checked with
+    match Emit.program Search_tree Tests_last merging Fields_together layout shapes constants checked with
     | Ok emitted -> emitted
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -2530,6 +2642,8 @@ let () =
     [
       ( "function values",
         [
+          Alcotest.test_case "neighboring fields move in one step" `Quick field_runs;
+          Alcotest.test_case "a run of fields does what its steps do" `Quick field_run_meaning;
           Alcotest.test_case "the forms of function values" `Quick
             function_value_listing;
           Alcotest.test_case "a closure's shape and its loads" `Quick

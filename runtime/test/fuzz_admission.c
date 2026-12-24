@@ -374,6 +374,28 @@ operation_fits(const smlm_test_instr_t *instr, uint32_t last)
 }
 
 /*
+ * The payload words that the field row of the number moves, by its description.
+ * A row that this list leaves out aborts the fuzzer.
+ */
+static uint32_t
+fields_moved(uint32_t number)
+{
+	switch (number) {
+	case SMLM_ISA_OPCODE_LDF:
+	case SMLM_ISA_OPCODE_STF:
+		return (1);
+	case SMLM_ISA_OPCODE_LDF2:
+	case SMLM_ISA_OPCODE_STF2:
+		return (2);
+	case SMLM_ISA_OPCODE_LDF3:
+	case SMLM_ISA_OPCODE_STF3:
+		return (3);
+	default:
+		abort();
+	}
+}
+
+/*
  * Whether the row of the number, one that names an index, takes the elements of
  * one form alone, by its description: *bits an element, 0 for one that is not
  * packed, whose words are then *slots.  A row that this list leaves out ends the
@@ -425,13 +447,15 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 			return (false);
 		/*
 		 * A shape operand names a shape of the table of a kind the row
-		 * accepts, and a field's word lies inside its payload.
+		 * accepts, and the words of a field step lie inside its
+		 * payload.
 		 */
 		if (instr.opcode.accepts != 0 && (!smlm_code_shape(code,
 		    smlm_shape_id((uint32_t)instr.imm), &shape) ||
 		    (instr.opcode.accepts >> shape.kind & 1) == 0 ||
 		    (instr.opcode.trailing == SMLM_ISA_TRAILING_FIELD &&
-		    instr.field >= shape.slots)))
+		    instr.field + fields_moved(instr.opcode.number) >
+		    shape.slots)))
 			return (false);
 		/* The slot of an element's index lies in the frame. */
 		if (instr.opcode.trailing == SMLM_ISA_TRAILING_INDEXED &&

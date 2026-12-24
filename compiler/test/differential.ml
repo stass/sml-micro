@@ -886,6 +886,7 @@ let off_switches : (string * Driver.options) list =
     ("with the blocks in SSA order", { Driver.chosen with order = Ssa_order });
     ("with each loop's test above it", { Driver.chosen with order = Chained });
     ("with every function emitted", emit_every);
+    ("with a step for every field", { Driver.chosen with fields = Fields_apart });
     ("with the arity of every function kept", { Driver.chosen with arity = Keep_arity });
     ("with the calls through a value kept", { Driver.chosen with value_calls = Known_names });
     ("with every switch kept unfolded", { Driver.chosen with switches = Keep_switches });
@@ -971,6 +972,7 @@ let every_off_switch =
       Driver.search = Compare_chain;
       order = Ssa_order;
       merging = Emit_every;
+      fields = Fields_apart;
       arity = Keep_arity;
       value_calls = Known_names;
       refs = Keep_refs;
@@ -4311,6 +4313,15 @@ let seeded_store_text =
   {|fun main () =
   let val r = ref (1, 2) in r := (7, 3); let val (a, b) = !r in a * 10 + b end end|}
 
+(* A closure of four scalar captures, whose code loads the first three in one
+   step: one word further the step reads three captures still, and the value
+   differs. *)
+let seeded_run_text =
+  {|fun app (f : int -> int, x : int) = f x + 1
+fun main () =
+  let val a = 7 val b = 2 val c = 5 val d = 11 val f = fn x => x + a * 1000 - b * 100 + c * 10 - d
+  in app (f, 1) + app (f, 3) end|}
+
 (* A closure of two scalar captures, [a] and [b], each read once, and no
    other field: its code's first LDF of word 0 loads [a], so the field
    seed above reads [b] in its place. *)
@@ -4320,13 +4331,14 @@ fun main () =
   let val a = 7 val b = 2 val f = fn x => x + a * 10 - b
   in app (f, 1) + app (f, 3) end|}
 
-let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
+let field_seed_caught ?(fields = Emit.Fields_apart) runner ~(opcode : Isa.opcode)
+    seeded_field_text =
   let basis = Basis.declarations () in
   let compiled =
     match
       Driver.program
         { Driver.chosen with
-          repeats = Compute_again; refs = Keep_refs; constructions = Build_each }
+          repeats = Compute_again; refs = Keep_refs; constructions = Build_each; fields }
         ~path:"seeded.sml"
         seeded_field_text
     with
@@ -5147,9 +5159,9 @@ let run_build_counts_hold runner =
 
 (* The counting test of a concatenation: what ten more parts of [bytes] bytes
    add to one.  The least a part takes with no instruction that walks a list
-   is, in the loop that copies, the test of the list, the loads of the
-   view's three words and of the tail, and one copy, whose chunks after the
-   first show in the fuel alone;
+   is, in the loop that copies, the test of the list, the load of the
+   view's three words in one step, that of the tail, and one copy, whose
+   chunks after the first show in the fuel alone;
    and in the loop that adds the lengths the test of the list, the loads of
    the length and of the tail, the shift to bytes, the addition, and the test of
    the limit, whose constant takes two steps to load.  Each loop's test is
@@ -5161,8 +5173,8 @@ let concat_counts_hold runner =
   let holds_in (destination : Build_programs.destination) =
     let reserve, other_reserve, steps =
       match destination with
-      | In_heap -> (Isa_types.Opcode_build, Isa_types.Opcode_buildr, 14)
-      | In_region -> (Opcode_buildr, Opcode_build, 15)
+      | In_heap -> (Isa_types.Opcode_build, Isa_types.Opcode_buildr, 12)
+      | In_region -> (Opcode_buildr, Opcode_build, 13)
     in
     let run ~times ~parts ~bytes =
       let compiled, started, work, _ =
@@ -5549,7 +5561,7 @@ let copies_meet_later_passes runner =
   in
   let loads : Isa.opcode list list = [ [ Opcode_call ]; [ Opcode_ldf ] ] in
   let options : Driver.options =
-    { objects with calls = copies; repeats = Compute_again }
+    { objects with calls = copies; repeats = Compute_again; fields = Fields_apart }
   in
   let early, also =
     ran { options with field_loads = Keep_loads } "a match copied" matched loads
@@ -5616,7 +5628,8 @@ let chain_start_counts_hold runner =
     let _, started, _, _ =
       counted_run runner
         { Driver.chosen with
-          field_loads; constructions = Build_each; first_tests = Test_in_callee }
+          field_loads; constructions = Build_each; first_tests = Test_in_callee;
+          fields = Fields_apart }
         ~what:"chain start" text
     in
     List.fold_left (fun total (_, n) -> total + n) 0 started
@@ -6386,6 +6399,9 @@ let seeded_faults_caught runner ~seeded =
         fun () -> concat_root_seeds_caught runner );
       ( "a field load of the wrong word was not caught",
         fun () -> field_seed_caught runner ~opcode:Opcode_ldf seeded_field_text );
+      ( "a run of field loads from the wrong word was not caught",
+        fun () ->
+          field_seed_caught ~fields:Fields_together runner ~opcode:Opcode_ldf3 seeded_run_text );
       ( "a field store of the wrong word was not caught",
         fun () -> field_seed_caught runner ~opcode:Opcode_stf seeded_store_text );
       ( "a capture loaded from the wrong word was not caught",

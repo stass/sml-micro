@@ -668,6 +668,17 @@ bool		smlm_code_function_at(const smlm_code_t *code,
     smlm_code_units_t pc, smlm_function_t *function);
 
 /*
+ * The slots an operand of this role spans: the more it reads or writes.  For
+ * the value of a field step they are also the payload words that it moves, so
+ * the words admission judged are the words the step moves.
+ */
+static inline uint32_t
+smlm_operand_span(const smlm_isa_operand_info_t *info)
+{
+	return (info->reads > info->writes ? info->reads : info->writes);
+}
+
+/*
  * The form of the elements that the row states: such a row takes only arrays
  * and vectors of that element.  It is of no width and no slot for a row that
  * states none, as smlm_states_element() tells.

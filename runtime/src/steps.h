@@ -320,6 +320,10 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 #define	COLD_OPCODES(X)						\
 	X(SMLM_ISA_OPCODE_LDF, ldf)					\
 	X(SMLM_ISA_OPCODE_STF, stf)					\
+	X(SMLM_ISA_OPCODE_LDF2, ldf2)					\
+	X(SMLM_ISA_OPCODE_STF2, stf2)					\
+	X(SMLM_ISA_OPCODE_LDF3, ldf3)					\
+	X(SMLM_ISA_OPCODE_STF3, stf3)					\
 	X(SMLM_ISA_OPCODE_LDE, lde)					\
 	X(SMLM_ISA_OPCODE_STE, ste)					\
 	X(SMLM_ISA_OPCODE_LDEW, ldew)					\
@@ -1052,17 +1056,27 @@ cold_tag(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
- * LDF A,B,s,i: A becomes word i of the payload of the object of exactly
- * shape s that B names.  A word outside the heap and the constant section, and
- * a process with no object memory, answer SMLM_STEP_COLD for cold_ldf().
+ * The words that the field step of op moves, from the word that its trailing
+ * byte names: as many as its row's value operand spans, a constant with op.
  */
-[[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o,
-    const uint8_t *end SMLM_UNUSED)
+[[gnu::always_inline]] static inline smlm_field_run_t
+row_run(smlm_isa_opcode_t op, const smlm_operands_t *o)
 {
-	switch (near_load_field(r->call->near, r->slots[o->b],
-	    named_shape(o), smlm_trailing_byte(o),
-	    &r->slots[o->a])) {
+	smlm_isa_opcode_info_t row = { .length = 0 };
+	smlm_isa_operand_info_t value = { .reads = 0 };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &row);
+	(void)smlm_isa_operand_lookup(row.a, &value);
+	return ((smlm_field_run_t){ .index = smlm_trailing_byte(o),
+	    .count = smlm_operand_span(&value) });
+}
+
+/* The step of the field load op by the near spaces' leg: every row of it. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+load_fields_near(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
+{
+	switch (near_load_fields(r->call->near, r->slots[o->b],
+	    named_shape(o), row_run(op, o), &r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
 	case NEAR_REFUSED:
@@ -1074,20 +1088,99 @@ meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
- * The cold leg of LDF (cold_meaning()): the step of a process with no object
- * memory, which has no object, or of a word outside the near spaces.
+ * The cold leg of a field load (cold_meaning()): the step of a process with no
+ * object memory, which has no object, or of a word outside the near spaces.
  */
+[[gnu::always_inline]] static inline smlm_step_next_t
+load_fields_far(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
+{
+	const smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL || !smlm_load_fields_far(objects,
+	    r->slots[o->b], named_shape(o), row_run(op, o), &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* The step of the field store op by the heap's leg, as load_fields_near(). */
+[[gnu::always_inline]] static inline smlm_step_next_t
+store_fields_near(smlm_isa_opcode_t op, smlm_hot_t *r,
+    const smlm_operands_t *o)
+{
+	switch (heap_store_fields(r->call->near, r->slots[o->b],
+	    named_shape(o), row_run(op, o), &r->slots[o->a])) {
+	case NEAR_DONE:
+		return (SMLM_STEP_GO_ON);
+	case NEAR_REFUSED:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	case NEAR_FAR:
+		break;
+	}
+	return (SMLM_STEP_COLD);
+}
+
+/* The cold leg of a field store, as load_fields_far() is of a load. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+store_fields_far(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
+{
+	smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL || !smlm_store_fields_far(objects,
+	    r->slots[o->b], named_shape(o), row_run(op, o), &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * LDF A,B,s,i: A becomes word i of the payload of the object of exactly
+ * shape s that B names.  A word outside the heap and the constant section, and
+ * a process with no object memory, answer SMLM_STEP_COLD for cold_ldf().
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_fields_near(SMLM_ISA_OPCODE_LDF, r, o));
+}
+
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_ldf(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->call->objects;
+	return (load_fields_far(SMLM_ISA_OPCODE_LDF, r, o));
+}
 
-	if (objects == NULL || !smlm_load_field_far(objects,
-	    r->slots[o->b], named_shape(o), smlm_trailing_byte(o),
-	    &r->slots[o->a]))
-		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	return (SMLM_STEP_GO_ON);
+/*
+ * LDF2 and LDF3 A,B,s,i: the two or three slots from A become as many words
+ * of the payload from word i on, on one judgment of the object.  B is read
+ * before A is written, so A may overlap it.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldf2(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_fields_near(SMLM_ISA_OPCODE_LDF2, r, o));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ldf2(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_fields_far(SMLM_ISA_OPCODE_LDF2, r, o));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldf3(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_fields_near(SMLM_ISA_OPCODE_LDF3, r, o));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ldf3(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_fields_far(SMLM_ISA_OPCODE_LDF3, r, o));
 }
 
 /*
@@ -1099,30 +1192,46 @@ cold_ldf(smlm_hot_t *r, const smlm_operands_t *o,
 meaning_stf(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	switch (heap_store_field(r->call->near, r->slots[o->b],
-	    named_shape(o), smlm_trailing_byte(o), r->slots[o->a])) {
-	case NEAR_DONE:
-		return (SMLM_STEP_GO_ON);
-	case NEAR_REFUSED:
-		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	case NEAR_FAR:
-		break;
-	}
-	return (SMLM_STEP_COLD);
+	return (store_fields_near(SMLM_ISA_OPCODE_STF, r, o));
 }
 
-/* The cold leg of STF, as cold_ldf() is of LDF. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_stf(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	smlm_objects_t *objects = r->call->objects;
+	return (store_fields_far(SMLM_ISA_OPCODE_STF, r, o));
+}
 
-	if (objects == NULL || !smlm_store_field_far(objects,
-	    r->slots[o->b], named_shape(o), smlm_trailing_byte(o),
-	    r->slots[o->a]))
-		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	return (SMLM_STEP_GO_ON);
+/*
+ * STF2 and STF3 A,B,s,i: as many words of the payload from word i on become
+ * the two or three slots from A, on one judgment of the cell.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_stf2(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (store_fields_near(SMLM_ISA_OPCODE_STF2, r, o));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_stf2(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (store_fields_far(SMLM_ISA_OPCODE_STF2, r, o));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_stf3(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (store_fields_near(SMLM_ISA_OPCODE_STF3, r, o));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_stf3(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (store_fields_far(SMLM_ISA_OPCODE_STF3, r, o));
 }
 
 /*

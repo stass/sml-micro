@@ -1,0 +1,11 @@
+item(id: :field_runs_left, title: "Repeated tests of one object that LDF2, LDF3, STF2 and STF3 leave", severity: :low) {
+  body(text: """
+    The rows take fields that already stand side by side in slots and payload. On the tuning
+    programs the emitter finds 1.55% of the steps; slots given with the runs in mind would allow
+    2.30%. bounce has none: its four numbers are refs of one word each, so no two loads share an
+    object, and it reads 25% of its steps from fields. A cell loaded again after a store through
+    another ref of the same shape stays, since the two refs may be the same cell.
+    """).
+  idea(name: :fields_placed_side_by_side, claim: "Slot assignment that prefers neighboring slots for values loaded from neighboring fields, after every place that saves a move, takes at least 0.3% more cycles off a board; the patch kept with the record, run on two boards, settles it", verdict: :untested, evidence: "steps only: -1.74% against -1.55%, twenty-four -6.00% against -2.78%, boyer still at -2.03% of a possible 7.8%, for 70 lines of the compiler. records:measurements/2026-12-23-field-runs.md@3db8590").
+  idea(name: :distinct_cells_told_apart, claim: "Knowing that two fields of one record hold different cells, as where every record of the type is built from fresh refs, removes the reloads of bounce, 2.9% of its steps inside a block and more across blocks; a count after such a pass settles it. Refs that never leave their function are values already elsewhere and are not these", verdict: :untested, evidence: "").
+}

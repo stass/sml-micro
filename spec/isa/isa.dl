@@ -106,6 +106,8 @@ operand(name: :read_pair,    reads: 2, writes: 0, immediate: 0, counted: 0).  # 
 operand(name: :update_pair,  reads: 2, writes: 2, immediate: 0, counted: 0).  # read, then written
 operand(name: :compare_pair, reads: 2, writes: 1, immediate: 0, counted: 0).  # read; its first slot written
 operand(name: :write_pair,   reads: 0, writes: 2, immediate: 0, counted: 0).  # a 64-bit value written
+operand(name: :read_triple,  reads: 3, writes: 0, immediate: 0, counted: 0).  # three neighboring words read
+operand(name: :write_triple, reads: 0, writes: 3, immediate: 0, counted: 0).  # three neighboring words written
 operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # B words read, moved to slot 0
 # A closure call's A: the record slot, written and not read, and the
 # closure in the slot above it, read. Its reads count sets the span, the
@@ -367,8 +369,8 @@ opcode(number: 0x24, mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :imme
 # constructor object that the reference in slot B names; it names no shape,
 # and an object of any other shape gives nothing. LDF A,B,s,i writes to slot A
 # word i of the payload of the object of exactly shape s that slot B names;
-# STF A,B,s,i writes slot A to that word of a cell of shape s, one word, so a
-# value of several words takes one store for each. LEN A,B,s writes to slot A
+# STF A,B,s,i writes slot A to that word of a cell of shape s, one word; the
+# rows of two and three words follow LDEB and STEB. LEN A,B,s writes to slot A
 # the count of elements of the array or vector of shape s that slot B names.
 # The value operand is A, and the words a field row moves are its span
 # (`moves`). The run below does not model objects: these rows are judged here
@@ -450,6 +452,15 @@ opcode(number: 0xE0, mnemonic: "LDED", trailing: :indexed, a: :write_pair, b: :r
 opcode(number: 0xE1, mnemonic: "STED", trailing: :indexed, a: :read_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xE2, mnemonic: "LDEB", trailing: :indexed, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xE3, mnemonic: "STEB", trailing: :indexed, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+# LDF2 and LDF3 A,B,s,i are LDF of words i, i + 1 and, for LDF3, i + 2, into
+# the slots from A, and STF2 and STF3 are STF of the slots from A into those
+# words: the object is tested once, before the first word is moved, and a step
+# that faults moves none. A may overlap B, which is read first. The price is 2
+# and the words, no more than that of the single rows in its place.
+opcode(number: 0xE4, mnemonic: "LDF2", trailing: :field, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xE5, mnemonic: "STF2", trailing: :field, a: :read_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xE6, mnemonic: "LDF3", trailing: :field, a: :write_triple, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 5, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xE7, mnemonic: "STF3", trailing: :field, a: :read_triple, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 5, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The freeze. FREEZE A,s changes the shape in the header of the array that
 # slot A names to the vector shape s, in place: the object keeps its words,
 # its size and its reference. It resolves A under exactly the array shape that
@@ -467,6 +478,11 @@ relation accepts(mnemonic: opcode, kind: shape_kind).
 accepts(mnemonic: "LDF", kind: :constructor). accepts(mnemonic: "LDF", kind: :cell).
 accepts(mnemonic: "LDF", kind: :closure).
 accepts(mnemonic: "STF", kind: :cell).
+accepts(mnemonic: "LDF2", kind: :constructor). accepts(mnemonic: "LDF2", kind: :cell).
+accepts(mnemonic: "LDF2", kind: :closure).
+accepts(mnemonic: "LDF3", kind: :constructor). accepts(mnemonic: "LDF3", kind: :cell).
+accepts(mnemonic: "LDF3", kind: :closure).
+accepts(mnemonic: "STF2", kind: :cell). accepts(mnemonic: "STF3", kind: :cell).
 accepts(mnemonic: "LEN", kind: :array). accepts(mnemonic: "LEN", kind: :vector).
 accepts(mnemonic: "ALLOC", kind: :constructor). accepts(mnemonic: "ALLOC", kind: :cell).
 accepts(mnemonic: "ALLOC", kind: :closure).
@@ -502,6 +518,7 @@ forbid field_of_unsized_kind if
 relation stores(mnemonic: opcode).
 stores(mnemonic: "STF"). stores(mnemonic: "STE"). stores(mnemonic: "STEW").
 stores(mnemonic: "STED"). stores(mnemonic: "STEB").
+stores(mnemonic: "STF2"). stores(mnemonic: "STF3").
 forbid store_accepts_unwritable if
   stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
 # The freeze resolves its object under the array shape that its operand names,
@@ -992,6 +1009,8 @@ loop_step(mnemonic: "FLT64"). loop_step(mnemonic: "FLE64").
 loop_step(mnemonic: "I2D").
 # Objects, and the windows and writes of binary data.
 loop_step(mnemonic: "LDF"). loop_step(mnemonic: "STF").
+loop_step(mnemonic: "LDF2"). loop_step(mnemonic: "STF2").
+loop_step(mnemonic: "LDF3"). loop_step(mnemonic: "STF3").
 loop_step(mnemonic: "LDE"). loop_step(mnemonic: "STE").
 loop_step(mnemonic: "LDEW"). loop_step(mnemonic: "STEW").
 loop_step(mnemonic: "LDED"). loop_step(mnemonic: "STED").

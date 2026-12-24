@@ -1374,23 +1374,24 @@ smlm_resolve_far(const smlm_objects_t *objects, uint32_t word,
 }
 
 bool
-smlm_load_field_far(const smlm_objects_t *objects, uint32_t word,
-    smlm_shape_id_t shape, uint32_t index, uint32_t *value)
+smlm_load_fields_far(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, smlm_field_run_t run, uint32_t *values)
 {
 	const smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
 	const reach_t scratch = scratch_reach(objects);
 	place_t place;
 
 	if (!placed_in(&scratch, word, &place))
-		return (load_resolved_field(objects, word, &access, index, value));
-	return (load_placed_field(place, shape, index, value));
+		return (load_resolved_fields(objects, word, &access, run,
+		    values));
+	return (load_placed_fields(place, shape, run, values));
 }
 
 bool
-smlm_store_field_far(smlm_objects_t *objects, uint32_t word,
-    smlm_shape_id_t shape, uint32_t index, uint32_t value)
+smlm_store_fields_far(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, smlm_field_run_t run, const uint32_t *values)
 {
-	return (store_resolved_field(objects, word, shape, index, value));
+	return (store_resolved_fields(objects, word, shape, run, values));
 }
 
 bool
@@ -1404,7 +1405,8 @@ bool
 smlm_object_load(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, uint32_t index, uint32_t *value)
 {
-	return (load_resolved_field(objects, word, access, index, value));
+	return (load_resolved_fields(objects, word, access,
+	    (smlm_field_run_t){ .index = index, .count = 1 }, value));
 }
 
 bool
@@ -1417,7 +1419,8 @@ smlm_object_store(smlm_objects_t *objects, uint32_t word,
 	if (!smlm_shapes_describe(objects->shapes, shape, &d) || !d.table ||
 	    !d.writable || d.count_word)
 		return (false);
-	return (store_resolved_field(objects, word, shape, index, value));
+	return (store_resolved_fields(objects, word, shape,
+	    (smlm_field_run_t){ .index = index, .count = 1 }, &value));
 }
 
 bool

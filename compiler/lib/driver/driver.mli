@@ -32,7 +32,9 @@ type t
     [order] how a function's blocks are laid out ([Tests_last], or its off
     switches [Chained] and [Ssa_order]),
     [merging] whether functions with equal keys are one function
-    ([Merge_equal], or its off switch [Emit_every]), and [arity] whether
+    ([Merge_equal], or its off switch [Emit_every]), [fields] how neighboring
+    fields of one object are moved ([Fields_together], or its off switch
+    [Fields_apart]), and [arity] whether
     a full application of a function that only builds a closure calls a
     clone of the closure's code
     ([Raise], see Arity_raising, or its off switch [Keep_arity]), and
@@ -90,6 +92,7 @@ type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
   merging : Emit.merging;
+  fields : Emit.field_steps;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   refs : Local_refs.switch;

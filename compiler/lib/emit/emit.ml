@@ -1440,13 +1440,38 @@ let capture_loads cx ~at code captures =
          index + words)
        0 captures)
 
+(* Field runs *)
+
+type field_steps = Fields_together | Fields_apart
+
+(* [items] with the instructions that stand between two other items moved
+   together where they are neighboring field steps.  A label, a site and a
+   root map are items of their own, so no run holds one: nothing jumps into a
+   run and no other instruction stands in it. *)
+let together items =
+  let flush instructions written =
+    List.map (fun (at, instruction) -> (at, Instruction instruction))
+      (Field_runs.together instructions)
+    @ written
+  in
+  let instructions, written =
+    List.fold_right
+      (fun (at, item) (instructions, written) ->
+        match item with
+        | Instruction instruction -> ((at, instruction) :: instructions, written)
+        | Place _ | Call_named _ | Jump _ | Branch _ | Root_map _ | Site _ ->
+            ([], (at, item) :: flush instructions written))
+      items ([], [])
+  in
+  flush instructions written
+
 (* A function as emission lays it out before its callees are numbered: the
    items its code, origins, root maps and closure sites are encoded from,
    and the last slot of its frame.  Everything the image holds of the function follows
    from it and the function ID of each callee. *)
 type form = { ssa : Ssa_ir.func; last_slot : int; written : (Place.t * item) list }
 
-let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
+let form_of ~search ~order ~fields ~layout ~shapes ~constants ~constructor_of
     (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
@@ -1519,7 +1544,10 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
       transfer cx ~at edge;
       jump cx ~at (Block edge.target))
     (List.rev cx.stubs);
-  { ssa = func; last_slot = slots.frame - 1; written = List.rev cx.items }
+  let written = List.rev cx.items in
+  { ssa = func;
+    last_slot = slots.frame - 1;
+    written = (match fields with Fields_together -> together written | Fields_apart -> written) }
 
 let encoded ~function_id form =
   let span = Core_name.func_span form.ssa.name in
@@ -1698,7 +1726,7 @@ let duplicate_bytes kept written =
     (0, Int_set.empty) written
   |> fst
 
-let program search order merging layout shapes constants checked =
+let program search order merging fields layout shapes constants checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
   if List.compare_lengths ssa.functions slots.functions <> 0 then
@@ -1706,7 +1734,7 @@ let program search order merging layout shapes constants checked =
   let forms =
     Array.of_list
       (List.map2
-         (form_of ~search ~order ~layout ~shapes ~constants
+         (form_of ~search ~order ~fields ~layout ~shapes ~constants
             ~constructor_of:(Select.object_constructor ssa.objects))
          ssa.functions slots.functions)
   in

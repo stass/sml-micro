@@ -918,6 +918,25 @@ faulted_bounds(smlm_call_t call)
 	    call.fault == SMLM_ISA_FAULT_BOUNDS);
 }
 
+/* The field step op of slot 1's object under shape: slot A from word index. */
+static void
+emit_field(smlm_asm_t *p, smlm_isa_opcode_t op, uint8_t a, uint32_t shape,
+    uint32_t index)
+{
+	if (op == SMLM_ISA_OPCODE_LDF)
+		smlm_op_ldf(p, a, 1, shape, index);
+	else if (op == SMLM_ISA_OPCODE_LDF2)
+		smlm_op_ldf2(p, a, 1, shape, index);
+	else if (op == SMLM_ISA_OPCODE_LDF3)
+		smlm_op_ldf3(p, a, 1, shape, index);
+	else if (op == SMLM_ISA_OPCODE_STF)
+		smlm_op_stf(p, a, 1, shape, index);
+	else if (op == SMLM_ISA_OPCODE_STF2)
+		smlm_op_stf2(p, a, 1, shape, index);
+	else
+		smlm_op_stf3(p, a, 1, shape, index);
+}
+
 #ifdef SMLM_EVERY_DISPATCH
 /*
  * Every refusal of the resolver, its near leg inline in the steps and its
@@ -945,6 +964,17 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 		{ SMLM_ISA_OPCODE_LDF, FIRST_REF + 4 * 5, PAIR, true, 0 },
 		{ SMLM_ISA_OPCODE_LDF, FIRST_REF, CELL, true, 0 },
 		{ SMLM_ISA_OPCODE_STF, FIRST_REF, CELL, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF2, 0, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF2, FIRST_REF, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF3, 0, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF3, FIRST_REF, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_STF2, 0, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_STF2, FIRST_REF, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_STF3, 0, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_STF3, FIRST_REF, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF2, FIRST_REF + 4, PAIR, true, 0 },
+		{ SMLM_ISA_OPCODE_LDF2, FIRST_REF, PAIR, false,
+		    PAIR << SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | 2 },
 		{ SMLM_ISA_OPCODE_STF, FIRST_REF + 4, CELL, true, 0 },
 		{ SMLM_ISA_OPCODE_TAG, 0, PAIR, true, 0 },
 		{ SMLM_ISA_OPCODE_TAG, FIRST_REF + 4, PAIR, true, 0 },
@@ -979,10 +1009,8 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			smlm_op_li(&p, 1, cases[c].word);
 			if (cases[c].op == SMLM_ISA_OPCODE_TAG)
 				smlm_op_tag(&p, 0, 1);
-			else if (cases[c].op == SMLM_ISA_OPCODE_LDF)
-				smlm_op_ldf(&p, 0, 1, cases[c].shape, 0);
 			else
-				smlm_op_stf(&p, 0, 1, cases[c].shape, 0);
+				emit_field(&p, cases[c].op, 0, cases[c].shape, 0);
 			f = step_fixture(unit, &p);
 			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair,
 			    2, &o) > 0 && smlm_object_word(&o) == FIRST_REF);
@@ -1202,6 +1230,141 @@ test_step_store_faults(smlm_unit_t *unit)
 	    smlm_object_load(f->objects, FIRST_REF, &load, 0, &word) &&
 	    word == 5);
 	release(f);
+}
+
+/*
+ * STF2 and LDF2, STF3 and LDF3: the words go to neighboring words of the cell
+ * and come back to neighboring slots, a load's slots taking in its
+ * reference's; the words and slots beside them
+ * keep what they held.
+ */
+static void
+test_step_field_runs(smlm_unit_t *unit)
+{
+	const uint32_t zeros[BIG_WORDS] = { 0 };
+	smlm_access_t load = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(BIG) };
+	uint32_t stack[STEP_SLOTS], word;
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (uint32_t words = 2; words <= 3; words++) {
+		smlm_asm_t p = { .size = 0 };
+
+		smlm_op_li(&p, 0, FIRST_REF);
+		for (uint32_t i = 0; i < 3; i++)
+			smlm_op_li(&p, (uint8_t)(1 + i), 11 + i);
+		smlm_op_li(&p, 7, 77);
+		if (words == 2) {
+			smlm_op_stf2(&p, 1, 0, BIG, 2);
+			smlm_op_ldf2(&p, 5, 0, BIG, 2);
+			smlm_op_ldf2(&p, 0, 0, BIG, 2);
+		} else {
+			smlm_op_stf3(&p, 1, 0, BIG, 2);
+			smlm_op_ldf3(&p, 4, 0, BIG, 2);
+			smlm_op_ldf3(&p, 0, 0, BIG, 2);
+		}
+		f = step_fixture(unit, &p);
+		SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BIG, 0,
+		    zeros, BIG_WORDS, &o) > 0);
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+		    call.value == 11);
+		for (uint32_t i = 0; i < BIG_WORDS; i++)
+			SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF,
+			    &load, i, &word) &&
+			    word == (i >= 2 && i < 2 + words ? 9 + i : 0));
+		for (uint32_t i = 0; i < words; i++) {
+			SMLM_CHECK_EQ(unit, stack[i], 11 + i);
+			SMLM_CHECK_EQ(unit, stack[(words == 2 ? 5 : 4) + i],
+			    11 + i);
+		}
+		if (words == 2)
+			SMLM_CHECK_EQ(unit, stack[7], 77);
+		release(f);
+	}
+}
+
+/* The runs of a cell in the innermost region, which the cold legs move. */
+static void
+test_step_field_runs_in_region(smlm_unit_t *unit)
+{
+	smlm_asm_t p = { .size = 0 };
+	uint32_t stack[STEP_SLOTS];
+	fixture_t *f;
+
+	smlm_op_li(&p, 0, 4 * SCRATCH_WORDS);
+	smlm_op_enter(&p, 0);
+	smlm_op_allocr(&p, 1, 2, BIG);
+	for (uint32_t i = 0; i < 5; i++)
+		smlm_op_li(&p, (uint8_t)(5 + i), 11 + i);
+	smlm_op_stf3(&p, 5, 1, BIG, 20);
+	smlm_op_stf2(&p, 8, 1, BIG, 23);
+	smlm_op_ldf2(&p, 12, 1, BIG, 20);
+	smlm_op_ldf3(&p, 14, 1, BIG, 22);
+	smlm_op_leave(&p);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, run_steps(unit, f, f->objects, stack).result ==
+	    SMLM_ISA_RESULT_HALTED);
+	for (uint32_t i = 0; i < 5; i++)
+		SMLM_CHECK_EQ(unit, stack[12 + i], 11 + i);
+	release(f);
+}
+
+/*
+ * A run of fields that a step refuses moves no word: the constructor under the
+ * cell's shape, a word inside the cell and the null word, for a load and for a
+ * store.
+ */
+static void
+test_step_field_runs_fault(smlm_unit_t *unit)
+{
+	const uint32_t words[BIG_WORDS] = { 5, 0, 7, 8 };
+	smlm_access_t load = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(BIG) };
+	const struct {
+		uint32_t	word;
+		uint16_t	shape;
+	} refused[] = {
+		{ FIRST_REF, SPAN },
+		{ FIRST_REF + 4, BIG },
+		{ 0, BIG },
+	};
+	uint32_t stack[STEP_SLOTS], word;
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (size_t c = 0; c < sizeof(refused) / sizeof(refused[0]); c++)
+		for (uint32_t op = 0; op < 4; op++) {
+			smlm_asm_t p = { .size = 0 };
+
+			smlm_op_li(&p, 1, refused[c].word);
+			smlm_op_li(&p, 2, 42);
+			smlm_op_li(&p, 3, 43);
+			smlm_op_li(&p, 4, 44);
+			if (op == 0)
+				smlm_op_ldf2(&p, 2, 1, refused[c].shape, 0);
+			else if (op == 1)
+				smlm_op_ldf3(&p, 2, 1, refused[c].shape, 0);
+			else if (op == 2)
+				smlm_op_stf2(&p, 2, 1, refused[c].shape, 0);
+			else
+				smlm_op_stf3(&p, 2, 1, refused[c].shape, 0);
+			f = step_fixture(unit, &p);
+			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BIG,
+			    0, words, BIG_WORDS, &o) > 0);
+			call = run_steps(unit, f, f->objects, stack);
+			SMLM_CHECK(unit, faulted_bounds(call));
+			for (uint32_t i = 0; i < 4; i++)
+				SMLM_CHECK(unit, smlm_object_load(f->objects,
+				    FIRST_REF, &load, i, &word) &&
+				    word == words[i]);
+			for (uint32_t i = 0; i < 3; i++)
+				SMLM_CHECK_EQ(unit, stack[2 + i], 42 + i);
+			release(f);
+		}
 }
 
 /*
@@ -3066,6 +3229,8 @@ test_step_constants(smlm_unit_t *unit)
 
 	emit_image_ref(&p, 1, 0);
 	smlm_op_ldf(&p, 3, 1, PAIR, 0);
+	smlm_op_ldf2(&p, 10, 1, PAIR, 0);
+	smlm_op_ldf(&p, 12, 1, PAIR, 1);
 	emit_image_ref(&p, 1, 6);
 	smlm_op_len(&p, 4, 1, FROZEN);
 	smlm_op_li(&p, 2, 0);
@@ -3078,7 +3243,7 @@ test_step_constants(smlm_unit_t *unit)
 	call = run_steps(unit, f, f->objects, stack);
 	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
 	    stack[3] == 7 && stack[4] == 1 && stack[5] == 5 && stack[6] == 0 &&
-	    stack[9] == 0xC2);
+	    stack[9] == 0xC2 && stack[10] == 7 && stack[11] == stack[12]);
 	release(f);
 }
 
@@ -3102,6 +3267,7 @@ test_step_odd_constants(smlm_unit_t *unit)
 		emit_image_ref(&p, 1, 0);
 		smlm_op_ldf(&p, 3, 1, PAIR, 0);
 		smlm_op_tag(&p, 6, 1);
+		smlm_op_ldf2(&p, 17, 1, PAIR, 0);
 		emit_image_ref(&p, 1, 6);
 		smlm_op_len(&p, 4, 1, FROZEN);
 		/* Its element 0, by the index in slot 2. */
@@ -3125,7 +3291,8 @@ test_step_odd_constants(smlm_unit_t *unit)
 		SMLM_CHECK(unit, stack[3] == 7 && stack[4] == 1 &&
 		    stack[5] == 0 && stack[6] == 1 && stack[7] == 5 &&
 		    stack[8] == 0 && stack[11] == 0xC2 &&
-		    stack[13] == 5 && stack[14] == 0 && stack[15] == 0xC2);
+		    stack[13] == 5 && stack[14] == 0 && stack[15] == 0xC2 &&
+		    stack[17] == 7 && stack[18] == 0);
 		release(f);
 	}
 }
@@ -3211,14 +3378,16 @@ test_step_constant_writes_fault(smlm_unit_t *unit)
 	smlm_call_t call;
 	fixture_t *f;
 
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 5; i++) {
 		smlm_asm_t p = { .size = 0 };
 
 		smlm_op_li(&p, 0, 42);
 		smlm_op_li(&p, 4, 43);
-		if (i == 0) {
+		if (i == 0 || i > 2) {
 			emit_image_ref(&p, 1, 0);
-			smlm_op_stf(&p, 0, 1, CELL, 0);
+			emit_field(&p, i == 0 ? SMLM_ISA_OPCODE_STF : i == 3 ?
+			    SMLM_ISA_OPCODE_STF2 : SMLM_ISA_OPCODE_STF3, 0,
+			    i == 0 ? CELL : BIG, 0);
 		} else {
 			emit_image_ref(&p, 1, 6);
 			smlm_op_li(&p, 2, 0);
@@ -5031,7 +5200,7 @@ test_packing_room(smlm_unit_t *unit)
 }
 
 /*
- * A store op, STF or STE, to an object of the heap while a collection is under
+ * A store op, of a field or an element, to an object of the heap while a collection is under
  * way, inline or out of line by the strategy, faults with Bounds and writes
  * nothing.
  */
@@ -5039,8 +5208,9 @@ static void
 check_store_mid_collection(smlm_unit_t *unit, smlm_isa_opcode_t op)
 {
 	const smlm_frames_t none = { 0 };
-	const uint32_t held[2] = { 5, 6 };
+	const uint32_t held[BIG_WORDS] = { 5, 0, 7 };
 	const uint32_t shape = op == SMLM_ISA_OPCODE_STF ? CELL :
+	    op == SMLM_ISA_OPCODE_STF2 || op == SMLM_ISA_OPCODE_STF3 ? BIG :
 	    op == SMLM_ISA_OPCODE_STED ? RUN :
 	    op == SMLM_ISA_OPCODE_STEB ? BYTES : WORDS;
 	/* Packed elements follow the count word. */
@@ -5055,13 +5225,13 @@ check_store_mid_collection(smlm_unit_t *unit, smlm_isa_opcode_t op)
 	smlm_op_li(&p, 0, 77);
 	smlm_op_li(&p, 1, FIRST_REF);
 	/* Field 0, or element 0 by the index in slot 2, which stays 0. */
-	if (op == SMLM_ISA_OPCODE_STF)
-		smlm_op_stf(&p, 0, 1, shape, 0);
+	if (shape == CELL || shape == BIG)
+		emit_field(&p, op, 0, shape, 0);
 	else
 		emit_element(&p, op, 0, 1, shape, 2);
 	f = step_fixture(unit, &p);
 	fixture_holds(unit, create(f, SMLM_SPACE_HEAP, shape, 1, held,
-	    shape == RUN ? 2 : 1, &object) > 0 &&
+	    shape == BIG ? BIG_WORDS : shape == RUN ? 2 : 1, &object) > 0 &&
 	    smlm_object_word(&object) == FIRST_REF);
 	process = start_steps(unit, f, stack);
 	/* The start ends a collection under way, so this one begins after it. */
@@ -5070,6 +5240,9 @@ check_store_mid_collection(smlm_unit_t *unit, smlm_isa_opcode_t op)
 	SMLM_CHECK(unit, faulted_bounds(interpret(process,
 	    smlm_fuel(1000))));
 	SMLM_CHECK(unit, f->block[at] == held[0]);
+	if (shape == BIG)
+		SMLM_CHECK(unit, f->block[at + 1] == 0 &&
+		    f->block[at + 2] == held[2]);
 	release(f);
 }
 
@@ -5077,6 +5250,8 @@ static void
 test_step_store_mid_collection(smlm_unit_t *unit)
 {
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STF);
+	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STF2);
+	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STF3);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STE);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STEW);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STED);
@@ -5575,6 +5750,9 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_past_size),
 	SMLM_UNIT_CASE(test_step_store_then_load),
 	SMLM_UNIT_CASE(test_step_store_faults),
+	SMLM_UNIT_CASE(test_step_field_runs),
+	SMLM_UNIT_CASE(test_step_field_runs_in_region),
+	SMLM_UNIT_CASE(test_step_field_runs_fault),
 	SMLM_UNIT_CASE(test_step_length),
 	SMLM_UNIT_CASE(test_step_constants),
 	SMLM_UNIT_CASE(test_step_odd_constants),

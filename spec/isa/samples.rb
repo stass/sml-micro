@@ -20,7 +20,7 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    add_constant allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults fields freeze golden
+    add_constant allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults field_runs fields freeze golden
     jump_forward_after_jmp jump_own_length leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret reversal shifts two wide_frame
     stated_elements widths window word_elements yield zero_view
@@ -314,6 +314,22 @@ module IsaSamples
     word_elements_value_past_frame: ["word_elements", :word_elements, [[:recode, 0, "3D 06 00 04 00 05"]]],
     # The code ends between the shape of the last store and its index.
     word_elements_cut_before_index: ["word_elements", :word_elements, [[:cut, 17]]],
+    # The rows of two and three fields: a run that leaves its shape's payload,
+    # slots past the frame, and a shape of a kind the row does not accept.
+    field_runs_load_pair_past_payload: ["field_runs", :field_runs, [[:recode, 0, "E4 04 00 04 00 02"]]],
+    field_runs_load_pair_index_255: ["field_runs", :field_runs, [[:recode, 0, "E4 04 00 04 00 FF"]]],
+    field_runs_load_triple_past_payload: ["field_runs", :field_runs, [[:recode, 6, "E6 03 00 05 00 01"]]],
+    field_runs_load_triple_of_two: ["field_runs", :field_runs, [[:recode, 6, "E6 03 00 07 00 00"]]],
+    field_runs_load_pair_past_frame: ["field_runs", :field_runs, [[:recode, 0, "E4 05 00 04 00 01"]]],
+    field_runs_load_triple_past_frame: ["field_runs", :field_runs, [[:recode, 6, "E6 04 00 05 00 00"]]],
+    field_runs_load_pair_array: ["field_runs", :field_runs, [[:recode, 0, "E4 04 00 08 00 00"]]],
+    field_runs_load_triple_loan: ["field_runs", :field_runs, [[:recode, 6, "E6 03 00 02 00 00"]]],
+    field_runs_store_pair_past_payload: ["field_runs", :field_runs, [[:recode, 12, "E5 04 00 07 00 01"]]],
+    field_runs_store_triple_past_payload: ["field_runs", :field_runs, [[:recode, 18, "E7 03 00 05 00 01"]]],
+    field_runs_store_pair_past_frame: ["field_runs", :field_runs, [[:recode, 12, "E5 05 00 07 00 00"]]],
+    field_runs_store_triple_past_frame: ["field_runs", :field_runs, [[:recode, 18, "E7 04 00 05 00 00"]]],
+    field_runs_store_pair_constructor: ["field_runs", :field_runs, [[:recode, 12, "E5 04 00 04 00 00"]]],
+    field_runs_store_triple_closure: ["field_runs", :field_runs, [[:recode, 18, "E7 03 00 06 00 00"]]],
     # The rows of two-word and byte elements naming a shape of another element,
     # and slots past the frame.
     stated_elements_pair_word: ["stated_elements", :stated_elements, [[:recode, 0, "E0 04 00 08 00 03"]]],
