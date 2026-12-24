@@ -234,7 +234,7 @@ type build_place =
       (** into a value of its own at [placement], [bytes] or [bits] as
           [string] says *)
   | Appended_to of operand
-      (** behind the bytes that this writer ([writer_leaf]) counts, whole
+      (** behind the bytes that this writer (a [Writer] leaf) counts, whole
           bytes, or nowhere where its block has no room for them all *)
 
 (** A build: its fields' bits in order, put at [place].  [length], an [int],
@@ -850,10 +850,6 @@ val message_step_operands : message_step -> operand list
     object its bits lie in, its bit offset in that object and its bit
     length. *)
 val view_leaves : Core_type.leaf list
-
-(** The leaf of a writer: the number its opening took, which names it only to
-    the process that has it open. *)
-val writer_leaf : Core_type.leaf
 
 (** The one leaf an append defines: the number of its outcome
     ([Isa.append_outcome]). *)

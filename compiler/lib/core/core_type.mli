@@ -60,6 +60,10 @@ type leaf =
           reference to the object its bits lie in, a byte or bit string
           or a loan descriptor.  The view's other two leaves are [int]s,
           its bit offset in that object and its bit length. *)
+  | Writer
+      (** a writer: the number its opening took, which names it only to the
+          process that has it open.  It is no reference, and it borrows: it
+          is lent for the length of one call. *)
   | Function of function_type
       (** a function value, one reference to a closure *)
 
@@ -77,10 +81,11 @@ and function_type = private {
   marks : marks;
 }
 
-(** [borrows leaf]: a value of [leaf] can hold a reference: every leaf
-    but a scalar and a datatype whose constructors take no argument.  The
-    type checker compares marks at no fewer positions, so two function
-    types it found equal are equal here. *)
+(** [borrows leaf]: a value of [leaf] can hold a reference or a writer,
+    so the locality rules follow it: every leaf but a scalar and a
+    datatype whose constructors take no argument.  The type checker
+    compares marks at no fewer positions, so two function types it found
+    equal are equal here. *)
 val borrows : leaf -> bool
 
 (** [function_type ~passes_region ~parameters ~results]: the function

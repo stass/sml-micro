@@ -166,7 +166,7 @@ let declaration cx span datatype =
 
 let rec check_leaf cx span (leaf : Core_type.leaf) =
   match leaf with
-  | Integer _ | Float _ | Bool | Char | Owner -> ()
+  | Integer _ | Float _ | Bool | Char | Owner | Writer -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
   | Function { parameters; results; _ } ->
       List.iter (check_leaf cx span) parameters;
@@ -379,7 +379,7 @@ let operand_type cx (scope : scope) span (operand : Core_ir.operand) =
           then
             fail Region_stack span
               (Printf.sprintf
-                 "%s, which can hold a reference, is used after a region open \
+                 "%s, which can borrow, is used after a region open \
                   at its definition is left"
                  (Core_name.var_text var))
       | Some _ | None ->
@@ -420,7 +420,8 @@ let check_array_option cx span ~defined (array : Core_type.leaf) =
     | [ Core_type.Datatype datatype ] ->
         Core_check.is_array_option (declaration cx span datatype) array
     | []
-    | [ (Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Function _) ]
+    | [ (Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+         | Writer | Function _) ]
     | _ :: _ :: _ ->
         false
   in
@@ -474,7 +475,8 @@ let elements cx scope span ~writable indexed =
 let value_type cx scope span operand : Core_type.function_type =
   match operand_type cx scope span operand with
   | Function function_type -> function_type
-  | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner) as
+  | (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
+     | Owner | Writer) as
     found ->
       fail Operand_type span
         (Printf.sprintf "a call through a leaf of type %s, which is no function"
@@ -777,7 +779,8 @@ let check_total cx span ~(subject : Core_type.leaf) cases default =
     | Bool -> Some 2
     | Datatype datatype ->
         Some (List.length (declaration cx span datatype).constructors)
-    | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Function _ -> None
+    | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Writer
+    | Function _ -> None
   in
   match (default, count) with
   | Some _, _ -> ()
@@ -1249,7 +1252,7 @@ let declare_object cx position (constant : Core_ir.constant_object) =
          its own. *)
       ()
   | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ | Owner | Function _) as other ),
+      | Vector _ | Owner | Writer | Function _) as other ),
       (Elements _ | Construction _ | Singleton _ | Closure _ | Byte_string _) ->
       fail Operand_type span
         (Printf.sprintf "constant object %d of type %s holds no value of it"

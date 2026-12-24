@@ -210,7 +210,7 @@ let declaration cx span datatype =
 
 let rec check_leaf cx span leaf =
   match (leaf : Core_type.leaf) with
-  | Integer _ | Float _ | Bool | Char | Owner -> ()
+  | Integer _ | Float _ | Bool | Char | Owner | Writer -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
   | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
   | Function { parameters; results; _ } ->
@@ -307,7 +307,7 @@ let check_array_option cx span ~result_types (array : Core_type.leaf) =
         is_array_option (declaration cx span datatype) array
     | []
     | [
-        ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+        ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Writer
         | Function _ );
       ]
     | _ :: _ :: _ ->
@@ -337,7 +337,7 @@ let defines declaration defined (found : Core_type.leaf list) =
       && List.equal Core_type.equal after rest
   | ( Option_then _,
       ( []
-      | ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+      | ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Writer
         | Function _ )
         :: _ ) ) ->
       false
@@ -483,7 +483,7 @@ let operation_result ~nullary (operation : Infix.operation)
       (Bool | Char | Datatype _) )
   | Ordering _, (Bool | Datatype _)
   | ( (Arithmetic _ | Ordering _ | Equality _),
-      (Ref _ | Array _ | Vector _ | Owner | Function _) ) ->
+      (Ref _ | Array _ | Vector _ | Owner | Writer | Function _) ) ->
       None
 
 (* Decisions *)
@@ -520,7 +520,8 @@ let value_count cx span (subject : Core_type.leaf) =
   | Bool -> Some 2
   | Datatype datatype ->
       Some (List.length (declaration cx span datatype).constructors)
-  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Writer
+  | Function _ ->
       None
 
 let check_total cx span ~subject cases default =
@@ -571,8 +572,8 @@ let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   | (Bool | Char | Datatype _), Float _
   | Integer _, (Bool | Datatype _)
   | (Bool | Datatype _), Integer _
-  | (Ref _ | Array _ | Vector _ | Owner | Function _), _
-  | _, (Ref _ | Array _ | Vector _ | Owner | Function _) ->
+  | (Ref _ | Array _ | Vector _ | Owner | Writer | Function _), _
+  | _, (Ref _ | Array _ | Vector _ | Owner | Writer | Function _) ->
       false
 
 (* The type of a shift's count, a [word], and of the other operand of
@@ -600,7 +601,8 @@ let integer_bits_fault ~type_of ~value ~width =
           (Printf.sprintf "a field of %d bits of a value of type %s" width
              (Types.integer_name integer))
   | ( None,
-      ((Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _) as
+      ((Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+        | Writer | Function _) as
        found) ) ->
       Some ("a field of a value of type " ^ Core_type.text found)
 
@@ -663,7 +665,7 @@ let build_fault ~type_of (build : Core_ir.build) =
   let writer_fault =
     match build.place with
     | Made _ -> None
-    | Appended_to writer -> of_type "a writer" Core_ir.writer_leaf writer
+    | Appended_to writer -> of_type "a writer" Core_type.Writer writer
   in
   match writer_fault :: List.map field_fault build.fields |> List.find_map Fun.id with
   | Some _ as fault -> fault
@@ -745,7 +747,7 @@ let held_leaf (ref : Core_type.leaf) leaf =
             (Printf.sprintf "the ref holds no leaf %d: it holds %d" leaf
                (List.length held)))
   | ( Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _
-    | Owner | Function _ ) as
+    | Owner | Writer | Function _ ) as
     other ->
       Error
         (Printf.sprintf "a ref's operation is applied to a %s"
@@ -757,7 +759,7 @@ let element_leaves ~writable (indexed : Core_type.leaf) =
   match indexed with
   | Array element -> Ok element
   | Vector element when not writable -> Ok element
-  | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Owner
+  | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Owner | Writer
     | Function _ ) as other ->
       Error
         (Printf.sprintf "an element operation is applied to a %s, not %s"
@@ -1064,7 +1066,7 @@ and check_computation cx scope span ~result_types
             arguments;
           check_gives span ~result_types results
       | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-        | Vector _ | Owner ) as other ->
+        | Vector _ | Owner | Writer ) as other ->
           fail Operand_type span
             (Printf.sprintf "a call through a leaf of type %s"
                (Core_type.text other)))
@@ -1208,7 +1210,7 @@ and given_types span gives =
     (fun var ->
       match Core_name.var_type var with
       | (Integer _ | Float _ | Bool | Char) as leaf -> leaf
-      | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+      | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer | Function _ ->
           fail Operand_type span
             (Printf.sprintf "%s, given by a guard or a step, is not a scalar"
                (Core_name.var_text var)))
@@ -1223,7 +1225,7 @@ and check_case cx scope span ~joins ~subject (case : Core_ir.case) =
           fail Operand_type span "a constant case on a float leaf"
       | Datatype _ ->
           fail Operand_type span "a constant case on a datatype leaf"
-      | Ref _ | Array _ | Vector _ | Owner ->
+      | Ref _ | Array _ | Vector _ | Owner | Writer ->
           fail Operand_type span "a constant case on an object leaf"
       | Function _ ->
           fail Operand_type span "a constant case on a function leaf");
@@ -1286,7 +1288,7 @@ and check_pattern cx span ~leaf scope subject (pattern : Core_ir.pattern) =
   | Pat_length _ -> (
       match subject with
       | Integer _ -> scope
-      | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+      | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
       | Function _ ->
           fail Operand_type span "a length pattern on a leaf of other than an integer type")
   | Pat_bits bits ->
@@ -1470,7 +1472,7 @@ let declare_object cx position (constant : Core_ir.constant_object) =
          its own. *)
       ()
   | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ | Owner | Function _) as other ),
+      | Vector _ | Owner | Writer | Function _) as other ),
       (Elements _ | Construction _ | Singleton _ | Closure _ | Byte_string _) ->
       fail Operand_type span
         (Printf.sprintf "constant object %d of type %s holds no value of it"

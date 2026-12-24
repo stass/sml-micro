@@ -790,7 +790,8 @@ let integer_operated (operation : Core_ir.integer_operation) at left right =
 let integer_type (leaf : Core_type.leaf) =
   match leaf with
   | Integer integer -> integer
-  | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+  | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
+  | Function _ ->
       Alcotest.fail "bit code on other than an integer"
 
 let compared (operation : Infix.operation) at left right : Core_ir.constant =
@@ -963,7 +964,7 @@ let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
            named
   | Float format -> [ Float (Float_pattern.of_bits format 0L) ]
   | Owner -> List.init (Array.length owners) owner
-  | Ref _ | Array _ | Vector _ -> []
+  | Ref _ | Array _ | Vector _ | Writer -> []
   | Function _ ->
       invalid_arg "Test_Match_Compile: a function type is not compiled yet"
   | Datatype datatype ->
@@ -1090,7 +1091,8 @@ let differs program subjects (rules : Core_ir.rule list) tree =
     | Integer integer ->
         let value = [| 0; 1; 2; 0x12 |].(Random.State.int random 4) in
         (var, Integer { integer; value = Exact.of_int value })
-    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+    | Writer | Function _ ->
         Alcotest.fail "a pin of other than an integer"
   in
   let attempt _ =

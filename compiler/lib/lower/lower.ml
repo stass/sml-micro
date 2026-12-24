@@ -258,7 +258,7 @@ let value_type span (callee : Core_ir.operand) : Core_type.function_type =
   match leaf with
   | Function function_type -> function_type
   | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-  | Vector _ | Owner ->
+  | Vector _ | Owner | Writer ->
       Internal_error.at span "a call through what is no function value"
 
 (* The region parameter of code whose closures or calls have type
@@ -291,7 +291,8 @@ let zeroed_array cx builder ~name (exp : Typed_tree.exp) result placement length
         (Core_ir.new_zeroed_array cx.state.authority
           ~placement ~length ~element)
   | []
-  | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Owner | Function _) ]
+  | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Vector _ | Owner
+       | Writer | Function _) ]
   | _ :: _ :: _ ->
       Internal_error.at exp.span "an array of zeros of no array type"
 
@@ -423,7 +424,8 @@ let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
      (lowered before this is asked); matched, it is not compiled yet. *)
   | [ Ref _ ] -> refuse Ref_pattern span
   | []
-  | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _ | Owner | Function _) ]
+  | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _ | Owner | Writer
+       | Function _) ]
   | _ :: _ :: _ ->
       Internal_error.at span "a constructor not of a datatype instance"
 
@@ -641,7 +643,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   | Function _, _ ->
       (* Mono's walk gives every function value apart (Mono.constant). *)
       Internal_error.at span "a function value among a top-level value's data"
-  | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Owner),
+  | ( (Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Writer),
       ( Integer _ | Float _ | Char _ | Record _ | Constructed _
       | Ref _ | Array _ | Vector _ | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
@@ -1463,7 +1465,8 @@ and construct ~name ~placed cx builder span ty con payload =
       define cx builder name span result
         (Core_ir.new_ref cx.state.authority ~placement:placed ~contents:payload)
   | []
-  | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Owner | Function _) ]
+  | [ (Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Owner
+       | Writer | Function _) ]
   | _ :: _ :: _ ->
       construction ~name ~placed cx builder span result
         (constructor_at cx span ty con)
@@ -1543,7 +1546,7 @@ and held_constant cx span (leaf : Core_type.leaf) (constant : Mono.constant) :
           object_type = leaf;
         }
   | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
-      | Vector _ | Owner | Function _ ),
+      | Vector _ | Owner | Writer | Function _ ),
       (Function _ | Construction _ | Elements _) ) ->
       Internal_error.at span "a top-level value not of its type"
 
@@ -1722,7 +1725,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | [ (Bool | Datatype _ as at); _ ] ->
           compute builder
             (Operation { operation = Equality equality; at; left; right })
-      | [ (Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Function _); _ ]
+      | [ (Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Writer
+           | Function _); _ ]
       | [] | [ _ ] | _ :: _ :: _ :: _ ->
           Internal_error.at exp.span "a constructor equality off an enumeration")
   | ( Address_equality equality,
@@ -2169,7 +2173,7 @@ and lower_limit cx builder (limit : Typed_tree.exp) : Core_ir.limit =
       match Core_name.var_type var with
       | Integer from -> Computed (counted cx builder limit.span ~from value)
       | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
-      | Owner | Function _ ->
+      | Owner | Writer | Function _ ->
           Internal_error.at limit.span "a region limit of no integer type")
   | [ Constant (Float _ | Bool _ | Char _ | Constructed _ | Object _) ]
   | [] | _ :: _ :: _ ->

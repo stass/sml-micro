@@ -1742,8 +1742,8 @@ let close_variable variable =
 (* Whether a value of [t] can hold a reference.  A variable stands for
    any type, so it can; so can an abstract type, whose representation
    typing never reads, and every datatype that is no enumeration,
-   [region] included, which is more than a datatype whose arguments are
-   all data needs. *)
+   [region] and [writer] included, which is more than a datatype whose
+   arguments are all data needs. *)
 let rec borrows cx depth t =
   visit cx depth;
   match resolve t with

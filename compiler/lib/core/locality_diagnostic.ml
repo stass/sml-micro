@@ -21,6 +21,7 @@ type index = {
   passed_to : (string, string) Hashtbl.t;  (** region parameter -> its function *)
   params : (string * int, string) Hashtbl.t;  (** function, position -> value *)
   returns : (string * int, string) Hashtbl.t;  (** function, position -> value *)
+  indirect : (string, unit) Hashtbl.t;  (** the calls through a function value *)
 }
 
 let index (facts : Locality_facts.t) =
@@ -30,6 +31,7 @@ let index (facts : Locality_facts.t) =
       passed_to = Hashtbl.create 8;
       params = Hashtbl.create 64;
       returns = Hashtbl.create 64;
+      indirect = Hashtbl.create 8;
     }
   in
   List.iter
@@ -38,11 +40,12 @@ let index (facts : Locality_facts.t) =
       | Region_param { fn; id } -> Hashtbl.replace x.passed_to id fn
       | Param { fn; index; value; mark = _ } -> Hashtbl.replace x.params (fn, index) value
       | Return { fn; index; value } -> Hashtbl.replace x.returns (fn, index) value
+      | Indirect { call; target = _ } -> Hashtbl.replace x.indirect call ()
       | Fn _ | Native _ | Ascribed _ | Fntype _ | Type_param _ | Type_result _ | Type_region _
       | Type_param_function _ | Type_result_function _ | Value _ | Function _ | Block _
       | Within _ | Tail _ | Env _ | Heap_alloc _ | Region_alloc _ | Standalone _ | Flow _
       | Call_result _ | Block_result _ | Part _ | Store _ | Closure _ | Capture _ | Call _
-      | Direct _ | Indirect _ | Call_arg _ | Call_env _ | Call_region _ | Known_code _ ->
+      | Direct _ | Call_arg _ | Call_env _ | Call_region _ | Known_code _ ->
           ())
     facts.rows;
   x
@@ -51,11 +54,19 @@ let index (facts : Locality_facts.t) =
    column in the same file, or the whole of Span.describe in another. *)
 let place x ~here symbol = Span.describe_from ~here (span x.facts symbol)
 
+(* The type of the variable [symbol] stands for, if it stands for one. *)
+let var_type x symbol =
+  match x.facts.source symbol with
+  | Some (Var v) -> Some (Core_name.var_type v)
+  | Some (Func _ | Region _ | Site _) | None -> None
+
 (* What an origin is: a region a function is passed, a region block, the
    region open around a while loop, or a parameter marked [local], the
    strict origins the checker reports.  A loop's region is passed to the
    function lowering makes of the loop, which the program did not write,
-   so it is described by the loop, not by that function. *)
+   so it is described by the loop, not by that function.  A writer's
+   parameter need not be written with a mark, as a callback's is not, so it
+   is described by what it is lent. *)
 let origin x ~here symbol =
   let place = place x ~here in
   let binder =
@@ -68,7 +79,11 @@ let origin x ~here symbol =
   | (Some (Block _ | Parameter) | None), Some fn ->
       Core_name.region_described Parameter ~place:(place fn)
   | Some binder, None -> Core_name.region_described binder ~place:(place symbol)
-  | None, None -> "the `local` parameter at " ^ place symbol
+  | None, None -> (
+      let is_writer = Core_type.equal Writer in
+      match var_type x symbol with
+      | Some leaf when is_writer leaf -> "the writer lent to the parameter at " ^ place symbol
+      | Some _ | None -> "the `local` parameter at " ^ place symbol)
 
 (* The value [v] that borrows from [o]: the origin itself when [v] is the
    parameter it names. *)
@@ -76,16 +91,40 @@ let value x ~here v o =
   if v = o then origin x ~here o
   else Printf.sprintf "the value at %s, which borrows from %s" (place x ~here v) (origin x ~here o)
 
+let holds_writer x symbol =
+  Option.fold ~none:false ~some:x.facts.holds_writer (var_type x symbol)
+
+let writer_ends = "a writer works only until the function it is lent to returns"
+
+(* What to do instead of keeping the value [symbol] names: [copy], or, for a
+   value that holds a writer, which no copy can keep, to use it in time. *)
+let instead x symbol ~copy =
+  if holds_writer x symbol then
+    writer_ends ^ ": append to it inside that function, and keep the values to append, not the writer"
+  else copy
+
 (* Where to put a value that borrows from [o] so that it outlives [o]: on
    the heap, built there or copied, or, for a [local] parameter, keep the
-   parameter unmarked so the caller lends no local value. *)
+   parameter unmarked so the caller lends no local value.  A writer has no
+   such place. *)
 let advice x ~here o =
   match (Hashtbl.find_opt x.passed_to o, x.facts.source o) with
   | Some _, _ | None, Some (Region _) ->
       "build that value on the heap instead of in the region, or copy it to the heap first"
   | None, (Some (Var _ | Func _ | Site _) | None) ->
-      "copy that value to the heap first, or leave the `local` mark off the parameter at "
-      ^ place x ~here o
+      instead x o
+        ~copy:
+          ("copy that value to the heap first, or leave the `local` mark off the parameter at "
+          ^ place x ~here o)
+
+(* What to do instead of building on the heap a [built] that holds a value
+   that borrows from [o].  One that holds a writer may only be used in time,
+   and a region is where it can be built for that. *)
+let elsewhere x ~here o ~built ~example =
+  if holds_writer x o then
+    Printf.sprintf "%s, and a %s on the heap can outlive it: build the %s in a region, as in `%s`"
+      writer_ends built built example
+  else advice x ~here o
 
 (* The symbol a finding stands at, and its text from there. *)
 let describe x (finding : Locality_check.finding) =
@@ -98,12 +137,15 @@ let describe x (finding : Locality_check.finding) =
   let position table fn position = Option.value ~default:fn (Hashtbl.find_opt table (fn, position)) in
   match finding with
   | Local_in_heap_object { whole; part; origin } ->
-      at whole (fun ~place:_ ~value ~advice ->
-          Printf.sprintf "this heap object holds %s; %s" (value part origin) (advice origin))
+      let here = span x.facts whole in
+      ( here,
+        Printf.sprintf "this heap object holds %s; %s" (value x ~here part origin)
+          (elsewhere x ~here origin ~built:"value" ~example:"(w :: nil) at r") )
   | Heap_closure_captures_local { closure; value = v; origin } ->
-      at closure (fun ~place:_ ~value ~advice ->
-          Printf.sprintf "this closure, built on the heap, captures %s; %s" (value v origin)
-            (advice origin))
+      let here = span x.facts closure in
+      ( here,
+        Printf.sprintf "this closure, built on the heap, captures %s; %s" (value x ~here v origin)
+          (elsewhere x ~here origin ~built:"closure" ~example:"(fn n => put (w, n)) at r") )
   | Closure_retains_local_capture { closure; value = v; code = _; origin } ->
       at closure (fun ~place:_ ~value ~advice ->
           Printf.sprintf
@@ -113,8 +155,11 @@ let describe x (finding : Locality_check.finding) =
   | Local_argument_retained { call; index = _; value = v; origin } ->
       at call (fun ~place:_ ~value ~advice ->
           Printf.sprintf "this call passes %s, to a parameter that the function it calls keeps or that its \
-             type leaves unmarked; %s"
-            (value v origin) (advice origin))
+             type leaves unmarked; %s%s"
+            (value v origin) (advice origin)
+            (if Hashtbl.mem x.indirect call && holds_writer x origin then
+               "; a function type that takes one marks it, as in `(local Buffer.writer) -> int`"
+             else ""))
   | Local_in_mutable_field { store; target; value = v; origin } ->
       at store (fun ~place ~value ~advice ->
           Printf.sprintf "this write stores %s, in the mutable field of the value at %s; %s"
@@ -127,18 +172,22 @@ let describe x (finding : Locality_check.finding) =
              before the block ends"
             (place v))
   | Fn_use_retains_local_param { code; type_ = _; index } ->
+      let parameter = position x.params code index in
       at code (fun ~place ~value:_ ~advice:_ ->
           Printf.sprintf
             "this function keeps its parameter at %s, which the signature it is used through \
-             marks `local`; copy that parameter to the heap before keeping it"
-            (place (position x.params code index)))
+             marks `local`; %s"
+            (place parameter)
+            (instead x parameter ~copy:"copy that parameter to the heap before keeping it"))
   | Fn_use_result_borrows { code; type_ = _; result } ->
+      let returned = position x.returns code result in
       at code (fun ~place ~value:_ ~advice:_ ->
           Printf.sprintf
             "this function's result at %s can borrow from a `local` parameter, a region it is \
              passed or what its closure captures, but the type it is used at leaves that \
-             result unmarked; copy the result to the heap before returning it"
-            (place (position x.returns code result)))
+             result unmarked; %s"
+            (place returned)
+            (instead x returned ~copy:"copy the result to the heap before returning it"))
   | Region_never_left { call; fn; block; callee = _ } ->
       at call (fun ~place ~value:_ ~advice:_ ->
           Printf.sprintf

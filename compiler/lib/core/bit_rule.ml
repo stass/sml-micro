@@ -150,7 +150,8 @@ let guard_of names taken patterns (guard : Core_ir.guard option) given : Core_ir
   let unread var : Core_ir.operand =
     match Core_name.var_type var with
     | Integer integer -> Bit_code.integer_constant integer Exact.zero
-    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+    | Writer | Function _ ->
         Internal_error.at (Core_name.var_span var) "a guard over bits gives other than an integer"
   in
   let failure : Bit_code.failure =

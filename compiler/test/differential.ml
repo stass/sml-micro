@@ -6304,14 +6304,15 @@ let append_run_agrees runner ~room ~entry input answer contents =
   | _, (Some { block = None; _ } | None) -> fail "the runner gave no block"
 
 (* No program makes a writer, and [main] takes none, so the runner starts
-   [start], a function that [main] of the compiled text calls with a writer it
+   [start], a function lent its writer at a [local] parameter, as a callback
+   is, that [main] of the compiled text calls with a writer it
    never gets.  A function that calls itself is no caller's copy, so it is
    there to start; the slot of [again], past its writer, is zero then, as all
    of a new stack is. *)
 let with_start text =
   text
   ^ "\nfun lent (n : int) : Buffer.writer = case lent (n + 1) of w => if n = 0 then lent 7 else w\n\
-     fun start (w : Buffer.writer, again : int) = if again = 0 then main w else 1 + start (w, again - 1)\n\
+     fun start (w : local Buffer.writer, again : int) = if again = 0 then main w else 1 + start (w, again - 1)\n\
      fun main () = start (lent 0, 1)\n"
 
 (* The ID of [start] in [compiled], as its listing has it. *)

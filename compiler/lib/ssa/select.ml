@@ -264,7 +264,8 @@ let comparison_opcode (leaf : Core_type.leaf) : Isa.opcode =
       | false, false -> Opcode_ltu
       | false, true -> Opcode_ltu64)
   | Char -> Opcode_ltu
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
+  | Function _ ->
       Internal_error.unlocated "selection met an ordering of no integer"
 
 (* A float operation: each operation in each format is an opcode of its own.
@@ -309,8 +310,9 @@ let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left 
       Internal_error.unlocated "selection met arithmetic on no integer"
   | _, Function _ ->
       Internal_error.unlocated "selection met an operation on a function value, which typing refuses"
-  | _, Owner ->
-      Internal_error.unlocated "selection met an operation on a view's owner, which typing refuses"
+  | _, (Owner | Writer) ->
+      Internal_error.unlocated
+        "selection met an operation on a view's owner or a writer, which typing refuses"
   | Equality equality, _ -> (
       let equal = match equality with Equal_to -> true | Not_equal_to -> false in
       let after = if equal then no_after else negation in
@@ -479,7 +481,8 @@ let integer_of (leaf : Core_type.leaf) : Types.integer =
   match leaf with
   | Integer integer -> integer
   | Char -> U8
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
+  | Function _ ->
       Internal_error.unlocated "selection met a conversion of no integer"
 
 let words_of integer = if wide integer then 2 else 1
@@ -566,7 +569,8 @@ let into_float (source : Core_type.leaf) (target : Types.float_format) : Isa.opc
   | Integer U64, F64 -> Opcode_ul2d
   | (Float F32, F32 | Float F64, F64)
   | Integer (I8 | I16 | U8 | U16 | U32), (F32 | F64)
-  | (Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _), (F32 | F64) ->
+  | (Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
+     | Function _), (F32 | F64) ->
       no_float_opcode ()
 
 let into_integer (source : Types.float_format) (target : Types.integer)
@@ -597,8 +601,10 @@ let float_conversion_opcode ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   | Nearest_float, _, Float target -> into_float from target
   | Rounded rounding, Float source, Integer target -> into_integer source target rounding
   | (Nearest_float | Rounded _ | Fault_overflow | Keep_low_bits | Always_fits | Same_bits),
-    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _),
-    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _)
+    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
+     | Owner | Writer | Function _),
+    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
+     | Owner | Writer | Function _)
     ->
       no_float_opcode ()
 
@@ -684,7 +690,8 @@ let cell_words layout (ref : Core_ir.operand) leaf =
             | None -> Internal_error.unlocated "selection met a ref holding no such leaf"
           in
           { shape = Layout.Object cell; var; words; start = Layout.count layout before }
-      | Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Owner | Function _
+      | Integer _ | Float _ | Bool | Char | Datatype _ | Array _ | Vector _ | Owner
+      | Writer | Function _
         ->
           Internal_error.unlocated "selection met a ref operation on no ref")
   | Constant _ -> Internal_error.unlocated "selection met a ref that is a constant"
@@ -701,7 +708,8 @@ let held_fields layout ref leaf access =
 let element_leaves (indexed : Core_ir.operand) =
   match operand_leaf indexed with
   | Array element | Vector element -> element
-  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Owner | Function _ ->
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Owner | Writer
+  | Function _ ->
       Internal_error.unlocated "selection met an element operation on no array or vector"
 
 let element_words layout indexed = Layout.count layout (element_leaves indexed)
@@ -725,7 +733,8 @@ let packed_extension layout indexed =
         (fun (leaf : Core_type.leaf) ->
           match leaf with
           | Integer integer when signed integer -> [ immediate Opcode_sext (bits integer) ]
-          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+          | Vector _ | Owner | Writer
           | Function _ ->
               [])
         leaves
@@ -1204,7 +1213,8 @@ let infix (operation : Ssa_ir.operation) =
 let checked_word (at : Core_type.leaf) =
   match at with
   | Integer integer when signed integer && not (wide integer) -> Some integer
-  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
+  | Owner | Writer
   | Function _ ->
       None
 
@@ -1461,7 +1471,8 @@ let orders_signed (leaf : Core_type.leaf) =
   match leaf with
   | Integer integer -> (not (wide integer)) && (signed integer || narrow integer)
   | Char -> true
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ -> false
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
+  | Function _ -> false
 
 (* A constructor's number, a character's ordinal and an unsigned
    integer's words compare unsigned; a signed integer's, signed.  A
@@ -1503,7 +1514,7 @@ let switch layout (subject : Core_ir.operand) =
             }
       | Char -> Compare number_comparison
       | Float _ -> Internal_error.unlocated "selection met a switch on a float, which typing refuses"
-      | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+      | Ref _ | Array _ | Vector _ | Owner | Writer | Function _ ->
           Internal_error.unlocated "selection met a switch on an object, which typing refuses")
 
 let case_key layout (case : Ssa_ir.case) =
@@ -1568,7 +1579,7 @@ let fuses layout (operation : Infix.operation) (at : Core_type.leaf) =
   | Equality _ -> (
       match at with
       | Float _ -> false
-      | Integer _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+      | Integer _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
       | Function _ ->
           Layout.count layout [ at ] = 1)
 
@@ -1655,7 +1666,8 @@ let known_case ~constructor_of (subject : Core_ir.operand) (cases : Ssa_ir.case 
       (Object
          {
            object_type =
-             Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Function _;
+             Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+             | Writer | Function _;
            _;
          }) ->
       Internal_error.unlocated "selection met a switch on a constant object of no datatype"

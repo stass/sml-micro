@@ -68,7 +68,8 @@ let plain (computation : Core_ir.computation) : Core_ir.computation option =
       let complement : Infix.operation option =
         match at with
         | Float _ -> None
-        | Integer _ | Char | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _
+        | Integer _ | Char | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+        | Writer | Function _
           -> (
             match operation with
             | Ordering Less_or_equal -> Some (Ordering Greater_than)

@@ -198,7 +198,7 @@ and datatype cx here ty tycon args =
     | [ Datatype instance ] -> instance
     | []
     | [ ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _
-        | Owner | Function _ ) ]
+        | Owner | Writer | Function _ ) ]
     | _ :: _ :: _ ->
         Internal_error.at cx.span "a datatype of other leaves than its own"
   in

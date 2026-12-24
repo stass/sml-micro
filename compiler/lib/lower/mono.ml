@@ -1150,7 +1150,7 @@ let rec spread_counted maker assignment span ty : leaves =
   | Constructed _ when Types.is_region ty -> []
   (* Its slot and that slot's generation, in one word. *)
   | Constructed _ when Types.is_token ty -> [ Integer U32 ]
-  | Constructed _ when Types.is_writer ty -> [ Core_ir.writer_leaf ]
+  | Constructed _ when Types.is_writer ty -> [ Writer ]
   | Function { domain; range } ->
       let domain_marks, range_marks = function_marks span ty in
       [
@@ -1257,7 +1257,7 @@ let structure_nodes leaves =
   and over_leaf count (leaf : Core_type.leaf) =
     let count = count + 1 in
     match leaf with
-    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner -> count
+    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Writer -> count
     | Ref held | Array held | Vector held -> over_leaves count held
     | Function { parameters; results; _ } ->
         over_leaves (over_leaves count parameters) results
@@ -2258,7 +2258,7 @@ let rec reached_by leaves =
       | Datatype datatype -> [ datatype ]
       | Ref held | Array held | Vector held -> reached_by held
       | Function { parameters; results; _ } -> reached_by (parameters @ results)
-      | Integer _ | Float _ | Bool | Char | Owner -> [])
+      | Integer _ | Float _ | Bool | Char | Owner | Writer -> [])
     leaves
 
 let referenced (declaration : Core_ir.datatype_declaration) =

@@ -78,7 +78,7 @@ let representation_words = function
 
 let leaf_words representation_of (leaf : Core_type.leaf) =
   match leaf with
-  | Integer (I64 | U64) | Float F64 -> [ Scalar; Scalar ]
+  | Integer (I64 | U64) | Float F64 | Writer -> [ Scalar; Scalar ]
   | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool | Char -> [ Scalar ]
   | Datatype datatype -> representation_words (representation_of datatype)
   | Ref _ | Array _ | Vector _ | Owner | Function _ -> [ Reference ]
@@ -95,7 +95,7 @@ let payload_instances (declaration : Core_ir.datatype_declaration) =
           (* An object holds its leaves in an object of its own, so step 1
              does not look through it. *)
           | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _
-          | Owner | Function _ ->
+          | Owner | Writer | Function _ ->
               None)
         constructor.payload_types)
     declaration.constructors
@@ -293,7 +293,7 @@ let occupancy declared boxed =
   let known = ref Datatype_map.empty in
   let rec occupies (leaf : Core_type.leaf) =
     match leaf with
-    | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+    | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Writer
     | Function _ ->
         true
     | Datatype datatype -> (
@@ -494,7 +494,7 @@ let element t leaves =
   | [ Integer (U16 | I16) ] -> Packed Two_bytes
   | [
       ( Integer (I32 | U32 | I64 | U64)
-      | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+      | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
       | Function _ );
     ]
   | [] | _ :: _ :: _ ->
@@ -528,7 +528,7 @@ let object_shape t id (leaf : Core_type.leaf) =
     | Ref leaves -> (Shape_kind_cell, leaves)
     | Array leaves -> (Shape_kind_array, leaves)
     | Vector leaves -> (Shape_kind_vector, leaves)
-    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Function _ ->
+    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Writer | Function _ ->
         Internal_error.unlocated "a shape asked of a type that is no object"
   in
   (* object.dl's [described] says how a kind's payload is read. *)
@@ -551,11 +551,11 @@ let object_types roots =
   let inside : Core_type.leaf -> Core_type.leaf list = function
     | Ref leaves | Array leaves -> leaves
     | Vector leaves -> leaves @ [ Core_type.Array leaves ]
-    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Function _ -> []
+    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Writer | Function _ -> []
   in
   let rec visit span (seen, order) (leaf : Core_type.leaf) =
     match leaf with
-    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Function _ ->
+    | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Writer | Function _ ->
         (seen, order)
     | Ref _ | Array _ | Vector _ ->
         if Leaf_set.mem leaf seen then (seen, order)

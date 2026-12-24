@@ -9,4 +9,5 @@ item(id: :writer_leaf_does_not_borrow, title: "A compiled writer is a plain u64 
     Core_type, which borrows and is laid out as two scalar words; Core_check then also tells a writer
     from any u64 (code review of compiled appends).
     """).
+  closed(as: :done, note: "Core_type.Writer: a leaf of its own, which borrows and is laid out as two scalar words; Core_check tells it from a u64, and a writer kept is refused with a diagnostic of its own.").
 }

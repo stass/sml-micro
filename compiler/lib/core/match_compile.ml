@@ -236,7 +236,7 @@ let complete cx (leaf : Core_type.leaf) heads =
       List.compare_length_with heads
         (Array.length (constructors cx datatype))
       = 0
-  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Function _
+  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ | Owner | Writer | Function _
     ->
       false
 
@@ -253,7 +253,7 @@ let every_value (leaf : Core_type.leaf) heads =
       let range = Types.integer_range integer in
       Int64.equal named (Int64.add range.negative_limit range.positive_limit)
   | Char -> Int64.equal named 255L
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer | Function _
     ->
       false
 
@@ -784,7 +784,7 @@ and length_test cx columns rows index bound : built =
   let integer =
     match operand_leaf column.operand with
     | Integer integer -> integer
-    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
     | Function _ ->
         Internal_error.at cx.at "a length pattern on a leaf of other than an integer type"
   in
@@ -1073,7 +1073,8 @@ and contents_switch cx columns rows index bits run value =
   let integer =
     match operand_leaf value with
     | Integer integer -> integer
-    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ ->
+    | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+    | Writer | Function _ ->
         Internal_error.at cx.at "a field of other than an integer type"
   in
   let others = List.map (Bit_column.beside ~first:bits) (bits_at cx index rows) in

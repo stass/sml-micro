@@ -51,7 +51,7 @@ pos(n: k + 1) if pos(n: k), bound(id: :object_payload_words, n: b), k < b.
 relation form(id: symbol).
 
 form(id: :scalar).      # one slot, not a reference
-form(id: :wide).        # a 64-bit integer
+form(id: :wide).        # a 64-bit integer, or a writer, named by one
 form(id: :view).        # owner reference, bit offset, bit length
 form(id: :reference).   # a managed reference: ref, array, vector, closure
 form(id: :product).     # a tuple or a record
@@ -155,6 +155,7 @@ builtin(id: :f32, form: :scalar).   # Slots: "An `f32` is one scalar slot"
 builtin(id: :u64, form: :wide).
 builtin(id: :i64, form: :wide).
 builtin(id: :real, form: :wide).    # Slots: "a `real` is two scalar slots"
+builtin(id: :writer, form: :wide).  # the 64-bit number its opening took
 builtin(id: :bytes, form: :view).
 builtin(id: :unit, form: :product).
 

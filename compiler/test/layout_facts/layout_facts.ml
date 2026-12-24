@@ -66,7 +66,7 @@ let objects_of shapes =
 
 let elements : Core_type.leaf -> Core_type.leaf list = function
   | Ref leaves | Array leaves | Vector leaves -> leaves
-  | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Function _ -> []
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Owner | Writer | Function _ -> []
 
 let naming layout shapes =
   let datatypes =
@@ -114,7 +114,7 @@ let owner_type = "owner"
 let leaf_name naming (leaf : Core_type.leaf) =
   match leaf with
   | Datatype datatype -> Datatype_map.find datatype naming.datatypes
-  | Integer _ | Float _ | Bool | Char -> Core_type.text leaf
+  | Integer _ | Float _ | Bool | Char | Writer -> Core_type.text leaf
   | Function _ -> function_type
   | Owner -> owner_type
   | Ref _ | Array _ | Vector _ -> Leaf_map.find leaf naming.objects

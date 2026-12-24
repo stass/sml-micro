@@ -340,7 +340,6 @@ let message_step_operands = function
 let view_leaves : Core_type.leaf list = [ Owner; Integer I32; Integer I32 ]
 
 let append_leaves : Core_type.leaf list = [ Integer U32 ]
-let writer_leaf : Core_type.leaf = Integer U64
 
 let build_leaves = function
   | Made _ -> view_leaves

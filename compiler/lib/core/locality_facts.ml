@@ -252,7 +252,7 @@ let rec positions st marked =
                match leaf with
                | Core_type.Function f -> Some (function_type st f)
                | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
-               | Owner ->
+               | Owner | Writer ->
                    None
              in
              [ { index = i + 1; mark; holds } ]
@@ -312,7 +312,7 @@ let value_row st place v ~lies ~closure =
   (match Core_name.var_type v with
   | Function f when not closure -> emit st (Function { value = id; type_ = function_type st f })
   | Function _ | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _
-  | Owner ->
+  | Owner | Writer ->
       ());
   id
 
@@ -347,7 +347,8 @@ let operand_value st place (o : Core_ir.operand) =
           | Some code, Function f ->
               emit st (Closure { value = id; code = func_name st code; type_ = function_type st f })
           | None, Function f -> emit st (Function { value = id; type_ = function_type st f })
-          | _, (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner)
+          | _, (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+                | Vector _ | Owner | Writer)
             ->
               ());
           Some id
@@ -472,7 +473,8 @@ let on_object operand ~array ~vector : Primitive.named =
   match operand_leaf operand with
   | Some (Array _) -> array
   | Some (Vector _) -> vector
-  | Some (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Owner | Function _) | None ->
+  | Some (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Owner | Writer
+          | Function _) | None ->
       invalid_arg "Locality_facts: an element operation on no array or vector"
 
 let rec block st place (b : Core_ir.block) =
@@ -561,7 +563,8 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
           | Function f ->
               emit st
                 (Closure { value = id; code = func_name st code; type_ = function_type st f })
-          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner ->
+          | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+          | Vector _ | Owner | Writer ->
               invalid_arg "Locality_facts: a closure is a function value");
           (match (placement, captures) with
           | Heap, [] -> emit st (Standalone id)
@@ -789,7 +792,36 @@ let func st (f : Core_ir.func) =
         (operand_value st place operand))
     f.body.result
 
-type t = { rows : Row.t list; source : string -> Source.t option }
+type t = {
+  rows : Row.t list;
+  source : string -> Source.t option;
+  holds_writer : Core_type.leaf -> bool;
+}
+
+(* Whether a value of [leaf] holds a writer.  [read] are the instances already
+   met, each read once however many constructors hold it. *)
+let holds_writer layout leaf =
+  let declared datatype =
+    List.find
+      (fun (d : Core_ir.datatype_declaration) -> Core_type.same_datatype d.declared datatype)
+      (Layout.declarations layout)
+  in
+  let read = ref [] in
+  let rec holds (leaf : Core_type.leaf) =
+    match leaf with
+    | Writer -> true
+    | Integer _ | Float _ | Bool | Char | Owner | Function _ -> false
+    | Ref held | Array held | Vector held -> List.exists holds held
+    | Datatype datatype ->
+        (not (List.exists (Core_type.same_datatype datatype) !read))
+        && begin
+             read := datatype :: !read;
+             List.exists
+               (fun (c : Core_ir.constructor_declaration) -> List.exists holds c.payload_types)
+               (declared datatype).constructors
+           end
+  in
+  holds leaf
 
 let facts layout checked : t =
   let program = Core_check.program checked in
@@ -823,6 +855,7 @@ let facts layout checked : t =
   {
     rows = List.rev st.type_rows @ List.rev st.native_rows @ List.rev st.rows;
     source = (fun symbol -> String_map.find_opt symbol sources);
+    holds_writer = holds_writer layout;
   }
 
 let rows layout checked = (facts layout checked).rows

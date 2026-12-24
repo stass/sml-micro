@@ -56,7 +56,7 @@ let representation_text name = function
 
 let element_leaf_text name : Core_type.leaf -> string = function
   | Datatype datatype -> name datatype
-  | ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner
+  | ( Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ | Owner | Writer
     | Function _ ) as leaf ->
       Core_type.text leaf
 

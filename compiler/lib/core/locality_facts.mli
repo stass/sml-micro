@@ -113,9 +113,15 @@ module Source : sig
     | Site of Span.t
 end
 
-(** The facts of one program: its rows, and the source of each of their
-    symbols that has one, the two made by one walk. *)
-type t = { rows : Row.t list; source : string -> Source.t option }
+(** The facts of one program: its rows and the source of each of their
+    symbols that has one, the two made by one walk, and whether a value of a
+    leaf type holds a writer, itself or in a constructor's payload, which a
+    diagnostic says of the value it names. *)
+type t = {
+  rows : Row.t list;
+  source : string -> Source.t option;
+  holds_writer : Core_type.leaf -> bool;
+}
 
 (** [facts layout checked]: the facts of the validated program [checked],
     whose datatype instances [layout] lays out, the rows in the order of

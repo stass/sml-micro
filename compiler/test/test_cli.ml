@@ -1309,6 +1309,91 @@ let locality_diagnostics () =
         \    end\n\
         \  end" ) ]
 
+(* A writer cannot be copied out of the call it is lent for, so what is
+   said of one kept is to use it there. *)
+let kept_writers () =
+  let lending =
+    "fun lent () : Buffer.writer = lent ()\n\
+     fun lend (f : (local Buffer.writer) -> int) = f (lent ())\n"
+  in
+  let use =
+    "a writer works only until the function it is lent to returns: append to it inside \
+     that function, and keep the values to append, not the writer"
+  in
+  List.iter
+    (fun (name, expected, text) ->
+      Alcotest.(check string) name expected (refusal (lending ^ text)))
+    [ ( "in a ref",
+        "p.sml:4:13: this write stores the value at 4:21, which borrows from the writer \
+         lent to the parameter at 4:7, in the mutable field of the value at 3:23; " ^ use,
+        "fun main () = let val kept = ref NONE in lend\n\
+        \  (fn w => (kept := SOME w; 0)) end" );
+      ( "in a ref, from an option",
+        "p.sml:3:59: this write stores the `local` parameter at 3:11, in the mutable field \
+         of the value at 3:59; " ^ use,
+        "fun keep (w : local (Buffer.writer option)) = let val _ = ref w in 0 end\n\
+         fun main () = lend (fn w => keep (SOME w))" );
+      ( "by a function whose type does not mark it",
+        "p.sml:4:12: this call passes the writer lent to the parameter at 4:7, to a \
+         parameter that the function it calls keeps or that its type leaves unmarked; "
+        ^ use ^ "; a function type that takes one marks it, as in `(local Buffer.writer) -> int`",
+        "fun main () = let fun by (f : Buffer.writer -> int) = lend\n\
+        \  (fn w => f w) in by (fn _ => 0) end" );
+      ( "by a function behind a signature",
+        "p.sml:5:14: this function keeps its parameter at 5:20, which the signature it is used \
+         through marks `local`; " ^ use,
+        "structure S :> sig type t val up : local Buffer.writer -> local t val keep : local t -> int end =\n\
+        \ struct type t = Buffer.writer fun up (w : local t) = w\n\
+        \         fun keep (w : t) = let val _ = ref w in 0 end end\n\
+         fun main () = lend (fn w => S.keep (S.up w))" );
+      ( "by a closure on the heap",
+        "p.sml:4:40: this closure, built on the heap, captures the writer lent to the \
+         parameter at 4:24; a writer works only until the function it is lent to returns, \
+         and a closure on the heap can outlive it: build the closure in a region, as in \
+         `(fn n => put (w, n)) at r`",
+        "fun put (w : Buffer.writer, n : int) = case Buffer.buildInto (w, <<n:i32>>) of _ => ()\n\
+         fun main () = lend (fn w => (List.app (fn n => put (w, n)) [1, 2]; 0))" );
+      ( "in a list on the heap",
+        "p.sml:3:41: this heap object holds the writer lent to the parameter at 3:24; a \
+         writer works only until the function it is lent to returns, and a value on the heap \
+         can outlive it: build the value in a region, as in `(w :: nil) at r`",
+        "fun main () = lend (fn w => List.length [w])" );
+      ( "by a function that keeps it",
+        "p.sml:4:29: this call passes the writer lent to the parameter at 4:24, to a \
+         parameter that the function it calls keeps or that its type leaves unmarked; " ^ use,
+        "fun keep (w : Buffer.writer) = let val _ = ref w in 0 end\n\
+         fun main () = lend (fn w => keep w)" );
+      (* A diagnostic asks whether the value kept holds a writer, and reads
+         each of these datatypes once to say no. *)
+      ( "datatypes that each hold all the others, and no writer",
+        "p.sml:4:39: this write stores the `local` parameter at 4:11, in the mutable field of \
+         the value at 4:39; copy that value to the heap first, or leave the `local` mark off \
+         the parameter at 4:11",
+        let count = 20 in
+        let all make = String.concat " " (List.init count make) in
+        let constructors i =
+          Printf.sprintf "%s t%d = E%d%s"
+            (if i = 0 then "datatype" else "and")
+            i i
+            (all (fun j -> Printf.sprintf "| C%d_%d of t%d" i j j))
+        in
+        all constructors
+        ^ "\nfun keep (x : local t0) = let val _ = ref x in 0 end\nfun main () = keep E0" );
+      ( "as a result",
+        "p.sml:4:33: this function's result at 4:36 can borrow from a `local` parameter, a \
+         region it is passed or what its closure captures, but the type it is used at leaves \
+         that result unmarked; " ^ use,
+        "fun back (f : (local Buffer.writer) -> Buffer.writer) = f (lent ())\n\
+         fun main () = let val _ = back (fn w => w) in 0 end" );
+      ( "in a message",
+        "p.sml:3:69: a value of type writer cannot be a message: it holds a writer, which \
+         only the process that has it can use; instantiation path: main.0 -> send.2 (used at \
+         p.sml:5:41)",
+        "fun send (p : Buffer.writer Process.pid, w : local Buffer.writer) = Process.send (p, w)\n\
+         fun address () : Buffer.writer Process.pid = address ()\n\
+         fun main () = lend (fn w => let val _ = send (address (), w) in 0 end)" )
+    ]
+
 (* A known function or a primitive used as a value takes the marks of
    the type expected of it, and the [fn] built for the use is held to
    that type by its summary, while the call inside keeps the callee's
@@ -1521,6 +1606,7 @@ let () =
           Alcotest.test_case "region programs pass lowering" `Quick
             region_programs_pass_lowering;
           Alcotest.test_case "locality diagnostics" `Quick locality_diagnostics;
+          Alcotest.test_case "kept writers" `Quick kept_writers;
           Alcotest.test_case "known function values" `Quick known_function_values;
           Alcotest.test_case "effect verdict and arity" `Quick effect_verdict_and_arity;
           Alcotest.test_case "a builder under every name" `Quick builder_under_every_name;

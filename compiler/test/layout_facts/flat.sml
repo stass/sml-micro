@@ -1,7 +1,8 @@
 (* Flat and scalar datatypes: the spec/layout cases u32_option,
    result_unit_send_error, left_right, enum, single_nullary, real_option,
    float_payload (its flat datatype), nested_option, nested_tag,
-   summary_record and u64_payload (its flat datatype and tuple). *)
+   summary_record and u64_payload (its flat datatype and tuple), and a
+   writer, alone and in a flat datatype. *)
 
 datatype sendError = Full | Closed | TooLarge
 datatype ('a, 'b) outcome = Ok of 'a | Err of 'b
@@ -28,8 +29,11 @@ fun u11 (x : summary) = 1
 fun u12 (x : absent) = 1
 fun u13 (x : (u64 * u64) option) = 1
 fun u14 (x : (bool, char) outcome) = 1
+fun u15 (x : Buffer.writer option) = 1
+fun u16 (x : Buffer.writer * bool) = 1
 
 fun main () =
   u1 (any ()) + u2 (any ()) + u3 (any ()) + u4 (any ()) + u5 (any ())
   + u6 (any ()) + u7 (any ()) + u8 (any ()) + u9 (any ()) + u10 (any ())
   + u11 (any ()) + u12 (any ()) + u13 (any ()) + u14 (any ())
+  + u15 (any ()) + u16 (any ())

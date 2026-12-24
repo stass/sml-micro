@@ -2549,7 +2549,7 @@ each test's comment names its seed).
   Rows 57-58: BUILDW A,B,s = reserve in a writer (B = its number, a pair; refused: A = `append_outcome`, on at s),
   TRUNCW A,B lowers its count; both over `smlm_append_*`/`smlm_writer_*` (object.h) + the `smlm_writers_t`
   a host lends (`smlm_writers_lend`, `smlm_writer_open`; first number 0); SEAL of an append = 3 zeros.
-  Compiled: core `Build` with place `Appended_to writer` (writer = one u64 leaf) gives one u32 leaf, the outcome;
+  Compiled: core `Build` with place `Appended_to writer` (writer = one leaf, `Core_type.Writer`: two scalar words, borrows) gives one u32 leaf, the outcome;
   `Lower.outcome_result` makes the `result` of it and of a send; emission's `Past` label = the refusal edge.
   Tested by `differential.exe --job writer-programs` (`writer_programs.ml` stated, `writer_gen.ml` random): the runner's
   `-w BYTES` lends a block to ENTRY; trap: `main` may not take a writer, so `with_start` adds a `start` the runner enters.

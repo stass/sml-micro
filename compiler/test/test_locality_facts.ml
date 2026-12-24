@@ -645,6 +645,72 @@ let retained_through_a_caller op () =
   Alcotest.(check (list string)) op.operation [ "local_argument_retained" ]
     (found_labels ~call:(retaining_call op "caller") source)
 
+(* A program has no writer of its own: it is lent one, at a [local]
+   parameter.  [lent] stands for what lends it, a call that never returns. *)
+let lending =
+  "fun lent () : Buffer.writer = lent ()\n\
+   fun lend (f : (local Buffer.writer) -> int) = f (lent ())\n"
+
+(* Each way a value outlives a call, at a writer: the operation, the program
+   with the [use] that does it, and the one finding; no finding where the
+   program only uses the writer it is lent. *)
+let writers_lent =
+  [
+    ( "a ref",
+      "fun use w = lend (fn w => let val r = ref w in 0 end)",
+      [ "local_in_mutable_field" ] );
+    ( "an option in a ref",
+      "fun use w = let val kept = ref NONE in lend (fn w => (kept := SOME w; 0)) end",
+      [ "local_in_mutable_field" ] );
+    ( "an array",
+      "fun use w = let val a = Array.array (1, w) in lend (fn w => (Array.update (a, 0, w); 0)) end",
+      [ "local_argument_retained" ] );
+    ( "a new array",
+      "fun use w = lend (fn w => Array.length (Array.array (2, w)))",
+      [ "local_argument_retained" ] );
+    ("a list", "fun use w = lend (fn w => List.length [w])", [ "local_in_heap_object" ]);
+    ( "a closure",
+      "fun use w = let val later = ref (fn () => 0) in\n\
+      \  lend (fn w => (later := (fn () => case Buffer.buildInto (w, <<1:u8>>) of _ => 1); 0)) end",
+      [ "heap_closure_captures_local" ] );
+    ( "a closure in a region whose code keeps it",
+      "fun use w = let val kept = ref w in lend (fn w => region r limit 64 in\n\
+      \  let val k = (fn () => (kept := w; 0)) at r in k () end end) end",
+      [ "closure_retains_local_capture" ] );
+    ( "a result",
+      "fun back (f : (local Buffer.writer) -> Buffer.writer) = f (lent ())\n\
+       fun use w = let val _ = back (fn w => w) in 0 end",
+      [ "fn_use_result_borrows" ] );
+    ( "a function that keeps it",
+      "fun keep (w : Buffer.writer) = ref w\n\
+       fun use w = lend (fn w => let val _ = keep w in 0 end)",
+      [ "local_argument_retained" ] );
+    ( "an abstract type",
+      "structure S :> sig type t val up : local Buffer.writer -> local t end =\n\
+      \  struct type t = Buffer.writer fun up (w : local t) = w end\n\
+       fun use w = lend (fn w => let val r = ref (S.up w) in 0 end)",
+      [ "local_in_mutable_field" ] );
+    ( "appends, alone and in a loop",
+      "fun put (w : Buffer.writer, n : int) =\n\
+      \  if n = 0 then 0 else case Buffer.buildInto (w, <<n:i32>>) of Ok () => put (w, n - 1) | Err _ => n\n\
+       fun use w = lend (fn w => put (w, 3))",
+      [] );
+    ( "an option handed to a function",
+      "fun put (w : Buffer.writer option) =\n\
+      \  case w of SOME w => (case Buffer.buildInto (w, <<1:u8>>) of _ => 1) | NONE => 0\n\
+       fun use w = lend (fn w => put (SOME w))",
+      [] );
+    ( "a closure in a region",
+      "fun use w = lend (fn w => region r limit 64 in\n\
+      \  let val k = (fn () => case Buffer.buildInto (w, <<1:u8>>) of _ => 1) at r in k () + k () end end)",
+      [] );
+  ]
+
+let writer_lent (name, source, findings) =
+  Alcotest.test_case name `Quick (fun () ->
+      Alcotest.(check (list string)) name findings
+        (found_labels ~call:"use (lent ())" (lending ^ source ^ "\n")))
+
 let () =
   Alcotest.run "locality facts"
     [
@@ -677,4 +743,5 @@ let () =
                 (retained_through_a_caller op);
             ])
           retaining_operations );
+      ("a writer lent", List.map writer_lent writers_lent);
     ]

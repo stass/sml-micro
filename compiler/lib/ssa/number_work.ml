@@ -18,7 +18,8 @@ let integer_of (leaf : Core_type.leaf) : Types.integer option =
   match leaf with
   | Integer integer -> Some integer
   | Char -> Some U8
-  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Function _ -> None
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
+  | Function _ -> None
 
 type operation = Checked of Infix.arithmetic | Bitwise of Core_ir.integer_operation
 

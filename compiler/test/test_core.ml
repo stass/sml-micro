@@ -2002,11 +2002,11 @@ let window_refusals =
     refused "an append to what is no writer"
       (window_program
          ~load:
-           (Core_ir.build authority ~place:(Appended_to (Var window_offset))
+           (Core_ir.build authority ~place:(Appended_to (Constant (Integer { integer = U64; value = Exact.of_int 7 })))
               ~length:(Constant (Integer { integer = I32; value = Exact.of_int 8 }))
               ~fields:[ Integer_bits { value = Var window_offset; width = 8 } ])
          ())
-      (Whole_build, 31, "a writer of type int where u64 is expected");
+      (Whole_build, 31, "a writer of type u64 where writer is expected");
     refused "a check of a field of 65 bits"
       (window_program
          ~load:
