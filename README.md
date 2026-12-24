@@ -96,6 +96,52 @@ A manifest, `app.toml`, names the processes and states the memory of each, as
 counter.sml counter.img` compiles the application, and `smlm counter.img`
 runs it.
 
+## Regions
+
+Most programs need memory for a moment only: a buffer, a table, a list on the
+way to a result. A region holds such data and frees all of it at once when it
+ends. This function counts the different characters of a text, and marks in a
+table those it has seen:
+
+```sml
+(* How many different characters does a text have? *)
+fun different (text : string) : int =
+  region scratch limit 2048 in
+    let
+      val seen = Array.newIn (scratch, 256, false)
+      fun count (i, found) =
+        if i = String.size text then found
+        else
+          let val c = Char.ord (String.sub (text, i)) in
+            if Array.sub (seen, c) then count (i + 1, found)
+            else (Array.update (seen, c, true); count (i + 1, found + 1))
+          end
+    in
+      count (0, 0)
+    end
+  end
+```
+
+`region scratch limit 2048 in ... end` opens a region named `scratch` that may
+grow to 2048 bytes. `Array.newIn (scratch, ...)` puts the table there. At the
+`end` the table is gone, and only the count is left.
+
+- **Freeing costs next to nothing.** Nothing is searched or collected, however
+  much the region holds.
+- **Nothing can be used after it is freed.** A function that returned the table
+  itself would not compile:
+
+  ```
+  the result of this region block, the value at 3:5, borrows from the block's own
+  region; copy that value to the heap, or to a region that encloses the block,
+  before the block ends
+  ```
+
+- **The limit is checked.** Outgrowing it is a fault of that process alone. The
+  manifest says how much memory a process has for its regions.
+- **Regions are optional.** What is built without one lives on the process's
+  heap, and a garbage collector frees it.
+
 ## Devices
 
 This section shows the accepted design. Devices are not built
