@@ -272,6 +272,8 @@ struct build {
 struct smlm_objects {
 	/* First, where a step reads them at the least offsets. */
 	reach_t			 near[NEAR_SPACES];
+	/* The words of near[NEAR_HEAP], for the heap stores to write. */
+	uint32_t		*heap_words;
 	uint32_t		*block;
 	/* The code and its shape table, set together (use_code()). */
 	const smlm_code_t	*code;
@@ -298,7 +300,7 @@ struct smlm_objects {
  * of the heap or the scratch, for a writing access, as the words of the
  * block from its header on, and the report of it.  Only writable_of() and
  * the heap stores, heap_store_field() and heap_store_element(), by
- * writable_found(), and, for the update of a
+ * writable_placed(), and, for the update of a
  * collection, collected() make one, and only from the block's spaces; an
  * object of the constant section, which is the code's read-only bytes and
  * not words of the block, has no writable_t.  Every write to a published
@@ -312,11 +314,14 @@ struct writable {
 	smlm_object_t	 object;
 };
 
-/* Whether bit `bit` of the start map map is set. */
+/*
+ * Whether bit `bit` of the start map map is set.  The word turns right by the
+ * bit's place in it, which a core takes from the low bits of `bit` itself.
+ */
 [[gnu::always_inline]] static inline bool
 map_has(const uint32_t *map, uint32_t bit)
 {
-	return ((map[bit / 32] >> bit % 32 & 1) != 0);
+	return ((__builtin_rotateright32(map[bit / 32], bit) & 1) != 0);
 }
 
 /* The frontier of the heap, in words of the block. */
@@ -612,6 +617,19 @@ writable_found(smlm_objects_t *objects, smlm_object_t found)
 }
 
 /*
+ * writable_found() of the object of size at a place in the heap: the place gives
+ * its words at once.
+ */
+[[gnu::always_inline]] static inline writable_t
+writable_placed(const smlm_objects_t *objects, place_t place,
+    smlm_shape_id_t shape, uint32_t size)
+{
+	return ((writable_t){ .words = objects->heap_words + place.at,
+	    .object = { .space = SMLM_SPACE_HEAP,
+	    .at = objects->heap.at + place.at, .shape = shape, .size = size } });
+}
+
+/*
  * Resolves word for the writing access and fills *object with the words of
  * the object found, or returns false: only an object of the heap or the
  * scratch passes, and none while a collection is under way.  The seeded
@@ -816,7 +834,9 @@ typedef enum near_field : unsigned char {
  * exactly those slots, as each way to make one writes it: a creation and a
  * batch derive the size from the shape, admission refuses a constant of
  * another size, the freeze takes arrays alone, and a collection moves a header
- * as it is.  No instruction writes a header.  The seeded fault
+ * as it is.  No instruction writes a header.  The top bit of every header is
+ * clear, by header_of() and by admission of a constant's, so the bits above the
+ * size are the shape ID with no mask.  The seeded fault
  * SMLM_OBJECT_SEED_ANY_SHAPE takes an object of any shape.
  */
 [[gnu::always_inline]] static inline bool
@@ -826,8 +846,11 @@ holds_shape(place_t place, smlm_shape_id_t shape)
 	(void)shape;
 	return (starts(place));
 #else
-	return (starts(place) &&
-	    smlm_header_shape(header_at(place)).raw == shape.raw);
+	static_assert(SMLM_IMAGE_OBJECT_HEADER_CLEAR_BIT == 31,
+	    "only the clear bit lies above the shape ID");
+
+	return (starts(place) && header_at(place).raw >>
+	    SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT == shape.raw);
 #endif
 }
 
@@ -895,7 +918,7 @@ store_resolved_field(smlm_objects_t *objects, uint32_t word,
  * with the image bit lies outside the heap.
  */
 [[gnu::always_inline]] static inline near_field_t
-heap_store_field(smlm_objects_t *objects, uint32_t word,
+heap_store_field(const smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, uint32_t value)
 {
 	place_t place;
@@ -908,9 +931,8 @@ heap_store_field(smlm_objects_t *objects, uint32_t word,
 #endif
 	if (!holds_shape(place, shape))
 		return (NEAR_REFUSED);
-	/* put_word() reads the place alone, and the report holds no more. */
-	put_word(writable_found(objects, (smlm_object_t){
-	    .space = SMLM_SPACE_HEAP, .at = objects->heap.at + place.at }),
+	put_word(writable_placed(objects, place, shape,
+	    smlm_header_size(header_at(place))),
 	    SMLM_IMAGE_OBJECT_HEADER_WORDS + index, value);
 	return (NEAR_DONE);
 }
@@ -1079,7 +1101,7 @@ near_load_element(const smlm_objects_t *objects, uint32_t word,
  * fault SMLM_OBJECT_SEED_STORE_MID_COLLECTION drops here too.
  */
 [[gnu::always_inline]] static inline near_field_t
-heap_store_element(smlm_objects_t *objects, uint32_t word,
+heap_store_element(const smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, smlm_element_form_t form, uint32_t index,
     const uint32_t *value)
 {
@@ -1093,10 +1115,9 @@ heap_store_element(smlm_objects_t *objects, uint32_t word,
 #endif
 	if (!holds_shape(place, shape))
 		return (NEAR_REFUSED);
-	return (store_element(writable_found(objects, (smlm_object_t){
-	    .space = SMLM_SPACE_HEAP, .at = objects->heap.at + place.at,
-	    .shape = shape, .size = smlm_header_size(header_at(place)) }),
-	    form, index, value) ? NEAR_DONE : NEAR_REFUSED);
+	return (store_element(writable_placed(objects, place, shape,
+	    smlm_header_size(header_at(place))), form, index, value) ?
+	    NEAR_DONE : NEAR_REFUSED);
 }
 
 /*

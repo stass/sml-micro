@@ -689,6 +689,12 @@ leave_work(smlm_call_work_t *work, const smlm_home_t *home)
 }
 
 /*
+ * The object memory that the inline legs read for a process with none: its
+ * spaces hold no word, so every reference lies outside them.
+ */
+static const smlm_objects_t no_objects;
+
+/*
  * A call of the interpreter under strategy, which is a constant where the
  * entries call it.  In the build that counts the fuel work, pc_counts is
  * where the steps count the instructions they start (count_start(),
@@ -705,6 +711,8 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		.constants = {
 			.process = process,
 			.objects = process->objects,
+			.near = process->objects != NULL ?
+			    process->objects : &no_objects,
 			.code = smlm_code_bytes(process->code),
 			.stack = process->stack,
 			.stack_end = process->stack + process->stack_words.raw,

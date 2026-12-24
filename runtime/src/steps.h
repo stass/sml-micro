@@ -159,6 +159,8 @@ typedef enum smlm_layout {
  */
 typedef struct smlm_call_constants {
 	smlm_process_t		*process;
+	/* What the inline legs of the object steps read: objects, never NULL. */
+	const smlm_objects_t	*near;
 	smlm_objects_t		*objects;
 	const uint8_t		*code;
 	uint32_t		*stack;
@@ -1019,11 +1021,7 @@ meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o,
 meaning_tag(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->call->objects;
-
-	if (objects == NULL)
-		return (SMLM_STEP_COLD);
-	switch (near_load_tag(objects, r->slots[o->b], &r->slots[o->a])) {
+	switch (near_load_tag(r->call->near, r->slots[o->b], &r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
 	case NEAR_REFUSED:
@@ -1058,11 +1056,7 @@ cold_tag(smlm_hot_t *r, const smlm_operands_t *o,
 meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->call->objects;
-
-	if (objects == NULL)
-		return (SMLM_STEP_COLD);
-	switch (near_load_field(objects, r->slots[o->b],
+	switch (near_load_field(r->call->near, r->slots[o->b],
 	    named_shape(o), smlm_trailing_byte(o),
 	    &r->slots[o->a])) {
 	case NEAR_DONE:
@@ -1101,11 +1095,7 @@ cold_ldf(smlm_hot_t *r, const smlm_operands_t *o,
 meaning_stf(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	smlm_objects_t *objects = r->call->objects;
-
-	if (objects == NULL)
-		return (SMLM_STEP_COLD);
-	switch (heap_store_field(objects, r->slots[o->b],
+	switch (heap_store_field(r->call->near, r->slots[o->b],
 	    named_shape(o), smlm_trailing_byte(o), r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
@@ -1156,11 +1146,7 @@ static const smlm_element_form_t word_element = { .width = 0, .slots = 1 };
 [[gnu::always_inline]] static inline smlm_step_next_t
 load_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
 {
-	const smlm_objects_t *objects = r->call->objects;
-
-	if (objects == NULL)
-		return (SMLM_STEP_COLD);
-	switch (near_load_element(objects, r->slots[o->b],
+	switch (near_load_element(r->call->near, r->slots[o->b],
 	    named_shape(o), form, r->slots[smlm_trailing_byte(o)],
 	    &r->slots[o->a])) {
 	case NEAR_DONE:
@@ -1227,11 +1213,7 @@ cold_ldew(smlm_hot_t *r, const smlm_operands_t *o,
 [[gnu::always_inline]] static inline smlm_step_next_t
 store_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
 {
-	smlm_objects_t *objects = r->call->objects;
-
-	if (objects == NULL)
-		return (SMLM_STEP_COLD);
-	switch (heap_store_element(objects, r->slots[o->b],
+	switch (heap_store_element(r->call->near, r->slots[o->b],
 	    named_shape(o), form, r->slots[smlm_trailing_byte(o)],
 	    &r->slots[o->a])) {
 	case NEAR_DONE:

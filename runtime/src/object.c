@@ -428,6 +428,7 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 	*o = (smlm_objects_t){
 		.near[NEAR_HEAP] = { .words = block + l.heap_at,
 		    .map = block + l.heap_map_at, .first = l.heap_at },
+		.heap_words = block + l.heap_at,
 		.block = block,
 		.heap = { .at = l.heap_at, .words = l.heap_words,
 		    .map_at = l.heap_map_at },
