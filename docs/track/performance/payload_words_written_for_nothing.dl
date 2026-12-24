@@ -1,0 +1,12 @@
+item(id: :payload_words_written_for_nothing, title: "A constructor without a payload writes payload words that nobody reads", severity: :low) {
+  body(text: """
+    `next := NONE` in towers writes three zeros after the tag: the stores are 10.1% of its cycles
+    and loading the zeros 3.1%. The same shape is in `link` of the component programs. Stores and
+    filler that nothing reads are about 1.6% of the cycles. If the tag alone were written, stale
+    references in the other words would keep garbage alive, so the collector would have to know the
+    tag: a question for the design. Shares are of the 38 tuning programs of
+    records:measurements/2026-12-23-limit-study.md@524845f, cycles by its model of the Alif; each
+    is a bound.
+    """).
+  idea(name: :tag_written_alone, claim: "An assignment of a constructor without a payload to a field writes its tag alone, and the collector reads the words behind it by the tag; settled first by the cost of that in the collector on binary-trees and by towers edited by hand", verdict: :untested, evidence: "").
+}

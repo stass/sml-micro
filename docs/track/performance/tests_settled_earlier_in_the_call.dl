@@ -1,0 +1,11 @@
+item(id: :tests_settled_earlier_in_the_call, title: "Tests whose outcome an earlier step of the call had fixed", severity: :medium) {
+  body(text: """
+    They are 2.5% of the steps and 2.3% of the cycles (charger 30%, bounce 7%, fasta 4%). Three
+    causes were read from the listings. Shares are of the 38 tuning programs of
+    records:measurements/2026-12-23-limit-study.md@524845f, cycles by its model of the Alif; each
+    is a bound.
+    """).
+  idea(name: :test_left_in_the_callee, claim: "Where a callee has its first test made at the call, the copy that the call enters still tests (ack, bottomUpTree); entering past the test removes it. That the pass leaves it is inferred from the listings; settled by reading the image of recursive and by step counts", verdict: :untested, evidence: "").
+  idea(name: :bool_made_and_tested, claim: "A bool made on the sides of a join and tested right after it (bounce) sends each side to where the test would; settled by step counts with the pass off and on", verdict: :untested, evidence: "").
+  idea(name: :state_tested_again_each_round, claim: "A loop over a small state repeats its tests of the state (charger); copies of the loop for each value of the state remove them; settled by charger edited by hand and the growth of its code", verdict: :untested, evidence: "").
+}

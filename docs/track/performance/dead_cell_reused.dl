@@ -1,0 +1,10 @@
+item(id: :dead_cell_reused, title: "A new cell is made while one of its shape has just died in the call", severity: :low) {
+  body(text: """
+    `rev` and `append` on a list that dies, and the updates of a tree, make a cell for each one
+    they drop: 1.7% of the cycles (boyer 14%, fasta 13%, grid 8%, todo 7%). Lists built in reverse
+    and turned round are list_tail_mod_cons. Shares are of the 38 tuning programs of
+    records:measurements/2026-12-23-limit-study.md@524845f, cycles by its model of the Alif; each
+    is a bound.
+    """).
+  idea(name: :cell_reused_in_place, claim: "Where the compiler proves that a matched cell has no other reference, the new cell of its shape is written over it; settled first by how many of these cells a proof within one function reaches in boyer, grid and todo", verdict: :untested, evidence: "").
+}

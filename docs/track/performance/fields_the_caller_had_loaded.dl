@@ -1,0 +1,13 @@
+item(id: :fields_the_caller_had_loaded, title: "A function loads again the fields that its caller had loaded", severity: :medium) {
+  body(text: """
+    Loads of a value that the caller's slots or loads had given it are 2.9% of the steps and 4.3%
+    of the cycles (queens 29%, list 28%, life 20%, astar 19%). `isShorterThan (next x, next y)`
+    loads fields that its caller loaded; queens passes six of its seven arguments unchanged at
+    every call and reads their refs again. Arity raising passes the fields of a tuple built at the
+    call, not those of an object that exists. Shares are of the 38 tuning programs of
+    records:measurements/2026-12-23-limit-study.md@524845f, cycles by its model of the Alif; each
+    is a bound.
+    """).
+  idea(name: :fields_passed_for_the_object, claim: "A function whose uses of a parameter are loads of a few immutable fields takes the fields in its place, where every caller has them loaded; settled by step counts of the tuning programs by hand on list and queens first, then a pass with an off switch", verdict: :untested, evidence: "").
+  idea(name: :recursive_loads_made_at_the_call, claim: "A recursive function that loads the same fields of its argument first makes those loads at its own calls, as its first test is made there; settled by the same counts", verdict: :untested, evidence: "").
+}
