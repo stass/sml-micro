@@ -13,7 +13,7 @@ and the interfaces still change without notice.
 
 | | |
 |---|---|
-| Works | the language, its compiler and a reference evaluator; memory management; reading and building binary data; applications of several processes that send each other messages, with timers and deadlines |
+| Works | the language, its compiler and a reference evaluator; memory management; reading and building binary data; applications of several processes that send each other messages and wait for answers, with timers and deadlines |
 | In progress | access to devices: pins, serial lines, I2C; faster execution |
 | Not started | embedding in C firmware, sleep, restarting failed processes, Zephyr, a release |
 
