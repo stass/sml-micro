@@ -18,9 +18,9 @@ and the interfaces still change without notice.
 | Not started | embedding in C firmware, sleep, restarting failed processes, Zephyr, a release |
 
 Programs run on macOS, Linux and FreeBSD, on QEMU's `mps3-an547` machine, and
-on two boards: Alif's Ensemble DevKit (Cortex-M55) and Nordic's nRF54L15-PDK
-(Cortex-M33). The port to the RP2040 is under way: its firmware starts on
-a board, and does not run the test suite there yet.
+on three boards: Alif's Ensemble DevKit (Cortex-M55), Nordic's nRF54L15-PDK
+(Cortex-M33) and Adafruit's KB2040 (RP2040, Cortex-M0+), which is not tuned for
+speed.
 
 ## Features
 
