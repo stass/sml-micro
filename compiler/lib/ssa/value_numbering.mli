@@ -7,7 +7,7 @@
       one before it on every path is that one's result;
     - a read of a ref's leaf or of an array's or vector's element gives what
       the last read or write of that place gave or stored, where no path
-      between may have written a place of its type (Written_places);
+      between may have written the place (Written_places);
     - a constructor case takes the payload leaves that an earlier case of the
       same object took, and takes only the others from the object;
     - a switch on a value that a case above it settles is a jump, and so is one
@@ -33,7 +33,8 @@
 
 type switch = Reuse_values | Compute_again
 
-(** [program switch checked]: the program [checked] holds with its functions
+(** [program switch objects checked]: the program [checked] holds with its functions
     rewritten as above, checked again, or the first invariant the result
     breaks (a compiler error). *)
-val program : switch -> Ssa_check.t -> (Ssa_check.t, Ssa_check.failure) result
+val program :
+  switch -> Separate_objects.switch -> Ssa_check.t -> (Ssa_check.t, Ssa_check.failure) result

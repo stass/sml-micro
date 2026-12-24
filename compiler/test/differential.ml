@@ -897,6 +897,7 @@ let off_switches : (string * Driver.options) list =
     ("with all work where the program does it", { Driver.chosen with sinking = Keep_places });
     ("with no work moved but loads", { Driver.chosen with sinking = Sink_loads });
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
+    ("with refs told apart by type alone", { Driver.chosen with objects = By_type_alone });
     ("with every length read where it is written", { Driver.chosen with lengths = Read_each_time });
     ("with every ref an object", { Driver.chosen with refs = Keep_refs; flat_refs = Keep_objects });
     ("with no flat ref", { Driver.chosen with flat_refs = Keep_objects });
@@ -987,6 +988,7 @@ let every_off_switch =
       switches = Keep_switches;
       lengths = Read_each_time;
       ranges = Ignore_ranges;
+      objects = By_type_alone;
       repeats = Compute_again;
       loop_tests = Keep_tests;
       loop_constants = Load_at_uses;

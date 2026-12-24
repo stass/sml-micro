@@ -5,13 +5,19 @@
    on from each whose set grows: the sets only grow, within the leaves of the
    program's ref and array types, so this ends. *)
 
-(* A leaf of the refs of a type, by its number, or the elements of the
-   arrays of a type, as leaf 0. *)
-module Place_set = Set.Make (struct
-  type t = Core_type.leaf * int
+(* A leaf of the refs of a class, by its number, or the elements of the arrays of
+   one, as leaf 0; or a flat ref, at a field of a constructor's objects.  The type
+   tells apart what a program's classes do not, where they are not asked. *)
+type place = { holder : Core_type.leaf; objects : int; constructor : int option; number : int }
 
-  let compare (a, leaf) (b, other) =
-    match Core_type.compare a b with 0 -> Int.compare leaf other | order -> order
+module Place_set = Set.Make (struct
+  type t = place
+
+  let compare a b =
+    match Core_type.compare a.holder b.holder with
+    | 0 ->
+        compare (a.objects, a.constructor, a.number) (b.objects, b.constructor, b.number)
+    | order -> order
 end)
 
 type t = Everything | Places of Place_set.t
@@ -38,19 +44,35 @@ let without known places =
 
 (* The place [leaf] of [reference].  A constant that something is read from is
    an object of the image. *)
-let place (reference : Core_ir.operand) leaf =
-  match reference with
-  | Var var -> (Core_name.var_type var, leaf)
-  | Constant (Object { object_type; object_id = _ }) -> (object_type, leaf)
-  | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ->
-      Internal_error.unlocated "a scalar is read from or written to"
-
-let holds places (read : Core_ir.computation) =
-  let reads reference leaf =
-    match places with
-    | Everything -> true
-    | Places places -> Place_set.mem (place reference leaf) places
+let place objects ?constructor (reference : Core_ir.operand) number =
+  let holder =
+    match reference with
+    | Var var -> Core_name.var_type var
+    | Constant (Object { object_type; object_id = _ }) -> object_type
+    | Constant (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ->
+        Internal_error.unlocated "a scalar is read from or written to"
   in
+  { holder; objects = Separate_objects.class_of objects reference; constructor; number }
+
+let flat_place objects (subject : Core_name.var) (constructor : Core_ir.constructor) field =
+  place objects ~constructor:constructor.index (Var subject) field
+
+module Func_map = Map.Make (struct
+  type t = Core_name.func
+
+  let compare = Core_name.compare_func
+end)
+
+type functions = { by_func : t Func_map.t; objects : Separate_objects.t }
+
+let holds_place places place =
+  match places with Everything -> true | Places places -> Place_set.mem (Lazy.force place) places
+
+let holds_flat { objects; by_func = _ } places subject constructor field =
+  holds_place places (lazy (flat_place objects subject constructor field))
+
+let holds { objects; by_func = _ } places (read : Core_ir.computation) =
+  let reads reference leaf = holds_place places (lazy (place objects reference leaf)) in
   match read with
   | Read_ref { ref; leaf } -> reads ref leaf
   | Read_element { indexed; index = _ } -> reads indexed 0
@@ -61,14 +83,6 @@ let holds places (read : Core_ir.computation) =
   | Decide _ | Region_block _ ->
       false
 
-module Func_map = Map.Make (struct
-  type t = Core_name.func
-
-  let compare = Core_name.compare_func
-end)
-
-type functions = t Func_map.t
-
 let of_func functions callee =
   match Func_map.find_opt callee functions with
   | Some places -> places
@@ -76,15 +90,16 @@ let of_func functions callee =
 
 (* What [operation] writes, where [called] is what a function called by name
    does. *)
-let written called (operation : Ssa_ir.operation) =
+let written objects called (operation : Ssa_ir.operation) =
   match operation with
-  | Load_field _ | Enter_region _ | Leave_region _ -> none
-  | Read_flat _ | Write_flat _ -> Everything
+  | Load_field _ | Read_flat _ | Enter_region _ | Leave_region _ -> none
+  | Write_flat { subject; constructor; field; value = _ } ->
+      Places (Place_set.singleton (flat_place objects subject constructor field))
   | Compute computation -> (
       match computation with
-      | Write_ref { ref; leaf; value = _ } -> Places (Place_set.singleton (place ref leaf))
+      | Write_ref { ref; leaf; value = _ } -> Places (Place_set.singleton (place objects ref leaf))
       | Write_element { array; index = _; value = _ } ->
-          Places (Place_set.singleton (place array 0))
+          Places (Place_set.singleton (place objects array 0))
       | Call { callee; _ } | Call_with_environment { callee; _ } -> called callee
       | Call_value _ | Match _ | Decide _ | Region_block _ -> Everything
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Construct _ | New_ref _
@@ -93,7 +108,7 @@ let written called (operation : Ssa_ir.operation) =
       | Message_step _ ->
           none)
 
-let of_operation functions = written (of_func functions)
+let of_operation { by_func; objects } = written objects (of_func by_func)
 
 let written_at_end called (terminator : Ssa_ir.terminator) =
   match terminator with
@@ -104,7 +119,7 @@ let written_at_end called (terminator : Ssa_ir.terminator) =
   | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Fault _ -> none
 
 (* What [func] writes itself, and the functions it calls by name. *)
-let own_writes (func : Ssa_ir.func) =
+let own_writes objects (func : Ssa_ir.func) =
   let callees = ref [] in
   let called callee =
     callees := callee :: !callees;
@@ -115,16 +130,17 @@ let own_writes (func : Ssa_ir.func) =
       (fun places (block : Ssa_ir.block) ->
         List.fold_left
           (fun places (instruction : Ssa_ir.instruction) ->
-            union places (written called instruction.operation))
+            union places (written objects called instruction.operation))
           (union places (written_at_end called block.terminator))
           block.instructions)
       none func.blocks
   in
   (places, !callees)
 
-let of_program (program : Ssa_ir.program) =
+let of_program switch (program : Ssa_ir.program) =
+  let objects = Separate_objects.of_program switch program in
   let own =
-    List.map (fun (func : Ssa_ir.func) -> (func.name, own_writes func)) program.functions
+    List.map (fun (func : Ssa_ir.func) -> (func.name, own_writes objects func)) program.functions
   in
   let callers =
     List.fold_left
@@ -151,6 +167,10 @@ let of_program (program : Ssa_ir.program) =
             (Func_map.add name (union before added) functions)
             (List.rev_append (List.map (fun caller -> (caller, added)) callers) rest)
   in
-  add
-    (List.fold_left (fun functions (name, _) -> Func_map.add name none functions) Func_map.empty own)
-    (List.map (fun (name, (places, _)) -> (name, places)) own)
+  let nothing =
+    List.fold_left (fun functions (name, _) -> Func_map.add name none functions) Func_map.empty own
+  in
+  let by_func = add nothing (List.map (fun (name, (places, _)) -> (name, places)) own) in
+  { objects; by_func }
+
+let like { objects; by_func = _ } = Separate_objects.like objects

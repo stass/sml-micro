@@ -75,6 +75,7 @@ type options = {
   switches : Switch_folding.switch;
   lengths : Known_lengths.switch;
   ranges : Known_ranges.switch;
+  objects : Separate_objects.switch;
   repeats : Value_numbering.switch;
   constructions : Constant_objects.switch;
   sinking : Sinking.switch;
@@ -104,6 +105,7 @@ let chosen =
     switches = Fold;
     lengths = Reuse_lengths;
     ranges = Use_ranges;
+    objects = Tell_apart;
     repeats = Reuse_values;
     constructions = Hold_in_image;
     sinking = Sink;
@@ -350,7 +352,8 @@ let ssa options layout names captures decided =
     validated_ssa "after known ranges: " (Known_ranges.program options.ranges names measured)
   in
   let numbered =
-    validated_ssa "after value numbering: " (Value_numbering.program options.repeats ranged)
+    validated_ssa "after value numbering: "
+      (Value_numbering.program options.repeats options.objects ranged)
   in
   let held =
     validated_ssa "after constant objects: "

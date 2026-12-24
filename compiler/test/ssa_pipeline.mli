@@ -35,7 +35,8 @@ val decided :
     compiler's choice), its local refs made values as [refs] says (default
     [Keep_refs], since a test of another stage reads its refs off the program),
     its values used again as [repeats] says (default
-    [Compute_again], for the same reason), its constructions of constants
+    [Compute_again], for the same reason), with objects told apart as [objects]
+    says (default [Tell_apart]), its constructions of constants
     held in the image as [constructions] says (default [Build_each]) and its
     work moved as [sinking] says (default [Keep_places], since a test of
     another stage reads its loads off the edges), or the stage before slot
@@ -45,6 +46,7 @@ val compiled :
   ?switches:Switch_folding.switch ->
   ?refs:Local_refs.switch ->
   ?lengths:Known_lengths.switch ->
+  ?objects:Separate_objects.switch ->
   ?repeats:Value_numbering.switch ->
   ?constructions:Constant_objects.switch ->
   ?sinking:Sinking.switch ->

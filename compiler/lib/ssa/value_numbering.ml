@@ -112,11 +112,11 @@ let add found key computation values =
     found
 
 (* [held] without what [places] may have changed. *)
-let unwritten places held =
+let unwritten functions places held =
   Key_map.filter_map
     (fun _ found ->
       match
-        List.filter (fun found -> not (Written_places.holds places found.computation)) found
+        List.filter (fun found -> not (Written_places.holds functions places found.computation)) found
       with
       | [] -> None
       | kept -> Some kept)
@@ -249,7 +249,7 @@ let step cx facts (instruction : Ssa_ir.instruction) =
         ({ facts with held }, Some instruction)
   in
   let written () =
-    unwritten (Written_places.of_operation cx.written instruction.operation) facts.held
+    unwritten cx.written (Written_places.of_operation cx.written instruction.operation) facts.held
   in
   let stored object_ computation values =
     let held = add (written ()) (first_variable [ object_ ]) computation values in
@@ -425,7 +425,7 @@ let entered cx facts label =
       | None -> facts)
   | [ _ ] | [] | _ :: _ :: _ ->
       if Key_map.is_empty facts.held then facts
-      else { facts with held = unwritten (written_between cx label) facts.held }
+      else { facts with held = unwritten cx.written (written_between cx label) facts.held }
 
 let rec walk cx facts label =
   let facts = entered cx facts label in
@@ -482,11 +482,11 @@ let func written (func : Ssa_ir.func) =
   walk cx nothing 0;
   Switch_folding.tidied { func with blocks = Array.to_list cx.blocks }
 
-let program switch checked =
+let program switch objects checked =
   match switch with
   | Compute_again -> Ok checked
   | Reuse_values ->
       let program = Ssa_check.program checked in
-      let written = Written_places.of_program program in
+      let written = Written_places.of_program objects program in
       Ssa_check.check (Ssa_check.captures_held checked)
         { program with functions = List.map (func written) program.functions }

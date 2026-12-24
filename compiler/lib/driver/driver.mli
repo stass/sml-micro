@@ -52,6 +52,8 @@ type t
     its off switch [Keep_switches]),
     [ranges] whether the work that the ranges of integers make needless is
     left out (Known_ranges),
+    [objects] whether two refs or arrays that can never be one object are told
+    apart by where they were made, or by their types alone,
     [repeats] whether a value the program has already is used again
     (Value_numbering),
     [loop_tests] whether a loop that goes on while a value is above a
@@ -108,6 +110,7 @@ type options = {
   switches : Switch_folding.switch;
   lengths : Known_lengths.switch;
   ranges : Known_ranges.switch;
+  objects : Separate_objects.switch;
   repeats : Value_numbering.switch;
   constructions : Constant_objects.switch;
   sinking : Sinking.switch;

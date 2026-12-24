@@ -70,6 +70,10 @@ let left name what ~before ~after text =
         (count Compute_again what text, count Reuse_values what text))
 
 let two_refs = "\nfun main () = f (ref 1, ref 2) + f (ref 3, ref 4)"
+
+(* A second ref that may be the first. *)
+let one_ref = "\nfun main () = let val r = ref 1 in f (r, r) + f (ref 3, ref 4) end"
+
 let tree = "datatype t = E | T of int * int * t\n"
 let two_trees = "\nfun main () = f (T (1, 2, E)) + f (T (3, 4, E))"
 
@@ -77,7 +81,9 @@ let places =
   [
     left "a ref read twice" "read" ~before:2 ~after:1
       ("fun f (r : int ref, s : int ref) = !r + !r" ^ two_refs);
-    left "a ref read after a write of its type" "read" ~before:2 ~after:2
+    left "a ref read after a write of what may be the same" "read" ~before:2 ~after:2
+      ("fun f (r : int ref, s : int ref) = let val a = !r in s := 7; a + !r end" ^ one_ref);
+    left "a ref read after a write of one made elsewhere" "read" ~before:2 ~after:1
       ("fun f (r : int ref, s : int ref) = let val a = !r in s := 7; a + !r end" ^ two_refs);
     left "a ref read after a write of another type" "read" ~before:2 ~after:1
       "fun f (r : int ref, s : bool ref) = let val a = !r in s := true; a + !r end\n\
@@ -91,14 +97,14 @@ let places =
     left "a call that writes the type" "read" ~before:2 ~after:2
       ("fun h (r : int ref, n : int) = if n = 0 then () else (r := n; h (r, n - 1))\n\
         fun g (r : int ref) = (h (r, 3); h (r, 4))\n\
-        fun f (r : int ref, s : int ref) = let val a = !r in g s; a + !r end" ^ two_refs);
+        fun f (r : int ref, s : int ref) = let val a = !r in g s; a + !r end" ^ one_ref);
     left "a call that writes another type" "read" ~before:2 ~after:1
       "fun g (b : bool ref, n : int) = if n = 0 then () else (b := true; g (b, n - 1))\n\
        fun f (r : int ref, b : bool ref) = let val a = !r in g (b, 3); a + !r end\n\
        fun main () = f (ref 1, ref false) + f (ref 3, ref false)";
     left "a write on one path" "read" ~before:2 ~after:2
       ("fun f (r : int ref, s : int ref) =\n\
-       \  let val a = !r in if a > 3 then s := 7 else (); a + !r end" ^ two_refs);
+       \  let val a = !r in if a > 3 then s := 7 else (); a + !r end" ^ one_ref);
     left "a write in the loop that reads" "read" ~before:3 ~after:2
       "fun f (r : int ref, n : int) =\n\
       \  let val a = !r in while !r < n do r := !r + a; a end\n\
