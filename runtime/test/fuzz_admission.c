@@ -51,6 +51,7 @@
 #include "instr.h"
 #include "interp.h"
 #include "least_quotas.h"
+#include "sample_devices.h"
 #include "support.h"
 #include "units.h"
 #include "verifier.h"
@@ -104,6 +105,41 @@ static bool	 walk_admitted(const smlm_code_t *code, bool *starts);
 /* The scratch size of every process, a number with no memory behind it. */
 #define	SCRATCH_BYTES	64
 
+/* The quota section of a class with a need of each kind, of one-byte names. */
+#define	QUOTAS_WITH_NEEDS						\
+	(SMLM_IMAGE_APP_QUOTA_SIZE + SMLM_IMAGE_PROCESS_CLASS_SIZE +	\
+	    SAMPLE_KINDS * (SMLM_IMAGE_PROCESS_NEED_SIZE + 1))
+
+/*
+ * Writes that section to out and returns its size.  The stack of the class
+ * holds any frame, and its process no more than the figures admission reads.
+ */
+static size_t
+quotas_with_needs(uint8_t out[QUOTAS_WITH_NEEDS])
+{
+	uint8_t *class = out + SMLM_IMAGE_APP_QUOTA_SIZE;
+	uint8_t *need = class + SMLM_IMAGE_PROCESS_CLASS_SIZE;
+
+	memset(out, 0, QUOTAS_WITH_NEEDS);
+	memcpy(out, smlm_least_quotas, sizeof(smlm_least_quotas));
+	class[SMLM_IMAGE_PROCESS_CLASS_STACK_BYTES_OFFSET + 2] = 0x10;
+	class[SMLM_IMAGE_PROCESS_CLASS_HEAP_SPACE_BYTES_OFFSET] = 64;
+	class[SMLM_IMAGE_PROCESS_CLASS_START_OFFSET] = 1;
+	class[SMLM_IMAGE_PROCESS_CLASS_SLOTS_OFFSET] = 1;
+	class[SMLM_IMAGE_PROCESS_CLASS_MEMORY_OFFSET] =
+	    SMLM_IMAGE_PROCESS_MEMORY_NORMAL;
+	class[SMLM_IMAGE_PROCESS_CLASS_NEEDS_OFFSET] = SAMPLE_KINDS;
+	for (uint8_t i = 0; i < SAMPLE_KINDS; i++) {
+		memcpy(need + SMLM_IMAGE_PROCESS_NEED_KIND_OFFSET,
+		    sample_kinds[i].identification, SMLM_KIND_IDENTIFICATION);
+		need[SMLM_IMAGE_PROCESS_NEED_NAME_END_OFFSET] = i + 1;
+		need += SMLM_IMAGE_PROCESS_NEED_SIZE;
+	}
+	for (uint8_t i = 0; i < SAMPLE_KINDS; i++)
+		need[i] = 'a' + i;
+	return (QUOTAS_WITH_NEEDS);
+}
+
 smlm_admission_outcome_t
 smlm_fuzz_admission(const uint8_t *data, size_t size,
     smlm_fuzz_report_t *report)
@@ -113,6 +149,8 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	fuzz_schedule_t schedule;
 	smlm_sections_t sections;
 	smlm_isa_role_t role;
+	uint8_t quotas[QUOTAS_WITH_NEEDS];
+	const smlm_kind_t *needs[SAMPLE_KINDS];
 	const smlm_code_t *code;
 	const uint8_t *code_at, *schedule_at, *shapes_at, *table_at;
 	uint8_t *code_copy, *schedule_copy, *scratch, *shapes_copy;
@@ -124,7 +162,8 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	bzero(report, sizeof(*report));
 	if (size > SMLM_FUZZ_MAX_INPUT)
 		size = SMLM_FUZZ_MAX_INPUT;
-	role = size > 0 && (data[0] & 1) != 0 ? SMLM_ISA_ROLE_TEST :
+	role = size > 0 && (data[0] & SMLM_FUZZ_TEST_ROLE) != 0 ?
+	    SMLM_ISA_ROLE_TEST :
 	    SMLM_ISA_ROLE_APP;
 	table_bytes = size > 1 ? data[1] : 0;
 	if (table_bytes > SMLM_FUZZ_MAX_TABLE)
@@ -164,6 +203,15 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 		.shapes = shapes_copy,
 		.shapes_bytes = shapes_bytes,
 	};
+	if (size > 0 && (data[0] & SMLM_FUZZ_NEEDS) != 0) {
+		sections.quotas_bytes = quotas_with_needs(quotas);
+		sections.quotas = quotas;
+		sections.class_count = 1;
+		sections.kinds = sample_kinds;
+		sections.kind_count = SAMPLE_KINDS;
+		sections.needs = needs;
+		sections.need_room = SAMPLE_KINDS;
+	}
 	scratch_bytes = smlm_admission_scratch_bytes(code_bytes, 0);
 	/* Every bit set: admission must clear its map. */
 	scratch = allocate(scratch_bytes);
@@ -579,8 +627,8 @@ step_price(const smlm_code_t *code, const smlm_test_instr_t *instr)
 		require(false, "a row priced by a record has no step");
 		break;
 	case SMLM_ISA_PRICING_OPERATION:
-		require(false, "a row priced by an operation has no step");
-		break;
+		return ((uint32_t)instr->opcode.cost + sample_kinds[instr->imm]
+		    .operations[instr->field].units);
 	case SMLM_ISA_PRICING_TABLE_PLUS_COUNT:
 		return ((uint32_t)instr->opcode.cost + instr->b);
 	case SMLM_ISA_PRICING_CREATION:

@@ -39,7 +39,7 @@ module StepCode
   NEAR = 4
   # What sets the flags anew, and any other branch.
   FLAGS = /\A(?:cmp|cmn|tst|teq|it|cb|b(?!lx?\z|ic|fc|fi)|adds|subs|rsbs|ands|orrs|eors|bics|lsls|lsrs|asrs|movs|mvns|muls|adcs|sbcs)/
-  # Where a run of code ends: a jump that is always taken.
+  # Where a run of code ends: a jump that is always taken (leaves?).
   JUMP = /\A(?:b|b\.w|bx|tb[bh])\z/
   # What writes no register that its operands name first.
   NO_RESULT = /\A(?:str|stm|push|vstr|cmp|cmn|tst|teq|cb|it|b(?!ic|fc|fi)|tb)/
@@ -49,6 +49,12 @@ module StepCode
     text.split(/^\h+ <([^>+]+)>:$/).drop(1).each_slice(2).to_h do |name, body|
       [name, body.lines(chomp: true).filter_map { |line| Instruction.new(*line.match(LINE).captures) if line.match?(LINE) }]
     end
+  end
+
+  # Whether control always leaves the run of code at instruction: a computed
+  # goto is a move to the PC, and what follows it is another step.
+  def self.leaves?(instruction)
+    instruction.name.match?(JUMP) || (instruction.name.start_with?("mov") && instruction.operands.start_with?("pc,"))
   end
 
   # The payments in code: each subtraction that sets the flags, whose flags
@@ -74,7 +80,7 @@ module StepCode
   # Whether what register holds at code[at] was loaded from the stack in the
   # run of code that leads there.
   def self.from_stack?(code, at, register)
-    writer = code[0...at].reverse.take_while { !_1.name.match?(JUMP) }.find { writes?(_1, register) }
+    writer = code[0...at].reverse.take_while { !leaves?(_1) }.find { writes?(_1, register) }
     !writer.nil? && writer.name.start_with?("ldr") && writer.operands.include?("[sp")
   end
 
@@ -90,7 +96,7 @@ module StepCode
     code.each_index.count do |at|
       next false unless (price = price_compared(code[at]))
       register, amount = price
-      rest = code[at + 1..].take_while { !_1.name.match?(JUMP) }.first(2 * NEAR)
+      rest = code[at + 1..].take_while { !leaves?(_1) }.first(2 * NEAR)
       taken = rest.index { _1.name.match?(/\Asubs?(?:\.w)?\z/) && minuend(_1) == register && _1.operands.end_with?(", ##{amount}") }
       taken && rest[0...taken].any? { _1.name.match?(/\Ab(?:lo|hs|eq|ne)(?:\.w)?\z/) } || (taken && code[at].name == "cbz")
     end
@@ -112,7 +118,7 @@ module StepCode
   # own, which says nothing of the loop's.
   def self.straight_dispatch?(code)
     runs = code.each_index.select { code[_1].name == "tbh" }
-               .map { |jump| code[0...jump].reverse.take_while { !_1.name.match?(JUMP) } }
+               .map { |jump| code[0...jump].reverse.take_while { !leaves?(_1) } }
                .select { |run| run.any? { _1.name.start_with?("ldrb") && _1.operands.end_with?("#0x1]") } }
     runs.any? && runs.flatten.none? { _1.name.match?(/\A(?:ldr|str)/) && _1.operands.include?("[sp") }
   end

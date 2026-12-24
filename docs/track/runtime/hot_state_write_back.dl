@@ -18,6 +18,11 @@ item(id: :hot_state_write_back, title: "A write-back of the interpreter's hot st
     boundary with nothing paid ahead, and the reader reads nothing of the process, so nothing
     is written back there: the reader is lent the flag, the port and the fuel spent
     (poll_point_t in runtime/src/engine.c) and cannot reach the process (design 9 and 11).
+
+    A call on a device is a step that calls the host's native code (call_device() in steps.h). It
+    writes nothing back: the driver is handed values and its own state, and the contract says that
+    it reads nothing of the engine (design 13). A driver that broke it would read a PC and a frame
+    base of the call's start.
     """).
   idea(name: :helpers_take_values, claim: "Out-of-line helpers that take the hot-state values they need, never &r, keep the frame base, cursor and code base in registers across the call sites of the object family, and the write-back happens only before a helper that reads the PC; loads of hot-state members per dispatch in the M55 -O2 disassembly of a field-store step and a CALL step, before and after the object family lands, settle it", verdict: :untested, evidence: "").
 }

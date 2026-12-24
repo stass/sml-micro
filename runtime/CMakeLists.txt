@@ -233,6 +233,7 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/mailbox.c
 		${PROJECT_SOURCE_DIR}/src/message_decode.c
 		${PROJECT_SOURCE_DIR}/src/object.c
+		${PROJECT_SOURCE_DIR}/src/devices.c
 		${PROJECT_SOURCE_DIR}/src/peers.c
 		${PROJECT_SOURCE_DIR}/src/process_block.c
 		${PROJECT_SOURCE_DIR}/src/registrations.c

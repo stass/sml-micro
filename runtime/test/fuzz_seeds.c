@@ -9,7 +9,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "assembly.h"
 #include "fuzz_seeds.h"
+#include "sample_devices.h"
 
 /*
  * The schedule of every seed: quanta of 2, 1, 0 and MAXSTEP in turn, then
@@ -22,13 +24,60 @@
 static const uint8_t schedule[] = { 2, 1, 0, SMLM_ISA_MAXSTEP,
     SMLM_FUZZ_STOPPED };
 
+/*
+ * The calls on devices: each operation of the target's table, then a need and
+ * an operation that it lacks.
+ */
+static smlm_vector_t device_vectors[SMLM_FUZZ_DEVICE_SEEDS];
+
+static const smlm_vector_t *
+device_vector(size_t i)
+{
+	static const char *const names[] = { "devices/calls",
+	    "devices/need", "devices/operation" };
+	/* A frame of four slots at PC 0. */
+	static const uint8_t table[] = { 0, 0, 0, 3 };
+	static smlm_asm_t code[SMLM_FUZZ_DEVICE_SEEDS];
+	smlm_vector_t *v = &device_vectors[i];
+
+	if (v->name != NULL)
+		return (v);
+	if (i == 0) {
+		smlm_op_device(&code[i], 1, 0, PIN, 0);
+		smlm_op_device(&code[i], 1, 0, BUS, BUS_ALL);
+		smlm_op_device(&code[i], 2, 0, BUS, BUS_READ);
+		smlm_op_device(&code[i], 0, 3, BUS, BUS_POKE);
+		smlm_op_device(&code[i], 3, 2, SLOW, 0);
+	} else if (i == 1) {
+		smlm_op_device(&code[i], 1, 0, SAMPLE_KINDS, 0);
+	} else {
+		smlm_op_device(&code[i], 1, 0, BUS, BUS_OPERATIONS);
+	}
+	smlm_op_ret(&code[i], 0, 0);
+	*v = (smlm_vector_t){ .name = names[i], .role = SMLM_ISA_ROLE_APP,
+	    .verdict = i == 0 ? SMLM_VECTOR_ADMITTED : SMLM_VECTOR_REFUSED,
+	    .table = table, .table_bytes = sizeof(table),
+	    .code = code[i].bytes, .code_bytes = smlm_asm_finish(&code[i]) };
+	if (i != 0)
+		v->refusal = (smlm_refusal_t){
+		    .kind = SMLM_REFUSAL_INSTRUCTION,
+		    .instruction.rule = i == 1 ?
+		    SMLM_ISA_REASON_NEED_OUT_OF_RANGE :
+		    SMLM_ISA_REASON_OPERATION_OUT_OF_RANGE };
+	return (v);
+}
+
 const smlm_vector_t *
 smlm_fuzz_seed_vector(size_t i)
 {
-	size_t plain = sizeof(smlm_vectors) / sizeof(smlm_vectors[0]);
+	const size_t plain = sizeof(smlm_vectors) / sizeof(smlm_vectors[0]);
+	const size_t shaped = plain +
+	    sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]);
 
-	return (i < plain ? &smlm_vectors[i] :
-	    &smlm_shaped_programs[i - plain]);
+	if (i < plain)
+		return (&smlm_vectors[i]);
+	return (i < shaped ? &smlm_shaped_programs[i - plain] :
+	    device_vector(i - shaped));
 }
 
 bool
@@ -42,7 +91,10 @@ smlm_fuzz_seed(const smlm_vector_t *v, uint8_t input[SMLM_FUZZ_MAX_INPUT],
 	    v->code_bytes > SMLM_FUZZ_MAX_INPUT - SMLM_FUZZ_HEADER -
 	    v->table_bytes - sizeof(schedule) - v->shapes_bytes)
 		return (false);
-	input[0] = v->role == SMLM_ISA_ROLE_TEST ? 1 : 0;
+	input[0] = v->role == SMLM_ISA_ROLE_TEST ? SMLM_FUZZ_TEST_ROLE : 0;
+	for (size_t i = 0; i < SMLM_FUZZ_DEVICE_SEEDS; i++)
+		if (v == &device_vectors[i])
+			input[0] |= SMLM_FUZZ_NEEDS;
 	input[1] = (uint8_t)v->table_bytes;
 	input[2] = sizeof(schedule);
 	input[3] = (uint8_t)v->shapes_bytes;

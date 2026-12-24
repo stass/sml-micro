@@ -58,8 +58,8 @@ typedef struct smlm_peers smlm_peers_t;
 typedef struct smlm_process_storage smlm_process_storage_t;
 
 struct smlm_process_storage {
-	_Alignas(uint64_t) unsigned char	interpreter_only[200 +
-	    8 * SMLM_ISA_REGION_MARKS];
+	_Alignas(uint64_t) unsigned char	interpreter_only[104 +
+	    sizeof(smlm_code_storage_t) + 8 * SMLM_ISA_REGION_MARKS];
 };
 
 /*
@@ -75,7 +75,9 @@ struct smlm_process_storage {
  * or NULL, under which no reference names an object; and the app's processes
  * with the number of the process's own slot among them, or NULL for a process
  * that is alone: no address names it, and no word it holds names another.  One
- * without object memory is alone whatever it is given.
+ * without object memory is alone whatever it is given.  devices is how many
+ * devices the slot holds, whose words, 0 upward, are the first of the entry's
+ * frame.
  * The object memory is the process's alone, as its stack is, from a
  * successful start until the caller discards the process.  None of what
  * the request names lies in the storage or the stack it lends.
@@ -91,16 +93,18 @@ struct smlm_start {
 	uint32_t			 scratch_bytes;
 	const smlm_peers_t		*peers;
 	uint32_t			 slot;
+	uint32_t			 devices;
 };
 
 /*
  * The outcome of a start: started, or refused by a class rule of spec/isa,
  * which names no place: the request
- * states the entry function and the stack itself.  A request gives no
- * argument words, so the start reports only the first two rules:
+ * states the entry function, the stack and the devices itself.  The rules are
  * SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING when the code has no function
  * with the entry ID, and SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK when
- * the entry function's frame has more slots than the stack words.  Before
+ * the entry function's frame has more slots than the stack words, and
+ * SMLM_ISA_CLASS_RULE_ENTRY_ARGUMENTS_EXCEED_FRAME when it has fewer than the
+ * devices.  Before
  * them the start refuses an object memory made for other code than the
  * request's (smlm_objects_for), whose shape table the steps would read in
  * place of the one admission judged them against: objects_of_other_code.
@@ -153,10 +157,10 @@ struct smlm_call {
 /*
  * Starts a process.  Returns an outcome that started, with *process set to
  * a ready process written into *storage: the PC at the entry of the entry
- * function, every word of the stack zero, no region open, a bump offset of
- * zero and a ceiling equal to the scratch size.  Otherwise returns the
- * first class rule the request breaks, in the order of their ranks, and
- * writes nothing.
+ * function, every word of the stack zero after the devices', no region open, a
+ * bump offset of zero and a ceiling equal to the scratch size.  Otherwise
+ * returns the first class rule the request breaks, in the order of their ranks,
+ * and writes nothing.
  */
 smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
     smlm_process_storage_t *storage, smlm_process_t **process);

@@ -62,6 +62,8 @@ enum {
 	SMLM_ERR_APPS,
 	/* smlm_load(): the app needs more of a class than its share has left. */
 	SMLM_ERR_MEMORY,
+	/* smlm_load(): the bindings, or their agreement with the image. */
+	SMLM_ERR_CATALOG,
 };
 
 /*
@@ -119,6 +121,9 @@ typedef struct smlm_arena smlm_arena_t;
 typedef struct smlm_config smlm_config_t;
 typedef struct smlm_port smlm_port_t;
 typedef struct smlm_result smlm_result_t;
+typedef struct smlm_operation smlm_operation_t;
+typedef struct smlm_kind smlm_kind_t;
+typedef struct smlm_device smlm_device_t;
 
 /* A range of RAM the host lends the engine, at most one per memory class. */
 struct smlm_arena {
@@ -127,9 +132,62 @@ struct smlm_arena {
 	smlm_memory_class	 memory_class;
 };
 
+/* The bytes of a kind's identification, as an image states it. */
+#define SMLM_KIND_IDENTIFICATION	8
+
+/* The greatest units of an operation, with which a call still fits one step. */
+#define SMLM_OPERATION_UNITS_MAX	13
+
+/*
+ * An operation of a kind of device: the words of its arguments, at most 3, and
+ * of its results, at most 2, and the fuel units that the driver's part takes,
+ * at most SMLM_OPERATION_UNITS_MAX, which a call adds to the price of the
+ * crossing.
+ */
+struct smlm_operation {
+	uint8_t		arguments;
+	uint8_t		results;
+	uint16_t	units;
+};
+
+/*
+ * A kind of device: its operations, which an image names by their place here,
+ * and the identification by which an image states the kind.
+ */
+struct smlm_kind {
+	const smlm_operation_t	*operations;
+	uint32_t		 operation_count;	/* at least 1 */
+	uint8_t			 identification[SMLM_KIND_IDENTIFICATION];
+};
+
+/*
+ * A driver's function for an operation: state is the device's, and the words
+ * after it the arguments, zero for one that the operation does not have.  The
+ * low half of the answer is the first result and the high half the second; what
+ * the operation does not have is not looked at.  The engine calls it on its own
+ * thread, one call at a time.  It never waits, calls no function of the engine
+ * and reads nothing of it.
+ */
+typedef uint64_t smlm_device_call_t(void *state, uint32_t first,
+    uint32_t second, uint32_t third);
+
+/*
+ * A device: the kind it is of, an entry of the configuration's table of kinds;
+ * the driver's functions, one for each operation of the kind in their order;
+ * and the driver's own state, which the engine passes on and never follows.
+ */
+struct smlm_device {
+	const smlm_kind_t		*kind;
+	smlm_device_call_t *const	*calls;
+	void				*state;
+};
+
 /*
  * What the host configures.  The engine copies it at smlm_init(), so it
- * need not outlive the call.
+ * need not outlive the call; the tables of kinds and of devices it keeps by
+ * reference: they and what they name lie outside every arena and stay as they
+ * are, as does each device's state, until the engine has ended and no driver
+ * has work left at its hardware.  A table serves one engine.
  */
 struct smlm_config {
 	uint64_t	period;		/* ticks in a period, below 2^62; 0: none */
@@ -141,6 +199,10 @@ struct smlm_config {
 	uint32_t	queue_records;	/* records in each ring, a power of two */
 	uint32_t	service_cap;	/* fuel per period for service turns; 0: none */
 	uint32_t	options;	/* SMLM_OPTION_ bits */
+	const smlm_kind_t	*kinds;		/* null without one */
+	const smlm_device_t	*devices;	/* null without one */
+	uint32_t	kind_count;
+	uint32_t	device_count;
 };
 
 /*
@@ -185,6 +247,31 @@ struct smlm_image {
 };
 
 /*
+ * The device that policy hands a process: the class, by its number among the
+ * image's; the field of the class's record that holds the device, by its name,
+ * which ends with a zero byte; and the device, by its place in the
+ * configuration's table.
+ */
+typedef struct smlm_binding smlm_binding_t;
+
+struct smlm_binding {
+	const char	*field;
+	uint32_t	 class_index;
+	uint32_t	 device;
+};
+
+/*
+ * What the host grants an app: a device for each need of its image and nothing
+ * more.  The load reads it; it need not outlive the call.
+ */
+typedef struct smlm_policy smlm_policy_t;
+
+struct smlm_policy {
+	const smlm_binding_t	*bindings;	/* null without one */
+	uint32_t		 binding_count;
+};
+
+/*
  * A fixed-size event record that an interrupt handler posts with
  * smlm_post_isr().  The event is a stopgap
  * of two words, a kind and a value, with no padding on any target.
@@ -214,7 +301,24 @@ SMLM_LAYOUT_CHECK(arena_size, sizeof(smlm_arena_t) ==
     (2 * SMLM_PTR + 4 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(config_fast, offsetof(smlm_config_t, fast_bytes) == 8);
 SMLM_LAYOUT_CHECK(config_options, offsetof(smlm_config_t, options) == 36);
-SMLM_LAYOUT_CHECK(config_size, sizeof(smlm_config_t) == 40);
+SMLM_LAYOUT_CHECK(config_kinds, offsetof(smlm_config_t, kinds) == 40);
+SMLM_LAYOUT_CHECK(config_size, sizeof(smlm_config_t) == 48 + 2 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(operation_units, offsetof(smlm_operation_t, units) == 2);
+SMLM_LAYOUT_CHECK(operation_size, sizeof(smlm_operation_t) == 4);
+SMLM_LAYOUT_CHECK(kind_identification,
+    offsetof(smlm_kind_t, identification) == SMLM_PTR + 4);
+SMLM_LAYOUT_CHECK(kind_size, sizeof(smlm_kind_t) ==
+    (SMLM_PTR + 12 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+SMLM_LAYOUT_CHECK(device_state,
+    offsetof(smlm_device_t, state) == 2 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) == 3 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(binding_device,
+    offsetof(smlm_binding_t, device) == SMLM_PTR + 4);
+SMLM_LAYOUT_CHECK(binding_size,
+    sizeof(smlm_binding_t) == SMLM_PTR + 8);
+SMLM_LAYOUT_CHECK(policy_count,
+    offsetof(smlm_policy_t, binding_count) == SMLM_PTR);
+SMLM_LAYOUT_CHECK(policy_size, sizeof(smlm_policy_t) == 2 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(port_now, offsetof(smlm_port_t, now) == SMLM_PTR);
 SMLM_LAYOUT_CHECK(port_poll, offsetof(smlm_port_t, poll) == 4 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(port_tick_hz,
@@ -241,9 +345,6 @@ SMLM_LAYOUT_CHECK(event_no_padding, sizeof(smlm_event_t) ==
 
 /* An engine; it lives in the NORMAL arena, and the host holds a pointer. */
 typedef struct smlm_engine smlm_engine_t;
-
-/* The imports and limits the host grants an app; declared only. */
-typedef struct smlm_policy smlm_policy_t;
 
 /* The identity of a loaded app; declared only. */
 typedef struct smlm_app_id smlm_app_id;
@@ -276,7 +377,9 @@ smlm_err	smlm_size_arenas(smlm_arena_t arenas[], size_t count,
  * in the order (CONFIG, PORT,
  * ARENA_CLASS, ARENA_ALIGN, ARENA_OVERLAP, ARENA_SIZE) and returns the
  * first refusal, having written nothing to the arenas and left *out
- * unchanged.  With queues, queue_records is a power of two.  The arenas
+ * unchanged.  With queues, queue_records is a power of two.  A table of kinds
+ * or of devices that lacks a part, states a kind twice, passes the bounds of an
+ * operation or has a device of no kind of the table is CONFIG.  The arenas
  * must be quiet: nothing but the calling
  * thread can read or write them.  From the return the engine owns them.
  */
@@ -292,10 +395,12 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
  * starts nothing.  A load that fails gives back everything it took.  An
  * app has a process for each process class of its image, which gets its stack
  * and its object memory in the sizes the class states, and what does not fit
- * the NORMAL share is SMLM_ERR_MEMORY.  This build takes one image and no
- * policy: policy is null, and an image that needs a part this build does not
- * load is SMLM_ERR_UNSUPPORTED, as is a load after
- * smlm_start(); it gives an app no identity, so *out is not written.
+ * the NORMAL share is SMLM_ERR_MEMORY.  This build takes one image, and an
+ * image that needs a part this build does not load is SMLM_ERR_UNSUPPORTED, as
+ * is a load after smlm_start(); it gives an app no identity, so *out is not
+ * written.  policy binds each need of the image to a device of its kind that no
+ * app holds, and nothing else, or the load is SMLM_ERR_CATALOG; null binds
+ * none.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, smlm_app_id *out);

@@ -105,7 +105,7 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
 	list(GET seed_expect 0 seed)
 	list(GET seed_expect 1 expect)
 	add_test(NAME opaque_${seed}_refused COMMAND ${CMAKE_COMMAND}
-	    "-DCOMMAND=${syntax_check}|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
+	    "-DCOMMAND=${syntax_check}|-I${PROJECT_SOURCE_DIR}/include|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
 	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/${seed}.c
 	    "-DEXPECT=${expect}"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
@@ -161,7 +161,7 @@ foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
 	list(GET seed_expect 0 seed)
 	list(GET seed_expect 1 expect)
 	add_test(NAME units_${seed}_refused COMMAND ${CMAKE_COMMAND}
-	    "-DCOMMAND=${syntax_check}|${warning_flags}|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
+	    "-DCOMMAND=${syntax_check}|${warning_flags}|-I${PROJECT_SOURCE_DIR}/include|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
 	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/${seed}.c
 	    "-DEXPECT=${expect}"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
@@ -1276,6 +1276,8 @@ target_link_libraries(test_deadlines PRIVATE smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_own_timers PRIVATE smlm_timer_vectors
     smlm_container_samples)
+target_link_libraries(test_devices PRIVATE smlm_vectors smlm_timer_vectors
+    smlm_container_samples)
 target_link_libraries(test_turn PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
@@ -1834,7 +1836,10 @@ foreach(seed_case IN ITEMS "|"
     "SMLM_LOADER_SEED_UNBOUNDED_FAST|test_grown_fast_class"
     "SMLM_LOADER_SEED_UNBOUNDED_SLOTS|test_split_class"
     "SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS|test_grown_registrations"
-    "SMLM_LOADER_SEED_UNBOUNDED_TIMERS|test_grown_timers")
+    "SMLM_LOADER_SEED_UNBOUNDED_TIMERS|test_grown_timers"
+    "SMLM_LOADER_SEED_BINDING_SERVES_TWO|test_changed_needs"
+    "SMLM_LOADER_SEED_UNBOUNDED_NEEDS|test_changed_needs"
+    "SMLM_LOADER_SEED_DEVICE_OF_TWO_SLOTS|test_changed_holders")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)
@@ -2009,7 +2014,7 @@ function(smlm_deadline_test name source archive definition)
 	target_compile_definitions(${name} PRIVATE ${definition})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
-	    smlm_timer_vectors smlm_container_samples ${archive})
+	    smlm_vectors smlm_timer_vectors smlm_container_samples ${archive})
 endfunction()
 function(smlm_deadline_case name source program case)
 	add_test(NAME ${name} COMMAND ${program} ${case})
@@ -2049,6 +2054,32 @@ function(smlm_deadline_seeds source)
 endfunction()
 smlm_deadline_seeds(test_deadlines ${deadline_seeds})
 smlm_deadline_seeds(test_own_timers ${own_timer_seeds})
+
+# Calls on devices (test_devices.c): over the archives of test_messages, one for
+# each dispatch strategy; and the seeded faults, each a runtime archive compiled
+# with one, which passes only if each of its cases fails on a check of the test:
+# a word trusted to be of its need's kind or to be one of the devices; the
+# driver's part unpaid; the device words left unwritten; a span of an operation
+# or of the device words that may pass the frame; and one device in two apps or
+# in two classes.
+set(device_seeds
+    "STEPS_SEED_DEVICE_OF_ANY_KIND|test_bad_words"
+    "PEERS_SEED_ANY_DEVICE|test_bad_words"
+    "STEPS_SEED_DRIVER_UNPAID|test_calls|test_bad_words|test_price_and_copies"
+    "STEPS_SEED_DEVICE_WRITES_ALL|test_calls"
+    "INTERP_SEED_DEVICES_UNWRITTEN|test_first_frame|test_calls"
+    "ADMISSION_SEED_NO_OPERATION_SPAN|test_specified"
+    "ADMISSION_SEED_ANY_ARGUMENTS|test_needs_refused"
+    "ENGINE_SEED_DEVICE_OF_TWO_APPS|test_bindings"
+    "LOADER_SEED_DEVICE_BOUND_TWICE|test_bindings")
+foreach(strategy IN ITEMS switch goto tail)
+	string(TOUPPER "${strategy}" definition)
+	smlm_deadline_test(test_devices_${strategy} test_devices
+	    smlmicro_messages_${strategy} SMLM_DISPATCH_IS_${definition})
+	smlm_deadline_case(test_devices_${strategy} test_devices
+	    test_devices_${strategy} "")
+endforeach()
+smlm_deadline_seeds(test_devices ${device_seeds})
 
 # The source of timers: test_timers over a runtime that counts the matches of the
 # due times; and the seeded faults, each a runtime archive compiled with one,

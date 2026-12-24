@@ -25,8 +25,9 @@ M0 in progress (repo + skeletons). Today:
   `-n '/TestWalk/'`. `mailbox.dl` has each as its last step.
 * Row in spec/isa before its step: `without_step` (isa.dl); C table omits it
   (`EnumSource without_step:`, tools/gen), so a load refuses it as undefined;
-  no runtime vector of its cases (`STEPLESS_CASES`, spec/isa/samples.rb).
-  Step lands -> case to `PROGRAM_CASES` or `DESCRIPTOR_CASES`; a case that also
+  no runtime vector of its cases (leave them out of the lists of
+  spec/isa/samples.rb). Step lands -> case to `PROGRAM_CASES`,
+  `DESCRIPTOR_CASES` or `DEVICE_CASES`; a case that also
   has a row w/o step -> split it first.
 * Case that names message descriptors: `IsaSamples::DESCRIPTOR_CASES`; its
   vectors = `smlm_message_vectors`, each with a schema section
@@ -41,6 +42,22 @@ M0 in progress (repo + skeletons). Today:
   (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
   each dispatch strategy, seeds `test_messages_*_seed_*`); a send paused after
   each step, w/ what others do in between: `test_long_sends.c`.
+* Devices (DEVICE): host's two tables = `smlm_config_t` `kinds` + `devices`
+  (smlmicro.h), kept by reference, checked whole at init
+  (`smlm_device_tables_whole`, devices.c; `check_tables_apart`, engine.c).
+  Policy's bindings: `check_policy` (before the image is read),
+  `hand_devices` (loader.c: a device per need, from one read of the class's
+  count). Held devices = `smlm_holding_t` in the process's block, in its slot
+  (`smlm_process_slot_t.holding`): stays when a process ends;
+  `smlm_process_block_start` writes the words 0 upward each time. Kinds of
+  the needs = array in the app's tables, lent to `smlm_admit`
+  (`sections.needs`), read by `smlm_code_need_kind`. Step + price =
+  `call_device`, `operation_price` (steps.h), noinline, two units passed as
+  one word. Tests: `test_devices.c` (each dispatch, seeds), tables +
+  needs for others `sample_devices.h`, image writer
+  `smlm_sample_devices_app`, needs changed inside a load
+  `changed_classes.c`. A driver linked into a firmware -> its functions on
+  `call_device:` in `stack_targets.txt`.
 * Timers of a process (TIMER, CANCEL) = `smlm_peers_timer` (a step of the
   message's walk, `pack_step` shared w/ the send; the last one takes the slot,
   arms, writes the token), `smlm_peers_cancel`, `smlm_peers_serve_timer` (all a
@@ -2818,7 +2835,8 @@ each test's comment names its seed).
   function word read by `smlm_function_word_at` in `load.h`, ID below the count
   = the caller's test, `function_word()` in steps.h for the call steps);
   `smlm_price_with(op, o, words)` (admission.h) = the one price function (cost, + B
-  for `:table_plus_count`, + the caller's words for `:creation`, `:element`;
+  for `:table_plus_count`, + the caller's words for `:creation`, `:element`,
+  `:operation`;
   `smlm_price(code, op, o)` = it w/ the words read by the code) of a step's charge
   + the need a call reports; its `switch` names every pricing kind;
   all always inlined: called in a loop of every step they looked the opcode's

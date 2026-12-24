@@ -32,7 +32,8 @@ static_assert(sizeof(smlm_process_storage_t) %
     alignof(smlm_objects_storage_t) == 0 &&
     (sizeof(smlm_process_storage_t) + sizeof(smlm_objects_storage_t)) %
     alignof(smlm_inbox_t) == 0 &&
-    alignof(smlm_inbox_t) % alignof(uint32_t) == 0,
+    alignof(smlm_inbox_t) % alignof(smlm_holding_t) == 0 &&
+    alignof(smlm_holding_t) % alignof(uint32_t) == 0,
     "each part of a block follows the one before it aligned");
 static_assert(SMLM_ARENA_ALIGN % alignof(smlm_registration_t) == 0,
     "a registration slot is aligned where its offset in a block is");
@@ -58,8 +59,10 @@ smlm_process_block(const smlm_class_t *c, uint32_t message_limit,
 	const uint32_t scratch_map = smlm_start_map_words(scratch);
 	const size_t objects_at = sizeof(smlm_process_storage_t);
 	const size_t inbox_at = objects_at + sizeof(smlm_objects_storage_t);
-	const size_t stack_at = inbox_at +
+	const size_t holding_at = inbox_at +
 	    (c->mailbox != 0 ? sizeof(smlm_inbox_t) : 0);
+	const size_t stack_at = holding_at + (c->needs != 0 ?
+	    sizeof(smlm_holding_t) + c->needs * sizeof(smlm_device_t *) : 0);
 	const uint32_t ring = c->mailbox != 0 ?
 	    c->mailbox_bytes / SMLM_IMAGE_WORD_BYTES : 0;
 	uint64_t memory, ring_at, registrations_at, bytes;
@@ -83,6 +86,7 @@ smlm_process_block(const smlm_class_t *c, uint32_t message_limit,
 		.bytes = (size_t)bytes,
 		.objects_at = objects_at,
 		.inbox_at = inbox_at,
+		.holding_at = holding_at,
 		.stack_at = stack_at,
 		.memory_at = stack_at + (size_t)stack * SMLM_IMAGE_WORD_BYTES,
 		.ring_at = (size_t)ring_at,
@@ -125,6 +129,7 @@ smlm_process_block_start(const smlm_process_block_t *block, void *base,
 		.scratch_bytes = block->scratch_bytes,
 		.peers = peers,
 		.slot = slot,
+		.devices = s->holding != NULL ? s->holding->count : 0,
 	};
 
 	/* The layout meets the rules of an object memory by construction. */

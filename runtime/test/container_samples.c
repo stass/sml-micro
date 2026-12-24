@@ -328,9 +328,8 @@ smlm_sample_app(const uint8_t *code, size_t code_bytes, const uint8_t *table,
 }
 
 /*
- * Gives the section of kind bytes bytes at contents, a multiple of four more
- * than it had, and moves those behind it by as much: the records of the base
- * stand in the order of their sections.
+ * Gives the section of kind bytes bytes at contents and moves those behind it
+ * to follow: the records of the base stand in the order of their sections.
  */
 static void
 replace_section(smlm_sample_t *s, smlm_image_section_kind_t kind,
@@ -341,7 +340,7 @@ replace_section(smlm_sample_t *s, smlm_image_section_kind_t kind,
 
 	while (s->records[at].kind != kind)
 		at++;
-	more = bytes - s->records[at].bytes;
+	more = aligned(bytes) - aligned(s->records[at].bytes);
 	for (size_t r = at + 1; r < s->section_count; r++)
 		s->records[r].offset += more;
 	s->records[at].contents = contents;
@@ -349,16 +348,49 @@ replace_section(smlm_sample_t *s, smlm_image_section_kind_t kind,
 	s->total += more;
 }
 
-size_t
-smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
+/*
+ * Writes the count needs at needs and their names to out, and returns how many
+ * bytes they take, or 0 when there is no room.
+ */
+static size_t
+put_needs(const smlm_sample_need_t *needs, size_t count, uint8_t *out)
+{
+	uint8_t *names = out + count * SMLM_IMAGE_PROCESS_NEED_SIZE;
+	size_t end = 0, bytes;
+
+	if (count > SMLM_SAMPLE_NEEDS)
+		return (0);
+	for (size_t i = 0; i < count; i++) {
+		bytes = strlen(needs[i].field);
+		if (bytes > SMLM_SAMPLE_NAMES - end)
+			return (0);
+		memcpy(names + end, needs[i].field, bytes);
+		end += bytes;
+		memcpy(out + SMLM_IMAGE_PROCESS_NEED_KIND_OFFSET, needs[i].kind,
+		    sizeof(needs[i].kind));
+		put32(out + SMLM_IMAGE_PROCESS_NEED_NAME_END_OFFSET,
+		    (uint32_t)end);
+		out += SMLM_IMAGE_PROCESS_NEED_SIZE;
+	}
+	return (count * SMLM_IMAGE_PROCESS_NEED_SIZE + end);
+}
+
+/*
+ * The one writer of an app's image: its classes, with their needs or none, and
+ * its schemas or none.
+ */
+static size_t
+sample_app(const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
     size_t count, const uint32_t *schemas, size_t schema_words,
-    uint8_t out[SMLM_SAMPLE_MAX])
+    const smlm_sample_need_t *needs, uint8_t out[SMLM_SAMPLE_MAX])
 {
 	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE +
-	    SMLM_SAMPLE_CLASSES * SMLM_IMAGE_PROCESS_CLASS_SIZE];
+	    SMLM_SAMPLE_CLASSES * SMLM_IMAGE_PROCESS_CLASS_SIZE +
+	    SMLM_SAMPLE_NEEDS * SMLM_IMAGE_PROCESS_NEED_SIZE +
+	    SMLM_SAMPLE_NAMES];
 	smlm_sample_t s;
-	size_t at;
+	size_t at, need_count = 0, need_bytes;
 
 	if (code_bytes > SMLM_SAMPLE_MAX || table_bytes > SMLM_SAMPLE_MAX ||
 	    count > SMLM_SAMPLE_CLASSES)
@@ -370,13 +402,21 @@ smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
 		    classes[i].stack_bytes, classes[i].heap_space_bytes,
 		    classes[i].scratch_bytes,
 		    classes[i].start | classes[i].slots << 16,
-		    classes[i].memory | classes[i].registrations << 16,
+		    classes[i].memory | classes[i].needs << 8 |
+		    classes[i].registrations << 16,
 		    classes[i].mailbox,
 		    classes[i].mailbox_bytes };
 
 		for (size_t w = 0; w < sizeof(words) / sizeof(words[0]); w++)
 			for (int shift = 0; shift < 32; shift += 8)
 				quotas[at++] = (uint8_t)(words[w] >> shift);
+		need_count += classes[i].needs;
+	}
+	if (needs != NULL) {
+		need_bytes = put_needs(needs, need_count, quotas + at);
+		if (need_bytes == 0)
+			return (0);
+		at += need_bytes;
 	}
 	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
 	    (uint32_t)table_bytes, NULL, 0, NULL, 0);
@@ -390,4 +430,24 @@ smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
 	if (s.total > SMLM_SAMPLE_MAX)
 		return (0);
 	return (smlm_sample_encode(&s, out));
+}
+
+size_t
+smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const uint32_t *schemas, size_t schema_words,
+    uint8_t out[SMLM_SAMPLE_MAX])
+{
+	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
+	    schemas, schema_words, NULL, out));
+}
+
+size_t
+smlm_sample_devices_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const smlm_sample_need_t *needs,
+    uint8_t out[SMLM_SAMPLE_MAX])
+{
+	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
+	    NULL, 0, needs, out));
 }

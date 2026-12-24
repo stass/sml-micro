@@ -45,6 +45,7 @@
 
 #include "admission.h"
 #include "codec_table.h"
+#include "devices.h"
 #include "load.h"
 #include "schemas.h"
 #include "shape_table.h"
@@ -72,6 +73,8 @@ struct smlm_code {
 	const uint32_t		*starts;	/* NULL: no constant */
 	const uint8_t		*root_maps;
 	const uint8_t		*schemas;
+	const smlm_kind_t	*const *needs;	/* the kind of each */
+	uint32_t		 need_count;
 	uint32_t		 schema_words;
 	uint32_t		 message_limit;
 	uint32_t		 constant_words;
@@ -199,6 +202,14 @@ static void	shape_operand_breach(smlm_isa_reason_t *least,
 static void	message_operand_breach(smlm_isa_reason_t *least,
     const smlm_code_t *code, const smlm_decoded_t *decoded,
     uint32_t last_slot);
+static bool	needs_identified(const smlm_sections_t *sections,
+    const smlm_app_figures_t *app, smlm_code_t *code,
+    smlm_refusal_t *refusal);
+static void	operation_breach(smlm_isa_reason_t *least,
+    const smlm_code_t *code, const smlm_decoded_t *decoded,
+    uint32_t last_slot);
+static void	refuse_need(smlm_refusal_t *refusal,
+    smlm_image_quota_rule_t rule, uint32_t index);
 static bool	shapes_admitted(const smlm_sections_t *sections,
     smlm_code_t *code, smlm_refusal_t *refusal);
 static bool	second_pass(const smlm_code_t *code,
@@ -258,10 +269,14 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	    (sections->start_words > 0 && sections->starts == NULL))
 		return (SMLM_STARTS_TOO_SMALL);
 
-	if (!smlm_quotas_stated(sections, &app, refusal) ||
-	    !form_admitted(role, sections, &candidate, refusal) ||
+	if (!smlm_quotas_stated(sections, &app, refusal))
+		return (SMLM_REFUSED);
+	if (sections->need_room < app.need_count)
+		return (SMLM_NEEDS_TOO_SMALL);
+	if (!form_admitted(role, sections, &candidate, refusal) ||
 	    !shapes_admitted(sections, &candidate, refusal) ||
-	    !constants_admitted(sections, &candidate, refusal))
+	    !constants_admitted(sections, &candidate, refusal) ||
+	    !needs_identified(sections, &app, &candidate, refusal))
 		return (SMLM_REFUSED);
 	if (candidate.constant_words > 0) {
 		derive_starts(&candidate, sections->starts);
@@ -743,6 +758,28 @@ empty_name(const smlm_sections_t *sections, const smlm_app_figures_t *app)
 	return (at);
 }
 
+/* The kind that the need at index states, or NULL for one that is not known. */
+static const smlm_kind_t *
+need_kind(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    uint32_t index)
+{
+	return (smlm_kind_identified(sections->kinds, sections->kind_count,
+	    smlm_need_at(sections, app, index).kind));
+}
+
+/* The least need of no known kind, or app->need_count where there is none. */
+static uint32_t
+unknown_kind(const smlm_sections_t *sections, const smlm_app_figures_t *app)
+{
+	uint32_t at;
+
+	for (at = 0; at < app->need_count; at++) {
+		if (need_kind(sections, app, at) == NULL)
+			break;
+	}
+	return (at);
+}
+
 bool
 smlm_needs_stated(const smlm_sections_t *sections,
     const smlm_app_figures_t *app, smlm_refusal_t *refusal)
@@ -758,13 +795,59 @@ smlm_needs_stated(const smlm_sections_t *sections,
 		index = repeated_name(sections, app);
 	}
 	if (index == app->need_count) {
-		/* It knows no kind, so the first need states an unknown one. */
 		rule = SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN;
-		index = 0;
+		index = unknown_kind(sections, app);
 	}
+	if (index == app->need_count)
+		return (true);
+	refuse_need(refusal, rule, index);
+	return (false);
+}
+
+static void
+refuse_need(smlm_refusal_t *refusal, smlm_image_quota_rule_t rule,
+    uint32_t index)
+{
 	*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_QUOTA, .quota = {
 	    .rule = rule, .names_need = true, .need_index = index } };
-	return (false);
+}
+
+/*
+ * Leaves the kind of each need in the storage lent for them, for the code that
+ * names needs by their numbers.  A need whose kind is known no more, its bytes
+ * having changed since the rules passed, is refused, so no entry is empty.
+ */
+static bool
+needs_identified(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    smlm_code_t *code, smlm_refusal_t *refusal)
+{
+	const smlm_kind_t *kind;
+
+	for (uint32_t at = 0; at < app->need_count; at++) {
+		kind = need_kind(sections, app, at);
+		if (kind == NULL) {
+			refuse_need(refusal,
+			    SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN, at);
+			return (false);
+		}
+		sections->needs[at] = kind;
+	}
+	code->needs = sections->needs;
+	code->need_count = app->need_count;
+	return (true);
+}
+
+const smlm_kind_t *
+smlm_code_need_kind(const smlm_code_t *code, uint32_t need)
+{
+	return (code->needs[need]);
+}
+
+uint32_t
+smlm_code_operation_units(const smlm_code_t *code, uint32_t need,
+    uint32_t operation)
+{
+	return (code->needs[need]->operations[operation].units);
 }
 
 /* The entry of the need at index, below the count that app states. */
@@ -940,8 +1023,8 @@ classes_admitted(const smlm_sections_t *sections, const smlm_code_t *code,
 	for (index = 0; index < sections->class_count; index++) {
 		c = smlm_class_at(sections, index);
 		if (!smlm_class_starts(code, smlm_function_id(c.entry),
-		    smlm_words(c.stack_bytes / SMLM_IMAGE_WORD_BYTES), &entry,
-		    &rule)) {
+		    smlm_words(c.stack_bytes / SMLM_IMAGE_WORD_BYTES), c.needs,
+		    &entry, &rule)) {
 			*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_CLASS,
 			    .class = { .rule = rule, .class_index = index } };
 			return (false);
@@ -952,8 +1035,8 @@ classes_admitted(const smlm_sections_t *sections, const smlm_code_t *code,
 
 bool
 smlm_class_starts(const smlm_code_t *code, smlm_function_id_t id,
-    smlm_words_t stack_words, smlm_function_t *entry,
-    smlm_isa_class_rule_t *rule)
+    smlm_words_t stack_words, uint32_t argument_words,
+    smlm_function_t *entry, smlm_isa_class_rule_t *rule)
 {
 	if (!smlm_code_function(code, id, entry)) {
 		*rule = SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING;
@@ -967,6 +1050,15 @@ smlm_class_starts(const smlm_code_t *code, smlm_function_id_t id,
 		*rule = SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK;
 		return (false);
 	}
+#ifndef SMLM_ADMISSION_SEED_ANY_ARGUMENTS
+	/* Seeded fault: without this, a device's word lies past the frame. */
+	if (argument_words > entry->last_slot.raw + 1) {
+		*rule = SMLM_ISA_CLASS_RULE_ENTRY_ARGUMENTS_EXCEED_FRAME;
+		return (false);
+	}
+#else
+	(void)argument_words;
+#endif
 	return (true);
 }
 
@@ -1551,6 +1643,7 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
 
 	shape_operand_breach(&least, code, decoded, last_slot);
 	message_operand_breach(&least, code, decoded, last_slot);
+	operation_breach(&least, code, decoded, last_slot);
 
 	/*
 	 * A window's value fills one slot or two by its width; field_breach
@@ -1741,6 +1834,46 @@ message_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 	} else if (decoded->b + message.slots > last_slot + 1) {
 		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 	}
+}
+
+/*
+ * The rules of a call on a device, judged against the kinds of the needs: the
+ * first unit names a need of the image (need_out_of_range) and the second an
+ * operation of its kind (operation_out_of_range), whose arguments and results,
+ * whichever are more, lie in the frame from A (slot_out_of_frame); an operation
+ * of neither names no slot, so its A is zero (unused_field_nonzero).  The
+ * seeded fault SMLM_ADMISSION_SEED_NO_OPERATION_SPAN leaves the span out.
+ */
+static void
+operation_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
+    const smlm_decoded_t *decoded, uint32_t last_slot)
+{
+	const smlm_operation_t *operation;
+	const smlm_kind_t *kind;
+	uint32_t slots;
+
+	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_OPERATION)
+		return;
+	if ((uint32_t)decoded->imm >= code->need_count) {
+		breach(least, SMLM_ISA_REASON_NEED_OUT_OF_RANGE);
+		return;
+	}
+	kind = code->needs[decoded->imm];
+	if (decoded->field >= kind->operation_count) {
+		breach(least, SMLM_ISA_REASON_OPERATION_OUT_OF_RANGE);
+		return;
+	}
+	operation = &kind->operations[decoded->field];
+	slots = operation->arguments > operation->results ?
+	    operation->arguments : operation->results;
+	if (slots == 0 && decoded->a != 0)
+		breach(least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
+#ifndef SMLM_ADMISSION_SEED_NO_OPERATION_SPAN
+	if (slots > 0 && decoded->a + slots - 1 > last_slot)
+		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+#else
+	(void)last_slot;
+#endif
 }
 
 /* The slots an operand of this role spans: the more it reads or writes. */

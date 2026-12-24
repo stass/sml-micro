@@ -147,4 +147,31 @@ size_t	smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
     size_t count, const uint32_t *schemas, size_t schema_words,
     uint8_t out[SMLM_SAMPLE_MAX]);
 
+/*
+ * A need of a class: the identification of its kind and the name of its field,
+ * which ends with a zero byte.
+ */
+typedef struct smlm_sample_need smlm_sample_need_t;
+
+struct smlm_sample_need {
+	uint8_t		 kind[SMLM_IMAGE_PROCESS_NEED_KIND_SIZE];
+	const char	*field;
+};
+
+/*
+ * The most needs and the most bytes of their names that
+ * smlm_sample_devices_app() lays out.
+ */
+#define	SMLM_SAMPLE_NEEDS	16
+#define	SMLM_SAMPLE_NAMES	64
+
+/*
+ * smlm_sample_app() with the needs that its classes count, class by class, at
+ * needs; 0 too for more than there is room for.
+ */
+size_t	smlm_sample_devices_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const smlm_sample_need_t *needs,
+    uint8_t out[SMLM_SAMPLE_MAX]);
+
 #endif

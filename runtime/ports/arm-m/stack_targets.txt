@@ -54,3 +54,9 @@ take: required
 # The quiet cases' first lives, which restart from the reset handler.
 leave_sources_running: restart
 first_life: restart
+
+# The drivers' functions (smlm_device_call_t), behind the table of devices that
+# smlm_init is handed.  No firmware here hands it one, so the call reaches no
+# function.  A driver that joins a firmware is named on this line, or the bound
+# refuses the address it takes.
+call_device:

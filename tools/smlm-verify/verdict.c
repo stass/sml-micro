@@ -282,6 +282,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		break;
 	case SMLM_SCRATCH_TOO_SMALL:
 	case SMLM_STARTS_TOO_SMALL:
+	case SMLM_NEEDS_TOO_SMALL:
 	default:
 		/* The memory lent is what admission asked for: a tool bug. */
 		v = (image_verdict_t){ .kind = IMAGE_UNJUDGED,

@@ -26,8 +26,9 @@
  * SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE, SMLM_PEERS_SEED_TAKEN_STAYS_ARMED,
  * SMLM_PEERS_SEED_ARMED_WHEN_PAST, SMLM_PEERS_SEED_OUTCOME_UNWRITTEN,
  * SMLM_PEERS_SEED_REGISTRATIONS_STAY, SMLM_PEERS_SEED_CANCELED_STAYS_ARMED,
- * SMLM_PEERS_SEED_FIRING_WAKES_NOBODY, SMLM_PEERS_SEED_ENDED_REPEATS and
- * SMLM_PEERS_SEED_DEAD_WAITS plant a fault that the tests must catch.
+ * SMLM_PEERS_SEED_FIRING_WAKES_NOBODY, SMLM_PEERS_SEED_ENDED_REPEATS,
+ * SMLM_PEERS_SEED_DEAD_WAITS and SMLM_PEERS_SEED_ANY_DEVICE plant a fault that
+ * the tests must catch.
  */
 
 #ifndef SMLM_PEERS_H
@@ -37,6 +38,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "devices.h"
 #include "interp.h"
 #include "mailbox.h"
 #include "object.h"
@@ -65,6 +67,7 @@ struct smlm_inbox {
  * address of an ended one names what the slot holds later.  timers_end is one
  * past the number of its last timer entry in the app, which with a mailbox is
  * the deadline of its receive; those of its registrations come before it.
+ * holding is the devices of whichever process the slot has, or NULL.
  */
 typedef struct smlm_process_slot smlm_process_slot_t;
 
@@ -72,6 +75,7 @@ struct smlm_process_slot {
 	smlm_process_t	*process;
 	const uint32_t	*stack;
 	smlm_inbox_t	*inbox;
+	const smlm_holding_t	*holding;
 	uint32_t	 generation;
 	uint32_t	 timers_end;
 	smlm_call_t	 end;
@@ -116,6 +120,28 @@ smlm_peer_at(const smlm_peers_t *peers, uint32_t slot, uint32_t generation)
 	(void)generation;
 	return (s->process != NULL ? s : NULL);
 #endif
+}
+
+/*
+ * The device that word names to the process in slot slot, or NULL for a word
+ * past its devices and for a process that is alone, whose peers are NULL.
+ */
+static inline const smlm_device_t *
+smlm_peer_device(const smlm_peers_t *peers, uint32_t slot, uint32_t word)
+{
+	const smlm_holding_t *holding;
+
+	if (peers == NULL)
+		return (NULL);
+	holding = peers->slots[slot].holding;
+#ifdef SMLM_PEERS_SEED_ANY_DEVICE
+	/* Seeded fault: a word past the devices names one of them. */
+	if (holding != NULL)
+		word %= holding->count;
+#endif
+	if (holding == NULL || word >= holding->count)
+		return (NULL);
+	return (holding->devices[word]);
 }
 
 /* The slot of the live process of the service, or NULL. */

@@ -13,8 +13,8 @@ item(id: :image_bytes_changing_under_admission, title: "No test changes an image
     from the same bytes, so either state that the promise is assumed for code, or read the unit
     once.
     The needs of devices are judged by their count, read once with the size, and a need that no class
-    counts any more is refused. The split of the needs among the classes is read again: once a table
-    of kinds admits a need, whoever hands a process its devices takes each class's count from one
-    load, or a name repeated in a class can pass (plan row M9a.1b2).
+    counts any more is refused. The loader hands a process its devices from one read of its class's
+    count and gives no device twice, so a split or a name that changed is refused
+    (test_changed_needs in changed_classes.c, with its seed).
     """).
 }

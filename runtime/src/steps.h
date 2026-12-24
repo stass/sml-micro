@@ -3882,6 +3882,94 @@ meaning_cancel(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
+ * The need and the operation that a call on a device names, its two trailing
+ * units, in one word: what goes out of line takes it as one value.
+ */
+static_assert(SMLM_ISA_CODE_UNIT_BYTES == 2, "two units fill a word");
+
+[[gnu::always_inline]] static inline uint32_t
+operation_named(const smlm_hot_t *r, const smlm_operands_t *o)
+{
+	return (trailing(r, o) | field_index(r, o) << 16);
+}
+
+/*
+ * Calls the operation that named says on the device whose word is word, with
+ * its arguments from a on and its results over them.  Returns false, having
+ * asked no driver and written nothing, when the process holds no device of that
+ * word or one of another kind than the need's.  The driver is handed values and
+ * the device's own state alone; it reads nothing of the engine, so nothing of
+ * the hot state is written back before the call.  Two fields of the operation
+ * bound what is read and written to the span that admission kept in the frame.
+ */
+[[gnu::noinline]] static bool
+call_device(const smlm_process_t *process, uint32_t named, uint32_t word,
+    uint32_t *a)
+{
+	const smlm_kind_t *kind = smlm_code_need_kind(process->code,
+	    named & UINT16_MAX);
+	const smlm_device_t *device = smlm_peer_device(process->peers,
+	    process->slot, word);
+	const smlm_operation_t *operation;
+	uint32_t count;
+	uint64_t answer;
+
+#ifndef SMLM_STEPS_SEED_DEVICE_OF_ANY_KIND
+	if (device == NULL || device->kind != kind)
+#else
+	/* The seeded fault: the word is trusted to be of the need's kind. */
+	if (device == NULL)
+#endif
+		return (false);
+	operation = &kind->operations[named >> 16];
+	count = operation->arguments;
+	answer = device->calls[named >> 16](device->state, count > 0 ? a[0] : 0,
+	    count > 1 ? a[1] : 0, count > 2 ? a[2] : 0);
+#ifndef SMLM_STEPS_SEED_DEVICE_WRITES_ALL
+	if (operation->results > 0)
+		a[0] = (uint32_t)answer;
+	if (operation->results > 1)
+#else
+	/* The seeded fault: a word that the operation does not return. */
+	a[0] = (uint32_t)answer;
+#endif
+		a[1] = (uint32_t)(answer >> 32);
+	return (true);
+}
+
+/*
+ * DEVICE A,B,n,k: operation k of the kind of need n, on the device whose word
+ * is in B, takes its arguments from A on and leaves its results there.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_device(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	if (!call_device(r->call->process, operation_named(r, o),
+	    r->slots[o->b], &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * The price of a call on a device whose row costs cost: that of the crossing
+ * and the units of the driver's part, whatever the device answers.
+ */
+[[gnu::noinline]] static uint32_t
+operation_price(const smlm_process_t *process, uint32_t cost, uint32_t named)
+{
+#ifndef SMLM_STEPS_SEED_DRIVER_UNPAID
+	return (cost + smlm_code_operation_units(process->code,
+	    named & UINT16_MAX, named >> 16));
+#else
+	/* The seeded fault: the driver's part is free. */
+	(void)process;
+	(void)named;
+	return (cost);
+#endif
+}
+
+/*
  * The price of the next step of a receive whose row costs cost: that and the
  * units of the message at the head of the ring, or the least where the step
  * will find none or will not read it.
@@ -3967,12 +4055,13 @@ creates_array(smlm_isa_opcode_t op)
 /*
  * The price of the next step, of op at the PC with operands *o: that of the
  * phase of a pending collection (phase_price()), that of the record a receive
- * takes (record_price()), otherwise smlm_price() of op, its operands and the
- * admitted tables.  The seeded fault SMLM_STEPS_SEED_SEND_BY_CONTENT prices a
- * send by the message in its slots.  An element row whose meaning runs in the
- * step is priced from the form read into o->element, which the meaning then
- * takes; the seeded fault SMLM_STEPS_SEED_VECTOR_OWN_FORM reads a vector's own
- * entry, which states no element, for its array's.
+ * takes (record_price()), that of a call on a device (operation_price()),
+ * otherwise smlm_price() of op, its operands and the admitted tables.  The
+ * seeded fault SMLM_STEPS_SEED_SEND_BY_CONTENT prices a send by the message in
+ * its slots.  An element row whose meaning runs in the step is priced from the
+ * form read into o->element, which the meaning then takes; the seeded fault
+ * SMLM_STEPS_SEED_VECTOR_OWN_FORM reads a vector's own entry, which states no
+ * element, for its array's.
  */
 [[gnu::always_inline]] static inline uint32_t
 step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
@@ -3985,6 +4074,9 @@ step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
 	if (takes_record(op))
 		return (record_price(r->call->process, smlm_row_cost(op),
 		    trailing(r, o)));
+	if (smlm_pricing(op) == SMLM_ISA_PRICING_OPERATION)
+		return (operation_price(r->call->process, smlm_row_cost(op),
+		    operation_named(r, o)));
 #ifdef SMLM_STEPS_SEED_SEND_BY_CONTENT
 	if (smlm_pricing(op) == SMLM_ISA_PRICING_MESSAGE &&
 	    r->call->objects != NULL) {

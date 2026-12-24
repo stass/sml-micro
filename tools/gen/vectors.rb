@@ -181,6 +181,37 @@ module Gen
       isa_cases(IsaSamples::DESCRIPTOR_CASES) + sample_vectors(samples)
     end
 
+    # The programs that call devices and the samples derived from them, whose
+    # kinds and needs are those of the one case (render_kinds).
+    def device_programs
+      samples = IsaSamples::SAMPLES.select { |_, (file, *)| IsaSamples::DEVICE_CASES.include?(file) }
+      isa_cases(IsaSamples::DEVICE_CASES) + sample_vectors(samples)
+    end
+
+    # The table of kinds of the case and its program's needs. A kind's
+    # identification is its place in the table, from one: spec/isa has none.
+    def render_kinds
+      model = case_model(IsaSamples::DEVICE_CASES.fetch(0))
+      kinds = model.rows(:device_operation).group_by(&:kind).sort.to_h
+      operations = kinds.map do |name, rows|
+        list = rows.sort_by(&:number).map { "\t{ #{_1.arguments}, #{_1.results}, #{_1.units} },\n" }
+        "static const smlm_operation_t smlm_vector_#{name}_operations[] = {\n#{list.join}};\n"
+      end
+      table = kinds.each_with_index.map do |(name, rows), i|
+        "\t{ smlm_vector_#{name}_operations, #{rows.size}, { #{i + 1} } },\n"
+      end
+      needs = model.rows(:need).sort_by(&:number).map { kinds.keys.index(_1.kind) }
+      <<~C
+        #{operations.join.chomp}
+
+        static const smlm_kind_t smlm_vector_kinds[] = {
+        #{table.join}};
+
+        /* The needs of each program that calls devices, as places in that table. */
+        static const uint32_t smlm_vector_needs[] = { #{needs.join(', ')} };
+      C
+    end
+
     # The schema section that states a program's descriptors: a type of the
     # figures of each, a byte string where a decode creates words and else as
     # many u32 as it has slots.
@@ -485,7 +516,7 @@ module Gen
 
     def render(vectors, processes, starts, schedules)
       { "smlm_admission_vectors.h" => render_admission(vectors, shaped_programs, image_shapes, image_constants,
-                                                         image_root_maps, message_programs),
+                                                         image_root_maps, message_programs, device_programs),
         "smlm_process_vectors.h" => render_processes(vectors, processes, starts, schedules) }
     end
 
@@ -494,8 +525,9 @@ module Gen
     # shape table, which the admission, verifier and smlm-verify tests and
     # the admission fuzz target read, and the samples of spec/image's shape
     # rules, which the admission test and the shape fuzz target read.
-    def render_admission(vectors, shaped, shape_vectors, constant_vectors, root_map_vectors, message_vectors)
-      all = vectors + shaped + shape_vectors + constant_vectors + root_map_vectors + message_vectors
+    def render_admission(vectors, shaped, shape_vectors, constant_vectors, root_map_vectors, message_vectors,
+                         device_vectors)
+      all = vectors + shaped + shape_vectors + constant_vectors + root_map_vectors + message_vectors + device_vectors
       arrays = all.each_with_index.flat_map { |v, i| arrays(v, i) }
       rows = vectors.each_with_index.map { |v, i| row(v, i) }
       shaped_rows = shaped.each_with_index.map { |v, i| row(v, vectors.size + i) }
@@ -504,6 +536,7 @@ module Gen
       before = vectors.size + shaped.size + shape_vectors.size + constant_vectors.size
       root_map_rows = root_map_vectors.each_with_index.map { |v, i| row(v, before + i) }
       message_rows = message_vectors.each_with_index.map { |v, i| row(v, before + root_map_vectors.size + i) }
+      device_rows = device_vectors.each_with_index.map { |v, i| row(v, all.size - device_vectors.size + i) }
       <<~C
         /*
          * SPDX-License-Identifier: BSD-2-Clause
@@ -521,6 +554,7 @@ module Gen
         #include <stdint.h>
 
         #include "admission.h"
+        #include "smlmicro.h"
         #include "verifier.h"
 
         typedef enum smlm_vector_verdict {
@@ -616,6 +650,12 @@ module Gen
         /* The programs that name message descriptors, each with its schemas. */
         static const smlm_vector_t smlm_message_vectors[] = {
         #{message_rows.join}};
+
+        #{render_kinds.chomp}
+
+        /* The programs that call devices, each with those needs. */
+        static const smlm_vector_t smlm_device_vectors[] = {
+        #{device_rows.join}};
 
         #endif /* !SMLM_ADMISSION_VECTORS_H */
       C

@@ -225,12 +225,13 @@ module StackBound
   end
 
   # The target file: "CALLER: TARGET ..." lines, # comments.  A caller or
-  # target this firmware does not link is skipped.
+  # target this firmware does not link is skipped.  A caller without a target
+  # reaches no function: its table is empty in every firmware.
   def self.targets(text)
     text.each_line.with_index(1).each_with_object({}) do |(line, number), map|
       body = line.sub(/#.*/, "").strip
       next if body.empty?
-      raise Error, "target file line #{number}: expected CALLER: TARGET ..." unless body =~ /\A([\w.$]+):((?:\s+[\w.$]+)+)\z/
+      raise Error, "target file line #{number}: expected CALLER: TARGET ..." unless body =~ /\A([\w.$]+):((?:\s+[\w.$]+)*)\z/
 
       map[Regexp.last_match(1)] = Regexp.last_match(2).split
     end

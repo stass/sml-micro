@@ -23,6 +23,7 @@
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
+#include "sample_devices.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "smlmicro.h"
@@ -297,6 +298,170 @@ test_grown_timers(smlm_unit_t *unit)
 	check_change_behind(unit, first, before, after);
 }
 
+/*
+ * Where the count of the needs of class index stands in the loaded image, whose
+ * quota section holds the message limit and then the classes.
+ */
+static size_t
+class_needs_at(size_t size, uint32_t index)
+{
+	smlm_container_t container;
+	smlm_sections_t sections;
+
+	if (smlm_container_read(loaded, size, &container) !=
+	    SMLM_CONTAINER_ACCEPTED)
+		abort();
+	sections = smlm_image_sections(&container);
+	return ((size_t)(sections.quotas - loaded) + SMLM_IMAGE_APP_QUOTA_SIZE +
+	    index * SMLM_IMAGE_PROCESS_CLASS_SIZE +
+	    SMLM_IMAGE_PROCESS_CLASS_NEEDS_OFFSET);
+}
+
+static uint64_t
+drive(void *state SMLM_UNUSED, uint32_t first, uint32_t second SMLM_UNUSED,
+    uint32_t third SMLM_UNUSED)
+{
+	return (first);
+}
+
+/* A class of slots started processes that hold needs pins each. */
+static smlm_class_t
+class_with_pins(uint32_t needs, uint32_t slots, uint32_t stack_bytes)
+{
+	smlm_class_t class = class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, slots,
+	    stack_bytes);
+
+	class.slots = slots;
+	class.needs = needs;
+	return (class);
+}
+
+/*
+ * Writes to out the image of two classes that hold three pins between them,
+ * whose fields have the names at names in order.
+ */
+static size_t
+image_with_pins(const smlm_class_t classes[2], const char *const names[3],
+    uint8_t out[SMLM_SAMPLE_MAX])
+{
+	/* Three slots in the frame of each entry. */
+	static const uint8_t table[] = { 0, 0, 0, 2 };
+	smlm_sample_need_t needs[3];
+	smlm_asm_t p = { .size = 0 };
+
+	for (uint32_t i = 0; i < 3; i++)
+		needs[i] = (smlm_sample_need_t){ PIN_BYTES, names[i] };
+	smlm_op_ret(&p, 0, 1);
+	return (smlm_sample_devices_app(p.bytes, smlm_asm_finish(&p), table,
+	    sizeof(table), classes, 2, needs, out));
+}
+
+/* Makes *e, for one app with a table of three pins, in *arena. */
+static void
+engine_with_pins(smlm_unit_t *unit, smlm_arena_t *arena, smlm_engine_t **e)
+{
+	static smlm_device_call_t *const calls[] = { drive };
+	static const smlm_device_t devices[] = {
+	    { &sample_kinds[PIN], calls, NULL },
+	    { &sample_kinds[PIN], calls, NULL },
+	    { &sample_kinds[PIN], calls, NULL } };
+	const smlm_port_t port = { .now = now, .alarm = alarm,
+	    .tick_hz = 1000000 };
+	const smlm_config_t cfg = { .apps = 1, .normal_bytes = 1u << 15,
+	    .kinds = sample_kinds, .kind_count = SAMPLE_KINDS,
+	    .devices = devices, .device_count = 3 };
+
+	*arena = (smlm_arena_t){ .memory_class = SMLM_MEMORY_NORMAL };
+	SMLM_CHECK_EQ(unit, smlm_size_arenas(arena, 1, &cfg), SMLM_OK);
+	arena->base = smlm_unit_alloc(arena->bytes);
+	SMLM_CHECK_EQ(unit, smlm_init(e, arena, 1, &cfg, &port), SMLM_OK);
+}
+
+/*
+ * Needs that change once they were judged: a class that counts more or fewer,
+ * the others of the app making up for it or not, and two needs of a class that
+ * come to have one name.  A smaller stack leaves room for what is added.  No
+ * process is handed a device that was not bound to it alone, and the image that
+ * keeps its needs is then loaded.
+ */
+static void
+test_changed_needs(smlm_unit_t *unit)
+{
+	static const smlm_binding_t bindings[] = { { "led", 0, 0 },
+	    { "aux", 0, 1 }, { "led", 1, 2 } };
+	static const char *const names[] = { "led", "aux", "led" };
+	static const char *const alike[] = { "led", "led", "led" };
+	const struct {
+		uint32_t	first, last;
+		const char *const *names;
+		smlm_err	err;
+	} changes[] = {
+		{ 1, 2, names, SMLM_ERR_CATALOG },
+		{ 1, 1, names, SMLM_ERR_CATALOG },
+		{ 2, 0, names, SMLM_ERR_IMAGE },
+		{ 1, 0, names, SMLM_ERR_IMAGE },
+		{ 2, 2, names, SMLM_ERR_IMAGE },
+		{ 2, 1, alike, SMLM_ERR_CATALOG },
+		{ 2, 1, names, SMLM_OK },
+	};
+	const smlm_class_t before[] = { class_with_pins(2, 1, 1024),
+	    class_with_pins(1, 1, 1024) };
+	const smlm_class_t after[] = { class_with_pins(2, 1, 64),
+	    class_with_pins(1, 1, 64) };
+	const smlm_policy_t policy = { .bindings = bindings,
+	    .binding_count = 3 };
+	smlm_image_t image = { .bytes = loaded };
+	smlm_arena_t arena;
+	smlm_engine_t *e;
+
+	engine_with_pins(unit, &arena, &e);
+	for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++) {
+		image.size = image_with_pins(before, names, loaded);
+		SMLM_CHECK(unit, image.size != 0);
+		SMLM_CHECK(unit, image_with_pins(after, changes[i].names,
+		    changed) == image.size);
+		changed[class_needs_at(image.size, 0)] =
+		    (uint8_t)changes[i].first;
+		changed[class_needs_at(image.size, 1)] =
+		    (uint8_t)changes[i].last;
+		SMLM_CHECK_EQ(unit, smlm_load(e, &image, &policy, NULL),
+		    changes[i].err);
+	}
+	free(arena.base);
+}
+
+/*
+ * A class with devices that gains a second slot, which another class loses: no
+ * two processes hold one device.
+ */
+static void
+test_changed_holders(smlm_unit_t *unit)
+{
+	static const smlm_binding_t bindings[] = { { "led", 0, 0 },
+	    { "aux", 0, 1 }, { "pwr", 0, 2 } };
+	static const char *const names[] = { "led", "aux", "pwr" };
+	const smlm_class_t before[] = { class_with_pins(3, 1, 1024),
+	    class_with_pins(0, 2, 1024) };
+	const smlm_class_t after[] = { class_with_pins(3, 2, 64),
+	    class_with_pins(0, 1, 64) };
+	const smlm_policy_t policy = { .bindings = bindings,
+	    .binding_count = 3 };
+	smlm_image_t image = { .bytes = loaded };
+	smlm_arena_t arena;
+	smlm_engine_t *e;
+
+	engine_with_pins(unit, &arena, &e);
+	image.size = image_with_pins(before, names, loaded);
+	SMLM_CHECK(unit, image.size != 0);
+	SMLM_CHECK(unit, image_with_pins(after, names, changed) == image.size);
+	SMLM_CHECK_EQ(unit, smlm_load(e, &image, &policy, NULL),
+	    SMLM_ERR_IMAGE);
+	(void)image_with_pins(before, names, loaded);
+	memcpy(changed, loaded, sizeof(changed));
+	SMLM_CHECK_EQ(unit, smlm_load(e, &image, &policy, NULL), SMLM_OK);
+	free(arena.base);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grown_class),
 	SMLM_UNIT_CASE(test_grown_fast_class),
@@ -306,6 +471,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_new_mailbox),
 	SMLM_UNIT_CASE(test_grown_registrations),
 	SMLM_UNIT_CASE(test_grown_timers),
+	SMLM_UNIT_CASE(test_changed_needs),
+	SMLM_UNIT_CASE(test_changed_holders),
 };
 
 int

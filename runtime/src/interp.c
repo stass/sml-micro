@@ -126,12 +126,16 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	    !smlm_objects_for(request.objects, request.code))
 		return ((smlm_start_outcome_t){ .objects_of_other_code = true });
 	if (!smlm_class_starts(request.code, request.entry, request.stack_words,
-	    &entry, &rule))
+	    request.devices, &entry, &rule))
 		return ((smlm_start_outcome_t){ .refused = rule });
 
-	/* The stack holds no argument word, so all of it is zero. */
 	for (i = 0; i < request.stack_words.raw; i++)
 		request.stack[i] = 0;
+#ifndef SMLM_INTERP_SEED_DEVICES_UNWRITTEN
+	/* Seeded fault: without this, every word names the first device. */
+	for (i = 0; i < request.devices; i++)
+		request.stack[i] = i;
+#endif
 
 	p = cleared(storage);
 	p->code = smlm_code_copy(request.code, &p->code_storage);

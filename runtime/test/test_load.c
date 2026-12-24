@@ -935,16 +935,18 @@ test_load_refuses_restarts(smlm_unit_t *unit)
 }
 
 /*
- * The checks on the host's arguments: a null image, a policy this build
- * does not offer, and an image that shares a byte with an arena or wraps
- * the address space, refused before any byte of it is read.
+ * The checks on the host's arguments: a null image, a policy that binds a
+ * device to an engine without one, and an image that shares a byte with an
+ * arena or wraps the address space, refused before any byte of it is read.
  */
 static void
 test_load_refuses_arguments(smlm_unit_t *unit)
 {
 	image_t small = program(SMALL, true);
 	smlm_image_t host = { .bytes = small.bytes, .size = small.size };
-	const uint8_t policy = 0;
+	const smlm_binding_t binding = { .field = "led" };
+	const smlm_policy_t policy = { .bindings = &binding,
+	    .binding_count = 1 };
 	uint8_t tables[TABLES_MAX];
 	fixture_t f;
 
@@ -954,9 +956,8 @@ test_load_refuses_arguments(smlm_unit_t *unit)
 	host.bytes = NULL;
 	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host, NULL, NULL), SMLM_ERR_IMAGE);
 	host.bytes = small.bytes;
-	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host,
-	    (const smlm_policy_t *)(const void *)&policy, NULL),
-	    SMLM_ERR_UNSUPPORTED);
+	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host, &policy, NULL),
+	    SMLM_ERR_CATALOG);
 	host = (smlm_image_t){ .bytes = f.normal + f.layout.tables_end,
 	    .size = 1 };
 	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host, NULL, NULL),

@@ -32,6 +32,7 @@
 #include "load.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "smlmicro.h"
 #include "units.h"
 
 /*
@@ -53,7 +54,8 @@ typedef struct smlm_code smlm_code_t;
 typedef struct smlm_code_storage smlm_code_storage_t;
 
 struct smlm_code_storage {
-	_Alignas(uint64_t) unsigned char	admission_only[96];
+	_Alignas(uint64_t) unsigned char	admission_only[32 +
+	    10 * sizeof(void *)];
 };
 
 /*
@@ -68,6 +70,9 @@ struct smlm_code_storage {
  * start map, start_words words of it, lent as the storage of admitted code is:
  * admission writes it once the constants have passed, and admitted code reads
  * it from then on.
+ * Beside them comes the table of kinds that the image is judged against,
+ * kind_count entries at kinds, and storage, lent the same way, for the kind of
+ * each need, need_room of them at needs.
  */
 typedef struct smlm_sections smlm_sections_t;
 
@@ -89,13 +94,17 @@ struct smlm_sections {
 	uint32_t	 class_count;
 	uint32_t	*starts;
 	size_t		 start_words;
+	const smlm_kind_t	*kinds;
+	const smlm_kind_t	**needs;
+	uint32_t	 kind_count;
+	uint32_t	 need_room;
 };
 
 /*
  * The sections admission reads, taken from an accepted image: every
  * reader of an image hands admission the same seven, with the header's count
- * of process classes.  The start map is
- * the caller's to lend: starts is NULL and start_words zero.
+ * of process classes.  The start map and the needs are
+ * the caller's to lend, and the kinds the caller's to state: none is there.
  */
 static inline smlm_sections_t
 smlm_image_sections(const smlm_container_t *image)
@@ -178,6 +187,11 @@ typedef enum smlm_admission_outcome {
 	 * above, nothing was read or written.
 	 */
 	SMLM_STARTS_TOO_SMALL,
+	/*
+	 * The storage lent for the kinds of the needs has room for fewer than
+	 * the image has, whose kinds are all known.  Nothing was written.
+	 */
+	SMLM_NEEDS_TOO_SMALL,
 } smlm_admission_outcome_t;
 
 /*
@@ -354,8 +368,7 @@ struct smlm_app_figures {
  * judged: what derives the figures of a message descriptor from the limit, or
  * reads the tables of restarts and needs by their counts, takes them from here
  * and does not read the image for them again, whose bytes a host may have
- * changed.  This runtime is handed no table of kinds, so it knows no kind and
- * refuses every image with a need.
+ * changed.  A need whose kind the sections' table of kinds lacks is refused.
  * Returns false with *refusal set to the first broken.
  */
 bool		smlm_quotas_stated(const smlm_sections_t *sections,
@@ -424,10 +437,11 @@ size_t		smlm_admission_start_words(size_t constants_bytes);
  * pass before the second, the lowest PC and the instruction rule of lowest
  * rank, then the root-map rules by rank, then the classes in table order, each
  * by the class rule of lowest rank; or SMLM_SCRATCH_TOO_SMALL or
- * SMLM_STARTS_TOO_SMALL, in that order.  Admission writes the start map of the
- * constant section into the sections' starts. Nothing else is written, and a
- * refusal leaves *storage alone and the start map as it was or filled, for no
- * one to read.
+ * SMLM_STARTS_TOO_SMALL, in that order, or SMLM_NEEDS_TOO_SMALL once the quota
+ * section has passed.  Admission writes the kinds of the needs into the
+ * sections' needs and the start map of the constant section into their starts.
+ * Nothing else is written, and a refusal leaves *storage alone and those two
+ * as they were or filled, for no one to read.
  */
 smlm_admission_outcome_t smlm_admit(smlm_isa_role_t role,
     const smlm_sections_t *sections, void *scratch, size_t scratch_bytes,
@@ -486,6 +500,15 @@ struct smlm_message_figures {
 
 bool		smlm_code_message(const smlm_code_t *code, uint32_t descriptor,
     smlm_message_figures_t *out);
+
+/*
+ * The kind of need number need of the image, and the fuel units of operation
+ * number operation of it, for the two numbers that an instruction of code
+ * names: admission has found both.
+ */
+const smlm_kind_t *smlm_code_need_kind(const smlm_code_t *code, uint32_t need);
+uint32_t	smlm_code_operation_units(const smlm_code_t *code,
+    uint32_t need, uint32_t operation);
 
 /*
  * Whether class c has no mailbox at all, or one of a descriptor of code whose
@@ -621,13 +644,14 @@ bool		smlm_code_function(const smlm_code_t *code,
 
 /*
  * Whether a process may start at function id of the code on a stack of
- * stack_words words, with no argument: fills *entry with the function, or
+ * stack_words words, with argument_words words of arguments: fills *entry with
+ * the function, or
  * returns false with *rule the class rule of lowest rank it breaks.  The
  * one judge of those rules, for a class in an image and for a start.
  */
 bool		smlm_class_starts(const smlm_code_t *code, smlm_function_id_t id,
-    smlm_words_t stack_words, smlm_function_t *entry,
-    smlm_isa_class_rule_t *rule);
+    smlm_words_t stack_words, uint32_t argument_words,
+    smlm_function_t *entry, smlm_isa_class_rule_t *rule);
 
 /*
  * Fills *function with the function whose code holds pc and returns true,
@@ -795,7 +819,11 @@ smlm_pricing(smlm_isa_opcode_t op)
 	return (info.pricing);
 }
 
-/* smlm_price_with() the words or units that the tables of code give. */
+/*
+ * smlm_price_with() the words that the tables of code give.  The units of an
+ * operation are not among them: the step of a call on a device adds them to the
+ * row's cost out of line.
+ */
 [[gnu::always_inline]] static inline uint32_t
 smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
     const smlm_operands_t *o)

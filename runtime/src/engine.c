@@ -61,6 +61,7 @@
 #include <stdint.h>
 
 #include "defs.h"
+#include "devices.h"
 #include "engine.h"
 #include "interp.h"
 #include "period.h"
@@ -191,6 +192,8 @@ static smlm_err		 check_align(const smlm_arena_t *by_class[CLASSES]);
 static smlm_err		 check_overlap(const smlm_arena_t *by_class[CLASSES],
     const smlm_arena_t arenas[], size_t count, const smlm_config_t *cfg,
     const smlm_port_t *port, const void *ctx, smlm_engine_t **out);
+static smlm_err		 check_tables_apart(
+    const smlm_arena_t *by_class[CLASSES], const smlm_config_t *cfg);
 static smlm_err		 check_size(const smlm_arena_t *by_class[CLASSES],
     const smlm_layout_t *layout);
 static size_t		 arena_need(const smlm_arena_t *by_class[CLASSES],
@@ -331,7 +334,8 @@ check_config(const smlm_config_t *cfg, smlm_layout_t *layout)
 		return (SMLM_ERR_CONFIG);
 	if (cfg->period > SMLM_CLOCK_END || (cfg->options & ~(uint32_t)OPTIONS))
 		return (SMLM_ERR_CONFIG);
-	if (!smlm_engine_layout(cfg, SIZE_MAX, layout))
+	if (!smlm_device_tables_whole(cfg) ||
+	    !smlm_engine_layout(cfg, SIZE_MAX, layout))
 		return (SMLM_ERR_CONFIG);
 	return (SMLM_OK);
 }
@@ -453,6 +457,52 @@ check_overlap(const smlm_arena_t *by_class[CLASSES],
 }
 
 /*
+ * Whether one of the arenas, none of which wraps, holds a byte of the object.
+ */
+static bool
+in_an_arena(const smlm_arena_t *by_class[CLASSES], const void *object,
+    size_t bytes)
+{
+	for (size_t i = 0; i < CLASSES; i++)
+		if (by_class[i] != NULL &&
+		    shares_byte(object_range(by_class[i]->base,
+		    by_class[i]->bytes), object_range(object, bytes)))
+			return (true);
+	return (false);
+}
+
+/*
+ * Refuses the tables of kinds and of devices where an arena holds a byte of
+ * one, of what an entry names or of a device's state: the engine keeps them by
+ * reference.  The tables are whole, and are taken entry by entry, so no size
+ * here wraps.
+ */
+static smlm_err
+check_tables_apart(const smlm_arena_t *by_class[CLASSES],
+    const smlm_config_t *cfg)
+{
+	const smlm_device_t *device;
+	const smlm_kind_t *kind;
+
+	for (uint32_t i = 0; i < cfg->kind_count; i++) {
+		kind = &cfg->kinds[i];
+		if (in_an_arena(by_class, kind, sizeof(*kind)) ||
+		    in_an_arena(by_class, kind->operations,
+		    kind->operation_count * sizeof(kind->operations[0])))
+			return (SMLM_ERR_ARENA_OVERLAP);
+	}
+	for (uint32_t i = 0; i < cfg->device_count; i++) {
+		device = &cfg->devices[i];
+		if (in_an_arena(by_class, device, sizeof(*device)) ||
+		    in_an_arena(by_class, (const void *)device->calls,
+		    device->kind->operation_count * sizeof(device->calls[0])) ||
+		    in_an_arena(by_class, device->state, 1))
+			return (SMLM_ERR_ARENA_OVERLAP);
+	}
+	return (SMLM_OK);
+}
+
+/*
  * The bytes the arena of class cls must hold when the host supplies the
  * arenas in by_class, a set classify() admitted: without a FAST arena,
  * NORMAL holds what FAST would.
@@ -542,6 +592,8 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	if (err == SMLM_OK)
 		err = check_overlap(by_class, arenas, count, cfg, port,
 		    ports.ctx, out);
+	if (err == SMLM_OK)
+		err = check_tables_apart(by_class, &config);
 	if (err == SMLM_OK)
 		err = check_size(by_class, &layout);
 	if (err != SMLM_OK)
@@ -770,6 +822,44 @@ smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes, size_t size)
 		    e->arenas[i].bytes)))
 			return (true);
 	return (false);
+}
+
+const smlm_kind_t *
+smlm_engine_kinds(const smlm_engine_t *e, uint32_t *count)
+{
+	*count = e->config.kind_count;
+	return (e->config.kinds);
+}
+
+/* Whether a process of the app of peers, NULL for none, holds device. */
+static bool
+holds_device(const smlm_peers_t *peers, const smlm_device_t *device)
+{
+	const smlm_holding_t *holding;
+
+	for (uint32_t s = 0; peers != NULL && s < peers->slot_count; s++) {
+		holding = peers->slots[s].holding;
+		for (uint32_t i = 0; holding != NULL && i < holding->count; i++)
+			if (holding->devices[i] == device)
+				return (true);
+	}
+	return (false);
+}
+
+const smlm_device_t *
+smlm_engine_free_device(const smlm_engine_t *e, uint32_t device)
+{
+	if (device >= e->config.device_count)
+		return (NULL);
+#ifndef SMLM_ENGINE_SEED_DEVICE_OF_TWO_APPS
+	/* Seeded fault: without this, two apps hold one device. */
+	for (uint32_t i = 0; i < e->config.apps; i++)
+		if (holds_device(e->apps[i].peers, &e->config.devices[device]))
+			return (NULL);
+#else
+	(void)holds_device;
+#endif
+	return (&e->config.devices[device]);
 }
 
 const smlm_code_t *

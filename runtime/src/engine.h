@@ -32,6 +32,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "devices.h"
 #include "interp.h"
 #include "process_block.h"
 #include "ring.h"
@@ -167,6 +168,16 @@ smlm_err	smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
  */
 bool		smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes,
     size_t size);
+
+/* The configuration's table of kinds, and in *count its entries. */
+const smlm_kind_t *smlm_engine_kinds(const smlm_engine_t *e, uint32_t *count);
+
+/*
+ * The device of number device of the configuration's table, or NULL for one
+ * that the table lacks and for one that a process of a loaded app holds.
+ */
+const smlm_device_t *smlm_engine_free_device(const smlm_engine_t *e,
+    uint32_t device);
 
 /*
  * The ring of queue, or NULL when queue is not below the configuration's

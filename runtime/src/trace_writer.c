@@ -164,15 +164,19 @@ smlm_trace_build_init(smlm_trace_writer_t *w, uint64_t fuel,
  */
 #define	CONFIG(m)	sizeof(((smlm_config_t *)0)->m)
 #define	RESULT(m)	sizeof(((smlm_result_t *)0)->m)
+/* The tables of kinds and of devices, which no record has a place for. */
+#define	CONFIG_TABLES	(CONFIG(kinds) + CONFIG(devices) +		\
+    CONFIG(kind_count) + CONFIG(device_count))
 static_assert(sizeof(smlm_config_t) == CONFIG(period) + CONFIG(fast_bytes) +
     CONFIG(normal_bytes) + CONFIG(dma_bytes) + CONFIG(apps) + CONFIG(queues) +
-    CONFIG(queue_records) + CONFIG(service_cap) + CONFIG(options),
-    "init copies every member of smlm_config_t");
+    CONFIG(queue_records) + CONFIG(service_cap) + CONFIG(options) +
+    CONFIG_TABLES, "init copies every other member of smlm_config_t");
 static_assert(sizeof(smlm_result_t) == RESULT(wake) + RESULT(reason) +
     RESULT(spent) + RESULT(needed) + RESULT(unused),
     "return copies every member of smlm_result_t but unused");
 static_assert(SMLM_TRACE_INIT_SIZE == 4 * sizeof(uint32_t) +
-    sizeof(smlm_config_t) + SMLM_TRACE_INIT_MANIFEST_DIGEST_SIZE +
+    sizeof(smlm_config_t) - CONFIG_TABLES +
+    SMLM_TRACE_INIT_MANIFEST_DIGEST_SIZE +
     2 * sizeof(uint32_t),
     "init holds the writer's four fields, the configuration, the "
     "manifest's digest and two more");
@@ -183,6 +187,7 @@ static_assert(SMLM_TRACE_RECORD_SIZE == SMLM_TRACE_RECORD_QUEUE_SIZE,
 static_assert(SMLM_TRACE_START_SIZE == 0 && SMLM_TRACE_OVERFLOW_SIZE == 0,
     "start and overflow have no payload");
 #undef CONFIG
+#undef CONFIG_TABLES
 #undef RESULT
 
 void

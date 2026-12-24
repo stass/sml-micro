@@ -24,14 +24,19 @@
 
 /*
  * The count of seeds: one for each vector without a shape section, then
- * one for each program of spec/isa with a shape table.  The samples of
- * spec/image's shape rules are test_admission's.
+ * one for each program of spec/isa with a shape table, then the calls on
+ * devices.  The samples of spec/image's shape rules are test_admission's.
  */
+#define	SMLM_FUZZ_DEVICE_SEEDS	3
 #define	SMLM_FUZZ_SEED_COUNT \
 	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]) + \
-	    sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]))
+	    sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]) + \
+	    SMLM_FUZZ_DEVICE_SEEDS)
 
-/* The vector of seed i, below SMLM_FUZZ_SEED_COUNT. */
+/*
+ * The vector of seed i, below SMLM_FUZZ_SEED_COUNT.  A call on a device has its
+ * needs from the target.
+ */
 const smlm_vector_t *smlm_fuzz_seed_vector(size_t i);
 
 /*
