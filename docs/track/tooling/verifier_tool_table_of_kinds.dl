@@ -1,0 +1,16 @@
+item(id: :verifier_tool_table_of_kinds, title: "How smlm-verify, a released C tool, is handed the table of kinds of a product", severity: :medium) {
+  tag(name: :design).
+  tag(name: :tooling).
+  body(text: """
+    Design 10: the verifier is handed the table of kinds that the image was built against. The
+    function is handed a C table; the tool smlm-verify takes a role and an image
+    (tools/smlm-verify/smlm-verify.c) and is released as a binary, so it cannot hold a product's
+    kinds, and smlmc build runs it on every image. smlmc build therefore hands it the table as data:
+    identifications and, for each operation, the words of its arguments and results and its price.
+    Design 10 states no such form. Decide it there before plan row M9a.3, with its reader a parser
+    of untrusted input in the tool (bounds, a fuzz target). Options to weigh: a file beside the
+    image in a layout of spec/image; the same facts as a section of the image that only the tool
+    reads and admission on a device ignores, which design 13 rules out for admission (an image's
+    operations are judged by the firmware's own table).
+    """).
+}

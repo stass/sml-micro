@@ -19,4 +19,5 @@ item(id: :kind_and_board_manifest_tool, title: "Which released tool reads kind d
     its GPIO port's data register, has the whole port for its unit: the manifest must refuse a
     second user of the port, which today a comment alone keeps out.
     """).
+  closed(as: :done, note: "Decided 24 December 2026 in design 13, Declarations, after a consult (records:reviews/2026-12-24-kinds-format-astra-high.md@4586f88): a kind, a driver and a board are each declared in TOML and read in smlmc as the app manifest is, by the otoml package that the plan's toolchain table already has; smlmc build makes a kind's structure in memory and smlmc board writes a firmware's C tables; the number of an operation and of an error case is its place in name order. A second user of a port is refused because the driver's declaration claims the port, and no two units of a board claim one thing or a whole and its part. Left open: claim_of_a_port_and_of_its_pin, verifier_tool_table_of_kinds, generated_c_from_smlmc.").
 }

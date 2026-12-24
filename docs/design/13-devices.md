@@ -8,7 +8,7 @@
 - **Bytes cross only in memory the driver lends**, for one callback. A lent span is private to its device, so no scope has a deadline.
 - **The end of a holder is the reset of each of its devices, and nothing else tells a driver of it.** The engine starts the reset on the host's fuel and forgets it: the device answers `Busy` until it is quiet, then signals.
 - **What is hard about a bus is written once**, as a transaction unit in portable C; a bus driver adds a start, an abort and a report of completion.
-- **A kind of device is one declaration**, from which the build makes the program's typed structure, the C table a driver fills, and a fake driver.
+- **A kind of device is one declaration**, from which the build makes the program's typed structure, the C table a driver fills, and a fake driver. Kinds, drivers and boards are declared in TOML, as an app is, and `smlmc` alone reads them: the number of an operation and of an error case, which an image and a firmware share, is its place in name order, which `smlmc` derives and nobody writes.
 
 ## Context and requirements
 
@@ -72,7 +72,7 @@ fun main ({thermo : I2c.device, line : Stream.writer}, self) =
 
 A **kind** is a type of device with its operations: `Pin.output`, `Stream.reader`, `I2c.device`. A **device** is a value of a kind's abstract type, which a program is handed and never opens, closes, looks up or passes on: no expression makes one, it is not sendable, and no top-level value holds one, by the rules that keep a mailbox with its process (section 12). A kind is one structure for every board; what a board chose lies behind the value.
 
-A process class that the manifest starts takes `unit` or a record whose fields are all devices. The compiler writes one **need** for each field into the image: the class, the field's name and the identification of its kind, the first eight bytes of a digest of what a program can tell of the kind (each operation's name, form, types, errors and price) and of nothing else: no comment, no order of declaration, nothing a board states. Eight bytes tell kinds apart that no one made to collide, and that is all they do: an identification confers nothing, since an image's operations are judged and run by the firmware's own table. The manifest says nothing of devices. Such a class has exactly one process slot, and a process that restarts there holds what the last one held.
+A process class that the manifest starts takes `unit` or a record whose fields are all devices. The compiler writes one **need** for each field into the image: the class, the field's name and the identification of its kind, the first eight bytes of a digest of what a program can tell of the kind (its name, and each operation's name, form, types, errors and price) and of nothing else: no comment, no order of declaration, nothing a board states. Eight bytes tell kinds apart that no one made to collide, and that is all they do: an identification confers nothing, since an image's operations are judged and run by the firmware's own table. The manifest says nothing of devices. Such a class has exactly one process slot, and a process that restarts there holds what the last one held.
 
 A device is granted whole: what a board wants granted apart it lists apart, each part a device of its own kind, as a UART is a reader and a writer, so the division is a type.
 
@@ -153,6 +153,55 @@ A board manifest names **units**, each with its driver and wiring, and **devices
 
 **Host services** are kinds too, and a file opened at run time is a **handle** of the file interface, which keeps the mode it was opened in and carries one long operation at a time (section 21).
 
+### Declarations
+
+Three files state what no program states: a **kind declaration**, written by whoever defines an interface; a **driver declaration**, written by the author of the driver's C and kept beside it; and a **board manifest**, written by whoever wires a product, which is the board description of sections 10 and 16 and has its units and devices here. Each is TOML, as an app manifest is, and `smlmc` reads it as it reads that one (section 8): under a bound on the text, with every table and key the format lacks refused by its name. A product author with a release writes all three for hardware of their own and the last alone for a board whose drivers exist, with nothing but a release and a C compiler.
+
+A kind, its driver on one family of chips, and a board:
+
+```toml
+structure = "Pin"
+
+[kind.output]
+ends = ["off", "on", "hold"]
+fields = { pin = "u8" }
+identity = ["pin"]
+
+[kind.output.operations]
+set = { form = "call", arguments = ["bool"], price = 1 }
+```
+
+```toml
+driver = "vendor_gpio"
+kinds = ["Pin.output"]
+wiring = { port = "u8" }
+claims = { pin = ["port"] }
+```
+
+```toml
+[unit.gpio6]
+driver = "vendor_gpio"
+port = 6
+
+[device.led]
+kind = "Pin.output"
+unit = "gpio6"
+end = "off"
+pin = 2
+```
+
+**One reader, and no operation's number is written.** The compiler writes a kind's identification into an image's needs, and the firmware's table of kinds must hold the same bytes, so one implementation computes them, and it is the one that writes the firmware's table. `smlmc` reads a declaration into a canonical form: a structure's kinds, a kind's operations and an operation's error cases each in the order of their names. An operation's place in that order is the number an instruction holds; an error case's place is the number a driver answers, and the generated error type declares its cases in that order. The identification is the digest of the part of the canonical form that a program can tell: the kind's name with its structure's, and each operation's name, form, types, error cases and price. Two kinds of different names thus never share an identification by construction, however alike their operations. So a declaration that is reordered, commented, or given other fields, end policies or identity is the same kind with the same numbers, and two declarations of one identification cannot number an operation differently. The order of an operation's arguments is kept, being part of its type. Arguments, results, fields and wiring take their types from one closed set of scalars, which holds no address.
+
+**What `smlmc` does with them.** `smlmc build` reads the kinds of a release, which it carries as it carries the Basis, and a product's own from files its command line names, and makes each kind's structure in memory: no signature is written to a file, and an app manifest names none. A structure declared twice is refused, one of the release included, as are two kinds of one identification. `smlmc board` reads a board manifest with the declarations of its kinds and drivers, named on its command line, and writes the C that a firmware compiles: a header for each kind (the numbers of its operations, of their error cases and of its end policies, and the structure of its fields), a structure for each driver's wiring, the table of the kinds the board's devices are of, the table of devices with each one's constant state and declared storage, and the fake's adapters. It judges a board whole and writes nothing of one it refuses. Every table it writes passes the checks of `smlm_init` (section 14), a kind without an operation being refused where it is declared, and it publishes its files as `smlmc build` publishes an image: none is a file it read, and none appears unless all do. `smlmc plan` reads the same manifest through the same reader (section 16). A field or a wiring key whose type is a size of storage has the build declare that storage outside the arenas, and the planning report shows it.
+
+**A driver's facts come from the driver.** Its declaration states the kinds it offers, whether it multiplexes, its wiring, each key with its type, and its **claims**: the hardware that a unit of it must have alone. A claim is the name of a sort of hardware on the target and the wiring keys whose values say which part of it, the whole before its part, as a port before a pin. A unit gives a value for every wiring key of its driver and for no other key, and a device for every field of its kind. Two units of a board conflict, and the board is refused with both named, when they claim hardware of one name and the values of one claim are the other's or begin them: a port's unit conflicts with another unit on that port and with any unit on a pin of it. A claim is thus made of the values a driver needs in order to find its hardware: a board's author cannot leave it out or spell it another way and still have a working unit. A driver that reads, changes and writes a register of several pins claims the port, and its pins are devices of that unit, told apart by their identity; a driver whose hardware sets and clears single pins may claim a pin. Native code that uses hardware is a unit of a driver that offers no kind, and its claims count as any other's. The names of what is claimed are the target's, one set for all its drivers, which its port states. The check covers what drivers declare under those names: what handwritten C touches beyond that, no reader of a manifest sees.
+
+A driver's declaration admits only what its driver supports. It may narrow the type of a wiring key, and of a field of a kind it offers, to a range, and `smlmc` refuses a value outside it. What no range states, such as a port that has fewer pins than its neighbors, the driver refuses while the firmware is built: its header supplies an assertion over a unit's and a device's constants, which the generated C states for each of them. So no value reaches a device at run time as one its driver must refuse: an operation that cannot fail is never asked to, and no admitted value makes the driver's C undefined.
+
+The driver's name heads the C names the driver defines: its functions for each kind it offers, its resets, and the type of its own state. `smlmc` writes those names and never reads the driver's C, so a name the driver lacks, or a driver whose C uses a wiring key its declaration lacks, fails the firmware's build. The **fake** is the one driver `smlmc` knows without a declaration: it offers every kind and has no wiring, and a board for a desk names it.
+
+**What of a declaration reaches the C.** A name, only where it fits the grammar of an identifier in ASCII and a bound on its length, and only inside a name that `smlmc` composes under a prefix of its own, with two refused that compose alike or differ only in the case of their letters, so that none meets a fixed name of the generator, the engine or the fake, in C or as a file; an integer, only as `smlmc` prints the value it parsed and found in the range of its declared type; a size of storage, only below a bound, summed with checked arithmetic. No string of a declaration is copied: no comment, path, include, expression or type spelling is taken from one, and the files written have names that `smlmc` composes, in the directory its command line names. A driver's name alone stands at the head of C names, those the driver defines: it has the same grammar and may not begin as the generator's and the engine's names do. The bounds hold for a run as a whole: the text read, the tables built, the C written, and the work of finding the place of a fault.
+
 ### Load and replay
 
 The firmware's policy carries **bindings**, and `smlm` takes them from its command line (section 21): a class by its number in the image, a field by its name, and a device by its place in the engine's table. A device bound twice refuses the selection before any image is read, one that an app loaded earlier holds included. Needs and bindings then agree exactly, kind for kind, each kind found by its identification in the table of kinds that `smlm_init` and the verifier are both handed (sections 10 and 14), so an image built against another identification is refused. Admission derives the entry's argument words from the needs, one for each (sections 9 and 10), and refuses a class with needs that does not start exactly one process. The word of a device is its place among its process's, from 0 in the order of the class's needs. A class's count of needs is taken from one read, and its process is handed exactly the devices that were bound under that count.
@@ -165,26 +214,31 @@ A trace records both tables by identification, the bindings, and every answer of
 |---|---|---|---|
 | A physical thing has one holder, unless a unit multiplexes or policy shares a directory | Bindings name devices of the trusted table and are counted before any image is read; the board build refuses aliases | Taking the device from the image | Two apps bound to one device, and two board entries on one line, are refused |
 | A process reaches only its devices, each as its kind | A device word is a position among its process's devices, and each crossing compares the kind | Trusting the word's type | Hand-assembled images: a word past the devices, and one of another kind, fault with `Bounds`, the driver not asked |
-| No address of a process or an arena reaches a driver | No form carries one | A form with a `bytes` argument | A check on the generated signatures |
+| No address of a process or an arena reaches a driver | No form carries one | A form with a `bytes` argument | A check on each kind's structure as the compiler makes it |
 | Old work never changes new storage or another device's operation | Nothing starts where an operation not yet quiet could touch it | A unit freed at its timeout; a second report for one start; an expiry taken without a look at the deadline | The ownership model |
 | Nothing of a holder reaches the next, and no span stays lent | Every device of an ended holder is reset, scope open or not, and answers `Busy` until quiet | A reset only where a scope was open | The model: an end inside nested callbacks and inside a build, the engine given up, a restart while a reset is at work |
 | No wakeup is lost, and none spins | The rule of a watch; a publication is read after the clearing or leaves the flag set | A count for the flag; an attempt owed while bytes merely remain | The model; the conformance cases |
 | A paused callback holds no unit | A unit is taken at acceptance | Reserving the bus at an opening | The model |
 | An end policy starts without the app's fuel | Its start is mandatory work, bounded for each device and incarnation | Charging the reset to the app | An app with no fuel and no open scope faults: exactly the owed tranches run |
+| An image and a firmware that agree on a kind's identification agree on the number of each operation and error case | Both numbers are places in name order, derived by the one reader that computes the identification | A number written in the declaration, or taken from its order | A kind of two operations declared in both orders: one identification, one generated table, and one image that reaches each operation's own function under either and takes each error case as its own |
+| No two units of a board claim one piece of hardware, or a whole and its part | A claim is made of the wiring values by which the driver finds its hardware, and a claim whose values begin another's conflicts with it | Claims that a board's author lists apart from the wiring; a comparison for equality alone | Two units on one port, and a port's unit beside a unit on one of its pins, are refused, both named |
+| No text of a declaration is C that its author chose | Names enter by an identifier's grammar inside composed names, numbers as the tool prints them, nothing else | A string or a number's own spelling copied out | Declarations with C punctuation, keywords and control bytes in every name and string: each refused, or written as C that holds none of them |
 
 Each check is seeded with the first break its row names, and must fail.
 
 ## Interfaces
 
-The exact facts are in specifications: `spec/isa` (the device instructions and the forms of an operation), `spec/image` (needs), `spec/budget` (the checks on a board manifest and on bindings), `spec/ownership` (the states of a scope and of a client of the transaction unit), `spec/sched` (the tranche of a reset) and `spec/trace` (the records). The health report is section 14's.
+The exact facts are in specifications: `spec/isa` (the device instructions and the forms of an operation), `spec/image` (needs), `spec/budget` (the checks on a board manifest and on bindings), `spec/ownership` (the states of a scope and of a client of the transaction unit), `spec/sched` (the tranche of a reset) and `spec/trace` (the records). The keys of the three declarations have one reader, the compiler's, and are stated there. The health report is section 14's.
 
 ## Failure handling
 
 A class whose needs and bindings do not agree, or whose kind the firmware lacks, is refused at load, naming the field and both kinds. An operation answers `Err Busy` where a start cannot yet be accepted or a writer has no room, `Err Empty` where there is nothing to take, and an error of its own on an unavailable device, having read and written nothing. A driver function that does not return is outside the contract: the host recovers as from a stalled engine (section 14).
 
+`smlmc` refuses a declaration as it refuses an app manifest, with status 1 and one line of printable ASCII that names the file and, where the reader finds them within its bound, the line and the table or key at fault, any text of the declaration escaped. A kind is refused for what the instruction set bounds (`spec/isa`) and for a word outside the format's closed sets; a board for what "The board's side" and "Declarations" state, exactly as `spec/budget` lists.
+
 ## Security
 
-An image is untrusted input to the loader (section 10). It can make a device of its process do what the kind allows, at the rate its fuel allows; a part that must be paced states the pace in a board field, and its unit keeps that state across restarts. Authority is policy's bindings: an image states kinds, never devices or access. No integer from a program becomes an address, and nothing rests on a delivery. A trace confers nothing: its sizes and statuses are checked against the kinds, and it supplies no pointer and no binding. Drivers and the transaction unit are trusted as the firmware is.
+An image is untrusted input to the loader (section 10). It can make a device of its process do what the kind allows, at the rate its fuel allows; a part that must be paced states the pace in a board field, and its unit keeps that state across restarts. Authority is policy's bindings: an image states kinds, never devices or access. No integer from a program becomes an address, and nothing rests on a delivery. A trace confers nothing: its sizes and statuses are checked against the kinds, and it supplies no pointer and no binding. Drivers and the transaction unit are trusted as the firmware is. A declaration is untrusted input to `smlmc`, though its author is trusted as the firmware is: a product builds with declarations it did not write, and a build must not become a way to run a stranger's C. The text is bounded before it is parsed, every count and size in it is bounded and summed with checked arithmetic, and "Declarations" states all that reaches the generated C. A declaration confers nothing by itself: a driver that claims to multiplex, a price below the driver's work and a claim left unmarked are defects of trusted firmware, for which the conformance cases and a board's cycles are the evidence, and which no reader finds.
 
 ## Verification
 
@@ -194,6 +248,10 @@ An image is untrusted input to the loader (section 10). It can make a device of 
 - **Counting tests, in the gate:** a call, a take and a fill copy and allocate nothing in the engine; the end of a process with scopes open costs one driver call for each of its devices. Seeded: a copy added to a crossing; a driver call for each mark.
 - **Replay:** a recorded run replays with no driver. Seeded: a recorded length beyond the kind's bound, which is refused.
 - **On a board:** the reference UART driver with DMA under ring wrap during its copy, timeout, late completion, reset and restart, and two I2C parts on one bus held in two apps.
+- **Declarations, in the compiler's suite.** A comment, the order of kinds, operations and error cases, a field, an end policy and the identity leave an identification and every number as they were; a changed name of the kind, of its structure or of an operation, form, type, error case or price changes the identification. Seeded: a digest of the text as written, which a comment then changes; the price left out of the digest. The kind of two operations declared in both orders, with the image of the invariant's row, each driver function answering an error. Seeded: numbers by the order of declaration, which crosses the two functions and their error cases while the identification stays. Counted: a build reads each admitted declaration once. Seeded: a second read for the identification.
+- **Board refusals,** each from one admitted board with one fault, refused with exactly its reason, and a multiplexing unit with several devices of one identity admitted. Seeded: the comparison of claims removed, which admits two units on one port; the comparison made for equality alone, which admits a port's unit beside a unit on one of its pins. A refused board leaves the output directory as it was. Seeded: files written as each is ready.
+- **The generated C** compiles on every supported host with warnings as errors and is byte-identical across runs and hosts and for declarations named in another order; blink runs on a board from generated tables. Seeded: tables written in the order the files were read. The conformance cases of each real driver include the least and the greatest value its declaration admits for every wiring key and field, and a negative compile test has a pin that its port lacks. A negative compile test: a driver whose C uses a wiring key that its declaration lacks.
+- **Hostile declarations:** a fuzz target over the three readers and the writer, whose output for every admitted input is compiled in the long run, against a driver that asserts nothing of its own, so that a failure there is the writer's; names that are C keywords, hold punctuation or bytes outside ASCII, or exceed the bound; an integer outside its type's range; sizes whose sum overflows. Seeded: the grammar check on a name removed, which writes the declaration's text into the C.
 
 ## Costs
 
@@ -204,7 +262,7 @@ An image is untrusted input to the loader (section 10). It can make a device of 
 | A signal | One flag read for each device at an observation, counted in B (section 16); one tranche; one receive | One read while no flag is set |
 | The end of a holder | One tranche and one driver call for each of its devices | The same |
 
-The cycles of `Pin.set` and of a pin's reset are measured on two boards (`records:measurements/2026-12-23-pin-set-and-reset-cycles.md@c6dd4f6`); a closure call beside it and an observation's flag reads are not (tracker `device_call_cost`). Storage that each driver owns exceeds a shared pool's when many devices are idle: a few hundred bytes for each stream, shown in the planning report (section 16).
+The cycles of `Pin.set` and of a pin's reset are measured on two boards (`records:measurements/2026-12-23-pin-set-and-reset-cycles.md@c6dd4f6`); a closure call beside it and an observation's flag reads are not (tracker `device_call_cost`). Storage that each driver owns exceeds a shared pool's when many devices are idle: a few hundred bytes for each stream, shown in the planning report (section 16). A build parses each admitted declaration once, the release's kinds included, a few KiB in all; `smlmc board` runs when a declaration changes, and nothing of a declaration is read on a device, whose tables are constants.
 
 ## Alternatives considered
 
@@ -217,10 +275,19 @@ The cycles of `Pin.set` and of a pin's reset are measured on two boards (`record
 - *A take that never consumes, with `Stream.skip`.* Rejected: each frame would cost a second operation, and its use and its removal would be two steps that a program can let come apart, a frame parsed twice or bytes dropped unseen, while an answer's take would still take its outcome.
 - *`Busy` while another client has the unit.* Rejected: a client that always wins starves the rest, and nothing tells the refused one when to try again.
 - *Generated register accessors* (rejected by the owner, section 20), *rights that divide a device's operations, events that carry data.* A kind is the boundary, two parts are two devices, and a watch that carries nothing cannot flood a mailbox.
+- *A kind as an SMLMicro signature with annotations.* Rejected: forms, prices, end policies, identity and fields need new syntax, which is a fork of the language, and a board is no signature, so a second format would remain.
+- *Datalog facts that the specifications read too.* Rejected: Strata is Ruby, which a firmware user with a release lacks, and `spec/isa` states rules on any table of kinds and lists no kind, so there is no second list to keep in step.
+- *A C header that the firmware's compiler reads, or a format of our own.* Rejected: the compiler would read C and the preprocessor would act on untrusted text; a format of our own is one more parser, its diagnostics and its fuzz target, where the app manifest's reader exists.
+- *Another released tool: a second executable, a C tool, a Ruby generator.* Rejected: `smlmc` reads a kind in any case, to type a program and to compute the identification, and reads the board for `plan`; its job is to turn what a product's authors write into what an engine and a firmware build consume. A second executable adds a released file and a pairing of versions and separates nothing; a C tool needs a second TOML reader and a second digest; a Ruby generator serves the kinds and boards of a release alone.
+- *An operation's number written beside its name, or taken from the order of declaration.* Rejected: the first is a second fact to keep in step with the name, and under the second a reordered declaration keeps its identification and runs another operation.
+- *No driver declaration:* a unit that lists its own claims and says that it multiplexes, and wiring written as initializers that the C compiler checks. Rejected, though it is one file fewer: a driver's facts would be stated again in every board, an omitted key is zero in C, and the author who puts two units on one port is the one who would have to write the claim that refuses it.
+- *Claims as address ranges.* Rejected: a pin, an interrupt line and a DMA channel have no address.
+- *A description of each chip's hardware,* in which a port contains its pins and aliases resolve to one resource. Not designed: it is a fourth declaration. A claim that names the whole before its part refuses a port's unit beside a unit on one of that port's pins without it; what it would add is a port's unit that leaves single pins to other drivers, and one resource found under two names (tracker `claim_of_a_port_and_of_its_pin`).
 
 ## Risks and open questions
 
 - **The hard part is trusted C.** Quiet, the turn and publication are the transaction unit's, written once; a stream's driver has its own. The conformance cases and one complete DMA driver are the evidence, and the model comes before both.
 - **A driver finishes a reset without the engine**, and a scope that held what no reset reaches would need a release of its own.
 - **A stopped app's outputs.** "Ends" promises a start, not a state (tracker `device_state_after_app_stop`).
-- **Kind declarations and board manifests** are written by product authors, so the tool that reads them ships with a release and is not a Ruby generator (tracker `kind_and_board_manifest_tool`).
+- **A claim reaches as far as its driver declares**, under names that a target's drivers must share, and it is coarse: a driver that claims a whole port keeps every other driver off its pins, those it has no device on included (tracker `claim_of_a_port_and_of_its_pin`).
+- **The verifier as a tool** is handed the table of kinds an image was built against (section 10), and a released `smlm-verify` cannot hold a product's kinds, so `smlmc build` hands it that table as data, in a form that section 10 is to state (tracker `verifier_tool_table_of_kinds`).

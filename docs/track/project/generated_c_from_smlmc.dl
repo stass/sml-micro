@@ -1,0 +1,16 @@
+item(id: :generated_c_from_smlmc, title: "The working agreement says generated code comes from a Ruby generator; smlmc board writes C", severity: :low) {
+  tag(name: :question).
+  tag(name: :tooling).
+  body(text: """
+    CLAUDE.md, Code: "Generated code is code: readable, ASCII-only, deterministic, no UB, per style
+    guide; from a Ruby generator in tree." Design 13, Declarations, has smlmc board write the C
+    tables of a board from declarations that product authors write, because a firmware user with a
+    release has no Ruby (the owner kept the released tool in 0.1, design 20, 23 December 2026). The
+    rule's last clause and the design disagree in words; an edit to that file is the owner's.
+    Options: (a) narrow the clause to "from a Ruby generator in tree, or from smlmc for a product's
+    declarations"; (b) leave the clause and treat smlmc's output as outside it. Recommended: (a),
+    so that the rules on generated code (readable, deterministic, no undefined behavior, never
+    committed) plainly bind what smlmc writes too.
+    """).
+  asks(question: "May the working agreement's rule on generated code read: from a Ruby generator in tree, or from smlmc for a product's declarations (design 13, Declarations)? Recommended: yes.").
+}

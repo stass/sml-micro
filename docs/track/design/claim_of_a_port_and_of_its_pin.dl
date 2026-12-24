@@ -1,0 +1,19 @@
+item(id: :claim_of_a_port_and_of_its_pin, title: "The claim of a port and of its pin: a port's unit keeps other drivers off pins it has no device on", severity: :low) {
+  tag(name: :design).
+  tag(name: :residual).
+  body(text: """
+    Design 13, Declarations: a driver's declaration states its claims, each the name of a sort of
+    hardware and the wiring keys that say which part, the whole before its part, and a board is
+    refused when one unit's claim equals or begins another's. So a GPIO driver that rewrites a
+    port's register claims the port, and a UART whose transmit line is a pin of that port is
+    refused beside it, though the GPIO unit may have no device on that pin. A board that needs both
+    needs a GPIO driver that claims single pins. Two further limits: the names of what is claimed
+    are a convention of a target's drivers, which no reader checks, and one resource reachable
+    under two names is not found. The consult on the format and the review of the design both asked
+    for a description of each chip's hardware, in which a port contains its pins and aliases
+    resolve to one resource (records:reviews/2026-12-24-kinds-format-astra-high.md@4586f88). Not
+    designed: it is a fourth declaration. Options when a board on hand needs a UART on a port that
+    has GPIO devices: claims that a device makes from its unit's wiring and its own identity; the
+    chip description.
+    """).
+}
