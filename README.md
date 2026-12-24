@@ -20,7 +20,8 @@ and the interfaces still change without notice.
 
 Programs run on macOS, Linux and FreeBSD, on QEMU's `mps3-an547` machine, and
 on two boards: Alif's Ensemble DevKit (Cortex-M55) and Nordic's nRF54L15-PDK
-(Cortex-M33). A port to the RP2040 is on hold.
+(Cortex-M33). The RP2040 port is tested with every batch of changes, but not
+tuned for speed.
 
 ## Features
 

@@ -1,5 +1,4 @@
 item(id: :mailbox_open_to_routes, title: "A manifest key that opens a mailbox to other apps", severity: :medium) {
-  tag(name: :question).
   tag(name: :design).
   body(text: """
     Every class with exactly one process started at admission has a service (spec/budget,
@@ -24,6 +23,10 @@ item(id: :mailbox_open_to_routes, title: "A manifest key that opens a mailbox to
     Raised by records:reviews/2026-12-22-message-types-opus-max.md@bca9926 (Missing; security pass); the other review is silent on it.
     Recommendation: (a). It makes what another app can reach an allow-list the author wrote,
     and it gives the refusal of an abstract type on the receiving side a place to stand.
+    Answered by the owner on 23 December 2026 (design 20): option (a), asked "May I go ahead
+    with these four?" of a list whose third line was "A process must say in its manifest that
+    other apps may write to it"; the answer was "yeah". Design 12 ("Routes between apps") names
+    the keys `open_to_apps` and `open_to_host`; plan row M8.3d4 builds them.
     """).
-  asks(question: "Add a manifest key by which a class opens its mailbox to other apps (recommended: only opened mailboxes can be bound by a route, and the compiler checks their message types where declared), or leave every class with a service bindable by host policy alone?").
+  closed(as: :done, note: "The owner took option (a), 23 December 2026: design 12 states the keys and design 20 the answer; plan row M8.3d4 builds them, with the refusal of a class the host may reach whose type has no form.").
 }

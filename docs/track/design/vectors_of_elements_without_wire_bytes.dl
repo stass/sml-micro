@@ -1,5 +1,4 @@
 item(id: :vectors_of_elements_without_wire_bytes, title: "Whether a vector whose elements have no wire bytes stays sendable", severity: :medium) {
-  tag(name: :question).
   tag(name: :design).
   body(text: """
     A `unit vector`, or a vector of a datatype of one nullary constructor, is on the wire its
@@ -20,6 +19,8 @@ item(id: :vectors_of_elements_without_wire_bytes, title: "Whether a vector whose
     Recommendation: (a): no program of the plan sends one, a count says the same, and the cut
     removes a special case from every walk. Design 12 names what goes ("Risks and open
     questions"). Related: zero_slot_elements_as_word, constant_unit_vector_unbudgeted.
+    Answered by the owner on 23 December 2026 (design 20): option (a), asked "May I go ahead
+    with these four?" of a list whose second line was "Refuse lists of 'nothing' values in
+    messages, and suggest sending the count instead"; the answer was "yeah".
     """).
-  asks(question: "A vector whose elements take no bytes on the wire (a unit vector): refuse it in messages, with a diagnostic that says to send the count as an int (recommended; removes a special case from every walk), or keep it sendable as designed?").
 }

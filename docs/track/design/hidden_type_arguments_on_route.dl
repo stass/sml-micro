@@ -1,5 +1,4 @@
 item(id: :hidden_type_arguments_on_route, title: "Whether a datatype with a type argument no payload shows crosses a route", severity: :medium) {
-  tag(name: :question).
   tag(name: :design).
   body(text: """
     `datatype 'a tag = Tag of int`: `u8 tag` and `u16 tag` are two types to the type checker and
@@ -23,6 +22,8 @@ item(id: :hidden_type_arguments_on_route, title: "Whether a datatype with a type
     Recommendation: (a). The owner decided on 22 December 2026 that an abstract type does not
     cross a route (design 20); this is the same case, a distinction the type system makes and
     the form cannot show, and a refusal can be lifted later while a binding cannot be withdrawn.
+    Answered by the owner on 23 December 2026 (design 20): option (a), asked "May I go ahead
+    with these four?" of a list whose first line was "Refuse a message between apps if its type
+    has a hidden parameter that the message itself doesn't show"; the answer was "yeah".
     """).
-  asks(question: "A datatype whose type argument appears in no payload (u8 tag against u16 tag): refuse it in a message between apps, as abstract types now are (recommended), or let it cross with the argument ignored, so that the two bind?").
 }

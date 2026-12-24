@@ -101,7 +101,7 @@ Each gate names the refusals of the calls it settles, in this form.
 | Code | Refused when | Of |
 |---|---|---|
 | `SMLM_ERR_STATE` | A selection was loaded already, or `smlm_start` was called; nothing is read | The call |
-| `SMLM_ERR_CATALOG` | `selection` is null with a count above zero; the count of a policy list is past its bound; a number is zero, above 65,535, repeated or one the manifest gives an endpoint; a device is bound twice; the policy does not agree exactly with the image (a need without one binding, a binding without one need or of another kind, a route without one binding, a binding that names no route); a quota, the weight or the cap is above its ceiling, a cap the manifest leaves out under a finite ceiling included; the app has a cap and the configuration no period; a binding names no service of its target app whose mailbox carries a canonical form, or no endpoint of the manifest, or `spec/codec`'s binding decision on its two forms is `address_on_route` or `forms_differ` | The selection; or the entry, for a policy rule or for a binding the entry completes |
+| `SMLM_ERR_CATALOG` | `selection` is null with a count above zero; the count of a policy list is past its bound; a number is zero, above 65,535, repeated or one the manifest gives an endpoint; a device is bound twice; the policy does not agree exactly with the image (a need without one binding, a binding without one need or of another kind, a route without one binding, a binding that names no route); a quota, the weight or the cap is above its ceiling, a cap the manifest leaves out under a finite ceiling included; the app has a cap and the configuration no period; a binding names no service of its target app whose mailbox is open to apps, or no endpoint of the manifest, or `spec/codec`'s binding decision on its two forms is `address_on_route` or `forms_differ` | The selection; or the entry, for a policy rule or for a binding the entry completes |
 | `SMLM_ERR_STORAGE` | The entry's range wraps or shares a byte with an arena; no byte of it is read | The entry |
 | `SMLM_ERR_IDENTITY` | The digest of the range is not the entry's | The entry |
 | `SMLM_ERR_IMAGE` | A rule of the image's header or body (section 10, "Verification") | The entry |
@@ -127,7 +127,7 @@ In every case the result carries the fuel spent, which is never more than the gr
 
 ## Calling a service from C
 
-Existing firmware talks to an app the way another app would: through a service and a route. For a service that the manifest marks as reachable from the host, and for a route bound to a host endpoint, the build generates a C header from the message schema.
+Existing firmware talks to an app the way another app would: through a service and a route. For a service whose class the manifest opens to the host (section 12, "Routes between apps"), and for a route bound to a host endpoint, the build generates a C header from the message schema.
 
 | Generated function | May be called from | Use |
 |---|---|---|
