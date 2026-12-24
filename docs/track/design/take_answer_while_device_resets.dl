@@ -1,0 +1,18 @@
+item(id: :take_answer_while_device_resets, title: "What a take answers while its device cannot lend, and which cases a writer's failure has", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Two gaps of design 13 that the kinds Stream and I2c must close where they are declared
+    (plan row M9b.5 and the I2C row), found by the consultation on the structure of a kind
+    (records:reviews/2026-12-24-kind-structure-consult-astra-high.md).
+    (1) An opening is declined while the device's span is lent, and a device that is being reset
+    answers Busy until it is quiet. The cases the design gives a take (nothing to take, a loss,
+    timeout, no answer, unavailable) hold no Busy, and the walkthrough of design 19 calls
+    Stream.room as an operation that cannot fail. Proposed: a take that cannot lend answers
+    Empty, a start that cannot be accepted answers Busy, and room answers the declared count
+    whatever the device's state; or else Busy joins the cases of a take.
+    (2) Design 21 has a console writer report a stream that closed and one that failed, and
+    design 13 has one unavailable case for a writer. A kind is one structure for every board, so
+    Stream.writer has the same cases on a host and on a board: either Closed and Failed are
+    cases of Stream.send everywhere, or a program cannot tell them apart.
+    """).
+}

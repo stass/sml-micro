@@ -1,26 +1,25 @@
-item(id: :kind_structure_open_points, title: "What a kind's declaration cannot say yet, or leaves unclear in the structure made from it", severity: :medium) {
+item(id: :kind_structure_open_points, title: "Whether an error case of a device is named with its operation", severity: :medium) {
   tag(name: :design).
   body(text: """
-    The reader of a kind's declaration (compiler/lib/driver/kind.ml) follows design 13, which leaves
-    these open for the structure that is made from it (plan rows M9a.2b, M9b.2 and M9b.3a):
-    (1) Each operation has its own closed error type, and all are names of one structure. I2c.exchange
-    and I2c.answer both have a case for a device that is unavailable, so I2c.Unavailable can name only
-    one of them, and design 13's example writes I2c.Busy and I2c.Timeout unqualified by the operation.
-    Options: a structure for each operation's errors; a case shared by one type for the structure; a
-    rule that two operations of a structure have no case of one name.
-    The same namespace holds the operations: a case named as an operation of the structure is read
-    today, and a constructor and a function cannot have one name.
-    (2) A stream's take, whose close gives the driver the count its callback returns, and a take of an
-    outcome whole are both form = "take". The declaration needs a word that tells them apart, and it
-    belongs in the identification.
-    (3) The case of a fill's error that carries the callback's own error has no spelling: a case
-    carries scalars alone.
-    (4) Every device has a watch, written I2c.watch, so an operation named watch, or two kinds of one
-    structure, Stream.reader and Stream.writer, meet in that name.
-    (5) A field whose type is a size of storage is refused as an unknown type until the build declares
-    that storage (M9a.2a).
-    (6) The reader refuses names that differ only in the case of their letters. Names that compose
-    alike, as structure A_b with kind c and structure A with kind b_c joined by underscores, and
-    names that are words of C, are the writer's of the C to keep apart (M9a.2b, M9a.2a).
+    Design 13 states the structure that is made from a kind: its bindings listed, a name refused
+    that stands twice among its types or its values; the forms take and take_prefix; a fill's
+    Callback; the type storage_bytes; composed C names with each _ of a part doubled. The
+    consultation and the review are
+    records:reviews/2026-12-24-kind-structure-consult-astra-high.md and
+    records:reviews/2026-12-24-kind-structure-review-astra-high.md. One point of the structure
+    changes programs that the design accepts today, so it is the owner's (the watch is the item
+    watch_as_process_registration).
+    Error cases are names of the structure itself, as the examples write them (Err I2c.Busy, the
+    type I2c.exchangeError). Then no two operations of a structure share a case: I2c.exchange
+    and I2c.answer cannot both answer Unavailable, a structure has one fill, since every fill has
+    a Callback, and the file interface of design 21 must spell a shared case apart for each
+    operation. Options: (a) a case named with its operation, Err I2c.Answer.Timeout of the type
+    I2c.Answer.error, which lifts all three, adds a word to each pattern and changes the examples
+    of designs 13 and 19; (b) the names as they are, with the kinds of the release declared so
+    that no case is shared; (c) one error type for a structure, against design 4. The consultant
+    and the writer of the design both recommend (a).
+    Until the answer, M9a.2b builds what design 13 states; the answer moves where a case is
+    bound and changes nothing else of the row.
     """).
+  asks(question: "Shall an error case of a device be named with its operation, Err I2c.Answer.Timeout instead of Err I2c.Timeout, so that two operations of a structure may share a case? It adds a word to each pattern and changes the examples of designs 13 and 19. Recommended: yes.").
 }
