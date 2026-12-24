@@ -36,7 +36,7 @@
    made with its functions as code, put to the same checks, and sent through
    the rest.  Where a stage refuses it, or refuses the copies Inlining makes,
    the program as written is built with every call kept, and then with further
-   choices given up one by one ([simpler_builds]).  How a
+   choices given up in turn ([in_order]).  How a
    switch searches its keys is the caller's [search]: the command line
    passes the compiler's choice, the differential test both.
 
@@ -553,78 +553,127 @@ let as_written build =
   && build.calls = Inlining.Keep_calls
   && build.first_tests = Inlining.Test_in_callee
 
-(* [build] with every ref an object, and what it holds loaded again after each
-   join and each write of its type: what a ref holds takes a slot for each word
-   while it is read later, or while its holder is built, where the object takes
-   one, so wide refs can fill a frame by themselves. *)
-let with_objects build =
-  { build with
-    objects = Separate_objects.By_type_alone;
-    refs = Local_refs.Keep_refs;
-    flat_refs = Flat_refs.Keep_objects;
-    forwarding = Forwarding.Read_after_joins }
-
-(* [build] with no work moved but the loads of matches, and each branch as
-   written: work done later holds what it reads for longer, two operands
-   where one result was, and a jump passed goes further than the jump. *)
-let with_loads_alone build =
-  { build with sinking = Sinking.Sink_loads; jumps = Emit.Jump_as_written }
-
-(* [build] with every length, and what each ref holds, read where the program
-   reads it: a length read before a loop takes a slot over it, for each array that the
-   loop asks, and what a ref holds one from its load or store to its last use. *)
-let with_values_read build =
-  { build with
-    lengths = Known_lengths.Read_each_time;
-    forwarding = Forwarding.Read_after_joins }
-
-(* [build] with every ref an object, with loads alone, every loop as it is
-   and no value or length used again: a constant a loop holds takes a slot over
-   the loop, and a value used again one from its first use to its last.  No other
-   choice rests on any of them, so they are given up first, for the same
-   program. *)
-let unturned build =
+(* The plainest build of the program that [build] is of: every choice that
+   holds a value in slots for longer is off, and so is each that can take
+   more slots or code in some programs.  Every option is named, so that a new one
+   states here whether it is such a choice; one kept as [build] has it is not.
+   [closures], [calls], [first_tests], [arity] and [value_calls] say which
+   program is built, which is settled before a build starts. *)
+let plainest build =
   {
-    (with_objects (with_loads_alone build)) with
-    loop_tests = Held_bounds.Keep_tests;
-    loop_constants = Loop_constants.Load_at_uses;
-    repeats = Value_numbering.Compute_again;
-    lengths = Known_lengths.Read_each_time;
+    search = build.search;
+    order = build.order;
+    jumps = Jump_as_written;
+    merging = build.merging;
+    fields = build.fields;
+    arity = build.arity;
+    value_calls = build.value_calls;
+    refs = Keep_refs;
+    switches = build.switches;
+    lengths = Read_each_time;
+    ranges = build.ranges;
+    objects = By_type_alone;
+    repeats = Compute_again;
+    constructions = build.constructions;
+    sinking = Keep_places;
+    flat_refs = Keep_objects;
+    forwarding = Read_after_joins;
+    loop_tests = Keep_tests;
+    loop_constants = Load_at_uses;
+    coalescing = build.coalescing;
+    bit_tests = Each_rule;
+    closures = build.closures;
+    branches = Compare_then_branch;
+    additions = Load_constant;
+    elements = build.elements;
+    calls = build.calls;
+    first_tests = build.first_tests;
   }
+
+(* What a refused program is built without, each step one choice, or those that
+   go together, at its setting in [plainest].  A new choice goes to the
+   front of this list: see [in_order].  These are given up before the program
+   with functions as code and copies is. *)
+let given_up_first =
+  [
+    (* What a ref was loaded or stored with is held to its last read, over
+       joins and loops. *)
+    (fun build -> { build with forwarding = (plainest build).forwarding });
+    (* What an array or a ref holds is held over the writes of others of its
+       type. *)
+    (fun build -> { build with objects = (plainest build).objects });
+    (* A length read before a loop is held over it, for each array the loop asks. *)
+    (fun build -> { build with lengths = (plainest build).lengths });
+    (* What a ref holds takes a slot for each word while it is read later, or
+       while its holder is built, where the object takes one. *)
+    (fun build ->
+      { build with refs = (plainest build).refs; flat_refs = (plainest build).flat_refs });
+    (* Work done later holds what it reads for longer, two operands where one
+       result was, and a jump passed goes further than the jump.  The loads of
+       matches still move. *)
+    (fun build ->
+      { build with
+        sinking =
+          (match build.sinking with
+          | Sinking.Sink | Sink_loads -> Sinking.Sink_loads
+          | Keep_places -> Keep_places);
+        jumps = (plainest build).jumps });
+    (* A constant or a bound that a loop holds takes a slot over the loop, and a
+       value used again one from its first use to its last. *)
+    (fun build ->
+      { build with
+        loop_constants = (plainest build).loop_constants;
+        loop_tests = (plainest build).loop_tests;
+        repeats = (plainest build).repeats });
+  ]
+
+(* What is given up only of the program as written with every call kept: the
+   first of these gains as many steps as copies do, and shortens the code.  A
+   new choice put here could refuse programs that compiled before it. *)
+let given_up_last =
+  [
+    (* A test made at its branch keeps two operands where one result was, and
+       the place of an added constant can leave a later value less room. *)
+    (fun build ->
+      { build with
+        branches = (plainest build).branches;
+        additions = (plainest build).additions });
+    (* Bit tests that trees share can take more code and slots than each
+       rule's own. *)
+    (fun build -> { build with bit_tests = (plainest build).bit_tests });
+    (* A moved load is a copy on each path that needs it. *)
+    (fun build -> { build with sinking = (plainest build).sinking });
+  ]
+
+let choices_given_up = given_up_first @ given_up_last
+
+(* [build], then without each of [choices] alone, then the same of the build
+   without the first of them.  What follows [build] and the builds without one is
+   every build that a compiler without the first choice would try, so a choice
+   put to the front refuses no program that compiled before it.  A choice that
+   takes slots in one program saves them in another, so no single line of builds
+   that only gives up more would do. *)
+let rec in_order choices build =
+  match choices with
+  | [] -> [ build ]
+  | first :: others ->
+      (build :: List.map (fun give_up -> give_up build) others) @ in_order others (first build)
+
+(* [items] without each that an earlier one equals. *)
+let distinct items =
+  List.rev
+    (List.fold_left
+       (fun earlier item -> if List.mem item earlier then earlier else item :: earlier)
+       [] items)
 
 (* The builds of the program as written with every call kept, tried in order
    after those with its functions as code and copies, which fill a caller's
    frame.  Only the stages after a choice count what a frame holds, a branch
-   spans and an app's stack has room for.
-   - [kept]: the choices but for those copies;
-   - then that with lengths and refs read, with objects, with loads alone and unturned,
-     as above;
-   - [plain]: unturned, and a test made before its branch, since one made at
-     it keeps two operands live where one result was, and an added constant
-     loaded, since its place can leave a later value less room;
-   - and last, each alone, that without the bit tests that trees share, which
-     can take more code and slots than each rule's own, and that without
-     moved loads, which are copies on many paths.  Neither goes earlier: some
-     matches compile only with their tests shared, and some of many fields
-     only with their loads moved. *)
-let simpler_builds options =
-  let kept =
-    { options with closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee }
-  in
-  let plain =
-    { (unturned kept) with
-      branches = Compare_then_branch; additions = Load_constant }
-  in
-  [ kept; with_values_read kept; with_objects kept; with_loads_alone kept; unturned kept; plain;
-    { plain with bit_tests = Each_rule }; { plain with sinking = Keep_places } ]
-
-(* [builds], each with what it compiles, without each whose options are those
-   of the one before it. *)
-let rec distinct = function
-  | (build, from) :: (next, _) :: rest when build = next ->
-      distinct ((build, from) :: rest)
-  | build :: rest -> build :: distinct rest
-  | [] -> []
+   spans and an app's stack has room for. *)
+let builds_as_written options =
+  distinct
+    (in_order choices_given_up
+       { options with closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee })
 
 (* [first_accepted run ~refused builds]: [run ~refused build from] of the first
    of [builds] that no stage refuses, where [refused] holds each build refused
@@ -642,9 +691,9 @@ let rec first_accepted run ~refused = function
       | None -> Internal_error.unlocated "Driver: no build is of the program as written")
 
 (* What the listing says of the choices that the program as written has no
-   part in: what was made for the first build, and why it was given up where
-   it is among [refused]. *)
-let choices_of options instances first ~in_guards ~refused : Listing.choices =
+   part in: what was made for the first build, and, where [built] is of the
+   program as written, why the builds with it were [refused]. *)
+let choices_of options instances first ~built ~in_guards ~refused : Listing.choices =
   {
     report =
       (match (options.calls, first) with
@@ -653,9 +702,12 @@ let choices_of options instances first ~in_guards ~refused : Listing.choices =
     in_guards;
     instances = Option.map Mono.describe instances;
     refused =
-      List.concat_map
-        (fun (build, texts) -> if as_written build then [] else texts)
-        refused;
+      (if as_written built then
+         distinct
+           (List.concat_map
+              (fun (build, texts) -> if as_written build then [] else texts)
+              refused)
+       else []);
   }
 
 (* A program as every build of it starts: checked, instantiated and lowered,
@@ -742,21 +794,18 @@ let built options
       gives_code = build.closures <> Keep_closures;
       tests_at_calls = build.first_tests <> Test_in_callee;
       instances;
-      choices = choices_of options instances first ~in_guards ~refused;
+      choices = choices_of options instances first ~built:build ~in_guards ~refused;
     }
   in
-  let simpler = List.map (fun build -> (build, written)) (simpler_builds options) in
+  let of_program from builds = List.map (fun build -> (build, from)) builds in
+  let as_written_from from = of_program from (builds_as_written options) in
   match first with
   | Ok { build; from; _ } when as_written build ->
-      first_accepted run ~refused:[] (distinct ((build, lazy from) :: simpler))
+      first_accepted run ~refused:[] (as_written_from (lazy from))
   | Ok { build; from; _ } ->
-      let with_choices builds = distinct (List.map (fun build -> (build, lazy from)) builds) in
       first_accepted run ~refused:[]
-        (with_choices
-           [ build; with_values_read build; with_objects build; with_loads_alone build;
-             unturned build ]
-        @ distinct simpler)
-  | Error texts -> first_accepted run ~refused:[ (options, texts) ] (distinct simpler)
+        (of_program (lazy from) (distinct (in_order given_up_first build)) @ as_written_from written)
+  | Error texts -> first_accepted run ~refused:[ (options, texts) ] (as_written_from written)
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
    its [refusal]. *)

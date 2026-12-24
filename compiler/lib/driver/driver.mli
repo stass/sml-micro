@@ -140,19 +140,30 @@ type options = {
     [Add_constant], and [Copy_calls] and [Test_at_call] at [Inlining.chosen_figures]. *)
 val chosen : options
 
+(** What a program that a limit refuses is built without, a choice or a few that
+    go together at a time: each function gives its own up, whatever options it is
+    given, and turns none on.  A new choice goes to the front. *)
+val choices_given_up : (options -> options) list
+
+(** The options with every choice given up that holds a value in slots for
+    longer, or can take more slots or code in some programs: what all of
+    {!choices_given_up} make of them. *)
+val plainest : options -> options
+
 (** [program options ~path text] is the program [text] spells, compiled
     after the Basis with [entry] as its one entry, or its refusal.
     A program that match compilation or a later stage refuses is built
-    again with choices given up: [refs]; [sinking] but for loads, with
-    [jumps]; both with [loop_tests], [loop_constants], [repeats] and [forwarding]; the same
-    again for the program as written with every call kept, without the copies
-    of [Copy_calls] and the code of [Give_code]; then [branches] and
-    [additions] too, and then [Shared] bit tests or the moved loads.  It is
+    again: without each of {!choices_given_up} alone, then the same of the
+    build without the first of them, and so on to {!plainest}.  The program
+    with the copies of [Copy_calls] and [Test_at_call] and the code of
+    [Give_code] is built so as far as [repeats]; then the program as written
+    with every call kept, without all of them.  It is
     refused only where each of these builds is, with the
     diagnostic of the first of the program as written with every call kept.
     The checks of a core program can refuse the one with functions as code
-    too, and that build is given up alike.  So these choices
-    refuse no program that compiles without them.
+    too, and that build is given up alike.  So the first of these choices refuses no
+    program that compiles where it is off from the start, nor do the
+    first few together, as far as [repeats].
     [path] names the file in every diagnostic.  [text] and [path] are
     untrusted: any strings get an answer.  The same arguments give the
     same bytes. *)

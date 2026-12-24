@@ -1,0 +1,25 @@
+item(id: :stack_growth_unreported, title: "An optimization can lengthen a deeper function's frame past the app's stack, and no build says so", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    Choices of the compiler that hold values in slots lengthen frames that still fit 256
+    slots: a function with 150 loads on each side of a write takes 160 slots with
+    arrays told apart and 12 without, and an app that calls it under stack_bytes = 400
+    faults with StackLimit with that choice and returns without it. The build holds only the frame of a class's entry to its
+    stack_bytes. A deeper function is checked by the call instruction alone, which faults
+    with StackLimit before it writes a word, so an app that ran under one compiler can fault
+    under the next with nothing said at build. The loader checks no chain either. The
+    planning report that is to give the frame cost of each call chain and the recursive
+    sites is not built; the listing gives each function's frame.
+    Proposed bound: from the emitted functions, for each class, the most words of any chain
+    of direct calls from its entry, frame records included, with the chain's functions named,
+    or unknown where the chain meets recursion or a call of a closure. Where that is known
+    and above stack_bytes, the build counts as one a limit refuses and gives up its next
+    choice, as it does for the entry's frame. Where no build fits, the first build that every
+    other limit accepts stands, with a warning that names the chain: a chain that never runs
+    is no error, so nothing more is refused. The same figures are the planning report's.
+    A chain with recursion or a closure's call stays without a bound.
+    Which refusal is shown where none fits is retry_reports_first_refusal's question too.
+    Counting test: an app whose helper's frame passes the stack only with arrays told apart
+    builds with the shorter frame.
+    """).
+}

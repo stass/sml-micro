@@ -13,7 +13,7 @@
     program with functions as code, as Mono.describe writes them, where one
     was made.  [in_guards] is what it did once match compilation had put the
     guards in place, in the build listed.  [refused] is the diagnostics of the
-    build these describe, where it was refused and the one listed is of the
+    builds these describe, each once, where all were refused and the one listed is of the
     program as written with every call kept; else none. *)
 type choices = {
   report : Inlining.report option;

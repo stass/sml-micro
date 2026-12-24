@@ -30,8 +30,8 @@
      its sites and whether they got copies;
    - [functions as code], where a program with functions as code was asked
      for: its instances and the functions declined;
-   - where the build these two describe was refused, and this one is of the
-     program as written with every call kept, the diagnostics of that refusal.
+   - where the builds these two describe were refused, and this one is of the
+     program as written with every call kept, their diagnostics, each once.
 
    The code is decoded from the emitted bytes, not from what emission
    meant to write, so the listing shows the image's bytes.  Emission

@@ -656,14 +656,15 @@ let wide_text =
        (List.mapi (fun index name -> Printf.sprintf "  val %s = x - %d" name index) names))
     (String.concat " + " names)
 
-(* A loop whose jump back spans more than 32,768 bytes, five for each
-   of its additions, called twice so that the diagnostic names f. *)
+(* A loop whose jump back spans more than 32,768 bytes, ten for each of its
+   additions and the constant it loads, called twice so that the diagnostic
+   names f.  The constants differ, so the loop cannot hold them. *)
 let far_branch_text =
-  let binding index = Printf.sprintf "val a%d = a%d + 1" (index + 1) index in
+  let binding index = Printf.sprintf "val a%d = a%d + %d" (index + 1) index (100_000 + index) in
   Printf.sprintf
-    "fun f (n : int, a0 : int) =\n  if n = 0 then a0 else let %s in f (n - 1, a7000) end\n\
+    "fun f (n : int, a0 : int) =\n  if n = 0 then a0 else let %s in f (n - 1, a3500) end\n\
      fun main () = f (3, 0) + f (4, 0)\n"
-    (String.concat "\n" (List.init 7_000 binding))
+    (String.concat "\n" (List.init 3_500 binding))
 
 let refusals =
   [ ("parse", "fun main () = (\n",

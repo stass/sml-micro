@@ -1,0 +1,13 @@
+item(id: :refused_build_cost, title: "A program that no build fits is compiled up to 68 times", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    The builds that follow a refused one each start from the core program, though the
+    choice given up often acts in a late stage only. A large program with one function too
+    large pays for all of its functions each time: a source of 162 KB that no build fits took
+    66 s on the development Mac, a single run on a shared host, and 13 s with 13 builds;
+    one function of 3,500 additions whose branch reaches too far, 15 s and 2 s.
+  """).
+  idea(name: :keep_unchanged_stages,
+       claim: "Keeping what the stages before the first changed choice made takes the time of a refused 162 KB source below half; the time of smlmc build on it, before and after, settles it",
+       verdict: :untested, evidence: "").
+}

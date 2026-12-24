@@ -200,6 +200,11 @@
  (libraries syntax scalar core alcotest))
 
 (test
+ (name test_simpler_builds)
+ (modules test_simpler_builds)
+ (libraries driver alcotest))
+
+(test
  (name test_layout)
  (modules test_layout)
  (libraries syntax typing core alcotest))

@@ -1904,11 +1904,10 @@ let sharing_refuses_nothing () =
     "shared trees kept, given up, programs refused both ways" (1, 3, 1)
     (seen.kept, seen.given_up, seen.refused)
 
-(* A program that only the last build compiles: a branch spans too much
-   with copies, with every call kept, and until no bit test is shared.  Its
-   image is the one the off switches give, and the listing says why its
-   copies were given up. *)
-let every_choice_given_up () =
+(* A program whose branch spans too much with copies, and with every call kept
+   until no bit test is shared.  Its image has every other choice of the
+   program as written, and the listing says why its copies were given up. *)
+let one_choice_given_up () =
   let text copies =
     matches_in_a_branch ~bytes:5 ~copies each_place_twice
     ^ "fun small (x : int) = x * 3\n\
@@ -1925,8 +1924,12 @@ let every_choice_given_up () =
   let copies = reach * 97 / 100 / (size 2 - size 1) in
   let last = accepted (compiled Driver.chosen copies) in
   let image t = accepted (Driver.image t) in
-  Alcotest.(check bool) "the image with no choice" true
-    (String.equal (image last) (image (accepted (compiled no_choice copies))));
+  let each_rule =
+    { Driver.chosen with
+      closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee; bit_tests = Each_rule }
+  in
+  Alcotest.(check bool) "the image without shared tests" true
+    (String.equal (image last) (image (accepted (compiled each_rule copies))));
   let listing = accepted (Driver.listing last) in
   Alcotest.(check bool) "the listing says why" true
     (List.exists
@@ -2869,8 +2872,8 @@ let () =
             sharing_refuses_nothing;
           Alcotest.test_case "the first build's refusal is reported" `Quick
             first_refusal_is_reported;
-          Alcotest.test_case "the build that gives up every choice" `Quick
-            every_choice_given_up;
+          Alcotest.test_case "a build gives up no other choice" `Quick
+            one_choice_given_up;
         ] );
       ( "generator",
         [

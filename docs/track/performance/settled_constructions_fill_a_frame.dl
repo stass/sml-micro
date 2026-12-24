@@ -2,8 +2,10 @@ item(id: :settled_constructions_fill_a_frame, title: "A match settled by a const
   tag(name: :hypothesis).
   body(text: """
     Found by review. A function that builds 60 objects of 20 leaves and matches each later no
-    longer fits a frame, so the driver builds the whole program again with refs as objects,
-    loops unturned and no value used again: 182,490 steps for 104,088, with the same result.
+    longer fits a frame, so the driver builds the whole program again with choices given up.
+    With refs as objects, loops unturned and no value used again it took 182,490 steps for
+    104,088, with the same result; which build of Driver.choices_given_up takes it now is
+    not measured.
     No program at hand comes near it.
     """).
   idea(name: :settling_given_up_first, claim: "A build that gives up only the matches settled by constructions, tried before the ones that give up more, keeps the steps of such a program and changes none that fits", verdict: :untested, evidence: "").

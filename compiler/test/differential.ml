@@ -5052,8 +5052,9 @@ let wide_refs =
     (each (Printf.sprintf "n * %d"))
     (String.concat " + " (List.init 4 read))
 
-(* Refs whose values fill a frame are objects again and nothing else is given
-   up: the build is the one with every ref an object. *)
+(* Refs whose values fill a frame are objects again, and what they hold is
+   loaded again after each join and each write of its type.  Nothing else is
+   given up. *)
 let wide_refs_compile () =
   let built options =
     match Driver.program options ~path:"wide.sml" wide_refs with
@@ -5061,10 +5062,14 @@ let wide_refs_compile () =
     | Error (Refused texts) -> fail "wide refs are refused: %s" (String.concat "; " texts)
     | Error (Internal why) -> fail "wide refs, internal error: %s" why
   in
-  let objects = { Driver.chosen with refs = Keep_refs } in
+  let objects =
+    { Driver.chosen with
+      refs = Keep_refs; flat_refs = Keep_objects; objects = By_type_alone;
+      forwarding = Read_after_joins }
+  in
   if not (same_runner_input (built Driver.chosen) (built objects)) then
     fail "wide refs give up more than being values, or fit a frame";
-  if same_runner_input (built objects) (built { objects with repeats = Compute_again; forwarding = Read_after_joins }) then
+  if same_runner_input (built objects) (built { objects with repeats = Compute_again }) then
     fail "wide refs use no value again, so they test no order of the builds"
 
 (* Sums whose operands fill a frame where a sum does not are made where the
