@@ -5,7 +5,7 @@ item(id: :slot_properties_without_the_families, title: "The generated programs o
     of slot assignment over generated programs and the generated decoding test of emission never
     run what the compiler does by default. The aimed tests of the two families, the checker of
     every assignment and the differential suite do. Run each property under both settings, as
-    test_load_sinking does with its list of families; the aimed listings keep the sequences, which
+    test_sinking does with its list of families; the aimed listings keep the sequences, which
     they are about.
     """).
 }

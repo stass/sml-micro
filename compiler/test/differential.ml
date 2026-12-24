@@ -871,8 +871,8 @@ let emit_every = { Driver.chosen with merging = Emit_every }
    through a value left a call through it, every switch on a known constant
    or a negated comparison kept unfolded, every value moved to where it is
    used, every ref an object, each rule of a match making its own loads and
-   content checks of bit patterns, every value computed where it is used, every field loaded at its
-   match, every loop's test where the
+   content checks of bit patterns, every value computed where it is used, all work
+   where the program does it, every jump to a jump kept, every loop's test where the
    loop has it, no range of an integer used, and every first test in the
    function called.
    An off switch does more work at run time, so its build can stop at a
@@ -885,6 +885,7 @@ let off_switches : (string * Driver.options) list =
     ("with every switch a chain", { Driver.chosen with search = Compare_chain });
     ("with the blocks in SSA order", { Driver.chosen with order = Ssa_order });
     ("with each loop's test above it", { Driver.chosen with order = Chained });
+    ("with every jump to a jump kept", { Driver.chosen with jumps = Jump_as_written });
     ("with every function emitted", emit_every);
     ("with a step for every field", { Driver.chosen with fields = Fields_apart });
     ("with the arity of every function kept", { Driver.chosen with arity = Keep_arity });
@@ -892,8 +893,9 @@ let off_switches : (string * Driver.options) list =
     ("with every switch kept unfolded", { Driver.chosen with switches = Keep_switches });
     ("with every move of slot assignment kept", { Driver.chosen with coalescing = Keep_moves });
     ("with no bit test shared", { Driver.chosen with bit_tests = Each_rule });
-    ("with every field loaded at its match", { Driver.chosen with field_loads = Keep_loads });
     ("with every object of constants built", { Driver.chosen with constructions = Build_each });
+    ("with all work where the program does it", { Driver.chosen with sinking = Keep_places });
+    ("with no work moved but loads", { Driver.chosen with sinking = Sink_loads });
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
     ("with every ref an object", { Driver.chosen with refs = Keep_refs });
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
@@ -960,17 +962,18 @@ let branch_rows =
 
 let addition_rows =
   ( "with an added constant one step, a test and its branch a sequence, \
-     every element access from copies, every move kept and every field loaded at its match",
+     every element access from copies, every move kept and all work where the program does it",
     { without_rows with
       additions = Add_constant; elements = Copy_operands; coalescing = Keep_moves;
       constructions = Build_each;
-      field_loads = Keep_loads } )
+      sinking = Keep_places } )
 
 let every_off_switch =
   ( "with every off switch",
     {
       Driver.search = Compare_chain;
       order = Ssa_order;
+      jumps = Jump_as_written;
       merging = Emit_every;
       fields = Fields_apart;
       arity = Keep_arity;
@@ -981,7 +984,7 @@ let every_off_switch =
       repeats = Compute_again;
       loop_tests = Keep_tests;
       constructions = Build_each;
-      field_loads = Keep_loads;
+      sinking = Keep_places;
       coalescing = Keep_moves;
       bit_tests = Each_rule;
       closures = Keep_closures;
@@ -3840,6 +3843,7 @@ let build_programs_hold runner ~vectors =
   let written =
     Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
     @ Repeat_programs.programs
+    @ Sinking_programs.programs
     @ Ref_programs.programs
     @ Ref_programs.linked
     @ Loop_programs.programs
@@ -4884,6 +4888,118 @@ let wide_refs_compile () =
   if same_runner_input (built objects) (built { objects with repeats = Compute_again }) then
     fail "wide refs use no value again, so they test no order of the builds"
 
+(* Sums whose operands fill a frame where a sum does not are made where the
+   program makes them, and nothing else is given up. *)
+let crowded_sums_compile () =
+  let every sep piece = String.concat sep (List.init 140 piece) in
+  let text =
+    Printf.sprintf
+      "fun h (r : u32 array, n : int) =\n\
+      \  let\n%s\n\
+      \  in if n = 5 then 0w1 else %s end\n\
+       fun main () = U32.toInt (U32.andb (h (Array.array (300, 0w7), 1), 0wxffff))\n"
+      (every "\n" (fun n ->
+           Printf.sprintf "    val w%d = Array.sub (r, n + %d) + Array.sub (r, n + %d)" n (2 * n)
+             ((2 * n) + 1)))
+      (every " + " (Printf.sprintf "w%d"))
+  in
+  let built options =
+    match Driver.program options ~path:"sums.sml" text with
+    | Ok compiled -> runner_input compiled
+    | Error (Refused texts) -> fail "crowded sums are refused: %s" (String.concat "; " texts)
+    | Error (Internal why) -> fail "crowded sums, internal error: %s" why
+  in
+  let in_place = { Driver.chosen with sinking = Sink_loads; jumps = Jump_as_written } in
+  if not (same_runner_input (built Driver.chosen) (built in_place)) then
+    fail "crowded sums give up more than their place, or fit a frame"
+
+(* Ten objects of 28 fields, each matched on its own way, where each of 26
+   arms reads one field and all are read where the arms meet: a load in every
+   arm for every field puts a branch out of reach, so each field is loaded
+   once, above the arms. *)
+let joined_matches =
+  let each count sep piece = String.concat sep (List.init count piece) in
+  let field q i = Printf.sprintf "a%d_%d" q i in
+  let way q =
+    Printf.sprintf "(let val z = case k of %s | _ => 0w9 in U32.xorb (z, %s) end)"
+      (each 26 " | " (fun i -> Printf.sprintf "%d => %s * 0w%d" i (field q i) (i + q + 2)))
+      (each 28 " + " (field q))
+  in
+  Printf.sprintf
+    "datatype t = E | T of %s\n\
+     fun f (%s, j : int, k : int) = (case j of %s | _ => %s)\n\
+    \  | f (%s) = 0w0 : u32\n\
+     fun make (s : u32) = T (%s)\n%s\n\
+     fun loop (i, a, %s) =\n\
+    \  if i = 40 then a else loop (i + 1, a * 0w3 + f (%s, i mod 11, i), %s, x0)\n\
+     fun main () = U32.toInt (U32.andb (loop (0, 0w0, %s), 0wxffff))\n"
+    (each 28 " * " (fun _ -> "u32"))
+    (each 10 ", " (fun q -> Printf.sprintf "T (%s)" (each 28 ", " (field q))))
+    (each 9 " | " (fun q -> Printf.sprintf "%d => %s" q (way q)))
+    (way 9)
+    (each 12 ", " (fun _ -> "_"))
+    (each 28 ", " (Printf.sprintf "s + 0w%d"))
+    (each 10 "\n" (fun q -> Printf.sprintf "val y%d = make 0w%d" q (q * 7)))
+    (each 10 ", " (Printf.sprintf "x%d"))
+    (each 10 ", " (Printf.sprintf "x%d"))
+    (each 9 ", " (fun q -> Printf.sprintf "x%d" (q + 1)))
+    (each 10 ", " (Printf.sprintf "y%d"))
+
+(* Two objects of 130 fields, every one read in each of five arms and none in
+   a sixth: held above the arms the fields fill a frame, so each arm loads
+   its own. *)
+let wide_match =
+  let fields = List.init 130 Fun.id in
+  let each sep piece = String.concat sep (List.map piece fields) in
+  let sum = each " + " (Printf.sprintf "a%d") ^ " + " ^ each " + " (Printf.sprintf "b%d") in
+  let object_ first = each ", " (fun i -> Printf.sprintf "0w%d" (first + i)) in
+  Printf.sprintf
+      "datatype t = E | T of %s\n\
+       fun f (T (%s), T (%s), k : int) = (case k of %s | _ => 0w9)\n\
+      \  | f (_, _, _) = 0w0 : u32\n\
+       val x = T (%s)\nval y = T (%s)\n\
+       fun loop (i, a, x, y) = if i = 10 then a else loop (i + 1, a + f (x, y, i), y, x)\n\
+       fun main () = U32.toInt (U32.andb (loop (0, 0w0, x, y), 0wxffff))\n"
+      (each " * " (fun _ -> "u32"))
+      (each ", " (Printf.sprintf "a%d")) (each ", " (Printf.sprintf "b%d"))
+      (String.concat " | " (List.init 5 (fun n -> Printf.sprintf "%d => 0w%d * (%s)" n (n + 2) sum)))
+      (object_ 0) (object_ 3)
+
+(* Two objects of 140 fields, each read in its own arms past a build or a
+   vector made: loaded above that they fill a frame. *)
+let matches_past_a_build made =
+  let each sep piece = String.concat sep (List.init 140 piece) in
+  let sum x = each " + " (Printf.sprintf "%s%d" x) in
+  Printf.sprintf
+    "datatype t = E | T of %s\n\
+     fun f (p as T (%s), q as T (%s), k : int) =\n\
+    \  let val made = %s in\n\
+    \    case k of 0 => (%s, p, q, made) | 1 => (%s, q, p, made) | _ => (0w9, p, q, made)\n\
+    \  end\n\
+    \  | f (p, q, k) = (0w0 : u32, p, q, %s)\n\
+     fun make (s : u32) = T (%s)\n\
+     val x = make 0w1\nval y = make 0w5\n\
+     fun loop (i, a, x, y) =\n\
+    \  if i = 6 then a else let val (b, x, y, m) = f (x, y, i mod 3) in loop (i + 1, a * 0w3 + b, y, x) end\n\
+     fun main () = U32.toInt (U32.andb (loop (0, 0w0, x, y), 0wxffff))\n"
+    (each " * " (fun _ -> "u32"))
+    (each ", " (Printf.sprintf "a%d")) (each ", " (Printf.sprintf "b%d"))
+    made (sum "a") (sum "b") made
+    (each ", " (Printf.sprintf "s + 0w%d"))
+
+let wide_matches_compile () =
+  List.iter
+    (fun (what, text) ->
+      match Driver.program Driver.chosen ~path:"wide.sml" text with
+      | Ok _ -> ()
+      | Error (Refused texts) -> fail "%s is refused: %s" what (String.concat "; " texts)
+      | Error (Internal why) -> fail "%s, internal error: %s" what why)
+    [ ("a wide match read in five arms", wide_match);
+      ("wide matches read past their arms", joined_matches);
+      ("a wide match read past a build", matches_past_a_build "Bytes.buildHeap <<(U32.fromInt k):u32>>");
+      ( "a wide match read past a vector",
+        matches_past_a_build "Vector.tabulate (3, fn i => i + k)" ) ]
+
 let crowded_frames_compile () =
   List.iter
     (fun seed ->
@@ -5565,7 +5681,7 @@ let copies_meet_later_passes runner =
     { objects with calls = copies; repeats = Compute_again; fields = Fields_apart }
   in
   let early, also =
-    ran { options with field_loads = Keep_loads } "a match copied" matched loads
+    ran { options with sinking = Keep_places } "a match copied" matched loads
   in
   let sunk, again = ran options "a match copied, its loads sunk" matched loads in
   expect "two matches copied, every field loaded" early [ 0; 6 ];
@@ -5612,34 +5728,36 @@ let copies_meet_later_passes runner =
    the outer tree, 55 instructions in all.  Started at the inner switch's
    block, which no block goes on to, both cases follow their predecessors
    and the run is 51, with every field loaded at its match.  With each
-   loaded at its first use it is 44: the three calls whose left subtree is
+   loaded at its first use it is 43: the three calls whose left subtree is
    Empty do not load the right one, and the branch to the Node case goes
    to that case's block itself, where the edge's loads ended in a jump to
-   it in each of the four calls. *)
+   it in each of the four calls; and since check cannot collect, the outer
+   tree's right subtree is loaded after the call on the left one, straight
+   into the slot that the next call reads it from, with no move. *)
 let chain_start_counts_hold runner =
   let text =
-    "datatype tree = Empty | Node of tree * tree\n\
-     fun check (Node (Empty, _)) = 1\n\
-    \  | check (Node (left, right)) = 1 + check left + check right\n\
+    "datatype tree = Empty | Node of tree * int * tree\n\
+     fun check (Node (Empty, _, _)) = 1\n\
+    \  | check (Node (left, _, right)) = 1 + check left + check right\n\
     \  | check Empty = 0\n\
-     fun main () = check (Node (Node (Empty, Empty), Node (Empty, Empty))) + \
-     check (Node (Empty, Empty))\n"
+     fun main () = check (Node (Node (Empty, 1, Empty), 2, Node (Empty, 3, Empty))) + \
+     check (Node (Empty, 4, Empty))\n"
   in
-  let executed field_loads =
+  let executed sinking =
     let _, started, _, _ =
       counted_run runner
         { Driver.chosen with
-          field_loads; constructions = Build_each; first_tests = Test_in_callee;
+          sinking; constructions = Build_each; first_tests = Test_in_callee;
           fields = Fields_apart }
         ~what:"chain start" text
     in
     List.fold_left (fun total (_, n) -> total + n) 0 started
   in
-  let at_the_match = executed Keep_loads and at_first_use = executed Sink in
-  if at_the_match <> 51 || at_first_use <> 44 then (
+  let at_the_match = executed Keep_places and at_first_use = executed Sink in
+  if at_the_match <> 55 || at_first_use <> 47 then (
     Printf.eprintf
       "differential: the nested match ran %d instructions with its fields loaded at the match \
-       and %d at their first use; expected 51 and 44\n"
+       and %d at their first use; expected 55 and 47\n"
       at_the_match at_first_use;
     exit 1)
 
@@ -6580,6 +6698,8 @@ let jobs (inputs : inputs) =
         fun () ->
           full_frames_compile ();
           wide_refs_compile ();
+          crowded_sums_compile ();
+          wide_matches_compile ();
           crowded_frames_compile () );
       ("row-counts", fun () -> row_counts_hold runner);
       ("string-counts", fun () -> string_counts_hold runner);

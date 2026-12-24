@@ -37,16 +37,16 @@ val decided :
     its values used again as [repeats] says (default
     [Compute_again], for the same reason), its constructions of constants
     held in the image as [constructions] says (default [Build_each]) and its
-    field loads moved as [field_loads] says (default [Keep_loads], since a
-    test of another stage reads its loads off the edges), or the stage before
-    slot assignment that refused it, its name first ("Ssa_check: ..." for
-    the SSA checker). *)
+    work moved as [sinking] says (default [Keep_places], since a test of
+    another stage reads its loads off the edges), or the stage before slot
+    assignment that refused it, its name first ("Ssa_check: ..." for the
+    SSA checker). *)
 val compiled :
   ?switches:Switch_folding.switch ->
   ?refs:Local_refs.switch ->
   ?repeats:Value_numbering.switch ->
-  ?field_loads:Load_sinking.switch ->
   ?constructions:Constant_objects.switch ->
+  ?sinking:Sinking.switch ->
   Ssa_build.self_tail_call ->
   Match_check.checked ->
   (Layout.t * Layout.shapes * Ssa_check.t, string) result

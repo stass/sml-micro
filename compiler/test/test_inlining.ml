@@ -337,6 +337,28 @@ fun main () = let val r = ref 1 in host (!r) + host (!r + 1) end
 |}
     (bound "b" "x" 60) (sum "b" 60) (bound "a" "k" held) (sum "a" held)
 
+(* A chain of steps that four arms of a switch read is copied to each of
+   them, which puts a branch out of reach; the build that leaves all work in
+   its place is the one that fits. *)
+let refused_only_with_work_moved () =
+  let steps = 400 in
+  let step i =
+    Printf.sprintf "val a%d = U32.xorb (a%d * 0w%d + y, x + 0w%d)" (i + 1) i ((2 * i) + 3)
+      (70000 + i)
+  in
+  let text =
+    Printf.sprintf
+      {|fun f (x : u32, y : u32, n : int) = let val a0 = U32.xorb (x, y) %s in
+  case n of 0 => a%d + 0w1 | 1 => a%d + 0w2 | 2 => a%d * 0w3 | 3 => a%d * 0w5 | _ => 0w1 end
+fun main () =
+  let fun go (i, t) = if i = 0 then t else go (i - 1, t + f (t, 0w3, i))
+  in U32.toInt (go (5, 0w1)) end
+|}
+      (String.concat " " (List.init steps step))
+      steps steps steps steps
+  in
+  ignore (accepted (compiled Keep_calls text))
+
 let refused_only_with_copies () =
   let text = two_frames 230 in
   let on = accepted (compiled (Copy_calls everything) text) in
@@ -589,6 +611,7 @@ let () =
       ( "builds",
         [
           case "a frame too large only with copies" refused_only_with_copies;
+          case "code too large only with work moved" refused_only_with_work_moved;
           case "a frame too large only with a guard's copies" large_in_a_guard;
           case "the place of a fault in a copy" places_in_copies;
           case "the regions of copies" regions_of_copies;

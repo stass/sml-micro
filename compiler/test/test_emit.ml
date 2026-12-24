@@ -70,17 +70,17 @@ let placed_constants shapes checked =
    with a step for each field, which the listings of these tests name one by
    one, unless [fields] says otherwise. *)
 let emit_every ?(search = Emit.Search_tree) ?(order = Emit.Tests_last)
-    ?(fields = Emit.Fields_apart) layout shapes checked =
-  Emit.program search order Emit_every fields layout shapes
+    ?(jumps = Emit.Jump_past_jumps) ?(fields = Emit.Fields_apart) layout shapes checked =
+  Emit.program search order jumps Emit_every fields layout shapes
     (placed_constants shapes checked)
     checked
 
 (* The code and last slot of each emitted function. *)
 let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
-let emitted_exn ?basis ?switches ?self ?(search = Emit.Search_tree) ?order ?fields text =
+let emitted_exn ?basis ?switches ?self ?(search = Emit.Search_tree) ?order ?jumps ?fields text =
   let layout, shapes, checked = assigned_exn ?basis ?switches ?self text in
-  match emit_every ~search ?order ?fields layout shapes checked with
+  match emit_every ~search ?order ?jumps ?fields layout shapes checked with
   | Ok emitted -> (checked, codes emitted.functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
@@ -624,6 +624,51 @@ let field_run_meaning () =
    which jumps back to block 2. *)
 let nested_match_in_ssa_order () =
   check_function (emitted_exn ~order:Ssa_order nested_match_text) "check"
+    [
+      "last slot 4";
+      "JNZ r0,+52";
+      "JMP +34";
+      "LI r0,1";
+      "RET r0,1";
+      "MOV r4,r1";
+      "CALL r3,1";
+      "LI r0,1";
+      "ADDO r0,r4";
+      "CALL r1,1";
+      "ADDO r0,r2";
+      "RET r0,1";
+      "LI r0,0";
+      "RET r0,1";
+      "JNZ r1,-31";
+      "JMP -42";
+      "LDF r1,r0,4,0";
+      "LDF r2,r0,4,1";
+      "JMP -19";
+    ]
+
+(* A jump to itself has no end to go to, and a branch comes to it. *)
+let endless_loop () =
+  check_function
+    (emitted_exn
+       "fun f (n : int) = let fun go () : int = go () in if n = 0 then go () else 1 end\n\
+        fun main () = f 3 + f 4")
+    "f"
+    [
+      "last slot 1";
+      "LI r1,0";
+      "EQ r1,r0";
+      "JNZ r1,+11";
+      "LI r0,1";
+      "RET r0,1";
+      "JMP +0";
+    ]
+
+(* The same with the jump that the inner test's case is, which the test goes
+   past above. *)
+let nested_match_jumps_as_written () =
+  check_function
+    (emitted_exn ~order:Ssa_order ~jumps:Jump_as_written nested_match_text)
+    "check"
     [
       "last slot 4";
       "JNZ r0,+55";
@@ -2477,7 +2522,7 @@ let merged_and_every text =
   let layout, shapes, checked = assigned_exn ~basis:true text in
   let constants = placed_constants shapes checked in
   let emitted merging =
-    match Emit.program Search_tree Tests_last merging Fields_together layout shapes constants checked with
+    match Emit.program Search_tree Tests_last Jump_past_jumps merging Fields_together layout shapes constants checked with
     | Ok emitted -> emitted
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -2669,6 +2714,9 @@ let () =
           Alcotest.test_case "a nested match" `Quick nested_match_listing;
           Alcotest.test_case "a nested match with its blocks in SSA order" `Quick
             nested_match_in_ssa_order;
+          Alcotest.test_case "an endless loop" `Quick endless_loop;
+          Alcotest.test_case "a nested match with its jump to a jump" `Quick
+            nested_match_jumps_as_written;
           Alcotest.test_case "a call chain" `Quick call_chain;
           Alcotest.test_case "a value switch" `Quick value_switch;
           Alcotest.test_case "a search over five signed keys" `Quick

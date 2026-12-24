@@ -1,0 +1,9 @@
+item(id: :sinking_copies_by_function, title: "Sinking bounds the copies of one piece of work, not of a chain", severity: :medium) {
+  body(text: """
+    Each piece of work goes to four places at the most, so a chain that four arms of a switch read
+    is copied whole, four times: 100 steps on u32 values take 11,333 bytes for 2,912. Where that
+    puts a branch out of reach, a later build moves the loads of matches alone, after some seconds
+    of refused builds. No tuning program grows by more than 2.1%.
+    """).
+  idea(name: :a_budget_of_copies, claim: "A bound on the steps that Sinking adds to one function, at which work stays, keeps the gain on the tuning programs; steps and bytes over them settle it", verdict: :untested, evidence: "").
+}

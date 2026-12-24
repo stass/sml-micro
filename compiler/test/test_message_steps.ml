@@ -113,54 +113,50 @@ let goldens =
   [
     golden "ping-pong" ping_classes ping
       [ "ask.0:";
-        "  SELF r0";
-        "  LI r2,0";
-        "  MOV r3,r0";
-        "  MOV r4,r1";
-        "  LI r5,1";
-        "  MOV r6,r2";
-        "  MOV r7,r3";
-        "  MOV r8,r4";
-        "  SENDS r5,r6,0  service player";
-        "  JEQI r5,0,+31";
-        "  JEQI r5,1,+37";
-        "  JEQI r5,2,+43";
-        "  LI r0,1";
-        "  LI r1,2";
-        "  JEQI r0,0,+41";
-        "  JMP +46";
-        "  LI r0,0";
-        "  LI r1,0";
-        "  JMP -16";
-        "  LI r0,1";
-        "  LI r1,0";
-        "  JMP -27";
-        "  LI r0,1";
-        "  LI r1,1";
-        "  JMP -38";
-        "  RECV r0,1";
-        "  RET r0,0";
-        "  JMP -101";
-        "  JEQI r1,0,-3";
-        "  RET r0,0";
-        "idle.1:";
-        "  RET r0,0";
-        "play.2:";
-        "  RECV r0,0";
-        "  JEQI r0,0,+8";
-        "  JMP +36";
-        "  MOV r3,r1";
-        "  MOV r4,r2";
-        "  LI r5,1";
-        "  SEND r3,r5,1";
-        "  JEQI r3,0,+21";
-        "  JEQI r3,1,+19";
-        "  JEQI r3,2,+17";
-        "  JMP -42";
-        "  RET r0,0";
-        "  JMP -6";
-        "  JMP -9";
-        "  JMP -12" ];
+ "  SELF r0";
+ "  LI r2,0";
+ "  MOV r3,r0";
+ "  MOV r4,r1";
+ "  LI r5,1";
+ "  MOV r6,r2";
+ "  MOV r7,r3";
+ "  MOV r8,r4";
+ "  SENDS r5,r6,0  service player";
+ "  JEQI r5,0,+31";
+ "  JEQI r5,1,+37";
+ "  JEQI r5,2,+43";
+ "  LI r0,1";
+ "  LI r1,2";
+ "  JEQI r0,0,+41";
+ "  JMP +43";
+ "  LI r0,0";
+ "  LI r1,0";
+ "  JMP -16";
+ "  LI r0,1";
+ "  LI r1,0";
+ "  JMP -27";
+ "  LI r0,1";
+ "  LI r1,1";
+ "  JMP -38";
+ "  RECV r0,1";
+ "  RET r0,0";
+ "  JEQI r1,0,-101";
+ "  RET r0,0";
+ "idle.1:";
+ "  RET r0,0";
+ "play.2:";
+ "  RECV r0,0";
+ "  JEQI r0,0,+8";
+ "  JMP +36";
+ "  MOV r3,r1";
+ "  MOV r4,r2";
+ "  LI r5,1";
+ "  SEND r3,r5,1";
+ "  JEQI r3,0,-27";
+ "  JEQI r3,1,-32";
+ "  JEQI r3,2,-37";
+ "  JMP -42";
+ "  RET r0,0" ];
     golden "timers"
       [ class_ "one" "main" ~mailbox_bytes:1024 ~registrations:3 ]
       "fun main ((), self : int Process.mailbox) =\n\
@@ -221,28 +217,25 @@ let goldens =
         "  RET r0,0" ];
     golden "a server found by its service, and addresses compared" one found
       [ "main.0:";
-        "  LI r0,0";
-        "  WHEREIS r1,r0  service one";
-        "  JEQI r1,0,+8";
-        "  JMP +6";
-        "  RET r0,0";
-        "  SELF r0";
-        "  XOR r0,r2";
-        "  XOR r1,r3";
-        "  OR r0,r1";
-        "  JEQI r0,0,+38";
-        "  MOV r4,r2";
-        "  MOV r5,r3";
-        "  LI r6,2";
-        "  SEND r4,r6,0";
-        "  JEQI r4,0,+21";
-        "  JEQI r4,1,+19";
-        "  JEQI r4,2,+17";
-        "  RET r0,0";
-        "  RET r0,0";
-        "  JMP -6";
-        "  JMP -9";
-        "  JMP -12" ] ]
+ "  LI r0,0";
+ "  WHEREIS r1,r0  service one";
+ "  JEQI r1,0,+8";
+ "  JMP +6";
+ "  RET r0,0";
+ "  SELF r0";
+ "  XOR r0,r2";
+ "  XOR r1,r3";
+ "  OR r0,r1";
+ "  JEQI r0,0,+38";
+ "  MOV r4,r2";
+ "  MOV r5,r3";
+ "  LI r6,2";
+ "  SEND r4,r6,0";
+ "  JEQI r4,0,+15";
+ "  JEQI r4,1,+10";
+ "  JEQI r4,2,+5";
+ "  RET r0,0";
+ "  RET r0,0" ] ]
 
 (* The slots that the collections before the receives keep: both parts of the
    message that lives across the second wait, and none of where it came from. *)
@@ -277,7 +270,7 @@ let origin () =
      ignore (Process.send (me, 1)); ignore (100 div (n + Process.receive self)) end"
   in
   Alcotest.(check (list string))
-    "the receive" [ "RECV r4,0" ]
+    "the receive" [ "RECV r3,0" ]
     (List.filter (String.starts_with ~prefix:"RECV") (List.map String.trim (code (built one text))))
 
 (* The mailbox and the ring of each class entry of the image. *)

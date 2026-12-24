@@ -30,7 +30,9 @@ type t
     which the differential test also runs: [search] is how a switch that
     compares decides ([Search_tree], or its off switch [Compare_chain]),
     [order] how a function's blocks are laid out ([Tests_last], or its off
-    switches [Chained] and [Ssa_order]),
+    switches [Chained] and [Ssa_order]), [jumps] whether a branch to a
+    jump goes where that goes ([Jump_past_jumps], or its off switch
+    [Jump_as_written]),
     [merging] whether functions with equal keys are one function
     ([Merge_equal], or its off switch [Emit_every]), [fields] how neighboring
     fields of one object are moved ([Fields_together], or its off switch
@@ -55,12 +57,12 @@ type t
     [loop_tests] whether a loop that goes on while a value is above a
     constant holds it, so that its test can be written last ([Hold_bounds],
     or its off switch [Keep_tests]),
-    [field_loads] whether a field a match binds is loaded at its first use
-    on each path ([Sink], see Load_sinking, or its off switch
-    [Keep_loads]),
     [constructions] whether an object built of constants alone is one of the
     image ([Hold_in_image], see Constant_objects, or its off switch
     [Build_each]),
+    [sinking] whether a load of a match and other work that cannot fault is
+    done where a path first needs it ([Sink], see Sinking, or its off switch
+    [Keep_places]; [Sink_loads] moves the loads alone),
     [coalescing] whether slot assignment puts a value where its one move
     would take it ([Coalesce], see Slots, or its off switch
     [Keep_moves]), and
@@ -91,6 +93,7 @@ type t
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
+  jumps : Emit.jumps;
   merging : Emit.merging;
   fields : Emit.field_steps;
   arity : Arity_raising.switch;
@@ -99,8 +102,8 @@ type options = {
   switches : Switch_folding.switch;
   ranges : Known_ranges.switch;
   repeats : Value_numbering.switch;
-  field_loads : Load_sinking.switch;
   constructions : Constant_objects.switch;
+  sinking : Sinking.switch;
   loop_tests : Held_bounds.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
@@ -113,8 +116,9 @@ type options = {
 }
 
 (** The compiler's choice of each option: [Search_tree], [Tests_last],
-    [Merge_equal], [Raise], [All], [Hold_values], [Fold],
-    [Use_ranges], [Reuse_values], [Sink], [Hold_bounds], [Coalesce], [Shared],
+    [Jump_past_jumps], [Merge_equal], [Fields_together], [Raise], [All], [Hold_values], [Fold],
+    [Use_ranges], [Reuse_values], [Hold_in_image],
+    [Sink], [Hold_bounds], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
     [Add_constant], and [Copy_calls] and [Test_at_call] at [Inlining.chosen_figures]. *)
 val chosen : options
@@ -122,11 +126,11 @@ val chosen : options
 (** [program options ~path text] is the program [text] spells, compiled
     after the Basis with [entry] as its one entry, or its refusal.
     A program that match compilation or a later stage refuses is built
-    again, giving up one choice more each time: [refs], then [loop_tests] and
-    [repeats], in the same program and again in the next; the copies
-    of [Copy_calls] and the code of [Give_code] in one step, which leaves the
-    program as written with every call kept, then [branches] and [additions], then [Shared] bit
-    tests.  It is refused only where each of these builds is, with the
+    again with choices given up: [refs]; [sinking] but for loads, with
+    [jumps]; both with [loop_tests] and [repeats]; the same again for the
+    program as written with every call kept, without the copies of
+    [Copy_calls] and the code of [Give_code]; then [branches] and [additions]
+    too, and then [Shared] bit tests or the moved loads.  It is refused only where each of these builds is, with the
     diagnostic of the first of the program as written with every call kept.
     The checks of a core program can refuse the one with functions as code
     too, and that build is given up alike.  So these choices

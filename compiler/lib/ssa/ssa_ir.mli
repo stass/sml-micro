@@ -53,7 +53,7 @@ type operation =
           built: the leaf a constructor case's edge would pass, read here
           instead.  It stands only where [constructor] is known to have
           built [subject] (Ssa_check), so it cannot fault, and no program
-          can change what it reads.  Only Load_sinking makes one. *)
+          can change what it reads.  Only Sinking makes one. *)
   | Enter_region of Ssa_region.enter
   | Leave_region of Ssa_region.leave
 

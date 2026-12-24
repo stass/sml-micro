@@ -292,6 +292,7 @@ Sorted by the larger of the Alif and nRF54L15 means.
 | A step pays before it reads its operands | interpreter | 2.59% (tail) | 0.69% tail; 0 switch | not measured | A -4.43%; towers N -4.73% | A -1.05%; N +7.86% | c | `pay-before-decode@c599925`; tree a6af539e |
 | Two or three neighboring fields of one object are read or written in one step, which tests the object once | instruction, compiler | 2.07% | 1.79% | 2.34% (6 programs) | towers, A -17.2%, N -16.3%, RP2040 -11.9% | permute N +6.0% (its code is the same, so placement) | b, i | `field-runs@3db8590`; tree c2d00404. The Alif's computed goto, not its default, is 5.1% slower |
 | End of a turn and start of the next made cheaper | scheduler | 0.99% | 2.13% | not measured | A -1.13%; N -3.98% | A -0.76%; N +0.02% | c | `end-of-a-turn@bfcefe9`; tree 5639894d |
+| A load of a matched field, and other work that cannot fail, is done only on the paths that need it, beside a neighboring field that is loaded anyway; a branch to a jump goes where the jump goes | compiler | 0.72% | 1.78% (six placements) | not measured | math-cordic A -6.6%; twenty-four N -8.0% | todo A +1.0%; sensor-filter N +1.9% (the old image at that address as slow, so placement) | a | `sinking-beside-neighbors-and-constants-held@c217ff46`; tree "Sinking: all work that cannot fault". Steps -1.04%, code -0.44%; held-out steps -0.56% |
 | Array kept beside its index; element written from its own slot | compiler | 1.70% | 1.23% | not measured | crypto, A -7.67%, N -5.73% | richards, A +1.0%, N +0.99% | b | `copies-and-constants@c9f356a`; tree fc8128d1, f5e26711 |
 | A called function's first test is made at the call | compiler | 1.70% | not measured | not measured | recursive A -25.7% | none slower (A) | c | `first-test-at-the-call@99427b4`; tree cd2fc57e |
 | Reading whole bytes from a byte string is one load after one range test | interpreter | 0.5% | 1.7% | not measured | ethernet-udp, A -9.6%, N -9.9% | frame-decoder N +3.5% | h | tree 28e67647 (commit). `window-load@a2c79fc` gives 11.2% and 11.5% for ethernet-udp on an earlier base |
@@ -409,6 +410,6 @@ Figures are in different units, so the order is rough.
 * Constants held over a loop: -0.66% steps, -0.12% Alif, md5 1.4% slower. `copies-and-constants@c9f356a`
 * Count, test and jump as one instruction: -0.66% steps; no board. `candidate-instructions-first-table@33054d6`
 * "Branch if not equal" instructions: -0.63% steps, -0.34% Alif, -0.20% nRF54L15; works, earns little. tracker `emission_block_order`
-* Jump threading: -0.45% instructions, no time gain. `jump-threading-mac@6b50fe6`
+* Jump threading: -0.45% instructions, no time gain. `jump-threading-mac@6b50fe6` (part of it is in: a branch to a jump goes on to the jump's target, section A)
 * Bottom-tested loops: ceiling 0.7%; not built. `loop-rotation-mac@90051b9`
 * Object shape lookups in line: no gain. `interp-shape-lookups-mac` (tree bda78324)

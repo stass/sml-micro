@@ -16,7 +16,7 @@
     - where its values lie in slots: its words are loaded once and not at
       each use.  An object may hold it still.
 
-    It runs before Load_sinking, whose loads name the object they read.
+    It runs before Sinking, whose loads name the object they read.
 
     The input is a checker verdict and the output is checked again.  The off
     switch [Build_each] returns the verdict it is given. *)

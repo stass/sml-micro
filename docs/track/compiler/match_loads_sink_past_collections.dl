@@ -1,0 +1,9 @@
+item(id: :match_loads_sink_past_collections, title: "Work stays above a call that may collect where what it reads is dead there", severity: :low) {
+  body(text: """
+    Sinking stops work before a point that may collect unless all it reads is live there for another
+    use, so that no object is kept for one of its fields. knuth-bendix and boyer load both children
+    of a node before such a call and follow one.
+    """).
+  idea(name: :pass_every_collection, claim: "Letting work pass every point that may collect takes 0.4% of the steps of the tuning programs", verdict: :confirmed, evidence: "In a prototype: -0.81% steps against -0.45% with the stop, both without the edge blocks: knuth-bendix -4.8% and boyer -3.4% against +2.1% and +0.4%. Not built: it keeps what the object's other fields reach, so a peak heap can grow (records:measurements/2026-12-24-sinking-and-held-constants.md@bd8305bd).").
+  idea(name: :pass_where_the_other_fields_are_live, claim: "Letting a load pass a collection where all the object's other references are live as well, so that only the object's own words are kept, takes a third of that", verdict: :untested, evidence: "").
+}

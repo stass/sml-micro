@@ -21,8 +21,8 @@
    leave their function made values (Local_refs), the work that the
    ranges of integers make needless left out (Known_ranges), the values the
    program has already used again (Value_numbering), the objects built of
-   constants alone held in the image (Constant_objects) and the sinking
-   of field loads (Load_sinking), each of which takes
+   constants alone held in the image (Constant_objects) and the moving
+   of work to the paths that need it (Sinking), each of which takes
    the verdict before it and validates its own output; slot assignment
    (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
@@ -65,6 +65,7 @@ let entry = { Ast.qualifiers = []; name = "main" }
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
+  jumps : Emit.jumps;
   merging : Emit.merging;
   fields : Emit.field_steps;
   arity : Arity_raising.switch;
@@ -73,8 +74,8 @@ type options = {
   switches : Switch_folding.switch;
   ranges : Known_ranges.switch;
   repeats : Value_numbering.switch;
-  field_loads : Load_sinking.switch;
   constructions : Constant_objects.switch;
+  sinking : Sinking.switch;
   loop_tests : Held_bounds.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
@@ -90,6 +91,7 @@ let chosen =
   {
     search = Search_tree;
     order = Tests_last;
+    jumps = Jump_past_jumps;
     merging = Merge_equal;
     fields = Fields_together;
     arity = Raise;
@@ -98,8 +100,8 @@ let chosen =
     switches = Fold;
     ranges = Use_ranges;
     repeats = Reuse_values;
-    field_loads = Sink;
     constructions = Hold_in_image;
+    sinking = Sink;
     loop_tests = Hold_bounds;
     coalescing = Coalesce;
     bit_tests = Shared;
@@ -325,8 +327,7 @@ let ssa options layout names captures decided =
     validated_ssa "after constant objects: "
       (Constant_objects.program options.constructions layout numbered)
   in
-  validated_ssa "after load sinking: "
-    (Load_sinking.program options.field_loads layout names held)
+  validated_ssa "after sinking: " (Sinking.program options.sinking layout names held)
 
 let validated_slots layout checked slots =
   match Slots_check.check layout checked slots with
@@ -365,7 +366,7 @@ let raised options names layout checked =
 
 let emitted options layout shapes constants assigned =
   match
-    Emit.program options.search options.order options.merging options.fields
+    Emit.program options.search options.order options.jumps options.merging options.fields
       layout shapes constants assigned
   with
   | Ok program -> program
@@ -503,39 +504,48 @@ let as_written build =
    frame by themselves. *)
 let with_objects build = { build with refs = Local_refs.Keep_refs }
 
-(* [build] with every ref an object, every loop as it is and no value used
-   again: a constant a loop holds takes a slot over the loop, and a value used
-   again one from its first use to its last.  No other choice rests on any of
-   the three, so they are given up first, for the same program. *)
+(* [build] with no work moved but the loads of matches, and each branch as
+   written: work done later holds what it reads for longer, two operands
+   where one result was, and a jump passed goes further than the jump. *)
+let with_loads_alone build =
+  { build with sinking = Sinking.Sink_loads; jumps = Emit.Jump_as_written }
+
+(* [build] with every ref an object, with loads alone, every loop as it is
+   and no value used again: a constant a loop holds takes a slot over the
+   loop, and a value used again one from its first use to its last.  No other
+   choice rests on any of them, so they are given up first, for the same
+   program. *)
 let unturned build =
   {
-    (with_objects build) with
+    (with_objects (with_loads_alone build)) with
     loop_tests = Held_bounds.Keep_tests;
     repeats = Value_numbering.Compute_again;
   }
 
-(* The builds tried after one with [options] and the same with objects and
-   unturned, in order,
-   all of the program as written with every call kept: those it has with its
-   calls kept from the start, each giving up one choice more than the one
-   before it.  Code given to a function and a copy
-   fill the caller's frame, a test made at its branch keeps two operands
-   live where one result was, an added constant's place can leave a later
-   value less room, and trees that share bit tests can take more code and
-   more slots than each rule's own.
-   Only the stages after a choice count what a frame holds, a branch spans
-   and an app's stack has room for.  Functions as code, the copies and the
-   heads go first,
-   in one step, since the program as written has neither; the sharing goes
-   last, since a match can compile only with its tests shared. *)
+(* The builds of the program as written with every call kept, tried in order
+   after those with its functions as code and copies, which fill a caller's
+   frame.  Only the stages after a choice count what a frame holds, a branch
+   spans and an app's stack has room for.
+   - [kept]: the choices but for those copies;
+   - then that with objects, with loads alone and unturned, as above;
+   - [plain]: unturned, and a test made before its branch, since one made at
+     it keeps two operands live where one result was, and an added constant
+     loaded, since its place can leave a later value less room;
+   - and last, each alone, that without the bit tests that trees share, which
+     can take more code and slots than each rule's own, and that without
+     moved loads, which are copies on many paths.  Neither goes earlier: some
+     matches compile only with their tests shared, and some of many fields
+     only with their loads moved. *)
 let simpler_builds options =
   let kept =
     { options with closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee }
   in
   let plain =
-    { (unturned kept) with branches = Compare_then_branch; additions = Load_constant }
+    { (unturned kept) with
+      branches = Compare_then_branch; additions = Load_constant }
   in
-  [ kept; with_objects kept; unturned kept; plain; { plain with bit_tests = Each_rule } ]
+  [ kept; with_objects kept; with_loads_alone kept; unturned kept; plain;
+    { plain with bit_tests = Each_rule }; { plain with sinking = Keep_places } ]
 
 (* [builds], each with what it compiles, without each whose options are those
    of the one before it. *)
@@ -669,7 +679,9 @@ let built options
   | Ok { build; from; _ } ->
       let with_choices = List.map (fun build -> (build, lazy from)) in
       first_accepted run ~refused:[]
-        (with_choices [ build; with_objects build; unturned build ] @ distinct simpler)
+        (with_choices
+           [ build; with_objects build; with_loads_alone build; unturned build ]
+        @ distinct simpler)
   | Error texts -> first_accepted run ~refused:[ (options, texts) ] (distinct simpler)
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as

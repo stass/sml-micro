@@ -5,6 +5,7 @@ item(id: :capture_loads_sunk, title: "A closure loads its captures at its entry,
     captures at each entry of a `fn`, and 38 to 90% of the loads, by capture, are never read.
     Found by a study of other optimizers, records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e:82.
     """).
-  idea(name: :sunk_to_their_use, claim: "Loads of a closure's captures placed as Load_sinking places the loads of fields take at most 4.9% fewer steps in mpuz, 1.1% in twenty-four and 0.16% on the mean of the tuning programs; executed steps settle it", verdict: :untested,
+  idea(name: :sunk_to_their_use, claim: "Loads of a closure's captures placed as Sinking places the loads of fields take at most 4.9% fewer steps in mpuz, 1.1% in twenty-four and 0.16% on the mean of the tuning programs; executed steps settle it", verdict: :untested,
        evidence: "").
+  closed(as: :superseded, note: "the same as closure_captures_read_on_entry, which says what it takes").
 }

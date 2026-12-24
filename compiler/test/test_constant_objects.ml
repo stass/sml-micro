@@ -13,7 +13,7 @@ let program_exn constructions text =
   let result =
     Result.bind
       (Ssa_pipeline.typed ~basis:true (parse_exn text))
-      (Ssa_pipeline.compiled ~repeats:Reuse_values ~field_loads:Sink ~constructions
+      (Ssa_pipeline.compiled ~repeats:Reuse_values ~sinking:Sink ~constructions
          Ssa_build.Jump_to_entry)
   in
   match result with
@@ -93,7 +93,7 @@ let accepted (generated : Program_gen.t) =
   | Error _ -> true
   | Ok closed -> (
       match
-        Ssa_pipeline.compiled ~refs:Hold_values ~repeats:Reuse_values ~field_loads:Sink
+        Ssa_pipeline.compiled ~refs:Hold_values ~repeats:Reuse_values ~sinking:Sink
           ~constructions:Hold_in_image Ssa_build.Jump_to_entry closed
       with
       | Error message when String.starts_with ~prefix:"Ssa_check" message ->

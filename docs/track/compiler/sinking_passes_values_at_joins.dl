@@ -1,0 +1,13 @@
+item(id: :sinking_passes_values_at_joins, title: "Sinking passes a join one value for each field that only some ways in have loaded", severity: :low) {
+  body(text: """
+    Where one arm of a test reads the fields of an object and the code after the join reads them
+    again on one side, each field becomes a parameter of the join: a move for each on the way in,
+    and the loads after it lose their runs of three words. Found by review with programs written
+    for it: two objects of 10 fields take 611 steps for 439, of 100 fields 4,751 for 2,839. Where
+    every way needs the fields and nothing is spared it is a loss outright: 16 fields read in four
+    arms and again after them take 5,784 steps for 4,484 and 824 bytes for 532. Of 1,305 random
+    programs with wide matches 17 take over 1.3 times the steps. Of the
+    tuning programs todo pays most, 1.4% more steps and 1.0% more cycles on the Alif.
+    """).
+  idea(name: :load_again_after_the_join, claim: "Loading a field above the arms, as Sink_loads does, where no way is spared it or more than some small number of fields would be passed to the join, removes the loss and keeps the gain on the tuning programs; their steps settle it", verdict: :untested, evidence: "").
+}

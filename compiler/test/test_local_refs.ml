@@ -2,7 +2,7 @@
    made, read and written, and the parameters of its joins, in the function [f]
    of fixed programs, one test for each rule of the interface, read off the SSA
    form with the pass and without it; the reads of a leaf that nothing uses
-   (Load_sinking); and every program of the generator (Program_gen), which the
+   (Sinking); and every program of the generator (Program_gen), which the
    checker of the SSA form accepts. *)
 
 let parse_exn text =
@@ -10,11 +10,11 @@ let parse_exn text =
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
-let func_exn refs field_loads text =
+let func_exn refs sinking text =
   let result =
     Result.bind
       (Ssa_pipeline.typed ~basis:true (parse_exn text))
-      (Ssa_pipeline.compiled ~refs ~field_loads Ssa_build.Jump_to_entry)
+      (Ssa_pipeline.compiled ~refs ~sinking Ssa_build.Jump_to_entry)
   in
   match result with
   | Error message -> Alcotest.fail message
@@ -49,17 +49,17 @@ let counts = Alcotest.testable (fun ppf { made; reads; writes } ->
 (* The refs of [text]'s [f] are values: none is left with the pass. *)
 let gone name text =
   Alcotest.test_case name `Quick (fun () ->
-      let without = count (func_exn Keep_refs Keep_loads text) in
+      let without = count (func_exn Keep_refs Keep_places text) in
       Alcotest.(check bool) "a ref without the pass" true (without.made > 0);
       Alcotest.check counts "with the pass" { made = 0; reads = 0; writes = 0 }
-        (count (func_exn Hold_values Keep_loads text)))
+        (count (func_exn Hold_values Keep_places text)))
 
 (* Of the refs of [text]'s [f], those that stay with the pass, with their
    reads and writes. *)
 let stay name (made, reads, writes) text =
   Alcotest.test_case name `Quick (fun () ->
       Alcotest.check counts "with the pass" { made; reads; writes }
-        (count (func_exn Hold_values Keep_loads text)))
+        (count (func_exn Hold_values Keep_places text)))
 
 (* The parameters of each block of [f] that takes one, but for the entry's. *)
 let parameters name expected text =
@@ -140,15 +140,15 @@ let unread =
         "fun f (r : (int * real * int * int) ref) = #3 (!r)\n\
          fun main () = let val r = ref (1, 2.0, 3, 4) in f r + f r end"
       in
-      let reads field_loads = (count (func_exn Hold_values field_loads text)).reads in
-      Alcotest.(check (pair int int)) "off and on" (4, 1) (reads Keep_loads, reads Sink))
+      let reads sinking = (count (func_exn Hold_values sinking text)).reads in
+      Alcotest.(check (pair int int)) "off and on" (4, 1) (reads Keep_places, reads Sink))
 
 let accepted (generated : Program_gen.t) =
   match Ssa_pipeline.typed ~basis:true generated.program with
   | Error _ -> true
   | Ok closed -> (
       match
-        Ssa_pipeline.compiled ~refs:Hold_values ~repeats:Reuse_values ~field_loads:Sink
+        Ssa_pipeline.compiled ~refs:Hold_values ~repeats:Reuse_values ~sinking:Sink
           Ssa_build.Jump_to_entry closed
       with
       | Error message when String.starts_with ~prefix:"Ssa_check" message ->

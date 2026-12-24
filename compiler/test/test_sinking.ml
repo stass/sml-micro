@@ -1,4 +1,4 @@
-(* Tests of the sinking of field loads (Load_sinking): where the loads of
+(* Tests of the sinking of work (Sinking): where the loads and other work of
    fixed programs stand, one test for each rule of the interface, read off
    the SSA form as the blocks each load is in and what runs before it;
    Ssa_check's refusal of a load whose object's constructor is not known;
@@ -13,17 +13,17 @@ let parse_exn text =
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
-let with_layout_exn field_loads text =
+let with_layout_exn sinking text =
   let result =
     Result.bind
       (Ssa_pipeline.typed ~basis:true (parse_exn text))
-      (Ssa_pipeline.compiled ~field_loads Ssa_build.Jump_to_entry)
+      (Ssa_pipeline.compiled ~sinking Ssa_build.Jump_to_entry)
   in
   match result with
   | Ok (layout, _, checked) -> (layout, checked)
   | Error message -> Alcotest.fail message
 
-let compiled_exn field_loads text = snd (with_layout_exn field_loads text)
+let compiled_exn sinking text = snd (with_layout_exn sinking text)
 
 let function_named (program : Ssa_ir.program) name =
   List.find
@@ -63,8 +63,8 @@ let edge_fields (block : Ssa_ir.block) =
 
 (* The blocks of [text]'s function [f] that hold a step or pass a field, in
    order: each block's steps, then the fields its edges pass. *)
-let shape ?(field_loads = Load_sinking.Sink) text =
-  let func = function_named (Ssa_check.program (compiled_exn field_loads text)) "f" in
+let shape ?(sinking = Sinking.Sink) text =
+  let func = function_named (Ssa_check.program (compiled_exn sinking text)) "f" in
   List.filter_map
     (fun (block : Ssa_ir.block) ->
       match List.filter_map step block.instructions @ edge_fields block with
@@ -94,12 +94,28 @@ let on_the_edge () =
   Alcotest.(check (list string))
     "the off switch leaves the edge as it is"
     [ "edge 0, edge 1, edge 2" ]
-    (shape ~field_loads:Keep_loads paths)
+    (shape ~sinking:Keep_places paths)
 
 let fixed =
   [
     places "each path loads what it reads" [ "load 0"; "load 1, load 2" ] paths;
-    places "one load above two uses that meet" [ "load 0" ]
+    places "a load stays beside a neighbor that stays" [ "load 0, load 1, load 2" ]
+      (tree
+      ^ "fun f (t, n : int) =\n\
+        \  case t of E => 0\n\
+        \  | T (a, b, c, _) => if a = n then b else if a = 7 then c else 7"
+      ^ called (t ^ ", 1"));
+    places "one with a field between them does not" [ "load 0"; "load 2" ]
+      (tree
+      ^ "fun f (t, n : int) =\n\
+        \  case t of E => 0 | T (a, _, c, _) => if a = n then c else 7"
+      ^ called (t ^ ", 1"));
+    places "nor does one of more words than a step loads" [ "load 0"; "load 1" ]
+      ("datatype w = E | T of u64 * u64 * w\n\
+        fun f (t, n : u64) =\n\
+       \  case t of E => 0w0 | T (a, b, _) => if a = n then b else 0w7\n\
+        fun main () = U64.toInt (f (T (0w1, 0w2, E), 0w1) + f (T (0w1, 0w2, E), 0w3))");
+    places "a load on each of two ways that meet" [ "load 0"; "load 0" ]
       (tree
       ^ "fun f (t, n : int) =\n\
         \  case t of E => 0\n\
@@ -121,11 +137,18 @@ let fixed =
         \      let fun go (i : int, u : int, v : int) = if i = 0 then n else go (i - 1, v, u)\n\
         \      in go (n, a, b) end"
       ^ called (t ^ ", 1"));
-    places "a load passes no call its object is dead at" [ "load 0, call" ]
+    places "a load passes a call that cannot collect" [ "call, load 0" ]
       (tree
       ^ "fun g (n : int) = if n = 0 then 0 else 1 + g (n - 1)\n\
          fun f (t, n : int) =\n\
         \  case t of E => 0 | T (a, _, _, _) => let val x = g n in x + a end"
+      ^ called (t ^ ", 1"));
+    places "a load passes no call that may collect where its object is dead" [ "load 0, call" ]
+      (tree
+      ^ "fun list (n : int) = if n = 0 then nil else n :: list (n - 1)\n\
+         fun f (t, n : int) =\n\
+        \  case t of E => 0\n\
+        \  | T (a, _, _, _) => let val x = case list n of nil => 1 | _ => 2 in x + a end"
       ^ called (t ^ ", 1"));
     places "a load passes a call its object lives across" [ "call"; "load 0"; "call" ]
       (tree
@@ -166,13 +189,21 @@ let fixed =
       ^ called "T (1, 2, E), 1");
     places "a known case's dead arms and a call" [ "load 0, call" ]
       (tree
-      ^ "fun g (n : int) = if n = 0 then 0 else 1 + g (n - 1)\n\
+      ^ "fun list (n : int) = if n = 0 then nil else n :: list (n - 1)\n\
          fun f (t, n : int) =\n\
         \  case t of E => 0\n\
         \  | T (a, _, _, _) =>\n\
-        \      let val x = g n val y = case 1 of 1 => x | _ => x + a\n\
+        \      let val x = case list n of nil => 1 | _ => 2 val y = case 1 of 1 => x | _ => x + a\n\
         \      in case 1 of 1 => y | _ => y + a end"
       ^ called (t ^ ", 1"));
+    places "a match with nothing used, after a call that may collect, loads nothing" [ "call" ]
+      ("datatype p = P of int * int * p option\n\
+        datatype t = E | T of p * t\n\
+        fun list (n : int) = if n = 0 then nil else n :: list (n - 1)\n\
+        fun f (t, n : int) =\n\
+       \  case t of E => 0\n\
+       \  | T (p, _) => let val x = case list n of nil => 1 | _ => 2 val P (a, b, _) = p in x end"
+      ^ called "T (P (1, 2, NONE), E), 1");
     places "an object only taken apart is not loaded" [ "call" ]
       ("datatype p = P of int * int * int * int * p option\n\
         datatype t = E | T of p * t\n\
@@ -186,7 +217,7 @@ let fixed =
         \  1 + region r limit 64 in\n\
         \    case t of E => 0 | T (a, b, _, _) => if n = a then b else b end"
       ^ called (t ^ ", 1"));
-    places "a load in an arm its object never takes" [ "load 1"; "load 0"; "load 1, load 0" ]
+    places "a load in an arm its object never takes" [ "load 1"; "load 0"; "load 0, load 1" ]
       ("datatype t = E | L of int | T of t * int\n\
         fun f (t, n : int) =\n\
        \  case t of\n\
@@ -195,6 +226,60 @@ let fixed =
        \  | L a => (case t of E => n | L c => c | T (_, b) => a + b)"
       ^ called "L 3, 1");
     Alcotest.test_case "the edge with the off switch" `Quick on_the_edge;
+  ]
+
+(* Work that is no load *)
+
+(* The blocks of [text]'s function [f] that compute, in order: what each
+   computes at reals or words, and the reads of its ref. *)
+let computes name expected text =
+  let computed (instruction : Ssa_ir.instruction) =
+    match instruction.operation with
+    | Compute (Operation { operation; _ }) ->
+        List.assoc_opt operation [ (Infix.Arithmetic Add, "add"); (Arithmetic Multiply, "multiply") ]
+    | Compute (Read_ref _) -> Some "read"
+    | Compute
+        ( Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
+        | Call_value _ | Construct _ | New_ref _ | Write_ref _ | New_array _
+        | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
+        | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
+        | Message_step _ | Match _ | Decide _ | Region_block _ )
+    | Load_field _ | Enter_region _ | Leave_region _ ->
+        None
+  in
+  Alcotest.test_case name `Quick (fun () ->
+      let func = function_named (Ssa_check.program (compiled_exn Sinking.Sink text)) "f" in
+      let blocks =
+        List.filter_map
+          (fun (block : Ssa_ir.block) ->
+            match List.filter_map computed block.instructions with
+            | [] -> None
+            | found -> Some (String.concat ", " found))
+          func.blocks
+      in
+      Alcotest.(check (list string)) "each block's work" expected blocks)
+
+let other_work =
+  [
+    computes "a word's product on the side that reads it" [ "read"; "multiply" ]
+      "fun f (x : u32, y : u32, r : int ref) =\n\
+      \  let val p = x * y in if !r = 0 then 0w1 else p end\n\
+       fun main () = U32.toInt (f (0w3, 0w4, ref 0) + f (0w5, 0w6, ref 1))";
+    computes "a product and the sum it is in, together" [ "read"; "multiply, add" ]
+      "fun f (x : u32, y : u32, r : int ref) =\n\
+      \  let val p = x * y val s = p + x in if !r = 0 then 0w1 else s end\n\
+       fun main () = U32.toInt (f (0w3, 0w4, ref 0) + f (0w5, 0w6, ref 1))";
+    computes "a sum that may overflow stays" [ "add, read" ]
+      "fun f (x : int, y : int, r : int ref) =\n\
+      \  let val s = x + y in if !r = 0 then 1 else s end\n\
+       fun main () = f (3, 4, ref 0) + f (5, 6, ref 1)";
+    computes "a product stays out of a loop" [ "multiply"; "read"; "add" ]
+      "fun f (x : u32, y : u32, r : int ref) =\n\
+      \  let\n\
+      \    val p = x * y\n\
+      \    fun go (t : u32) = if !r = 0 then t else (r := 0; go (t + p))\n\
+      \  in go 0w0 end\n\
+       fun main () = U32.toInt (f (0w3, 0w4, ref 0) + f (0w5, 0w6, ref 1))";
   ]
 
 (* The checker *)
@@ -259,11 +344,11 @@ let of_another_constructor () =
    of a wider one would be read through what the first wrote. *)
 let slot_of_the_object () =
   let text =
-    "datatype t = E | T of i64 * int * t\n\
-     fun f t = case t of E => 0 | T (a, b, _) => if b = 0 then 1 else if a = 0 then 2 else 3"
-    ^ called "T (0, 0, E)"
+    "datatype t = E | T of i64 * t * int\n\
+     fun f t = case t of E => 0 | T (a, _, b) => if b = 0 then 1 else if a = 0 then 2 else 3"
+    ^ called "T (0, E, 0)"
   in
-  let layout, checked = with_layout_exn Load_sinking.Sink text in
+  let layout, checked = with_layout_exn Sinking.Sink text in
   let func = function_named (Ssa_check.program checked) "f" in
   let shares (load : Ssa_ir.instruction) =
     match Select.computation layout load.operation with
@@ -309,15 +394,16 @@ let slot_of_the_object () =
         "a two-word load over its object" "operand overlap"
         (Slots_check.invariant_name failure.invariant)
 
-(* The load two arms' uses meet above stands between the comparison and the
-   switch on it, and the two are one terminator all the same. *)
+(* The load that a sum above the test reads stands between the comparison and
+   the switch on it, and the two are one terminator all the same. *)
 let between_a_test_and_its_branch () =
   let layout, checked =
     with_layout_exn Sink
       (tree
       ^ "fun f (t, n : int) =\n\
         \  case t of E => 0\n\
-        \  | T (a, _, _, _) => let val x = if n = 0 then a else n in x * a end"
+        \  | T (a, _, _, _) =>\n\
+        \      let val zero = n = 0 val x = a + 1 in if zero then x else x * n end"
       ^ called (t ^ ", 1"))
   in
   let one_step (block : Ssa_ir.block) =
@@ -337,13 +423,132 @@ let between_a_test_and_its_branch () =
   | Error failure -> Alcotest.fail (Ssa_check.invariant_name failure.invariant)
   | Ok fused -> Alcotest.(check (list bool)) "after" [ true ] (one_steps fused)
 
+(* A block takes no parameter for a name that a loop only passes back to
+   itself, though the name comes to the loop through a block that several
+   meet in. *)
+let no_trivial_parameter () =
+  let text =
+    "fun f (x : u32, y : u32, n : int, r : int ref) =\n\
+       \  let val s = x * y in\n\
+       \  if n = 100 then 0w5 else\n\
+       \  case (n, s) of\n\
+       \    (1, 0w12) => 0w1\n\
+       \  | (2, 0w30) => 0w2\n\
+       \  | _ =>\n\
+       \    let fun go (i : int, a : u32) = if i = 0 then a else (r := i; go (i - 1, a + s))\n\
+       \    in go (n, 0w3) end end\n\
+       fun h (a : int, r : int ref) = if a = 0 then 0w0 else f (U32.fromInt a, 0w3, a, r) + h (a - 1, r) + f (0w3, U32.fromInt a, a + 1, r)\n\
+       fun main () = let val r = ref 1 in U32.toInt (h (4, r)) + !r end"
+  in
+  let blocks = (function_named (Ssa_check.program (compiled_exn Sink text)) "f").blocks in
+  Alcotest.(check bool) "none removed" true (Trivial_parameters.removed blocks = blocks)
+
+(* Work that every arm of a switch but one reads is copied to no more than
+   four of them: with more it stays above the switch. *)
+let few_copies () =
+  let copies arms =
+    let arm n = Printf.sprintf "%d => p + 0w%d | " n (n + 7) in
+    let text =
+      "fun f (x : u32, y : u32, n : int) =\n\
+      \  let val p = x * y in case n of "
+      ^ String.concat "" (List.init arms arm)
+      ^ "_ => 0w1 end\n\
+         fun main () = U32.toInt (f (0w3, 0w4, 1) + f (0w5, 0w6, 2))"
+    in
+    let func = function_named (Ssa_check.program (compiled_exn Sink text)) "f" in
+    let is_product (instruction : Ssa_ir.instruction) =
+      match Number_work.work instruction with
+      | Calculation { operation; _ } -> operation = Checked Multiply
+      | Comparison _ | Conversion _ | Bits _ | Field_check _ | Other -> false
+    in
+    List.length
+      (List.concat_map
+         (fun (block : Ssa_ir.block) -> List.filter is_product block.instructions)
+         func.blocks)
+  in
+  Alcotest.(check (list int)) "products in the code" [ 3; 4; 1 ] (List.map copies [ 3; 4; 5 ])
+
+(* Two cases of one switch that pass their fields to one block keep them on
+   their edges: neither constructor alone built the object there. *)
+let cases_that_share_a_block () =
+  let layout, checked =
+    with_layout_exn Keep_places
+      ("datatype t = E | A of int * int * t | B of int * int * t\n\
+        fun f t = case t of E => 0 | A (x, _, _) => x | B (x, _, _) => x"
+      ^ "\nfun main () = f (A (1, 2, E)) + f (B (1, 2, E))")
+  in
+  (* the second case goes to the first's block, and its own is taken out *)
+  let sharing (func : Ssa_ir.func) =
+    let targets =
+      List.concat_map
+        (fun (block : Ssa_ir.block) ->
+          match block.terminator with
+          | Switch { cases; _ } ->
+              List.filter_map
+                (fun (case : Ssa_ir.case) ->
+                  match case with
+                  | Constructor_case { fields = _ :: _; target; _ } -> Some target
+                  | Constructor_case { fields = []; _ } | Value_case _ -> None)
+                cases
+          | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _
+          | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+              [])
+        func.blocks
+    in
+    let first, second =
+      match targets with
+      | [ first; second ] -> (first, second)
+      | [] | [ _ ] | _ :: _ :: _ -> Alcotest.fail "f has other than two cases with fields"
+    in
+    let label target =
+      let target = if target = second then first else target in
+      if target > second then target - 1 else target
+    in
+    let case (case : Ssa_ir.case) : Ssa_ir.case =
+      match case with
+      | Constructor_case { constructor; fields; target } ->
+          Constructor_case { constructor; fields; target = label target }
+      | Value_case { value; target } -> Value_case { value; target = label target }
+    in
+    let block (block : Ssa_ir.block) =
+      match block.terminator with
+      | Switch { subject; cases; default } ->
+          let cases = List.map case cases and default = Option.map label default in
+          { block with terminator = Switch { subject; cases; default } }
+      | Compare_branch _ | Jump _ | Exit _ | Return _ | Tail_call _
+      | Tail_call_with_environment _ | Tail_call_value _ | Fault _ ->
+          block
+    in
+    { func with blocks = List.map block (List.filteri (fun at _ -> at <> second) func.blocks) }
+  in
+  let program = Ssa_check.program checked in
+  let functions =
+    List.map
+      (fun (func : Ssa_ir.func) ->
+        if Core_name.func_name func.name = "f" then sharing func else func)
+      program.functions
+  in
+  let accepted what = function
+    | Ok checked -> checked
+    | Error (failure : Ssa_check.failure) ->
+        Alcotest.failf "%s: %s" what (Ssa_check.invariant_name failure.invariant)
+  in
+  let input =
+    accepted "the shared block"
+      (Ssa_check.check (Ssa_check.captures_held checked) { program with functions })
+  in
+  let names, _ = Core_name.program_names () in
+  let sunk = accepted "sunk" (Sinking.program Sink layout names input) in
+  let func = function_named (Ssa_check.program sunk) "f" in
+  Alcotest.(check int) "loads" 0 (List.length (loads_of func.blocks))
+
 (* The generator *)
 
 (* The objects of its datatype that [f] builds, with every load at its match
    and with each at its use. *)
 let objects_built name built text =
   Alcotest.test_case name `Quick (fun () ->
-      let count field_loads =
+      let count sinking =
         let made (instruction : Ssa_ir.instruction) =
           match instruction.operation with
           | Compute (Construct _) -> true
@@ -356,13 +561,13 @@ let objects_built name built text =
           | Load_field _ | Enter_region _ | Leave_region _ ->
               false
         in
-        let func = function_named (Ssa_check.program (compiled_exn field_loads text)) "f" in
+        let func = function_named (Ssa_check.program (compiled_exn sinking text)) "f" in
         List.concat_map
           (fun (block : Ssa_ir.block) -> List.filter made block.instructions)
           func.blocks
         |> List.length
       in
-      Alcotest.(check (pair int int)) "off and on" built (count Keep_loads, count Sink))
+      Alcotest.(check (pair int int)) "off and on" built (count Keep_places, count Sink))
 
 let objects =
   let lists = "datatype t = E | T of int * int * t\n" and main = "\nfun main () = f 3 + f 4" in
@@ -391,7 +596,7 @@ let moves_and_checks (generated : Program_gen.t) =
   match Ssa_pipeline.typed ~basis:true generated.program with
   | Error _ -> true
   | Ok closed -> (
-      match Ssa_pipeline.compiled ~field_loads:Sink Ssa_build.Jump_to_entry closed with
+      match Ssa_pipeline.compiled ~sinking:Sink Ssa_build.Jump_to_entry closed with
       | Error message when String.starts_with ~prefix:"Ssa_check" message ->
           QCheck2.Test.fail_report message
       | Error _ -> true
@@ -435,15 +640,19 @@ let generator_reaches () =
   Alcotest.(check bool) "loads moved in the generator's programs" true (!loads_moved > 200)
 
 let () =
-  Alcotest.run "load sinking"
+  Alcotest.run "sinking"
     [
       ("objects", objects);
       ("places", fixed);
+      ("other work", other_work);
       ( "check",
         [
           Alcotest.test_case "a load above its case" `Quick above_its_case;
           Alcotest.test_case "a load of another constructor" `Quick of_another_constructor;
           Alcotest.test_case "a load over its object" `Quick slot_of_the_object;
+          Alcotest.test_case "no trivial parameter" `Quick no_trivial_parameter;
+          Alcotest.test_case "few copies" `Quick few_copies;
+          Alcotest.test_case "cases that share a block" `Quick cases_that_share_a_block;
           Alcotest.test_case "a load between a test and its branch" `Quick
             between_a_test_and_its_branch;
         ] );

@@ -109,6 +109,13 @@ type switch_search = Search_tree | Compare_chain
     same program; only the jumps differ. *)
 type block_order = Tests_last | Chained | Ssa_order
 
+(** Whether a branch to a block whose code is only a jump goes where that
+    jump goes, and a jump nothing comes to any more is left out
+    ([Jump_past_jumps], the compiler's choice), or to the jump
+    ([Jump_as_written], the off switch, which the differential test also
+    runs). *)
+type jumps = Jump_past_jumps | Jump_as_written
+
 (** Whether functions with equal keys are one function in the image
     ([Merge_equal], the compiler's choice), or each is emitted
     ([Emit_every], the off switch of merging, which the differential test
@@ -133,7 +140,7 @@ type program = {
   duplicate_bytes : int;
 }
 
-(** [program search order merging fields layout shapes constants checked] is the code,
+(** [program search order jumps merging fields layout shapes constants checked] is the code,
     the last slot and the origins of every function of [checked] that
     [merging] emits, in its order, or the first
     function, in that order, that cannot be emitted.  [shapes] numbers the
@@ -141,7 +148,7 @@ type program = {
     slot assignment never builds stops as an internal error.  A constant
     object is its image reference in [constants]. *)
 val program :
-  switch_search -> block_order -> merging -> field_steps -> Layout.t -> Layout.shapes ->
+  switch_search -> block_order -> jumps -> merging -> field_steps -> Layout.t -> Layout.shapes ->
   Constant_section.t -> Slots_check.t ->
   (program, refusal) result
 

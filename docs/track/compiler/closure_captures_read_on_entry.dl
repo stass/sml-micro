@@ -1,0 +1,12 @@
+item(id: :closure_captures_read_on_entry, title: "Closure code reads every capture on entry, those its path never uses too", severity: :low) {
+  body(text: """
+    The SSA form gives closure code its captures as values defined before the entry block, so
+    slot assignment loads them all there and no pass can move them. The body of mpuz's inner function
+    loads eleven words of its closure before its first test, and 38% of its runs use none: the
+    heaviest site of work done before the test that decides, 0.20% of the modeled cycles of the
+    38 tuning programs, 7.6% of mpuz's (records:measurements/2026-12-23-limit-study.md@524845f).
+    twenty-four has the next, 0.03%. To move one, the closure needs a name in the SSA form that is
+    live, in a root map and in slot 0 for as long as a capture is still to be read.
+    """).
+  idea(name: :captures_as_loads_of_the_closure, claim: "A capture as a load of a named closure, moved by Sinking as a match's field is, takes at least 5% of mpuz's cycles (at most 4.9% of its steps, 1.1% in twenty-four, 0.16% on the mean) with no program slower; steps settle it, then both boards", verdict: :untested, evidence: "").
+}

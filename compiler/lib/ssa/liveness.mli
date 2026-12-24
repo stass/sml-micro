@@ -1,5 +1,5 @@
 (** Liveness of an SSA function's values, which slot assignment places
-    them by and Load_sinking moves loads by.  It follows only the edges
+    them by and Sinking moves loads by.  It follows only the edges
     the code can take and counts a jump's argument as a use only where the
     parameter it is passed to is live (Select.flow).  Slots_check has a
     computation of its own. *)

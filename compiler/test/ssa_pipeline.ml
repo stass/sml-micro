@@ -98,8 +98,7 @@ let decided ?(arity = Arity_raising.Raise) closed =
   Result.map (fun (layout, _, _, _, decided) -> (layout, decided)) (core arity closed)
 
 let compiled ?(switches = Switch_folding.Fold) ?(refs = Local_refs.Keep_refs) ?(repeats = Value_numbering.Compute_again)
-    ?(field_loads = Load_sinking.Keep_loads) ?(constructions = Constant_objects.Build_each) self
-    closed =
+    ?(constructions = Constant_objects.Build_each) ?(sinking = Sinking.Keep_places) self closed =
   let ( let* ) = Result.bind in
   let* layout, shapes, accepted, names, decided = core Keep_arity closed in
   let ssa_refused stage (failure : Ssa_check.failure) =
@@ -121,7 +120,7 @@ let compiled ?(switches = Switch_folding.Fold) ?(refs = Local_refs.Keep_refs) ?(
   in
   let* sunk =
     Result.map_error
-      (ssa_refused "after load sinking: ")
-      (Load_sinking.program field_loads layout names held)
+      (ssa_refused "after sinking: ")
+      (Sinking.program sinking layout names held)
   in
   Ok (layout, shapes, sunk)

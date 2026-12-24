@@ -179,7 +179,7 @@ let accepted (generated : Program_gen.t) =
   | Error _ -> true
   | Ok closed -> (
       match
-        Ssa_pipeline.compiled ~repeats:Reuse_values ~field_loads:Sink Ssa_build.Jump_to_entry closed
+        Ssa_pipeline.compiled ~repeats:Reuse_values ~sinking:Sink Ssa_build.Jump_to_entry closed
       with
       | Error message when String.starts_with ~prefix:"Ssa_check" message ->
           QCheck2.Test.fail_report message

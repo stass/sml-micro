@@ -192,7 +192,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text`; many builds of one program: `Driver.prepared`, then `Driver.build options` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `ranges` + `field_loads` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Ignore_ranges`, `Keep_loads`, `Keep_moves`, `Each_rule`, `Keep_closures` (`Give_code`, the choice, compiles the program w/ functions as code, made after the program as written passed every check: `first_build`, `with_functions_as_code`; `Driver.gives_code t` = that one was compiled; the listing's last part = its instances, + the refusal where it was given up), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `simpler_builds`: as written w/ every call kept (no code given, no copies, one step), then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first as written; combinator expansion has none: part of the core program)
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Driver.chosen ~path text`; many builds of one program: `Driver.prepared`, then `Driver.build options` (`Driver.options` = `search` + `order` + `merging` + `arity` + `value_calls` + `switches` + `ranges` + `sinking` + `coalescing` + `bit_tests` + `closures` + `branches` + `additions` + `calls`, each w/ its off switch: `Compare_chain`, `Ssa_order`, `Emit_every`, `Keep_arity`, `Known_names`, `Keep_switches`, `Ignore_ranges`, `Keep_places`, `Keep_moves`, `Each_rule`, `Keep_closures` (`Give_code`, the choice, compiles the program w/ functions as code, made after the program as written passed every check: `first_build`, `with_functions_as_code`; `Driver.gives_code t` = that one was compiled; the listing's last part = its instances, + the refusal where it was given up), `Compare_then_branch`, `Load_constant`, `Keep_calls`; a program refused in or after match compilation is built again down one list, `simpler_builds`: as written w/ every call kept (no code given, no copies, one step), then w/o `branches` + `additions`, then w/o shared `bit_tests`; `first_accepted` runs it (an app's `stack_bytes` is held inside: `classes`); all refused = the refusal of the first as written; combinator expansion has none: part of the core program)
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -1571,27 +1571,31 @@ each test's comment names its seed).
   other use, placed in a region, written in a region opened after it, read for an exit; its parameters
   come first in a block, else slot assignment moves them each pass; tests `test_local_refs`,
   differential `Ref_programs`), `Constant_objects` (after value
-  numbering, before load sinking: a heap construction of constants alone -> a constant object of the
+  numbering, before `Sinking`: a heap construction of constants alone -> a constant object of the
   image, equal ones shared; `Build_each` = `Driver.options.constructions`; trap: a test that counts
   allocations or loads of objects written with literals must turn it off; `test_constant_objects`),
-  `Dead_values` (unread parameters, ref reads, heap constructions; run by it + load sinking),
+  `Dead_values` (unread parameters, ref reads, heap constructions; run by it + `Sinking`),
   `Value_numbering` (after ranges, same
   verdict-in/verdict-out; `Compute_again` = `Driver.options.repeats`; facts carried down the
   dominator tree, renames as it goes; what a call or a path between may write =
   `Written_places` (by ref / array TYPE, not by reference); trap: `tidied`
   (`Switch_folding`) after it, never keep a fact with a value over a `Leave_region`; tests
-  `test_value_numbering`, differential `Repeat_programs`), `Load_sinking` (after it, same verdict-in/verdict-out;
-  `Keep_loads` = `Driver.options.field_loads`; each payload leaf a
-  constructor case's edge loads from an object -> `Ssa_ir.Load_field` at its
-  first use per path; the only maker of `Load_field`, which `Ssa_check`
-  `Built` holds to a constructor known to have built the object; never past
-  a collecting instruction (`Select.reserved` / `collects` / a call) where
-  the object is not live otherwise, nor a region's entry / leave; trap: two
-  graphs: whether a field is READ below = every named edge
-  (`Liveness.of_named_edges`, as dominators), whether the object is KEPT =
-  edges the code takes (`Liveness.of_blocks`, as root maps); mixing them
-  puts a load inside a region or past a call; its test = `test_load_sinking`;
-  `Ssa_pipeline.compiled` defaults to `Keep_loads`, the driver to `Sink`),
+  `test_value_numbering`, differential `Repeat_programs`), `Sinking` (after it, same verdict-in/verdict-out;
+  `Keep_places` = `Driver.options.sinking`; each payload leaf a
+  constructor case's edge loads from an object -> `Ssa_ir.Load_field` at the
+  head of its block (the only maker of `Load_field`, which `Ssa_check`
+  `Built` holds to a constructor known to have built the object), then that and
+  all `harmless` work (no fault, no allocation, no read of a ref or element)
+  -> the first need per path (`route`), a join taking a parameter
+  (`names_past`), an edge from a branch to a join a block of its own
+  (`with_edge_blocks`); never past a collecting instruction (`may_collect`:
+  a call only where its callee, or what that calls, may) where an operand
+  is not live otherwise, nor a region's entry / leave; trap: two
+  graphs: where a value is READ below = every named edge, whether an operand is
+  KEPT = edges the code takes (`Liveness.of_blocks`, as root maps); mixing them
+  puts a load inside a region or past a call; tests `test_sinking`,
+  differential `Sinking_programs`;
+  `Ssa_pipeline.compiled` defaults to `Keep_places`, the driver to `Sink`),
   `Loops` (natural loops from `Dominators`: header + `holds`, a loop inside another in both; test `test_loops`),
   `Held_bounds` (after `Branch_fusion`, before `Slots`: a loop that goes on while
   `x >= c` / `x > c` holds `c - 1` / `c` in a last header parameter (listing name `bound`), test
@@ -1599,7 +1603,7 @@ each test's comment names its seed).
   where the constant takes two loads, a non-jump enters, or the loop calls; off switch
   `Keep_tests` = `Driver.options.loop_tests`; counting test `held_bound_counts_hold`; the
   parameter is trivial: never run `Trivial_parameters` after it),
-  `Liveness` (shared by `Slots` + `Load_sinking`; `Slots_check` has its own),
+  `Liveness` (shared by `Slots` + `Sinking`; `Slots_check` has its own),
   `Ssa_operands` (reads of a terminator, substitution of operands). Tests:
   `test/test_ssa.ml` (hand-built
   program + each invariant broken once, a loop listing, `while` in place
@@ -1663,7 +1667,7 @@ each test's comment names its seed).
   (`Switch_folding.read_once`), `Select.fuses` -> terminator
   `Compare_branch`; row, operands, which outcome branches = `Select.branch`.
   Liveness, root maps, checker see operands as terminator reads, no special
-  case. Runs after `Load_sinking`: a load may stand between comparison and
+  case. Runs after `Sinking`: a load may stand between comparison and
   switch. Frame overflow under either family -> the driver's retry (test
   `crowded_frames_compile`). Tests: `test_select` (rows, edges of the fields), `test_slots`
   (operands live to the branch; an `ADDOI` result across a call = lowest
@@ -1954,7 +1958,7 @@ each test's comment names its seed).
   (`Branch_out_of_reach`: delta past
   16 bits, no long form; `Too_many_functions`, checked
   before any ID is encoded; code past a section = `Code_sections.write` +
-  `describe`). Review residuals: tracker `emit_review_residuals`. Block order `Emit.block_order` (`Tests_last` = the choice: `Chained` + `into_tests_last`: a loop header that leaves its loop by falling (`goes_on_to` outside `Loops.holds`) is gone on to only from inside the loop, so it lands after the loop, entered by a JMP; never block 0; counting test `loop_test_counts_hold`, programs `Loop_programs`; `Chained`: from the entry, each block followed by the one its code goes on to (`goes_on_to`: jump target, known case, branch zero case, compare default; none for a compare w/o default) while unplaced, so a bool branch = one JNZ falling into its zero case; off switch `Ssa_order`; counting test `block_order_counts_hold`); jump to
+  `describe`). Review residuals: tracker `emit_review_residuals`. A branch to a jump goes past it (`straightened`; `Jump_as_written` = `Driver.options.jumps`). Block order `Emit.block_order` (`Tests_last` = the choice: `Chained` + `into_tests_last`: a loop header that leaves its loop by falling (`goes_on_to` outside `Loops.holds`) is gone on to only from inside the loop, so it lands after the loop, entered by a JMP; never block 0; counting test `loop_test_counts_hold`, programs `Loop_programs`; `Chained`: from the entry, each block followed by the one its code goes on to (`goes_on_to`: jump target, known case, branch zero case, compare default; none for a compare w/o default) while unplaced, so a bool branch = one JNZ falling into its zero case; off switch `Ssa_order`; counting test `block_order_counts_hold`); jump to
   the block written next elided; a branched constructor case that moves payload words
   goes through a stub after the blocks; a compare switch w/o default
   doesn't compare its last case; jumps through a jump-only block (a match

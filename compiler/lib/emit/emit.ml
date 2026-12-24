@@ -58,6 +58,7 @@ end)
 
 type switch_search = Search_tree | Compare_chain
 type block_order = Tests_last | Chained | Ssa_order
+type jumps = Jump_past_jumps | Jump_as_written
 
 (* A place in a function's code: the start of a block, of the stub of a
    switch edge, of the upper half of a run of a switch's search, or past the
@@ -1181,6 +1182,68 @@ let branch_at span labels target =
   | None ->
       Internal_error.at span "emission branched to a label it never placed"
 
+(* Whether the step of [item] goes on to the one after it. *)
+let goes_on = function
+  | Instruction { opcode; _ } | Call_named { opcode; _ } -> (
+      match (Isa.opcode_info opcode).flow with
+      | Flow_return | Flow_end | Flow_tail | Flow_jump -> false
+      | Flow_seq | Flow_cond | Flow_pause | Flow_call | Flow_refusal -> true)
+  | Jump _ -> false
+  | Branch _ | Place _ | Root_map _ | Site _ -> true
+
+(* The items written, [reversed], in order.  Under [Jump_past_jumps] each
+   branch to a jump goes where that jump goes, and a jump that nothing comes
+   to any more is left out. *)
+let straightened jumps reversed =
+  match jumps with
+  | Jump_as_written -> List.rev reversed
+  | Jump_past_jumps ->
+      (* the target of the jump each label stands before *)
+      let onward, _ =
+        List.fold_left
+          (fun (onward, ahead) (_, item) ->
+            match (item, ahead) with
+            | Place label, Some target -> (Label_map.add label target onward, ahead)
+            | Place _, None -> (onward, None)
+            | Jump target, (Some _ | None) -> (onward, Some target)
+            | ( (Instruction _ | Branch _ | Root_map _ | Call_named _ | Site _),
+                (Some _ | None) ) ->
+                (onward, None))
+          (Label_map.empty, None) reversed
+      in
+      (* a circle of jumps has no end, and any of its labels serves *)
+      let rec last hops label =
+        match Label_map.find_opt label onward with
+        | Some target when hops > 0 -> last (hops - 1) target
+        | Some _ | None -> label
+      in
+      let last = last (Label_map.cardinal onward) in
+      let reached = Hashtbl.create 16 in
+      let straight (at, item) =
+        let to_last target =
+          let target = last target in
+          Hashtbl.replace reached target ();
+          target
+        in
+        match item with
+        | Jump target -> (at, Jump (to_last target))
+        | Branch branch -> (at, Branch { branch with target = to_last branch.target })
+        | Instruction _ | Place _ | Root_map _ | Call_named _ | Site _ -> (at, item)
+      in
+      let items = List.rev_map straight reversed in
+      let comes_to = ref true in
+      List.filter
+        (fun (_, item) ->
+          let before = !comes_to in
+          comes_to :=
+            (match item with
+            | Place label -> before || Hashtbl.mem reached label
+            | Jump _ | Instruction _ | Branch _ | Root_map _ | Call_named _ | Site _ -> goes_on item);
+          match item with
+          | Jump _ -> before
+          | Place _ | Instruction _ | Branch _ | Root_map _ | Call_named _ | Site _ -> true)
+        items
+
 (* [item] at [pc] as the instruction it encodes, a branch with its delta
    from its own first byte to its label. *)
 let resolved ~function_id span labels ~pc item =
@@ -1471,7 +1534,7 @@ let together items =
    from it and the function ID of each callee. *)
 type form = { ssa : Ssa_ir.func; last_slot : int; written : (Place.t * item) list }
 
-let form_of ~search ~order ~fields ~layout ~shapes ~constants ~constructor_of
+let form_of ~search ~order ~jumps ~fields ~layout ~shapes ~constants ~constructor_of
     (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
@@ -1544,7 +1607,7 @@ let form_of ~search ~order ~fields ~layout ~shapes ~constants ~constructor_of
       transfer cx ~at edge;
       jump cx ~at (Block edge.target))
     (List.rev cx.stubs);
-  let written = List.rev cx.items in
+  let written = straightened jumps cx.items in
   { ssa = func;
     last_slot = slots.frame - 1;
     written = (match fields with Fields_together -> together written | Fields_apart -> written) }
@@ -1726,7 +1789,7 @@ let duplicate_bytes kept written =
     (0, Int_set.empty) written
   |> fst
 
-let program search order merging fields layout shapes constants checked =
+let program search order jumps merging fields layout shapes constants checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
   if List.compare_lengths ssa.functions slots.functions <> 0 then
@@ -1734,7 +1797,7 @@ let program search order merging fields layout shapes constants checked =
   let forms =
     Array.of_list
       (List.map2
-         (form_of ~search ~order ~fields ~layout ~shapes ~constants
+         (form_of ~search ~order ~jumps ~fields ~layout ~shapes ~constants
             ~constructor_of:(Select.object_constructor ssa.objects))
          ssa.functions slots.functions)
   in
