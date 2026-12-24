@@ -1,7 +1,9 @@
 item(id: :app_slot_through_the_loader, title: "How an app reaches an RP2040 board: its own loader, or serial", severity: :high) {
-  needs(on: :rp2040_picotool_reboot_hang).
+  closed(as: :done, note: "The chip's loader writes the slot: 400 of 400 round trips, median 1.96 s, longest 4.70 s, with a limit of 3 s on the request into the loader (records:measurements/2026-12-24-loader-round-trips-with-a-limit-kb2040.md@22bc54a).").
   idea(name: :loader_within_limits, claim: "Loading by the chip's own loader, the firmware running before and after, takes at most 3 s in the median and fails at most once in 200 trips on the KB2040; 200 trips settle it",
        verdict: :refuted, evidence: "Median 1.96 s, longest 2.23 s; 2 of 200 failed, both in picotool's exit on the host after the board had entered its loader (records:measurements/2026-12-24-loader-round-trips-kb2040.md@899daea)").
+  idea(name: :loader_with_a_limited_request, claim: "With the request into the loader ended after 3 s and the host's list of devices deciding, 400 round trips fail at most twice",
+       verdict: :confirmed, evidence: "None of 400 failed; two requests hung and were ended (records:measurements/2026-12-24-loader-round-trips-with-a-limit-kb2040.md@22bc54a)").
   tag(name: :design).
   body(text: """
     Design 28 rests its writer on this: the chip's loader if it holds, else the firmware over USB

@@ -19,7 +19,7 @@ What is given:
 - The engine treats an image as untrusted whoever wrote it, takes its range and digest from a catalog entry alone, and takes one selection for its life (section 10, "Catalog, load and activation").
 - On the RP2040 an image stays in flash and is read through the XIP cache, the firmware links no erase or program routine, and the firmware is one USB device with a console and a reset interface (section 23).
 - An image is about 1 to 60 KiB. The boards have 2 MiB (Pico) to 8 MiB (KB2040) of flash.
-- The chip's loader, driven by `picotool`, writes the slot if the measurement of plan item F1.1 confirms it: 200 round trips on the KB2040 with a median of at most 3 s and at most one failure (tracker `app_slot_through_the_loader`). Otherwise the firmware receives the app over USB serial and writes the flash itself. The slot is stated so that either can write it ("Who writes the slot").
+- The chip's loader, driven by `picotool`, writes the slot: 400 of 400 round trips with 16 KiB on the KB2040, median 1.96 s, longest 4.70 s (`records:measurements/2026-12-24-loader-round-trips-with-a-limit-kb2040.md@22bc54a`). The request into the loader has a limit of 3 s after which `smlm` ends it, and the host's list of devices, not the command's end, says whether the board is in its loader: about one request in two hundred is obeyed and hangs on the host as it leaves (tracker `rp2040_picotool_reboot_hang`). The slot is stated so that a firmware could write it as well ("Who writes the slot").
 
 The requirements, each with what breaks without it:
 

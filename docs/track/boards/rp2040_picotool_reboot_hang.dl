@@ -1,6 +1,6 @@
 item(id: :rp2040_picotool_reboot_hang, title: "picotool's reboot into the loader hangs about once in a hundred on a Mac", severity: :medium) {
   idea(name: :end_once_listed, claim: "A caller that looks at the host's list while picotool's reboot runs, and ends the command once the loader's device is listed, loses no trip to this hang; 200 round trips with trips.rb of the record so changed settle it",
-       verdict: :untested, evidence: "In both hangs of the 200 trips the board was in its loader at the deadline").
+       verdict: :confirmed, evidence: "As a limit of 3 s in place of watching the list: 400 trips, two hangs, none lost (records:measurements/2026-12-24-loader-round-trips-with-a-limit-kb2040.md@22bc54a)").
   idea(name: :own_request, claim: "A program of ours that sends the one control request of the reset interface and exits without libusb_exit does not hang; settled by the same 200 trips",
        verdict: :untested, evidence: "").
   body(text: """
