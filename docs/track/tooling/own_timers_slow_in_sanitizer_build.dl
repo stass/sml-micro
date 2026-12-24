@@ -1,0 +1,10 @@
+item(id: :own_timers_slow_in_sanitizer_build, title: "The timer tests take minutes in the sanitizer build", severity: :low) {
+  body(text: """
+    test_own_timers_collects takes 0.4 s in the plain build and 73 s of processor time in the
+    sanitizer build, and the five variants of the test about 7 minutes one after another. On a host
+    that runs other gates the test passes its limit of 120 s and fails there. Most of the time is in
+    switch_outside and switch_call of the interpreter, which the sanitizer build does not optimize.
+    """).
+  idea(name: :sanitizer_build_optimized, claim: "The sanitizer build at -O1 runs the interpreter's tests at least five times as fast and reports the same planted faults; settled by one build and the time of the whole suite", verdict: :untested, evidence: "").
+  idea(name: :timer_tests_divided, claim: "The timer test in parts that run side by side ends within 30 s; settled by its time in the gate", verdict: :untested, evidence: "").
+}
