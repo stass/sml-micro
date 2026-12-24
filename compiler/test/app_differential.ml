@@ -4,10 +4,13 @@
    every act of every process: the bytes of each message, the outcome of each
    send, what each look-up found, and each process's return or fault.
 
-     app_differential RUNNERS_DIR APPS_DIR NOTE WORK_DIR
+     app_differential RUNNERS_DIR APPS_DIR DEVICE_APPS_DIR NOTE WORK_DIR
 
    The apps of APPS_DIR (runtime/test/apps/), each a source and its manifest, are
-   among them, and so are the programs that NOTE, a note for programmers, shows
+   among them, and those of DEVICE_APPS_DIR (runtime/test/device_apps/), which
+   take a device: the runners here have a driver for it, and the boards' test
+   firmware, which holds each app of APPS_DIR, has none.  So are the programs
+   that NOTE, a note for programmers, shows
    (App_programs.of_note).  A program runs under each dispatch strategy, with
    a collection at every collection point, in large and small grants and in
    single steps, and built with choices of the compiler off.  The schedules
@@ -434,7 +437,7 @@ let caught ~runners ~work_dir seed programs =
 
 let read_file path = In_channel.with_open_bin path In_channel.input_all
 
-(* The apps of runtime/test/apps/, each a source and its manifest.  One that finds
+(* The apps of a directory, each a source and its manifest.  One that finds
    a wrong value ends with a fault, on the evaluator too where the fault is of
    the stages they share, so a process of each must return. *)
 let of_directory directory =
@@ -466,8 +469,8 @@ let past_bound text = List.exists (fun part -> contains ~part text)
 let least_exchanging = generated_programs * 6 / 10
 
 let () =
-  let runners = Sys.argv.(1) and directory = Sys.argv.(2) in
-  let note = Sys.argv.(3) and work_dir = Sys.argv.(4) in
+  let runners = Sys.argv.(1) and note = Sys.argv.(4) in
+  let directories = [ Sys.argv.(2); Sys.argv.(3) ] and work_dir = Sys.argv.(5) in
   let failures = ref 0 in
   let failed name text =
     incr failures;
@@ -477,7 +480,7 @@ let () =
   let written =
     App_programs.written @ App_programs.timed @ App_programs.timers
     @ App_programs.origins @ App_programs.replies @ App_programs.kinds
-    @ App_programs.of_note (read_file note) @ of_directory directory
+    @ App_programs.of_note (read_file note) @ List.concat_map of_directory directories
   in
   List.iter
     (fun (program : App_programs.t) ->

@@ -323,7 +323,8 @@ check-differential:
 	    differential_runner_seeded_nan differential_runner_seeded_start_only \
 	    app_runners
 	'$(abspath $(BUILD))/compiler/default/compiler/test/app_differential.exe' \
-	    '$(abspath $(BUILD))/runtime/plain/test' runtime/test/apps docs/language/waiting.md \
+	    '$(abspath $(BUILD))/runtime/plain/test' runtime/test/apps runtime/test/device_apps \
+	    docs/language/waiting.md \
 	    '$(abspath $(BUILD))/differential'
 	'$(abspath $(BUILD))/compiler/default/compiler/test/differential.exe' \
 	    $(if $(DIFFERENTIAL_WORKERS),--workers '$(DIFFERENTIAL_WORKERS)') \

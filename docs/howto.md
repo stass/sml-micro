@@ -1343,7 +1343,7 @@ each test's comment names its seed).
   `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
   `runtime/test/app_runner_{switch,goto,tail,collects}` (`runs`: grants, single
   steps), reads the acts back as `App_run.event`s + wants `App_run.compare` =
-  `Agrees`; the apps of `runtime/test/apps/` (`NAME.sml` + `.toml`; run on a still
+  `Agrees`; the apps of `runtime/test/apps/` + `runtime/test/device_apps/` (take a device; not in the boards' firmware) (`NAME.sml` + `.toml`; run on a still
   clock too, so none may look at the clock until a time comes; also the
   ports' app test, QEMU + boards, through `arm-m/app_images.rb`, and the runtime's
   profile) are among them: each process returns the unit, `wrong` faults, so a new
