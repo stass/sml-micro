@@ -38,6 +38,7 @@
  */
 
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -253,9 +254,24 @@ take_step(process_t *p, const char *step)
 	}
 }
 
+/* Writes text at to, before end, and returns where it stops. */
+[[gnu::format(printf, 3, 4)]] static char *
+add_text(char *to, const char *end, const char *format, ...)
+{
+	va_list values;
+	int length;
+
+	va_start(values, format);
+	length = vsnprintf(to, (size_t)(end - to), format, values);
+	va_end(values);
+	if (length < 0 || length >= end - to)
+		abort();
+	return (to + length);
+}
+
 /* The state of the process as a path writes one, from a copy of its ring. */
 static void
-write_state(const process_t *p, char *to)
+write_state(const process_t *p, char *to, const char *end)
 {
 	smlm_mailbox_t ring = p->mailbox;
 	smlm_mailbox_item_t item;
@@ -263,9 +279,9 @@ write_state(const process_t *p, char *to)
 
 	while ((item = smlm_mailbox_head(&ring, &head)) != SMLM_MAILBOX_EMPTY) {
 		if (item == SMLM_MAILBOX_MARKER)
-			to += sprintf(to, "M%" PRIu32, head.slot + 1);
+			to = add_text(to, end, "M%" PRIu32, head.slot + 1);
 		else
-			to += sprintf(to, "P%" PRIu32, (head.record.bytes +
+			to = add_text(to, end, "P%" PRIu32, (head.record.bytes +
 			    SMLM_IMAGE_RECORD_FRAMING_BYTES) / 4 / UNIT_WORDS);
 		smlm_mailbox_remove(&ring);
 	}
@@ -273,9 +289,9 @@ write_state(const process_t *p, char *to)
 		const smlm_registration_t *s = &p->set.slots[slot];
 
 		if (p->set.count == 0 || !s->open)
-			to += sprintf(to, "/0000");
+			to = add_text(to, end, "/0000");
 		else
-			to += sprintf(to, "/%d%" PRIu32 "%d%d",
+			to = add_text(to, end, "/%d%" PRIu32 "%d%d",
 			    s->firings != 0 ? 2 : 1, count_of(s->firings),
 			    (s->bytes + SMLM_IMAGE_RECORD_FRAMING_BYTES) / 4 /
 			    UNIT_WORDS, s->firings != 0 ? (int)s->arrival : 0);
@@ -302,7 +318,7 @@ take_path(char *path)
 			printf("%s is refused\n", step);
 			break;
 		}
-		write_state(&p, state);
+		write_state(&p, state, state + STATE_BYTES);
 		good = strcmp(state, want) == 0;
 		if (!good)
 			printf("%s leaves %s, not %s\n", step, state, want);
