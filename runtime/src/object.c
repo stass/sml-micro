@@ -1180,14 +1180,20 @@ smlm_batch_open(smlm_batch_t *batch, smlm_shape_id_t shape, uint32_t **fields)
 	return (true);
 }
 
+uint32_t
+smlm_batch_open_words(const smlm_batch_t *batch)
+{
+	return (SMLM_IMAGE_OBJECT_HEADER_WORDS + smlm_header_size(
+	    (smlm_header_t){ .raw = batch->objects->block[batch->top] }));
+}
+
 /* The object's two places overlap where it nearly fills the room. */
 uint32_t
 smlm_batch_close(smlm_batch_t *batch)
 {
 	uint32_t *block = batch->objects->block;
 	const uint32_t reference = batch->at * SMLM_IMAGE_WORD_BYTES;
-	const uint32_t words = SMLM_IMAGE_OBJECT_HEADER_WORDS +
-	    smlm_header_size((smlm_header_t){ .raw = block[batch->top] });
+	const uint32_t words = smlm_batch_open_words(batch);
 
 	__builtin_memmove(block + batch->at, block + batch->top,
 	    (size_t)words * SMLM_IMAGE_WORD_BYTES);
@@ -1716,10 +1722,30 @@ smlm_message_walk_keep(smlm_objects_t *objects, smlm_owner_t owner,
 	objects->pending.message = *place;
 }
 
+const smlm_decode_place_t *
+smlm_decode_walk_place(const smlm_objects_t *objects, smlm_owner_t owner)
+{
+	const pending_t *p = &objects->pending;
+
+	return (p->owner.kind == SMLM_PENDING_RECEIVE &&
+	    p->owner.kind == owner.kind && p->owner.pc == owner.pc ?
+	    &p->received : NULL);
+}
+
+void
+smlm_decode_walk_keep(smlm_objects_t *objects, smlm_owner_t owner,
+    const smlm_decode_place_t *place)
+{
+	objects->pending.owner = owner;
+	objects->pending.received = *place;
+}
+
 void
 smlm_message_walk_end(smlm_objects_t *objects)
 {
-	if (objects->pending.owner.kind == SMLM_PENDING_MESSAGE)
+	const smlm_pending_kind_t kind = objects->pending.owner.kind;
+
+	if (kind == SMLM_PENDING_MESSAGE || kind == SMLM_PENDING_RECEIVE)
 		objects->pending.owner.kind = PENDING_NONE;
 }
 

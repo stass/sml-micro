@@ -51,6 +51,11 @@ struct smlm_exchange {
 size_t	smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit,
     uint8_t *out, size_t room);
 
+/* The same with a shape section of shape_words words at shapes. */
+size_t	smlm_shaped_exchange_image(const smlm_exchange_t *p,
+    const uint32_t *shapes, uint32_t shape_words, uint32_t limit,
+    uint8_t *out, size_t room);
+
 /* The descriptors of smlm_exchange_schemas, under the message limit. */
 #define	SMLM_EXCHANGE_WORD		0	/* a u32 */
 #define	SMLM_EXCHANGE_BYTES		1	/* a byte string */

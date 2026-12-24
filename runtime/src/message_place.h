@@ -5,8 +5,9 @@
  */
 
 /*
- * The place of the walk that packs a message: all that its next step needs
- * beside the message's codec table and the sender's object memory.
+ * The place of the walk that packs a message, and that of the walk that decodes
+ * one: all that the next step needs beside the message's codec table, the
+ * object memory of the process and, for the second, the record.
  */
 
 #ifndef SMLM_MESSAGE_PLACE_H
@@ -57,6 +58,39 @@ struct smlm_message_place {
 	const uint8_t	*from;
 	uint8_t		*to;
 	const uint8_t	*after[SMLM_CODEC_DECODED_OBJECTS];
+};
+
+/*
+ * The same of a decode, whose pointers are into the receiver's slots and the
+ * open objects of its room, which stay where they are as above.
+ *
+ * at: the next word of the codec table.
+ * bytes_left: those of the record that are not read yet, its last ones.
+ * by_columns: whether the next step goes on taking elements of the open vector
+ *   by columns; at is then the word where their run starts.
+ * elements, stride, plain: of the open vector, the elements left, the one being
+ *   decoded among them, the slots of one and the wire bytes of a plain one, 0
+ *   for any other.  elements is 0 while no vector is open, and an open one is
+ *   the innermost of the open objects.
+ * finished, open: the words of the object memory after the finished objects
+ *   and of the innermost open one (smlm_batch_t).
+ * depth, after: the open objects, and for each the slot after its reference.
+ * to: the next slot of the value.
+ */
+typedef struct smlm_decode_place smlm_decode_place_t;
+
+struct smlm_decode_place {
+	uint32_t	 at;
+	uint32_t	 bytes_left;
+	bool		 by_columns;
+	uint32_t	 elements;
+	uint32_t	 stride;
+	uint32_t	 plain;
+	uint32_t	 finished;
+	uint32_t	 open;
+	uint32_t	 depth;
+	uint32_t	*to;
+	uint32_t	*after[SMLM_CODEC_DECODED_OBJECTS];
 };
 
 #endif /* !SMLM_MESSAGE_PLACE_H */

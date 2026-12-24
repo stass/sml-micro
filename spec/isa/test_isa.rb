@@ -126,7 +126,7 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x58, *0x60..0x6A, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, code_unit_bytes: 2, slot_bits: 32,
-                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, message_chunk: 32, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
+                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, bulk_chunk: 8, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
                    device_argument_slots: 3, device_result_slots: 2, device_units_max: 13,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000, window_bits_max: 64, window_displacement_max: 1023 },
@@ -137,7 +137,8 @@ class TestIsa < Minitest::Test
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x65, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x57, 0x67, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
-    assert_equal [0x56, 0x62, 0x63, 0x66], m.rows(:opcode).select { _1.cost == 8 }.map(&:number).sort
+    assert_equal [0x56], m.rows(:opcode).select { _1.cost == 8 }.map(&:number).sort
+    assert_equal [0x62, 0x63, 0x66], m.rows(:opcode, pricing: :record).select { _1.cost == 9 }.map(&:number).sort
     assert_equal 10, m.rows(:family).count
     assert_equal [*0..10, *12..15], m.rows(:family_of, family: :bringup).map(&:number).sort
     assert_equal [*0x10..0x1F, *0xC0..0xDF], m.rows(:family_of, family: :integers).map(&:number).sort
@@ -1350,11 +1351,10 @@ class TestIsa < Minitest::Test
   end
 
   def test_message_row_constraints
-    recv = 'mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1'
+    recv = 'mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 9, pricing: :record, collection_point: 0, resumes: 1'
     { message_without_descriptor: ["trailing: :descriptor", "trailing: :k"],
       message_without_its_price: ["pricing: :record", "pricing: :message"],
-      message_without_resumes: ["resumes: 1", "resumes: 0"],
-      message_above_maxstep: ["cost: 8", "cost: 9"] }.each do |label, (from, to)|
+      message_without_resumes: ["resumes: 1", "resumes: 0"] }.each do |label, (from, to)|
       assert_violates label, recv => recv.sub(from, to)
     end
     send = 'mnemonic: "SEND",  trailing: :descriptor, a: :send_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1'

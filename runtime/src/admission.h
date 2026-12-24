@@ -725,13 +725,6 @@ uint32_t	smlm_code_element_words(const smlm_code_t *code,
 uint32_t	smlm_code_creation_inputs(const smlm_code_t *code,
     const smlm_operands_t *o);
 
-/* The fuel of bytes bytes of a message. */
-static inline uint32_t
-smlm_message_units(uint32_t bytes)
-{
-	return ((bytes + SMLM_ISA_MESSAGE_CHUNK - 1) / SMLM_ISA_MESSAGE_CHUNK);
-}
-
 /* The cost in the row of op.  With a constant op it folds to a constant. */
 [[gnu::always_inline]] static inline uint32_t
 smlm_row_cost(smlm_isa_opcode_t op)
@@ -791,8 +784,7 @@ smlm_price_with(smlm_isa_opcode_t op, const smlm_operands_t *o,
 	case SMLM_ISA_PRICING_TABLE:
 	/* A step of a walk pays for the most units that it may do. */
 	case SMLM_ISA_PRICING_MESSAGE:
-		break;
-	/* The record sets it, and the step that takes one adds its units. */
+	/* The same, where a record is there to decode. */
 	case SMLM_ISA_PRICING_RECORD:
 		break;
 	case SMLM_ISA_PRICING_TABLE_PLUS_COUNT:

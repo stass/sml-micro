@@ -24,6 +24,7 @@
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "ticks.h"
+#include "walk_units.h"
 
 static_assert(SMLM_ISA_ORIGIN_WORDS == 3, "the origin is three words");
 
@@ -210,7 +211,7 @@ smlm_peers_send(const smlm_peers_t *peers, const smlm_process_slot_t *to,
 
 bool
 smlm_peers_pending(const smlm_peers_t *peers, uint32_t slot,
-    uint32_t descriptor, uint32_t *bytes)
+    uint32_t descriptor)
 {
 	const smlm_inbox_t *inbox = peers == NULL ? NULL :
 	    inbox_of(&peers->slots[slot], descriptor);
@@ -223,33 +224,82 @@ smlm_peers_pending(const smlm_peers_t *peers, uint32_t slot,
 	case SMLM_MAILBOX_EMPTY:
 		break;
 	case SMLM_MAILBOX_MESSAGE:
-		*bytes = head.record.bytes;
 		return (true);
 	case SMLM_MAILBOX_MARKER:
-		if (!smlm_registrations_firing(&inbox->registrations,
-		    head.slot, &firing))
-			break;
-		*bytes = firing.record.bytes;
-		return (true);
+		return (smlm_registrations_firing(&inbox->registrations,
+		    head.slot, &firing));
 	}
 	return (false);
 }
 
+/*
+ * A step of the decode of record by the receive of owner, pending at place or,
+ * where that is NULL, not begun, into slots; TAKEN once its objects exist.
+ */
+static smlm_receipt_t
+decode_step(smlm_objects_t *objects, smlm_owner_t owner,
+    const smlm_decode_place_t *place, smlm_receive_space_t space,
+    uint32_t descriptor, const smlm_record_t *record, uint32_t *slots)
+{
+	const smlm_space_kind_t into = space == SMLM_RECEIVE_HEAP ?
+	    SMLM_SPACE_HEAP : SMLM_SPACE_SCRATCH;
+	smlm_receipt_t receipt = SMLM_RECEIPT_BAD_MESSAGE;
+	smlm_decode_walk_t walk;
+
+	walk.units = SMLM_ISA_WALK_UNITS;
+	switch (place != NULL ?
+	    smlm_message_decode_next(&walk, objects, into, descriptor, record,
+	    place) :
+	    smlm_message_decode_first(&walk, objects, into, descriptor, record,
+	    slots)) {
+	case SMLM_DECODED:
+		receipt = SMLM_RECEIPT_TAKEN;
+		break;
+	case SMLM_DECODING_GOES_ON:
+		smlm_decode_walk_keep(objects, owner, &walk.place);
+		return (SMLM_RECEIPT_GOES_ON);
+	case SMLM_DECODING_BUSY:
+		receipt = SMLM_RECEIPT_BUILD_OPEN;
+		break;
+	case SMLM_DECODING_NO_ROOM:
+		receipt = SMLM_RECEIPT_NO_ROOM;
+		break;
+	case SMLM_DECODING_BAD_RECORD:
+		/*
+		 * Not reached: the walk of a send sized each.  The fault ends
+		 * the process, whose slots nothing may read any more.
+		 */
+		break;
+	}
+	if (place != NULL)
+		smlm_message_walk_end(objects);
+	return (receipt);
+}
+
+/*
+ * The seeded faults of a receive of several steps:
+ * SMLM_PEERS_SEED_REMOVED_FIRST takes the record out of the ring in the first,
+ * and SMLM_PEERS_SEED_TAKES_ONE_FIRING hands over the first firing alone.
+ */
 smlm_receipt_t
 smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
-    smlm_objects_t *objects, smlm_receive_space_t space, uint32_t descriptor,
-    uint32_t *to)
+    smlm_objects_t *objects, uint32_t pc, smlm_receive_space_t space,
+    uint32_t descriptor, uint32_t *to)
 {
+	const smlm_owner_t owner = { .kind = SMLM_PENDING_RECEIVE, .pc = pc };
 	smlm_inbox_t *inbox = peers == NULL ? NULL :
 	    inbox_of(&peers->slots[slot], descriptor);
+	const smlm_decode_place_t *place;
 	smlm_message_figures_t figures;
 	smlm_mailbox_head_t head;
 	smlm_firing_t firing;
+	smlm_receipt_t receipt;
 	bool fired = false;
 
 	if (inbox == NULL || !smlm_code_message(smlm_objects_code(objects),
 	    descriptor, &figures))
 		return (SMLM_RECEIPT_BAD_MESSAGE);
+	/* One that a receive has begun to decode stays at the head. */
 	switch (smlm_mailbox_head(&inbox->mailbox, &head)) {
 	case SMLM_MAILBOX_EMPTY:
 		return (SMLM_RECEIPT_WAITING);
@@ -275,25 +325,22 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 	/* The room of the scratch does not show whether a region is open. */
 	if (space == SMLM_RECEIVE_NO_REGION)
 		return (SMLM_RECEIPT_NO_ROOM);
-	switch (smlm_message_decode(objects, space == SMLM_RECEIVE_HEAP ?
-	    SMLM_SPACE_HEAP : SMLM_SPACE_SCRATCH, descriptor, &head.record,
-	    to)) {
-	case SMLM_DECODED:
-		break;
-	case SMLM_DECODING_BUSY:
-		return (SMLM_RECEIPT_BUILD_OPEN);
-	case SMLM_DECODING_NO_ROOM:
-		return (SMLM_RECEIPT_NO_ROOM);
-	case SMLM_DECODING_BAD_RECORD:
-		/*
-		 * Not reached: the walk of a send sized each.  The fault ends
-		 * the process, whose slots nothing may read any more.
-		 */
-		return (SMLM_RECEIPT_BAD_MESSAGE);
-	}
+	place = smlm_decode_walk_place(objects, owner);
+	receipt = decode_step(objects, owner, place, space, descriptor,
+	    &head.record, to);
+#ifdef SMLM_PEERS_SEED_REMOVED_FIRST
+	if (receipt == SMLM_RECEIPT_GOES_ON && place == NULL && !fired)
+		smlm_mailbox_remove(&inbox->mailbox);
+#endif
+	if (receipt != SMLM_RECEIPT_TAKEN)
+		return (receipt);
 #ifdef SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE
 	/* Seeded fault: the origin starts at the message's last slot. */
 	figures.slots--;
+#endif
+#ifdef SMLM_PEERS_SEED_TAKES_ONE_FIRING
+	if (place != NULL)
+		firing.missed = 0;
 #endif
 	if (fired) {
 		to[figures.slots] = SMLM_ISA_ORIGIN_KIND_TIMER;
@@ -322,24 +369,28 @@ smlm_peers_receive(const smlm_peers_t *peers, uint32_t slot,
 
 smlm_receipt_t
 smlm_peers_receive_by(const smlm_peers_t *peers, uint32_t slot,
-    smlm_objects_t *objects, uint32_t descriptor, uint32_t *at)
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor, uint32_t *at)
 {
-	const uint64_t deadline = at[0] | (uint64_t)at[1] << 32;
 	smlm_message_figures_t figures;
 	smlm_receipt_t receipt;
+	uint64_t deadline;
 
-	receipt = smlm_peers_receive(peers, slot, objects, SMLM_RECEIVE_HEAP,
-	    descriptor, &at[1]);
-	if (receipt == SMLM_RECEIPT_TAKEN) {
+	receipt = smlm_peers_receive(peers, slot, objects, pc,
+	    SMLM_RECEIVE_HEAP, descriptor, &at[1]);
+	if (receipt == SMLM_RECEIPT_TAKEN)
 		at[0] = 1;
 #ifndef SMLM_PEERS_SEED_TAKEN_STAYS_ARMED
-		/* Seeded fault: without this, a later wait is woken by this one's. */
+	/*
+	 * A record ends the wait, whenever it is whole.  Seeded fault: without
+	 * this, a later wait is woken by this one's deadline.
+	 */
+	if (receipt == SMLM_RECEIPT_TAKEN || receipt == SMLM_RECEIPT_GOES_ON)
 		smlm_peers_remove_deadline(peers, slot);
 #endif
-		return (receipt);
-	}
 	if (receipt != SMLM_RECEIPT_WAITING)
 		return (receipt);
+	/* Nothing is written yet, so the deadline is still there. */
+	deadline = at[0] | (uint64_t)at[1] << 32;
 #ifndef SMLM_PEERS_SEED_ARMED_WHEN_PAST
 	if (*peers->clock < deadline) {
 #else

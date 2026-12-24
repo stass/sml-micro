@@ -21,10 +21,17 @@ size_t
 smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit, uint8_t *out,
     size_t room)
 {
+	return (smlm_shaped_exchange_image(p, NULL, 0, limit, out, room));
+}
+
+size_t
+smlm_shaped_exchange_image(const smlm_exchange_t *p, const uint32_t *shapes,
+    uint32_t shape_words, uint32_t limit, uint8_t *out, size_t room)
+{
 	uint32_t quotas[1 + 4 * 8] = { limit };
 	smlm_sample_t s = smlm_sample_image(p->code, p->code_bytes,
-	    (const uint8_t *)p->functions, p->function_count * 4, NULL, 0,
-	    NULL, 0);
+	    (const uint8_t *)p->functions, p->function_count * 4,
+	    (const uint8_t *)shapes, shape_words * 4, NULL, 0);
 	uint32_t at;
 
 	if (p->class_count > 4)

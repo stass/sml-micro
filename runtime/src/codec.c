@@ -26,10 +26,9 @@
  * value takes the same steps wherever it lies.
  *
  * The seeded fault SMLM_CODEC_SEED_COLUMNS_SHORT leaves out the last of the
- * elements taken by columns, SMLM_CODEC_SEED_COLUMNS_FREE takes any number of
- * them for nothing, SMLM_CODEC_SEED_TAGS_UNCHECKED encodes any tag that stands
- * in a column, and SMLM_CODEC_SEED_TEXT_CUT_ANYWHERE cuts a text inside a
- * character.
+ * elements taken by columns, SMLM_CODEC_SEED_TAGS_UNCHECKED encodes any tag
+ * that stands in a column, and SMLM_CODEC_SEED_TEXT_CUT_ANYWHERE cuts a text
+ * inside a character.
  */
 
 #include "codec.h"
@@ -41,6 +40,7 @@
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "utf8.h"
+#include "walk_units.h"
 
 enum {
 	SLOT = SMLM_CODEC_SLOT_BYTES,
@@ -53,27 +53,6 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
     "a number's first bytes in a slot are those of its encoding");
 static_assert((uint64_t)INT32_MAX * SLOT * SMLM_IMAGE_ELEMENT_WORDS <
     UINT64_MAX, "the bytes of a vector's elements fit in 64 bits");
-
-/* smlm_walk_copy_units() of the longest message, as a constant. */
-#define	LONGEST_COPY_UNITS						\
-	((SMLM_IMAGE_GREATEST_MESSAGE_LIMIT + SMLM_ISA_WALK_BYTES - 1U) /	\
-	SMLM_ISA_WALK_BYTES)
-
-/* The units of a visit that follows a reference, and the most of any visit. */
-#define	OBJECT_UNITS	(1U + SMLM_ISA_WALK_OBJECT)
-#define	VISIT_UNITS	(OBJECT_UNITS + LONGEST_COPY_UNITS)
-
-/*
- * The most slots of an element taken by columns.  A pass over them costs a unit
- * for each, whatever the elements, and one more for each few elements, so a
- * step always pays for some.
- */
-#define	COLUMNS		(SMLM_ISA_WALK_UNITS / 2U)
-
-static_assert(VISIT_UNITS <= SMLM_ISA_WALK_UNITS,
-    "a step pays for any visit");
-static_assert((COLUMNS + 1) / 2 <= LONGEST_COPY_UNITS,
-    "a look at an element's run costs no more than the longest copy");
 
 typedef smlm_message_walk_t walk_t;
 
@@ -184,7 +163,8 @@ view(walk_t *w, bool text)
 		return (SMLM_PACKING_TOO_LARGE);
 	put_number(w, length / BYTE_BITS, SLOT);
 	put_bytes(w, bytes, length / BYTE_BITS);
-	w->units -= OBJECT_UNITS + smlm_walk_copy_units(length / BYTE_BITS);
+	w->units -= SMLM_WALK_OBJECT_UNITS +
+	    smlm_walk_copy_units(length / BYTE_BITS);
 	w->place.from += (size_t)VIEW_SLOTS * SLOT;
 	if (!text)
 		return (SMLM_PACKED);
@@ -198,7 +178,7 @@ leaf(walk_t *w, uint32_t entry, uint32_t names)
 	const smlm_wire_leaf_t info = smlm_wire_leaf(names);
 	const uint32_t bytes = info.bytes;
 
-	if (info.string && w->units < VISIT_UNITS)
+	if (info.string && w->units < SMLM_WALK_VISIT_UNITS)
 		return (put_off(w, entry));
 	if (!fits(w, bytes))
 		return (SMLM_PACKING_TOO_LARGE);
@@ -310,32 +290,6 @@ close_object(walk_t *w, uint32_t entry)
 }
 
 /*
- * How many of the next count elements of the open vector, count above 0, the
- * units pay for, which it takes off: a pass over the columns costs a unit for
- * each slot, and one more goes with each few elements.
- */
-static uint32_t
-paid_elements(walk_t *w, uint32_t count)
-{
-#ifndef SMLM_CODEC_SEED_COLUMNS_FREE
-	const uint32_t slots = w->place.stride / SLOT;
-	uint32_t passes = 1 + (count + SMLM_ISA_WALK_ELEMENTS - 1) /
-	    SMLM_ISA_WALK_ELEMENTS;
-
-	if (passes * slots > w->units) {
-		passes = w->units / slots;
-		if (passes < 2)
-			return (0);
-		count = (passes - 1) * SMLM_ISA_WALK_ELEMENTS;
-	}
-	w->units -= passes * slots;
-#else
-	(void)w;
-#endif
-	return (count);
-}
-
-/*
  * The elements left of the open vector, whose element's run starts at run: the
  * plain ones that lie whole within the room, as many as the units pay for, and
  * the end of the vector after its last.
@@ -355,7 +309,8 @@ elements_left(walk_t *w, uint32_t run)
 		whole = w->place.left;
 	if (whole == 0)
 		return (SMLM_PACKED);
-	count = paid_elements(w, whole);
+	count = smlm_walk_paid_elements(&w->units,
+	    w->place.stride / SLOT, whole);
 	w->place.by_columns = count < whole;
 	if (count == 0)
 		return (SMLM_PACKING_GOES_ON);
@@ -381,11 +336,11 @@ vector(walk_t *w, uint32_t entry, uint32_t next)
 	smlm_elements_t elements;
 	uint32_t bytes, plain = 0;
 
-	if (w->units < VISIT_UNITS)
+	if (w->units < SMLM_WALK_VISIT_UNITS)
 		return (put_off(w, entry));
 	if (!fits(w, SLOT))
 		return (SMLM_PACKING_TOO_LARGE);
-	w->units -= OBJECT_UNITS;
+	w->units -= SMLM_WALK_OBJECT_UNITS;
 	if (!smlm_elements_read(w->objects, slot_at(w, 0),
 	    smlm_shape_id(smlm_table_names(w->table, entry + 1)), &elements))
 		return (SMLM_PACKING_BAD_MESSAGE);
@@ -403,7 +358,7 @@ vector(walk_t *w, uint32_t entry, uint32_t next)
 		w->units -= smlm_walk_copy_units(elements.count * bytes);
 		return (SMLM_PACKED);
 	}
-	if (elements.slots <= COLUMNS) {
+	if (elements.slots <= SMLM_WALK_COLUMNS) {
 		w->units -= (elements.slots + 1) / 2;
 		plain = smlm_plain_bytes(w->table, entry + 2, elements.slots,
 		    w->place.room);
@@ -476,7 +431,7 @@ datatype(walk_t *w, uint32_t entry, uint32_t word)
 	const bool flat = d.representation ==
 	    SMLM_IMAGE_TABLE_REPRESENTATION_FLAT;
 	const uint32_t tag_bytes = smlm_tag_bytes(d.constructors);
-	const uint32_t cost = flat ? 1 : OBJECT_UNITS;
+	const uint32_t cost = flat ? 1 : SMLM_WALK_OBJECT_UNITS;
 	smlm_constructor_t object;
 	uint32_t alternative, number, operand, value;
 

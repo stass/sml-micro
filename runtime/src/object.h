@@ -68,6 +68,7 @@ typedef enum smlm_pending_kind {
 	SMLM_PENDING_COLLECTION,
 	SMLM_PENDING_BULK_WRITE,
 	SMLM_PENDING_MESSAGE,
+	SMLM_PENDING_RECEIVE,
 } smlm_pending_kind_t;
 
 typedef struct smlm_owner smlm_owner_t;
@@ -664,8 +665,9 @@ bool		smlm_append_seal(smlm_objects_t *objects);
 
 /*
  * A batch: the objects of one received message, created in one step of the
- * process and published by one move of the frontier, or not at all.  It is
- * the one creation of objects that refer to objects no frontier has passed.
+ * process or several and published by one move of the frontier, or not at all.
+ * It is the one creation of objects that refer to objects no frontier has
+ * passed.
  *
  * A batch takes the words from the frontier on that its beginning tested, its
  * room, and writes nowhere else.  A finished object lies at the room's low
@@ -686,9 +688,10 @@ bool		smlm_append_seal(smlm_objects_t *objects);
  * being refused, leaves no trace but words and start bits beyond the
  * frontier, which nobody reads.
  *
- * The caller holds the batch in its own step and makes no other request of the
- * object memory between its beginning and its end.  Its fields are the object
- * memory's own.
+ * The caller makes no other request of the object memory between the batch's
+ * beginning and its end, but to keep the walk whose place holds at and top
+ * where that takes another step, which goes on with a batch of the same
+ * fields.  They are the object memory's own otherwise.
  */
 typedef struct smlm_batch smlm_batch_t;
 
@@ -742,6 +745,9 @@ bool		smlm_batch_add(smlm_batch_t *batch, smlm_shape_id_t shape,
  */
 bool		smlm_batch_open(smlm_batch_t *batch, smlm_shape_id_t shape,
     uint32_t **fields);
+
+/* The words of the object opened last of those still open, its header too. */
+uint32_t	smlm_batch_open_words(const smlm_batch_t *batch);
 
 /* Closes the object opened last of those still open; its reference. */
 uint32_t	smlm_batch_close(smlm_batch_t *batch);
@@ -880,6 +886,17 @@ uint8_t		*smlm_objects_packing_room(smlm_objects_t *objects,
 void		smlm_message_walk_keep(smlm_objects_t *objects,
     smlm_owner_t owner, const smlm_message_place_t *place);
 void		smlm_message_walk_end(smlm_objects_t *objects);
+
+/*
+ * The same for the walk that decodes a message, of the kind
+ * SMLM_PENDING_RECEIVE: the place of the pending one that owner began, or NULL,
+ * and the walk made pending with its place, where none is but one of owner's.
+ * smlm_message_walk_end() ends it too.
+ */
+const smlm_decode_place_t	*smlm_decode_walk_place(
+    const smlm_objects_t *objects, smlm_owner_t owner);
+void		smlm_decode_walk_keep(smlm_objects_t *objects,
+    smlm_owner_t owner, const smlm_decode_place_t *place);
 
 /*
  * Makes every later collection point of objects collect, whether or not

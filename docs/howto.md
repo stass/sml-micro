@@ -36,12 +36,14 @@ M0 in progress (repo + skeletons). Today:
   (`smlm_peers_t`: slots w/ generation + `smlm_inbox_t`, slot of each service;
   `smlm_peer_at`, `smlm_peer_of_service` = the only way from a word to a
   process; `smlm_process_slot_end` = the only end; `peers.c` = a step of
-  a send (`smlm_peers_send`: receiver found anew, walk, commit) and a receive
-  whole, `smlm_peers_pending` = what prices a receive). The loader fills it,
+  a send (`smlm_peers_send`: receiver found anew, walk, commit) and of a receive
+  (`smlm_peers_receive`: head of the ring read anew, walk; origin + removal in
+  the last), `smlm_peers_pending` = what prices a receive). The loader fills it,
   `smlm_process_block_start` a slot of it; a process started without = alone
   (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
-  each dispatch strategy, seeds `test_messages_*_seed_*`); a send paused after
-  each step, w/ what others do in between: `test_long_sends.c`.
+  each dispatch strategy, seeds `test_messages_*_seed_*`); a send or a receive
+  paused after each step, w/ what others do in between: `test_long_sends.c`,
+  `test_long_receives.c` (its schema + shapes = words made w/ `SchemaTables::Writer`).
 * Devices (DEVICE): host's two tables = `smlm_config_t` `kinds` + `devices`
   (smlmicro.h), kept by reference, checked whole at init
   (`smlm_device_tables_whole`, devices.c; `check_tables_apart`, engine.c).
@@ -117,8 +119,8 @@ M0 in progress (repo + skeletons). Today:
   `schema_tables.rb`; fuzz target `fuzz_tables.c`, seeds `--seeds DIR`);
   walked by `runtime/src/codec.c` (`smlm_message_pack_first/next`: a step
   of the walk that checks + encodes into 256 bytes of the caller, at most
-  `w->units` units (`spec/isa` constants `walk_*`; counted in codec.c where the
-  work is, checked by `pack_in_steps` of fuzz_messages.c); the place between two
+  `w->units` units (`spec/isa` constants `walk_*`, `walk_units.h`; counted in
+  codec.c where the work is, checked by `pack_in_steps` of fuzz_messages.c); the place between two
   steps = `message_place.h`, kept in the bytes of a pending collection
   (`smlm_message_walk_keep/end`); a send gives it the mark stack,
   `smlm_objects_packing_room`, then `smlm_mailbox_append` copies + publishes;
@@ -134,8 +136,10 @@ M0 in progress (repo + skeletons). Today:
   words of them changed, against the encoder of `message_values.rb`; fuzz
   target `fuzz_messages.c`; seeds `SMLM_CODEC_SEED_*`, `SMLM_UTF8_SEED_*`);
   received by `runtime/src/message_decode.c` (`smlm_message_words` = the room to
-  reserve, `smlm_message_decode` = record in a ring's two pieces -> slots +
-  objects; `..._without_objects` for a process w/o object memory) in a batch of the object memory (`smlm_batch_*` in object.h: add =
+  reserve, `smlm_message_decode_first/next` = a step of record in a ring's two
+  pieces -> slots + objects, by the units of a send, its place
+  `smlm_decode_place_t` kept by `smlm_decode_walk_keep`; steps never depend on
+  where the ring ends) in a batch of the object memory (`smlm_batch_*` in object.h: add =
   finished object at the room's low end, open/close = constructor's object at
   its high end moved down when done, one publish; dropped = nothing to undo).
   Tested by `runtime/test/message_decoding.rb VERDICTS [TYPES [SEED]]` (built

@@ -1260,8 +1260,8 @@ target_link_libraries(fuzz_shapes_seeds PRIVATE smlm_fuzz_shapes smlmicro
 # (fuzz_container.h), for test_container, which runs every sample, the
 # corpus and the committed findings, for fuzz_container_seeds, which
 # writes the samples out as the corpus of a fuzzing engine, and for
-# test_load, test_run, test_messages and test_long_sends, which load images built
-# by them.
+# test_load, test_run, test_messages, test_long_sends and test_long_receives,
+# which load images built by them.
 add_library(smlm_container_samples STATIC container_samples.c
     exchange_samples.c fuzz_container.c)
 target_include_directories(smlm_container_samples PRIVATE
@@ -1273,6 +1273,7 @@ target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)
 target_link_libraries(test_messages PRIVATE smlm_container_samples)
 target_link_libraries(test_long_sends PRIVATE smlm_container_samples)
+target_link_libraries(test_long_receives PRIVATE smlm_container_samples)
 target_link_libraries(test_deadlines PRIVATE smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_own_timers PRIVATE smlm_timer_vectors
@@ -1418,7 +1419,11 @@ add_test(NAME message_decoding
     COMMAND ${message_decoding} $<TARGET_FILE:record_verdicts>)
 foreach(seed_case IN ITEMS
     "decode_seed_one_piece|a decode that depends on where the ring ends"
-    "decode_seed_sign_lost|a decode that depends on where the ring ends"
+    "decode_seed_sign_lost|signed numbers beside a tag .*slots"
+    "decode_seed_across_by_piece|a value that is not the record's"
+    "decode_seed_closes_free|does 24 units of work"
+    "decode_seed_room_forgotten|a cut decode makes another value"
+    "codec_seed_columns_free|more elements than a step pays for"
     "decode_seed_closed_early|a value that is not the record's"
     "decode_seed_view_of_ring|a value that is not the record's"
     "decode_seed_any_constructor|a value that is not the record's"
@@ -1929,23 +1934,33 @@ foreach(row IN LISTS message_variants message_seeds)
 	endif()
 endforeach()
 
-# Sends of several steps (test_long_sends.c): over the archives of test_messages,
-# one for each dispatch strategy and one whose processes collect at every
-# collection point; and the seeded faults, each a runtime archive compiled with
-# one, which passes only if its case fails on a check of the test: a receiver
-# found in the first step for all; room of the ring taken before the commit; a
-# full ring that decides in the first step; and a record published before its
-# walk has ended.
-set(long_send_variants
+# Sends and receives of several steps (test_long_sends.c, test_long_receives.c):
+# over the archives of test_messages, one for each dispatch strategy and one
+# whose processes collect at every collection point; and the seeded faults, each
+# a runtime archive compiled with one, which passes only if its case fails on a
+# check of the test.  Of a send: a receiver found in the first step for all;
+# room of the ring taken before the commit; a full ring that decides in the
+# first step; and a record published before its walk has ended.  Of a receive: a
+# record that leaves the ring with the first step; a delivery that hands over
+# the first firing alone; a deadline that outlives the wait; and objects made
+# over those of the steps before.
+set(long_archives
     "switch|smlmicro_messages_switch|SMLM_DISPATCH_IS_SWITCH"
     "goto|smlmicro_messages_goto|SMLM_DISPATCH_IS_GOTO"
     "tail|smlmicro_messages_tail|SMLM_DISPATCH_IS_TAIL"
-    "collects|smlmicro_collects|SMLM_STRESS_COLLECT"
+    "collects|smlmicro_collects|SMLM_STRESS_COLLECT")
+set(long_sends_variants ${long_archives}
     "PEERS_SEED_FOUND_ONCE|test_receiver_ends"
     "PEERS_SEED_ROOM_RESERVED|test_second_sender"
     "PEERS_SEED_FULL_FIRST|test_ring_changes"
     "PEERS_SEED_PUBLISHED_FIRST|test_nothing_before_the_end")
-foreach(row IN LISTS long_send_variants)
+set(long_receives_variants ${long_archives}
+    "PEERS_SEED_REMOVED_FIRST|test_nothing_before_the_end"
+    "PEERS_SEED_TAKES_ONE_FIRING|test_fires_again"
+    "PEERS_SEED_TAKEN_STAYS_ARMED|test_deadline_passes"
+    "DECODE_SEED_ROOM_FORGOTTEN|test_nothing_before_the_end")
+foreach(program IN ITEMS long_sends long_receives)
+foreach(row IN LISTS ${program}_variants)
 	string(REPLACE "|" ";" row "${row}")
 	list(GET row 0 suffix)
 	set(case)
@@ -1953,14 +1968,14 @@ foreach(row IN LISTS long_send_variants)
 		set(definitions ${SMLM_DISPATCH_DEFINITION} SMLM_${suffix})
 		list(GET row 1 case)
 		string(TOLOWER "${suffix}" suffix)
-		set(archive smlmicro_long_sends_${suffix})
+		set(archive smlmicro_${program}_${suffix})
 		smlm_runtime_archive(${archive} ${definitions})
 	else()
 		list(GET row 1 archive)
 		list(GET row 2 definitions)
 	endif()
-	set(name test_long_sends_${suffix})
-	add_executable(${name} test_long_sends.c)
+	set(name test_${program}_${suffix})
+	add_executable(${name} test_${program}.c)
 	target_compile_definitions(${name} PRIVATE ${definitions})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
@@ -1968,12 +1983,13 @@ foreach(row IN LISTS long_send_variants)
 	add_test(NAME ${name} COMMAND ${name} ${case})
 	if(case)
 		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
-		    "FAIL ${case}: .*test_long_sends\\.c:[0-9]+")
+		    "FAIL ${case}: .*test_${program}\\.c:[0-9]+")
 	endif()
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
+endforeach()
 endforeach()
 
 # A receive with a deadline (test_deadlines.c): over the archives of

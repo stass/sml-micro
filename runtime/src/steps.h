@@ -3708,15 +3708,16 @@ typedef struct {
 
 /*
  * What the step of a receive does by its receipt: SMLM_STEP_GO_ON when it took
- * a message, timed out or removed a canceled marker, SMLM_STEP_WAITING when it
- * waits, or SMLM_STEP_ENDED with the fault, where region says which space had
- * no room.
+ * a message or part of one, timed out or removed a canceled marker,
+ * SMLM_STEP_WAITING when it waits, or SMLM_STEP_ENDED with the fault, where
+ * region says which space had no room.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 received(smlm_receipt_t receipt, bool region, receive_end_t *how)
 {
 	switch (receipt) {
 	case SMLM_RECEIPT_REMOVED:
+	case SMLM_RECEIPT_GOES_ON:
 		return (SMLM_STEP_GO_ON);
 	case SMLM_RECEIPT_TAKEN:
 	case SMLM_RECEIPT_TIMED_OUT:
@@ -3752,14 +3753,15 @@ receive_to(const smlm_process_t *process, bool region, uint32_t descriptor,
 		space = smlm_region_depth(process->regions) > 0 ?
 		    SMLM_RECEIVE_REGION : SMLM_RECEIVE_NO_REGION;
 	return (received(smlm_peers_receive(process->peers, process->slot,
-	    process->objects, space, descriptor, to), region, how));
+	    process->objects, how->pc, space, descriptor, to), region, how));
 }
 
 /*
  * The end of a receive's step, which next and *how answer (received()).  One
  * that waits leaves the PC at the instruction, which runs again from its first
- * test once a send, a firing or its deadline has made the process ready; so does
- * one that removed a canceled marker, and that goes on at once.
+ * test once a send, a firing or its deadline has made the process ready; so do
+ * one that removed a canceled marker and one whose message takes another step,
+ * and those go on at once.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 end_receive(smlm_hot_t *r, smlm_step_next_t next, const receive_end_t *how)
@@ -3806,7 +3808,7 @@ receive_by(const smlm_process_t *process, uint32_t descriptor, uint32_t *at,
     receive_end_t *how)
 {
 	return (received(smlm_peers_receive_by(process->peers, process->slot,
-	    process->objects, descriptor, at), false, how));
+	    process->objects, how->pc, descriptor, at), false, how));
 }
 
 /*
@@ -3970,17 +3972,15 @@ operation_price(const smlm_process_t *process, uint32_t cost, uint32_t named)
 }
 
 /*
- * The price of the next step of a receive whose row costs cost: that and the
- * units of the message at the head of the ring, or the least where the step
- * will find none or will not read it.
+ * The price of the next step of a receive whose row costs cost: that, which
+ * pays for the most units that a step of a walk may do, or the least where the
+ * step will find no message or will not read it.
  */
 [[gnu::noinline]] static uint32_t
 record_price(const smlm_process_t *process, uint32_t cost, uint32_t descriptor)
 {
-	uint32_t bytes;
-
-	return (smlm_peers_pending(process->peers, process->slot, descriptor,
-	    &bytes) ? cost + smlm_message_units(bytes) : 1);
+	return (smlm_peers_pending(process->peers, process->slot, descriptor) ?
+	    cost : 1);
 }
 
 /* Whether op is priced by the record that it takes; folds as collects_at(). */
@@ -4054,9 +4054,9 @@ creates_array(smlm_isa_opcode_t op)
 
 /*
  * The price of the next step, of op at the PC with operands *o: that of the
- * phase of a pending collection (phase_price()), that of the record a receive
- * takes (record_price()), that of a call on a device (operation_price()),
- * otherwise smlm_price() of op, its operands and the admitted tables.  The
+ * phase of a pending collection (phase_price()), that of a receive
+ * (record_price()), that of a call on a device (operation_price()), otherwise
+ * smlm_price() of op, its operands and the admitted tables.  The
  * seeded fault SMLM_STEPS_SEED_SEND_BY_CONTENT prices a send by the message in
  * its slots.  An element row whose meaning runs in the step is priced from the
  * form read into o->element, which the meaning then takes; the seeded fault
@@ -4087,8 +4087,7 @@ step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
 		if (smlm_message_pack_first(&w, r->call->objects, trailing(r, o),
 		    &r->slots[o->b], SMLM_IMAGE_GREATEST_MESSAGE_LIMIT,
 		    record) == SMLM_PACKED)
-			return (1 + smlm_message_units(
-			    (uint32_t)(w.place.to - record)));
+			return (1 + (uint32_t)(w.place.to - record) / 32);
 	}
 #endif
 	/* The shape of such a row need not be read for its price. */

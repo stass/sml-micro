@@ -31,6 +31,7 @@
 
 #include <stdint.h>
 
+#include "message_place.h"
 #include "object.h"
 
 /*
@@ -50,6 +51,8 @@ struct smlm_record {
 typedef enum smlm_decoding {
 	/* The slots hold the value, and its objects exist. */
 	SMLM_DECODED = 1,
+	/* The units are spent: another step goes on from the place. */
+	SMLM_DECODING_GOES_ON,
 	/*
 	 * An operation is pending or a build is open (Bounds), or the words of
 	 * smlm_message_words() are not free (HeapLimit, or RegionLimit in the
@@ -75,28 +78,51 @@ uint32_t	smlm_message_words(const smlm_code_t *code,
     uint32_t descriptor);
 
 /*
- * Decodes the record into slots, as many as the descriptor of the code of
- * objects states, and into objects of space, the heap or the scratch.  A
- * descriptor of no objects asks nothing of the object memory.  No collection
- * runs and nothing is allocated but in the room, so once that is tested only
- * the record decides.  There is no room to give back afterwards: a decode
- * takes the words of the objects it published and no others.
- *
- * It copies each byte of the record at most once and writes the words of each
- * constructor's object twice.  It visits at most SMLM_CODEC_VISITS_PER_BYTE
- * entries of the table for each byte read and SMLM_CODEC_VISITS_PER_OBJECT for
- * each object, whatever the outcome, and one more where that one refuses.
+ * A decode while a step of it runs: its table and the words of the room, the
+ * units of work the step has left, which the caller sets (walk_units.h), where
+ * the next bytes of the record lie, the batch, and its place, which is all that
+ * is kept from one step to the next.
  */
-[[nodiscard]] smlm_decoding_t	smlm_message_decode(smlm_objects_t *objects,
-    smlm_space_kind_t space, uint32_t descriptor, const smlm_record_t *record,
-    uint32_t *slots);
+typedef struct smlm_decode_walk smlm_decode_walk_t;
+
+struct smlm_decode_walk {
+	smlm_codec_table_t	 table;
+	uint32_t		 words;
+	uint32_t		 units;
+	uint32_t		 piece;	/* bytes left at from before second */
+	const uint8_t		*from;
+	const uint8_t		*second;
+	smlm_batch_t		 batch;
+	smlm_decode_place_t	 place;
+};
 
 /*
- * smlm_message_decode() for a process of code without object memory, which has
- * no room in any space.
+ * A step of the decode, of at most w->units units, which it takes off as spent.
+ * With SMLM_ISA_WALK_UNITS of them every step but the last makes progress, and
+ * the units that a value takes do not tell where its record lies.
+ *
+ * The first is that of the record into slots, as many as the descriptor of the
+ * code of objects states, and into objects of space, the heap or the scratch.
+ * A descriptor of no objects asks nothing of the object memory.  No collection
+ * runs and nothing is allocated but in the room, so once the first step has
+ * tested that only the record decides.  The next is that of the decode begun
+ * with the same arguments that came to place: the same bytes, whose pieces may
+ * lie elsewhere.  Until a step has answered SMLM_DECODED no object exists, and
+ * the slots may hold words that name one, so nothing reads them.  There is no
+ * room to give back afterwards: a decode takes the words of the objects it
+ * published and no others.
+ *
+ * The steps copy each byte of the record at most once, but for one element of a
+ * vector where the pieces meet, and write the words of each constructor's
+ * object twice.  They visit at most SMLM_CODEC_VISITS_PER_BYTE entries of the
+ * table for each byte read and SMLM_CODEC_VISITS_PER_OBJECT for each object,
+ * whatever the outcome, and one more where that one ends a step.
  */
-[[nodiscard]] smlm_decoding_t	smlm_message_decode_without_objects(
-    const smlm_code_t *code, uint32_t descriptor, const smlm_record_t *record,
-    uint32_t *slots);
+[[nodiscard]] smlm_decoding_t	smlm_message_decode_first(
+    smlm_decode_walk_t *w, smlm_objects_t *objects, smlm_space_kind_t space,
+    uint32_t descriptor, const smlm_record_t *record, uint32_t *slots);
+[[nodiscard]] smlm_decoding_t	smlm_message_decode_next(smlm_decode_walk_t *w,
+    smlm_objects_t *objects, smlm_space_kind_t space, uint32_t descriptor,
+    const smlm_record_t *record, const smlm_decode_place_t *place);
 
 #endif /* !SMLM_MESSAGE_DECODE_H */

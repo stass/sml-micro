@@ -73,13 +73,6 @@ struct smlm_message_walk {
 	smlm_message_place_t	 place;
 };
 
-/* The units of a copy of bytes bytes. */
-static inline uint32_t
-smlm_walk_copy_units(uint32_t bytes)
-{
-	return ((bytes + SMLM_ISA_WALK_BYTES - 1) / SMLM_ISA_WALK_BYTES);
-}
-
 /*
  * A step of the walk, of at most w->units units, 2^28 or fewer, which it takes
  * off as spent.  With SMLM_ISA_WALK_UNITS of them every step but the last makes

@@ -26,8 +26,12 @@ item(id: :message_step_above_bound, title: "A message of many constructors takes
     longest step of a send is 1874 cycles on the Alif DevKit and 3774 on the nRF54L15
     (records:measurements/2026-12-23-send-in-steps.md@309fbe0).
 
-    Left: plan M8.6g3 (a receive in steps) and M8.6g4 (units and prices from both boards' cycles):
-    until then spec/isa prices a receive by its record. No check yet holds that a firmware links the
+    A receive goes on in steps of at most the same 16 units, at one price of 9, that of a message of
+    up to 32 bytes before: 62 flat constructors of a u8 are 252 units, so 16 or more steps for one. The
+    cycles of its steps are not measured.
+
+    Left: plan M8.6g4 (units and prices from both boards' cycles; whether 9 pays for 16 units of a
+    decode as 12 does for a send's). No check yet holds that a firmware links the
     port's copy by words and not the library's (runtime/ports/arm-m/memory.c).
   """).
   idea(name: :size_fixed_runs_once, claim: "The sizing walk visits each element of a vector although an element of numbers alone always encodes to the same bytes and has nothing to check: multiplying the bytes of one by the count leaves a send of 63 pairs of u16 at 0.6 of its cycles; settled by the same program on both boards", verdict: :implemented, evidence: "records:measurements/2026-12-23-message-visits.md@bbb026b: the sizing of 63 pairs takes 666 cycles for 9396 on the Alif DevKit, and with the encoder by columns the send 2830 for 22943.").

@@ -280,7 +280,7 @@ test_end_of_a_slot(smlm_unit_t *unit)
 
 /* The prices of a send and of a receive of bytes bytes, and of a wait. */
 #define	SEND_PRICE		12
-#define	TAKE_PRICE(bytes)	(8 + ((bytes) + 31) / 32)
+#define	TAKE_PRICE	9	/* of each step that decodes */
 #define	WAIT_PRICE		1
 
 /*
@@ -581,7 +581,7 @@ test_registrations_delivered(smlm_unit_t *unit)
 		}
 		/* The two receives, and the RET of one word. */
 		SMLM_CHECK_EQ(unit, run_out(unit, &h, GRANT),
-		    2 * TAKE_PRICE(4) + 3 + 1);
+		    2 * TAKE_PRICE + 3 + 1);
 		SMLM_CHECK(unit, returned(&h, 0, (const uint32_t[]){
 		    0x05060708, SMLM_ISA_ORIGIN_KIND_TIMER, 1000, again,
 		    0x01020304, SMLM_ISA_ORIGIN_KIND_TIMER, 0, once }, 8));
@@ -751,11 +751,11 @@ test_faults(smlm_unit_t *unit)
 		    1 + SEND_PRICE, 512 },
 		{ send_no_string, SMLM_ISA_FAULT_BAD_MESSAGE, SENT_FUEL, 512 },
 		{ receive_without_region, SMLM_ISA_FAULT_REGION_LIMIT,
-		    STRING_FUEL + SENT_FUEL + TAKE_PRICE(5), 512 },
+		    STRING_FUEL + SENT_FUEL + TAKE_PRICE, 512 },
 		{ receive_while_building, SMLM_ISA_FAULT_BOUNDS,
-		    STRING_FUEL + SENT_FUEL + 4 + TAKE_PRICE(5), 512 },
+		    STRING_FUEL + SENT_FUEL + 4 + TAKE_PRICE, 512 },
 		{ receive_in_small_heap, SMLM_ISA_FAULT_HEAP_LIMIT,
-		    STRING_FUEL + SENT_FUEL + TAKE_PRICE(5), 64 },
+		    STRING_FUEL + SENT_FUEL + TAKE_PRICE, 64 },
 	};
 
 	for (uint32_t i = 0; i < COUNT(rows); i++) {

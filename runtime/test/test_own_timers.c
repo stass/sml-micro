@@ -44,7 +44,7 @@ smlm_timers_work_t smlm_timers_work;
 /* The prices of the steps on a word: a constant takes two instructions. */
 #define	CONSTANT	2u
 #define	TIMER_PRICE	12u
-#define	TAKE_PRICE	(8 + smlm_message_units(4))
+#define	TAKE_PRICE	9
 #define	LEAST_PRICE	1u
 #define	CANCEL_PRICE	3u
 #define	RET_PRICE	4u
@@ -1158,7 +1158,8 @@ test_random(smlm_unit_t *unit)
 				took += r == SMLM_RECEIPT_TAKEN;
 				removed += r == SMLM_RECEIPT_REMOVED;
 				SMLM_CHECK_EQ(unit, smlm_peers_receive(peers, 0,
-				    objects, SMLM_RECEIVE_HEAP, WORD, got), r);
+				    objects, 0, SMLM_RECEIVE_HEAP, WORD, got),
+				    r);
 				SMLM_CHECK(unit, memcmp(got, want,
 				    sizeof(got)) == 0);
 			}

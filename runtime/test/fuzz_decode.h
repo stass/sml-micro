@@ -53,6 +53,7 @@ struct record_verdict {
 	uint32_t	table_words;	/* that the decode read */
 	uint32_t	copied;		/* bytes of the record */
 	uint32_t	closed;		/* objects written twice */
+	uint32_t	units;		/* of the whole decode */
 	received_t	value;
 	bool		held;		/* through a collection, as: */
 	received_t	kept;

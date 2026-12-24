@@ -35,11 +35,12 @@ void		recorded_whereis(const smlm_peers_t *peers, uint32_t service,
     uint32_t descriptor, const uint32_t *message, uint32_t *outcome);
 
 [[nodiscard]] smlm_receipt_t	recorded_receive(const smlm_peers_t *peers,
-    uint32_t slot, smlm_objects_t *objects, smlm_receive_space_t space,
-    uint32_t descriptor, uint32_t *to);
+    uint32_t slot, smlm_objects_t *objects, uint32_t pc,
+    smlm_receive_space_t space, uint32_t descriptor, uint32_t *to);
 
 [[nodiscard]] smlm_receipt_t	recorded_receive_by(const smlm_peers_t *peers,
-    uint32_t slot, smlm_objects_t *objects, uint32_t descriptor, uint32_t *at);
+    uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    uint32_t *at);
 
 /* The instant that the process of the slot numbered slot makes. */
 uint64_t	recorded_instant(const smlm_peers_t *peers, uint32_t slot,

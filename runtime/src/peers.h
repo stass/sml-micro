@@ -228,11 +228,10 @@ typedef enum smlm_sending {
 /*
  * Whether a receive of the process in slot slot that names the descriptor would
  * find a message at the head of its ring, or the marker of a registration that
- * has one to deliver, and then its bytes.  False for a process that is alone,
- * whose peers are NULL.
+ * has one to deliver.  False for a process that is alone, whose peers are NULL.
  */
 bool		smlm_peers_pending(const smlm_peers_t *peers, uint32_t slot,
-    uint32_t descriptor, uint32_t *bytes);
+    uint32_t descriptor);
 
 /* Where a receive puts the objects of a message. */
 typedef enum smlm_receive_space {
@@ -242,7 +241,7 @@ typedef enum smlm_receive_space {
 	SMLM_RECEIVE_NO_REGION,
 } smlm_receive_space_t;
 
-/* What a receive made of the ring, in the order of the tests. */
+/* What a step of a receive made of the ring, in the order of the tests. */
 typedef enum smlm_receipt {
 	/* The mailbox is not of the descriptor, or there is none. */
 	SMLM_RECEIPT_BAD_MESSAGE = 1,
@@ -254,6 +253,8 @@ typedef enum smlm_receipt {
 	SMLM_RECEIPT_BUILD_OPEN,
 	/* The words of the largest message are not free, or no region is open. */
 	SMLM_RECEIPT_NO_ROOM,
+	/* The decode of the message is pending: the instruction runs again. */
+	SMLM_RECEIPT_GOES_ON,
 	/* The message and its origin are in the slots, and its record is gone. */
 	SMLM_RECEIPT_TAKEN,
 	/* The ring is empty and the deadline has come: the slots are zero. */
@@ -261,16 +262,22 @@ typedef enum smlm_receipt {
 } smlm_receipt_t;
 
 /*
- * Takes the message at the head of the ring of the process in slot slot into
- * the slots at to, and after it the words of its origin.  A canceled marker at
- * the head it removes, no more than one, for the receive to run again.
- * Whatever else it answers, it has written no slot and left the record in the
- * ring, but for a record that no send wrote, which is BAD_MESSAGE after some
- * slots are written and must end the process.
+ * A step of the receive by the instruction at pc of the process in slot slot,
+ * whose object memory is objects: it takes the message at the head of the ring
+ * into the slots at to, and after it the words of its origin.  A canceled
+ * marker at the head it removes, no more than one, for the receive to run
+ * again.  A long message takes several steps, whose first makes every test and
+ * whose last alone gives it its objects and its origin, with the firings that
+ * a registration has counted by then, and takes the record out of the ring;
+ * until then the record stays at the head, and the slots hold part of the
+ * message, which nothing may read (GOES_ON).  Whatever else a step answers, it
+ * has written no slot and left the record in the ring, but for a record that no
+ * send wrote, which is BAD_MESSAGE after some slots are written and must end
+ * the process.
  */
 [[nodiscard]] smlm_receipt_t	smlm_peers_receive(const smlm_peers_t *peers,
-    uint32_t slot, smlm_objects_t *objects, smlm_receive_space_t space,
-    uint32_t descriptor, uint32_t *to);
+    uint32_t slot, smlm_objects_t *objects, uint32_t pc,
+    smlm_receive_space_t space, uint32_t descriptor, uint32_t *to);
 
 /*
  * smlm_peers_receive() into the heap with a deadline, the instant in the two
@@ -278,10 +285,12 @@ typedef enum smlm_receipt {
  * writes 1 to *at and the message with its origin after it (TAKEN).  Only an
  * empty ring makes it look at the deadline: at or after it, it writes zero to
  * all of those words (TIMED_OUT); before it, it writes nothing and arms the
- * deadline (WAITING).  What ends the receive takes the deadline out.
+ * deadline (WAITING).  The step that finds a record, though the message takes
+ * more of them, or times out takes the deadline out.
  */
 [[nodiscard]] smlm_receipt_t	smlm_peers_receive_by(const smlm_peers_t *peers,
-    uint32_t slot, smlm_objects_t *objects, uint32_t descriptor, uint32_t *at);
+    uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    uint32_t *at);
 
 /* What a step of a timer's registration did; its tests come in this order. */
 typedef enum smlm_enrollment {

@@ -8,6 +8,9 @@ item(id: :messaging_steps_tests_left, title: "Tests of the messaging steps still
     reach the four rows from the seeds of exchange_samples.h, under one strategy and one grant; no
     test fails when a seed no longer loads in that target's engine, whose shares are smaller than
     the test's. (3) A send while its receiver collects runs only where every collection point
-    collects (test_messages_collects).
+    collects (test_messages_collects). (4) No test starts a process in the slot of a receiver that
+    ended while its message was half decoded, since nothing restarts one yet; that a start forgets
+    a pending walk is tested in test_object (test_packing_room). (5) A message that holds no object
+    and takes two steps, taken while a build is open, is allowed and not tested.
   """).
 }

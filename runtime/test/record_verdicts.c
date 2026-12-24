@@ -12,9 +12,10 @@
  * FRAMES holds a frame of fuzz_decode.h for each: its size in four bytes,
  * least significant first, and its bytes.  A line is printed for each: the
  * outcome, the words of the type's room, those of the table that the decode
- * read, the bytes copied and the objects closed; then of a decoded value, and
- * again as a collection left it if it was held, a bar, the block word of its
- * first object, its slots, a colon and the words of its objects.
+ * read, the bytes copied, the objects closed and the units of work; then of a
+ * decoded value, and again as a collection left it if it was held, a bar, the
+ * block word of its first object, its slots, a colon and the words of its
+ * objects.
  */
 
 #include <stdio.h>
@@ -29,6 +30,8 @@ outcome_name(smlm_decoding_t outcome)
 	switch (outcome) {
 	case SMLM_DECODED:
 		return ("decoded");
+	case SMLM_DECODING_GOES_ON:
+		break;
 	case SMLM_DECODING_BUSY:
 		return ("busy");
 	case SMLM_DECODING_NO_ROOM:
@@ -67,12 +70,13 @@ main(void)
 		if (!fuzz_decode(frame, size, &verdict)) {
 			printf("refused");
 		} else {
-			printf("%s %lu %lu %lu %lu",
+			printf("%s %lu %lu %lu %lu %lu",
 			    outcome_name(verdict.outcome),
 			    (unsigned long)verdict.room,
 			    (unsigned long)verdict.table_words,
 			    (unsigned long)verdict.copied,
-			    (unsigned long)verdict.closed);
+			    (unsigned long)verdict.closed,
+			    (unsigned long)verdict.units);
 			if (verdict.outcome == SMLM_DECODED)
 				print_value(&verdict.value);
 			if (verdict.held)

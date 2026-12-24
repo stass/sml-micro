@@ -19,8 +19,10 @@
 #include "fuzz_tables.h"
 #include "load.h"
 #include "object_block.h"
+#include "smlm_isa.h"
+#include "walk_units.h"
 
-static uint32_t closed, copied, loads;
+static uint32_t closed, copied, copies, loads, spent;
 
 static uint32_t
 counted_load(const uint8_t *bytes, uint32_t count)
@@ -40,6 +42,7 @@ static void
 counted_copy(void *to, const void *from, size_t bytes)
 {
 	copied += (uint32_t)bytes;
+	copies++;
 	memcpy(to, from, bytes);
 }
 
@@ -50,11 +53,12 @@ counted_close(smlm_batch_t *batch)
 	return (smlm_batch_close(batch));
 }
 
-smlm_decoding_t	counted_message_decode(smlm_objects_t *objects,
-    smlm_space_kind_t space, uint32_t descriptor, const smlm_record_t *record,
-    uint32_t *slots);
-smlm_decoding_t	counted_decode_without(const smlm_code_t *code,
-    uint32_t descriptor, const smlm_record_t *record, uint32_t *slots);
+smlm_decoding_t	counted_decode_first(smlm_decode_walk_t *w,
+    smlm_objects_t *objects, smlm_space_kind_t space, uint32_t descriptor,
+    const smlm_record_t *record, uint32_t *slots);
+smlm_decoding_t	counted_decode_next(smlm_decode_walk_t *w,
+    smlm_objects_t *objects, smlm_space_kind_t space, uint32_t descriptor,
+    const smlm_record_t *record, const smlm_decode_place_t *place);
 uint32_t	counted_message_words(const smlm_code_t *code,
     uint32_t descriptor);
 
@@ -63,16 +67,16 @@ uint32_t	counted_message_words(const smlm_code_t *code,
 #define	smlm_load_word		counted_word
 #define	__builtin_memcpy	counted_copy
 #define	smlm_batch_close	counted_close
-#define	smlm_message_decode	counted_message_decode
-#define	smlm_message_decode_without_objects	counted_decode_without
+#define	smlm_message_decode_first	counted_decode_first
+#define	smlm_message_decode_next	counted_decode_next
 #define	smlm_message_words	counted_message_words
 #include "../src/message_decode.c"
 #undef	smlm_load_le
 #undef	smlm_load_word
 #undef	__builtin_memcpy
 #undef	smlm_batch_close
-#undef	smlm_message_decode
-#undef	smlm_message_decode_without_objects
+#undef	smlm_message_decode_first
+#undef	smlm_message_decode_next
 #undef	smlm_message_words
 
 enum {
@@ -80,6 +84,10 @@ enum {
 	DEAD = 5,		/* those of an object no value names */
 	BLOCK = OBJECT_BLOCK_WORDS(SPACE, SPACE),
 	STALE = 0x5A5A5A5A,	/* a word beyond a frontier */
+	/* More units than the decode of any record takes. */
+	NO_CUT = 1 << 20,
+	/* The most loads through load.h that a unit of a step stands for. */
+	LOADS_PER_UNIT = 8,
 };
 
 static const smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION };
@@ -214,43 +222,87 @@ struct frame {
 	record_verdict_t	*verdict;
 };
 
+/* A record in two pieces of memory of their own, which end where that does. */
+typedef struct {
+	uint8_t		*first, *second;
+	smlm_record_t	 record;
+} pieces_t;
+
+static pieces_t
+pieces_of(const frame_t *f, uint32_t split)
+{
+	const uint32_t head = split < f->bytes ? split : f->bytes;
+	pieces_t p = {
+		.first = malloc((size_t)head + 1),
+		.second = malloc((size_t)(f->bytes - head) + 1),
+	};
+
+	require(p.first != NULL && p.second != NULL, "out of memory");
+	if (f->bytes > 0) {
+		memcpy(p.first + 1, f->record, head);
+		memcpy(p.second + 1, f->record + head, f->bytes - head);
+	}
+	p.record = (smlm_record_t){ .first = p.first + 1,
+	    .second = p.second + 1, .first_bytes = split, .bytes = f->bytes };
+	return (p);
+}
+
 /*
- * Decodes the record in two pieces of memory of their own, split at split,
- * into slots, where every slot past the message's must stay as it was.
+ * Decodes the record, split at split, into slots in steps of units units, in
+ * *steps of them, where every slot past the message's must stay as it was.
+ * Each step finds the record elsewhere, does no more than its units pay for,
+ * and goes on by something, and only the last makes an object.
  */
 static smlm_decoding_t
 decode_split(receiver_t *r, const smlm_code_t *code, const frame_t *f,
-    uint32_t split, uint32_t *slots)
+    uint32_t split, uint32_t units, uint32_t *slots, uint32_t *steps)
 {
-	const uint32_t head = split < f->bytes ? split : f->bytes;
 	const smlm_messages_t messages = smlm_code_messages(code);
 	const uint32_t count = f->descriptor >= messages.count ? 0 :
 	    smlm_descriptor_record(&messages, f->descriptor)[
 	    SMLM_IMAGE_MESSAGE_DESCRIPTOR_SLOTS_OFFSET];
-	smlm_record_t record = { .first_bytes = split, .bytes = f->bytes };
-	uint8_t *first = malloc((size_t)head + 1);
-	uint8_t *second = malloc((size_t)(f->bytes - head) + 1);
+	uint32_t all_copied = 0, all_closed = 0, all_loads = 0;
+	smlm_decode_place_t before = { .at = 0 };
+	smlm_decode_walk_t w;
 	smlm_decoding_t outcome;
+	pieces_t p;
 
-	require(first != NULL && second != NULL, "out of memory");
-	/* The pieces end where their memory does. */
-	if (f->bytes > 0) {
-		memcpy(first + 1, f->record, head);
-		memcpy(second + 1, f->record + head, f->bytes - head);
-	}
-	record.first = first + 1;
-	record.second = second + 1;
 	for (uint32_t i = 0; i < SMLM_CODEC_SENDABLE_SLOTS; i++)
 		slots[i] = STALE;
-	loads = copied = closed = 0;
-	outcome = r == NULL ?
-	    counted_decode_without(code, f->descriptor, &record, slots) :
-	    counted_message_decode(r->objects, f->space, f->descriptor, &record,
-	    slots);
+	*steps = 0;
+	do {
+		p = pieces_of(f, split);
+		loads = copied = copies = closed = 0;
+		memset(&w, 0xA5, sizeof(w));
+		w.units = units;
+		outcome = (*steps)++ == 0 ? counted_decode_first(&w, r->objects,
+		    f->space, f->descriptor, &p.record, slots) :
+		    counted_decode_next(&w, r->objects, f->space,
+		    f->descriptor, &p.record, &before);
+		spent = units - w.units;
+		free(p.second);
+		free(p.first);
+		require(loads <= units * LOADS_PER_UNIT,
+		    "more loads than a step pays for");
+		require(copies <= units * SMLM_ISA_WALK_ELEMENTS,
+		    "more elements than a step pays for");
+		require(outcome != SMLM_DECODING_GOES_ON || *steps == 1 ||
+		    before.at != w.place.at ||
+		    before.bytes_left != w.place.bytes_left ||
+		    before.to != w.place.to, "a step that does nothing");
+		require(outcome != SMLM_DECODING_GOES_ON ||
+		    smlm_frontier(r->objects, r->space) == r->frontier,
+		    "an object before the last step");
+		before = w.place;
+		all_loads += loads;
+		all_copied += copied;
+		all_closed += closed;
+	} while (outcome == SMLM_DECODING_GOES_ON);
+	loads = all_loads;
+	copied = all_copied;
+	closed = all_closed;
 	for (uint32_t i = count; i < SMLM_CODEC_SENDABLE_SLOTS; i++)
 		require(slots[i] == STALE, "a write past the message's slots");
-	free(second);
-	free(first);
 	return (outcome);
 }
 
@@ -270,20 +322,28 @@ check_encoding(const receiver_t *r, const frame_t *f, const uint32_t *slots)
 	    "a value that is not the record's");
 }
 
-/* Decodes with no word to spare. */
+/*
+ * Decodes with no word to spare, in one step and in several, whose number does
+ * not tell where the record is split.
+ */
 static void
 receive_tight(receiver_t *r, const smlm_code_t *code, const frame_t *f,
     uint32_t split, uint32_t room)
 {
+	enum { CUTS = 4 };
+	static uint32_t steps_of[CUTS];
 	record_verdict_t *verdict = f->verdict;
-	uint32_t slots[SMLM_CODEC_SENDABLE_SLOTS];
+	uint32_t slots[SMLM_CODEC_SENDABLE_SLOTS], steps;
 	smlm_decoding_t outcome;
 	received_t value;
 
 	prepare(r, code, f->space, room);
-	outcome = decode_split(r, code, f, split, slots);
+	outcome = decode_split(r, code, f, split, NO_CUT, slots, &steps);
 	check_block(r, room);
-	require(copied <= f->bytes, "a byte read twice");
+	/* An element that lies in both pieces is put together first. */
+	require(copied <= f->bytes + (split > 0 && split < f->bytes ?
+	    SMLM_WALK_COLUMNS * SMLM_CODEC_SLOT_BYTES : 0),
+	    "a byte read twice");
 	if (outcome == SMLM_DECODED)
 		check_encoding(r, f, slots);
 	else
@@ -293,18 +353,33 @@ receive_tight(receiver_t *r, const smlm_code_t *code, const frame_t *f,
 	value = received(r, slots, r->frontier);
 	if (split == 0) {
 		verdict->outcome = outcome;
-		verdict->table_words = 0;
+		verdict->table_words = loads;
 		verdict->copied = copied;
 		verdict->closed = closed;
+		verdict->units = spent;
 		verdict->value = value;
 	}
-	/* Where the ring ends, the entries of an element are read again. */
-	if (loads > verdict->table_words)
-		verdict->table_words = loads;
+	require(loads <= verdict->table_words || outcome != SMLM_DECODED ||
+	    split < f->bytes, "more loads of a record in one piece");
 	require(outcome == verdict->outcome &&
 	    (outcome != SMLM_DECODED ||
 	    memcmp(&value, &verdict->value, sizeof(value)) == 0),
 	    "a decode that depends on where the ring ends");
+	for (uint32_t extra = 0; extra < CUTS; extra++) {
+		prepare(r, code, f->space, room);
+		require(decode_split(r, code, f, split, SMLM_ISA_WALK_UNITS +
+		    extra, slots, &steps) == outcome, "a cut decode ends otherwise");
+		check_block(r, room);
+		if (outcome != SMLM_DECODED)
+			continue;
+		value = received(r, slots, r->frontier);
+		require(memcmp(&value, &verdict->value, sizeof(value)) == 0,
+		    "a cut decode makes another value");
+		if (split == 0)
+			steps_of[extra] = steps;
+		require(steps == steps_of[extra],
+		    "steps that depend on where the ring ends");
+	}
 }
 
 /*
@@ -315,7 +390,7 @@ static void
 receive_and_collect(receiver_t *r, const smlm_code_t *code, const frame_t *f)
 {
 	const smlm_block_layout_t layout = object_block_layout(SPACE, SPACE);
-	uint32_t slots[SMLM_CODEC_SENDABLE_SLOTS], stack[1] = { 0 };
+	uint32_t slots[SMLM_CODEC_SENDABLE_SLOTS], stack[1] = { 0 }, steps;
 	const smlm_frames_t frames = { .stack = stack, .words = 1 };
 	record_verdict_t *verdict = f->verdict;
 	const bool heap = f->space == SMLM_SPACE_HEAP;
@@ -324,7 +399,8 @@ receive_and_collect(receiver_t *r, const smlm_code_t *code, const frame_t *f)
 	uint32_t at, count;
 
 	prepare(r, code, f->space, SPACE - DEAD);
-	require(decode_split(r, code, f, f->split, slots) == verdict->outcome,
+	require(decode_split(r, code, f, f->split, SMLM_ISA_WALK_UNITS,
+	    slots, &steps) == verdict->outcome,
 	    "a decode that depends on the room to spare");
 	if (verdict->outcome != SMLM_DECODED ||
 	    !smlm_code_describe(code, f->holder, &d) || d.element ||
@@ -357,31 +433,28 @@ receive_frame(const smlm_code_t *code, void *context)
 	const frame_t *f = context;
 	frame_t other = *f;
 	const uint32_t room = counted_message_words(code, f->descriptor);
-	uint32_t slots[SMLM_CODEC_SENDABLE_SLOTS];
+	uint32_t slots[SMLM_CODEC_SENDABLE_SLOTS], steps;
 
 	f->verdict->room = room;
 	for (uint32_t split = 0; split <= f->bytes + 1; split++)
 		receive_tight(&r, code, f, split, room);
 	receive_and_collect(&r, code, f);
-	/* A process without object memory receives what holds no object. */
-	require(decode_split(NULL, code, f, f->split, slots) ==
-	    (room == 0 ? f->verdict->outcome : SMLM_DECODING_NO_ROOM),
-	    "an object without object memory");
 	prepare(&r, code, f->space, SPACE - DEAD);
 	other.descriptor = UINT32_MAX;
-	require(decode_split(&r, code, &other, f->split, slots) ==
+	require(decode_split(&r, code, &other, f->split, NO_CUT, slots,
+	    &steps) ==
 	    SMLM_DECODING_BAD_RECORD, "a value of no descriptor");
 	require(smlm_create_begin(r.objects, owner, f->space, smlm_shape_id(
 	    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING), 0, 0) ==
 	    SMLM_CREATE_STARTED, "no creation");
-	require(decode_split(&r, code, f, f->split, slots) ==
+	require(decode_split(&r, code, f, f->split, NO_CUT, slots, &steps) ==
 	    (room == 0 ? f->verdict->outcome : SMLM_DECODING_BUSY),
 	    "a decode under a creation");
 	check_block(&r, 0);
 	if (room == 0)
 		return;
 	prepare(&r, code, f->space, room - 1);
-	require(decode_split(&r, code, f, f->split, slots) ==
+	require(decode_split(&r, code, f, f->split, NO_CUT, slots, &steps) ==
 	    SMLM_DECODING_NO_ROOM && loads <= 3 && copied == 0,
 	    "a decode in a room a word short");
 	check_block(&r, 0);

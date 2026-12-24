@@ -135,16 +135,24 @@ class MessageDecoding < MessageEncoding
     [DEEP, :i8]
   ].freeze
 
-  # Types whose largest message fills their figures, each with its limit and
-  # that message.
+  # Flat datatypes of 100 slots, of which a constructor uses one or two.
+  WIDE_EMPTY = SchemaAdmission.flat("s" * 100, Empty[99], Empty[99])
+  WIDE_INLINE = SchemaAdmission.flat("s" * 100, Empty[99], SchemaAdmission.inline([:u8], 98))
+
+  # Types whose largest message fills their figures, each with its limit,
+  # that message and the units of work of its decode, counted by hand.
   LARGEST = {
-    "bytes" => [[:bytes], 41, [37].pack("V") + ("\xA5" * 37)],
-    "elements" => [[Vector[SchemaTables.vector(0, "ssss"), PAIR]], 52, [3].pack("V") + ("\x5A" * 48)],
-    "narrow elements in slots" => [[Vector[SchemaTables.vector(0, "s"), [:u8]]], 64, [60].pack("V") + ("\x80" * 60)],
+    "bytes" => [[:bytes], 41, [37].pack("V") + ("\xA5" * 37), 4],
+    "elements" => [[Vector[SchemaTables.vector(0, "ssss"), PAIR]], 52, [3].pack("V") + ("\x5A" * 48), 13],
+    "narrow elements in slots" => [[Vector[SchemaTables.vector(0, "s"), [:u8]]], 64, [60].pack("V") + ("\x80" * 60), 20],
+    "more tags than a step takes" =>
+      [[Vector[SchemaTables.vector(0, "s"), [SchemaAdmission.flat("s", *[Empty[0]] * 2)]]], 128, [124].pack("V") + ("\x01\x00" * 62), 36],
+    "a box of unused slots" => [[SchemaAdmission.boxed(SchemaAdmission.box(0, [WIDE_EMPTY]), :null)], 2, "\x00\x01", 19],
+    "a box of slots after a payload" => [[SchemaAdmission.boxed(SchemaAdmission.box(0, [WIDE_INLINE]), :null)], 3, "\x00\x01\x07", 21],
     "signed numbers beside a tag" =>
       [[Vector[SchemaTables.vector(0, "sss"), [:i8, SchemaAdmission.flat("s", *[Empty[0]] * 2), :i16]]], 24,
-       [5].pack("V") + ([-2, 1, -3].pack("cCs<") * 5)],
-    "boxes" => [[DEEP], 54, [0, 33].pack("CV") + ("t" * 33) + [0, 7, 6].pack("CCV") + "string" + [-2, -3, -4].pack("s<cc")]
+       [5].pack("V") + ([-2, 1, -3].pack("cCs<") * 5), 14],
+    "boxes" => [[DEEP], 54, [0, 33].pack("CV") + ("t" * 33) + [0, 7, 6].pack("CCV") + "string" + [-2, -3, -4].pack("s<cc"), 27]
   }.freeze
 
   # Records longer than the limit that a decoder must refuse for the room alone,
@@ -156,8 +164,9 @@ class MessageDecoding < MessageEncoding
   }.freeze
 
   # reader: the reader whose value the decoder must give, nil if refused;
-  # exact: whether the value fills the figures; type: that of the record.
-  Record = Data.define(:name, :type, :wire, :reader, :exact, :frame, :space)
+  # units: those of the decode of a value that fills the figures, or nil; type:
+  # that of the record.
+  Record = Data.define(:name, :type, :wire, :reader, :units, :frame, :space)
 
   def run(types, seed)
     wanted = records(types, seed)
@@ -179,7 +188,7 @@ class MessageDecoding < MessageEncoding
     whole + whole.select { _1.wire.bytesize <= SHORT }.uniq { [_1.type, _1.wire] }.flat_map { changed(_1) }
   end
 
-  def record(name, type, wire, exact: false)
+  def record(name, type, wire, units: nil)
     memory = memory(type)
     writer = memory.writer
     # Half the types are the second of their image, after a byte's.
@@ -192,7 +201,7 @@ class MessageDecoding < MessageEncoding
     image = SchemaAdmission::Sample.new(limit: type.limit, shapes: writer.shapes, constants: writer.constants, words:).frame
     space = @random.rand(2)
     reader = RecordReader.new(wire)
-    Record.new(name:, type:, wire:, exact:, space:, reader: (reader if reader.decode(type.run)),
+    Record.new(name:, type:, wire:, units:, space:, reader: (reader if reader.decode(type.run)),
                frame: [image.bytesize].pack("v") + image + [space + (2 * number), @random.rand(wire.bytesize + 2) & 255, holder].pack("CCv") + wire)
   end
 
@@ -207,11 +216,11 @@ class MessageDecoding < MessageEncoding
   end
 
   def largest
-    types(LARGEST.values.map(&:first), LARGEST.values.map { _2 }).zip(LARGEST).flat_map do |type, (name, (_, limit, wire))|
+    types(LARGEST.values.map(&:first), LARGEST.values.map { _2 }).zip(LARGEST).flat_map do |type, (name, (_, limit, wire, units))|
       raise "#{name}: not the limit's bytes" unless wire.bytesize == limit
 
       past = PAST_ROOM[name]
-      [record("the largest of #{name}", type, wire.b, exact: true),
+      [record("the largest of #{name}", type, wire.b, units:),
        *(record("#{name} past the room", type, past.b).with(reader: nil) if past)]
     end
   end
@@ -257,9 +266,10 @@ class MessageDecoding < MessageEncoding
 
   def compare(wanted, line)
     head, *values = line.split(" | ")
-    outcome, room, loads, copied, closed = head.split
+    outcome, room, loads, copied, closed, units = head.split
     differs = difference(wanted, outcome, values, copied.to_i, closed.to_i) ||
-              ("fills #{wanted.reader.words} of #{room}" if wanted.exact && wanted.reader.words != room.to_i) ||
+              ("fills #{wanted.reader.words} of #{room}" if wanted.units && wanted.reader.words != room.to_i) ||
+              ("does #{units} units of work" if wanted.units && wanted.units != units.to_i) ||
               ("reads #{loads} words" if loads.to_i > most_loads(wanted))
     return unless differs
 

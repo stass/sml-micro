@@ -211,12 +211,13 @@ typedef enum hand_over {
 /*
  * The one pending operation of the process, which owner began: none while
  * owner.kind is PENDING_NONE; a construction, creation, under way; a bulk
- * write, bulk, with a chunk left; the walk of a message, message, with a step
- * left; or a collection, collection, in the same bytes.  A collection
- * whose hands_over is not HANDS_NOTHING carries in creation the figures that
- * its collection point validated, all but their place (at), which the
- * collection's end gives as it makes that construction pending or opens that
- * build.  Being one slot, no two of them are ever under way at once.
+ * write, bulk, with a chunk left; the walk of a message, message for one that
+ * is packed and received for one that is decoded, with a step left; or a
+ * collection, collection, in the same bytes.  A collection whose hands_over is
+ * not HANDS_NOTHING carries in creation the figures that its collection point
+ * validated, all but their place (at), which the collection's end gives as it
+ * makes that construction pending or opens that build.  Being one slot, no two
+ * of them are ever under way at once.
  */
 typedef struct pending pending_t;
 
@@ -239,11 +240,13 @@ struct pending {
 	union {
 		collection_t		collection;
 		smlm_message_place_t	message;
+		smlm_decode_place_t	received;
 	};
 	bulk_t		bulk;
 };
 
-static_assert(sizeof(smlm_message_place_t) <= sizeof(collection_t),
+static_assert(sizeof(smlm_message_place_t) <= sizeof(collection_t) &&
+    sizeof(smlm_decode_place_t) <= sizeof(collection_t),
     "the walk of a message takes no memory of its own");
 
 /* The kind of the pending operation while none is pending. */

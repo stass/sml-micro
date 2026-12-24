@@ -209,7 +209,10 @@ waiting_message(const smlm_peers_t *peers, uint32_t slot)
 	return (copy);
 }
 
-/* What a receive that was given message did, unless it waits or faults. */
+/*
+ * What a receive that was given message did, unless it waits, goes on or
+ * faults.
+ */
 static void
 print_receipt(const smlm_peers_t *peers, uint32_t slot,
     const message_copy_t *message, smlm_receipt_t receipt)
@@ -234,6 +237,7 @@ print_receipt(const smlm_peers_t *peers, uint32_t slot,
 		break;
 	case SMLM_RECEIPT_BAD_MESSAGE:
 	case SMLM_RECEIPT_WAITING:
+	case SMLM_RECEIPT_GOES_ON:
 	case SMLM_RECEIPT_BUILD_OPEN:
 	case SMLM_RECEIPT_NO_ROOM:
 		break;
@@ -242,26 +246,27 @@ print_receipt(const smlm_peers_t *peers, uint32_t slot,
 
 smlm_receipt_t
 recorded_receive(const smlm_peers_t *peers, uint32_t slot,
-    smlm_objects_t *objects, smlm_receive_space_t space, uint32_t descriptor,
-    uint32_t *to)
+    smlm_objects_t *objects, uint32_t pc, smlm_receive_space_t space,
+    uint32_t descriptor, uint32_t *to)
 {
 	const message_copy_t copy = waiting_message(peers, slot);
 	smlm_receipt_t receipt;
 
-	receipt = smlm_peers_receive(peers, slot, objects, space, descriptor,
-	    to);
+	receipt = smlm_peers_receive(peers, slot, objects, pc, space,
+	    descriptor, to);
 	print_receipt(peers, slot, &copy, receipt);
 	return (receipt);
 }
 
 smlm_receipt_t
 recorded_receive_by(const smlm_peers_t *peers, uint32_t slot,
-    smlm_objects_t *objects, uint32_t descriptor, uint32_t *at)
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor, uint32_t *at)
 {
 	const message_copy_t copy = waiting_message(peers, slot);
 	smlm_receipt_t receipt;
 
-	receipt = smlm_peers_receive_by(peers, slot, objects, descriptor, at);
+	receipt = smlm_peers_receive_by(peers, slot, objects, pc, descriptor,
+	    at);
 	print_receipt(peers, slot, &copy, receipt);
 	return (receipt);
 }

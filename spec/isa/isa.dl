@@ -21,11 +21,13 @@ constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
 constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
 constant(name: :creation_chunk, value: 12). # the most words a creation step writes
 constant(name: :bulk_chunk, value: 8).      # the words of bits a chunk of a bit copy or a zero fill moves
-constant(name: :message_chunk, value: 32).  # the bytes of a record that one fuel of a receive pays for
 # The walk of a message goes on over steps of at most walk_units units. A
-# word of the codec table visited is one, and the rest that a visit does:
+# word of the codec table visited is one, and the rest that a visit does. The
+# object of a constructor that a receive makes is moved as it ends, and a
+# receive writes zero to unused slots; both pay for words as a copy of bytes
+# does:
 constant(name: :walk_units, value: 16).
-constant(name: :walk_object, value: 2).     # the units of a reference followed to its object
+constant(name: :walk_object, value: 2).     # the units of a reference followed to its object, or of an object made
 constant(name: :walk_elements, value: 4).   # the elements of a vector taken together that one unit pays for, each slot
 constant(name: :walk_text, value: 4).       # the bytes of text judged that one unit pays for: a character at least
 constant(name: :walk_bytes, value: 64).     # the bytes copied in one run that one unit pays for
@@ -257,10 +259,10 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 # declaration states for the operation, whatever the driver answers.
 # These six are fixed: the opcode, the operands and the admitted tables they
 # name give the price of every step. The state of the process sets
-# the last. :record: the cost plus one for each message_chunk bytes, or part of
-# them, of the message at the head of the ring, or of the registration whose
-# marker stands there, and the least price, 1, for a step that waits, times
-# out, removes a canceled marker or names another descriptor than its
+# the last. :record: the cost, the one price of every step that decodes a part
+# of the message at the head of the ring, or of the registration whose marker
+# stands there, as :message is a send's, and the least price, 1, for a step
+# that waits, times out, removes a canceled marker or names another descriptor than its
 # mailbox's, as every one is where there is no mailbox, which is decided
 # before the ring is read. So that price holds
 # only for the state it was asked in.
@@ -786,21 +788,21 @@ forbid refusal_outside_the_builders if
 # two receives without a deadline because the row alone tells the verifier which
 # space pays, and the one with a deadline because admission must know from the
 # row that its outcome takes a slot of the frame. A timer that fires once and one
-# that repeats are one row, since only the entry left behind differs. The
-# three receives pay for the ring and the walk's start, whatever the message
-# holds; two boards' cycles set that at 8, the most that leaves the longest
-# message its units under maxstep. A price by bytes does not count what a
-# value of many constructors or records costs. A send pays one price for each
-# step of its walk, whose units count that, and a registration walks its
-# message the same way. The prices of a walk's step, DUE, TIMER and CANCEL
-# are provisional.
+# that repeats are one row, since only the entry left behind differs. A
+# price by bytes does not count what a value of many constructors or records
+# costs, so a send and a receive pay one price for each step of the walk,
+# whose units count that, and a registration walks its message the same way.
+# The longest message takes several steps, and until the last the objects of a
+# received one do not exist, its slots hold what nothing may read and its
+# record stays at the head of the ring. The prices of a walk's step, DUE, TIMER
+# and CANCEL are provisional.
 opcode(number: 0x60, mnemonic: "SEND",  trailing: :descriptor, a: :send_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x61, mnemonic: "SENDS", trailing: :descriptor, a: :update, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
-opcode(number: 0x62, mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
-opcode(number: 0x63, mnemonic: "RECVR", trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x62, mnemonic: "RECV",  trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 9, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x63, mnemonic: "RECVR", trailing: :descriptor, a: :message_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 9, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x64, mnemonic: "SELF",  trailing: :none, a: :write_pair, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x65, mnemonic: "WHEREIS", trailing: :none, a: :found_out, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
-opcode(number: 0x66, mnemonic: "RECVBY", trailing: :descriptor, a: :message_by, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 8, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x66, mnemonic: "RECVBY", trailing: :descriptor, a: :message_by, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 9, pricing: :record, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x67, mnemonic: "DUE", trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x68, mnemonic: "TIMER", trailing: :descriptor, a: :timer_request, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x69, mnemonic: "CANCEL", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
@@ -967,11 +969,6 @@ forbid message_without_its_price if
 # row moves its own.
 forbid message_without_resumes if
   message_row(mnemonic: m), opcode(mnemonic: m, resumes: 0).
-# The longest message is taken in one step.
-forbid message_above_maxstep if
-  message_row(mnemonic: m, pricing: :record), opcode(mnemonic: m, cost: c), longest_message(bytes: n),
-  constant(name: :message_chunk, value: k), constant(name: :maxstep, value: s),
-  c + (n + k - 1) / k > s.
 # A step pays for the most that a walk does without a cut, a visit that follows
 # a reference and copies the longest message, and for the longest commit, so
 # every step makes progress.
