@@ -384,6 +384,7 @@ fields_moved(uint32_t number)
 	switch (number) {
 	case SMLM_ISA_OPCODE_LDF:
 	case SMLM_ISA_OPCODE_STF:
+	case SMLM_ISA_OPCODE_ADDOF:
 		return (1);
 	case SMLM_ISA_OPCODE_LDF2:
 	case SMLM_ISA_OPCODE_STF2:
@@ -454,7 +455,8 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		if (instr.opcode.accepts != 0 && (!smlm_code_shape(code,
 		    smlm_shape_id((uint32_t)instr.imm), &shape) ||
 		    (instr.opcode.accepts >> shape.kind & 1) == 0 ||
-		    (instr.opcode.trailing == SMLM_ISA_TRAILING_FIELD &&
+		    ((instr.opcode.trailing == SMLM_ISA_TRAILING_FIELD ||
+		    instr.opcode.trailing == SMLM_ISA_TRAILING_FIELD_ADDEND) &&
 		    instr.field + fields_moved(instr.opcode.number) >
 		    shape.slots)))
 			return (false);

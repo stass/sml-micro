@@ -279,6 +279,16 @@ smlm_trailing_byte(const smlm_operands_t *o)
 }
 
 /*
+ * The constant that a step adds to a field, the last byte of its instruction,
+ * read as two's complement.
+ */
+static inline int32_t
+smlm_trailing_addend(const smlm_operands_t *o)
+{
+	return ((int8_t)o->trailing[SMLM_ISA_TRAILING_UNIT_BYTES + 1]);
+}
+
+/*
  * A trailing unit read as two's complement: the delta of a branch, or the
  * constant of a signed addition.  unit is as smlm_trailing_unit() returns it,
  * below 2^16.

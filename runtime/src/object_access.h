@@ -946,16 +946,16 @@ store_resolved_fields(smlm_objects_t *objects, uint32_t word,
 }
 
 /*
- * The field store of an admitted step by the heap's leg alone, all inline, with
- * no call: store_resolved_fields() of the shape, whose run admission
- * proved fields of it (holds_shape()).  Like it, it refuses every store while
+ * The cell of the shape that an admitted step writes, by the heap's leg alone,
+ * all inline, with no call: writable_of() of the shape.  *cell is given only
+ * where the answer is done.  It refuses every cell while
  * a collection is under way; the seeded fault
  * SMLM_OBJECT_SEED_STORE_MID_COLLECTION (test/CMakeLists.txt) does not.  A word
  * with the image bit lies outside the heap.
  */
 [[gnu::always_inline]] static inline near_field_t
-heap_store_fields(const smlm_objects_t *objects, uint32_t word,
-    smlm_shape_id_t shape, smlm_field_run_t run, const uint32_t *values)
+heap_cell(const smlm_objects_t *objects, uint32_t word, smlm_shape_id_t shape,
+    writable_t *cell)
 {
 	place_t place;
 
@@ -967,9 +967,26 @@ heap_store_fields(const smlm_objects_t *objects, uint32_t word,
 #endif
 	if (!holds_shape(place, shape))
 		return (NEAR_REFUSED);
-	put_words(writable_placed(objects, place, shape,
-	    smlm_header_size(header_at(place))), run, values);
+	*cell = writable_placed(objects, place, shape,
+	    smlm_header_size(header_at(place)));
 	return (NEAR_DONE);
+}
+
+/*
+ * The field store of an admitted step by the heap's leg alone, as heap_cell()
+ * is: store_resolved_fields() of the shape, whose run admission proved fields
+ * of it (holds_shape()).
+ */
+[[gnu::always_inline]] static inline near_field_t
+heap_store_fields(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, smlm_field_run_t run, const uint32_t *values)
+{
+	writable_t cell;
+	const near_field_t found = heap_cell(objects, word, shape, &cell);
+
+	if (found == NEAR_DONE)
+		put_words(cell, run, values);
+	return (found);
 }
 
 /*

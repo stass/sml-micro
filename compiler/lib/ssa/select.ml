@@ -88,7 +88,7 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_divu64 | Opcode_remu64 | Opcode_shl64 | Opcode_shr64 | Opcode_sar64
   | Opcode_shlv64 | Opcode_shrv64 | Opcode_sarv64 | Opcode_lt64 | Opcode_ltu64
   | Opcode_fits64 | Opcode_fitu64 | Opcode_fault | Opcode_tag | Opcode_ldf
-  | Opcode_stf | Opcode_ldf2 | Opcode_stf2 | Opcode_ldf3 | Opcode_stf3
+  | Opcode_stf | Opcode_ldf2 | Opcode_stf2 | Opcode_ldf3 | Opcode_stf3 | Opcode_addof
   | Opcode_len | Opcode_reserve | Opcode_alloc | Opcode_allocn
   | Opcode_allocrn | Opcode_allocr | Opcode_tryallocrn
   | Opcode_lde | Opcode_ste | Opcode_ldew | Opcode_stew | Opcode_lded | Opcode_sted | Opcode_ldeb

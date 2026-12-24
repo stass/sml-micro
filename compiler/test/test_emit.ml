@@ -70,17 +70,21 @@ let placed_constants shapes checked =
    with a step for each field, which the listings of these tests name one by
    one, unless [fields] says otherwise. *)
 let emit_every ?(search = Emit.Search_tree) ?(order = Emit.Tests_last)
-    ?(jumps = Emit.Jump_past_jumps) ?(fields = Emit.Fields_apart) layout shapes checked =
-  Emit.program search order jumps Emit_every fields layout shapes
+    ?(jumps = Emit.Jump_past_jumps) ?(fields = Emit.Fields_apart)
+    ?(additions = Emit.Add_apart) layout shapes checked =
+  Emit.program search order jumps Emit_every fields additions layout shapes
     (placed_constants shapes checked)
     checked
 
 (* The code and last slot of each emitted function. *)
 let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
-let emitted_exn ?basis ?switches ?self ?(search = Emit.Search_tree) ?order ?jumps ?fields text =
-  let layout, shapes, checked = assigned_exn ?basis ?switches ?self text in
-  match emit_every ~search ?order ?jumps ?fields layout shapes checked with
+let emitted_exn ?basis ?switches ?self ?(search = Emit.Search_tree) ?order ?jumps ?fields
+    ?constants ?additions text =
+  let layout, shapes, checked =
+    assigned_exn ?basis ?switches ?additions:constants ?self text
+  in
+  match emit_every ~search ?order ?jumps ?fields ?additions layout shapes checked with
   | Ok emitted -> (checked, codes emitted.functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
@@ -551,6 +555,71 @@ fun main () = let val r = ref 1 val s = ref 2 in swap (r, s); swap (s, r); !r en
         [ 3; 0; 0; 2; 0; 0 ],
         [ 3; 0; 0; 2; 0; 0 ] ) ]
 
+(* How often [text] adds to a field in one step, and how often it stores one. *)
+let sums_and_stores additions text =
+  let _, functions = emitted_exn ~basis:true ~constants:Slots.Add_constant ~additions text in
+  let steps =
+    List.concat_map
+      (fun (func : Code_sections.func) ->
+        match decoded func.code with
+        | Ok instructions -> List.map (fun (_, (i : Instruction.t)) -> i.opcode) instructions
+        | Error why -> Alcotest.fail why)
+      functions
+  in
+  let count opcode = List.length (List.filter (fun other -> other = opcode) steps) in
+  (count Isa_types.Opcode_addof, count Opcode_stf)
+
+(* A constant of one byte is added to a field in one step; one that is wider,
+   a value and a sum that goes to another cell are not. *)
+let field_sums () =
+  List.iter
+    (fun (body, together) ->
+      let text =
+        "fun add (r : int ref, s : int ref, n : int) =\n  if n = 0 then () else (" ^ body
+        ^ "; add (r, s, n - 1))\n\
+           fun main () = let val r = ref 1 val s = ref 2 in add (r, s, 3); !r + !s end"
+      in
+      Alcotest.(check (pair int int)) (body ^ ", apart") (0, 1) (sums_and_stores Add_apart text);
+      Alcotest.(check (pair int int)) body together (sums_and_stores Add_in_place text))
+    [ ("r := !r + 1", (1, 0)); ("r := !r - 1", (1, 0)); ("r := !r + 127", (1, 0));
+      ("r := !r - 128", (1, 0)); ("r := !r + 128", (0, 1)); ("r := !r - 129", (0, 1));
+      ("r := !r + n", (0, 1)); ("r := !s + 1", (0, 1)) ]
+
+(* Three instructions that differ from a field addition in one operand stay
+   three, among them a load that overwrites its reference. *)
+let field_sums_apart () =
+  let step ?(shape = 4) opcode slot base index constant =
+    match
+      Instruction.make opcode (function
+        | Slot_a -> slot
+        | Slot_b -> base
+        | Shape -> shape
+        | Word_index -> index
+        | Constant -> constant
+        | Immediate | Addend | Delta | Function | Descriptor | Need | Index_slot | Operation
+        | Width | Displacement ->
+            Alcotest.fail "a step of a field addition has no other operand")
+    with
+    | Ok instruction -> (opcode, instruction)
+    | Error _ -> Alcotest.fail "a step of a field addition does not encode"
+  in
+  let load = Isa_types.Opcode_ldf and add = Isa_types.Opcode_addoi and store = Isa_types.Opcode_stf in
+  let opcodes steps =
+    List.map (fun (given, (i : Instruction.t)) -> (given, i.opcode)) (Field_additions.together steps)
+  in
+  Alcotest.(check bool) "one step, with what the addition had" true
+    (opcodes [ step load 1 0 2 0; step add 1 1 0 1; step store 1 0 2 0 ] = [ (add, Isa_types.Opcode_addof) ]);
+  List.iter
+    (fun (what, steps) ->
+      Alcotest.(check bool) what true (opcodes steps = List.map (fun (o, _) -> (o, o)) steps))
+    [ ("the reference overwritten", [ step load 0 0 2 0; step add 0 0 0 1; step store 0 0 2 0 ]);
+      ("another word", [ step load 1 0 2 0; step add 1 1 0 1; step store 1 0 3 0 ]);
+      ("another shape", [ step load 1 0 2 0; step add 1 1 0 1; step ~shape:5 store 1 0 2 0 ]);
+      ("another cell", [ step load 1 0 2 0; step add 1 1 0 1; step store 1 3 2 0 ]);
+      ("a sum in another slot", [ step load 1 0 2 0; step add 4 1 0 1; step store 4 0 2 0 ]);
+      ("another value added to", [ step load 1 0 2 0; step add 1 4 0 1; step store 1 0 2 0 ]);
+      ("no store", [ step load 1 0 2 0; step add 1 1 0 1 ]) ]
+
 (* What field steps leave: the slots and the words stored.  A word loaded is a
    number that its object and its index give, so a load through a slot already
    overwritten shows. *)
@@ -599,7 +668,7 @@ let field_run_meaning () =
           | Slot_b -> base
           | Shape -> 4
           | Word_index -> index
-          | Immediate | Constant | Delta | Function | Descriptor | Need | Index_slot | Operation
+          | Immediate | Constant | Addend | Delta | Function | Descriptor | Need | Index_slot | Operation
           | Width | Displacement ->
               Alcotest.fail "a field step has no other operand")
       with
@@ -1925,7 +1994,8 @@ let well_formed ~functions (func : Code_sections.func) =
           | Trailing_fn when value Function >= functions ->
               Some (Printf.sprintf "pc %d names no function" pc)
           | Trailing_s | Trailing_fn | Trailing_k | Trailing_shape
-          | Trailing_descriptor | Trailing_field | Trailing_indexed | Trailing_window
+          | Trailing_descriptor | Trailing_field | Trailing_field_addend | Trailing_indexed
+          | Trailing_window
           | Trailing_operation | Trailing_none ->
               None
       in
@@ -2522,7 +2592,10 @@ let merged_and_every text =
   let layout, shapes, checked = assigned_exn ~basis:true text in
   let constants = placed_constants shapes checked in
   let emitted merging =
-    match Emit.program Search_tree Tests_last Jump_past_jumps merging Fields_together layout shapes constants checked with
+    match
+      Emit.program Search_tree Tests_last Jump_past_jumps merging Fields_together Add_in_place
+        layout shapes constants checked
+    with
     | Ok emitted -> emitted
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -2689,6 +2762,8 @@ let () =
         [
           Alcotest.test_case "neighboring fields move in one step" `Quick field_runs;
           Alcotest.test_case "a run of fields does what its steps do" `Quick field_run_meaning;
+          Alcotest.test_case "a constant is added to a field in one step" `Quick field_sums;
+          Alcotest.test_case "what is no field addition stays three steps" `Quick field_sums_apart;
           Alcotest.test_case "the forms of function values" `Quick
             function_value_listing;
           Alcotest.test_case "a closure's shape and its loads" `Quick

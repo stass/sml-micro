@@ -32,6 +32,7 @@ struct smlm_test_instr {
 	smlm_isa_trailing_info_t trailing;
 	int32_t			imm;
 	uint32_t		field;
+	int32_t			addend;
 	uint32_t		a;
 	uint32_t		b;
 	uint32_t		units;

@@ -85,11 +85,12 @@ forbid record_slot_does_not_fit if
 # first byte of its own instruction), :fn (a function ID, which must name a
 # function of the program), :shape (a shape ID), :window (window_field below)
 # or :descriptor (the number of a message descriptor of the program's own
-# image). Three kinds hold an operand in one byte more: :field a shape ID, then
-# the word index of the field's first word in that shape's payload; :indexed a
-# shape ID, then the slot of an element's index; and :operation the number of a
-# need of the program's own image, then the number of an operation among those
-# of the need's kind. `bytes` is the count of all of them, the kind's and never
+# image). Four kinds hold more: :field a shape ID, then, in one byte, the word
+# index of the field's first word in that shape's payload; :field_addend these
+# two and, in one byte more, a constant read signed; :indexed a shape ID, then
+# the slot of an element's index; and :operation the number of a need of the
+# program's own image, then the number of an operation among those of the
+# need's kind. `bytes` is the count of all of them, the kind's and never
 # an operand's.
 # `operand` and `trailing` are stated here only, so both are closed domains: a
 # rule naming another does not build.
@@ -174,17 +175,18 @@ operand(name: :reply_address, reads: 3, writes: 1, immediate: 0, counted: 0).
 # zero.
 operand(name: :device_values, reads: 1, writes: 1, immediate: 0, counted: 0).
 
-relation trailing(name: symbol, bytes: 0..3) lone per name.
+relation trailing(name: symbol, bytes: 0..4) lone per name.
 trailing(name: :none, bytes: 0). trailing(name: :k, bytes: 2). trailing(name: :s, bytes: 2).
 trailing(name: :fn, bytes: 2). trailing(name: :shape, bytes: 2). trailing(name: :field, bytes: 3).
 trailing(name: :window, bytes: 2). trailing(name: :indexed, bytes: 3).
 trailing(name: :descriptor, bytes: 2). trailing(name: :operation, bytes: 3).
-# A kind holds nothing, a trailing unit, or a unit and one byte. The decoder
+trailing(name: :field_addend, bytes: 4).
+# A kind holds nothing, a trailing unit, or a unit and one byte or two. The decoder
 # reads a whole unit of every kind that holds a byte, so of a shorter one it
 # would read on into the next instruction.
 forbid trailing_not_a_unit if
   trailing(name: t, bytes: k), constant(name: :trailing_unit_bytes, value: u),
-  k != 0, k != u, k != u + 1.
+  k != 0, k != u, k != u + 1, k != u + 2.
 
 # The unit of the trailing kind :window: a window's width less one and its
 # displacement in bits, each `width` bits of the unit from bit `shift`. The
@@ -461,6 +463,15 @@ opcode(number: 0xE4, mnemonic: "LDF2", trailing: :field, a: :write_pair, b: :rea
 opcode(number: 0xE5, mnemonic: "STF2", trailing: :field, a: :read_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xE6, mnemonic: "LDF3", trailing: :field, a: :write_triple, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 5, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xE7, mnemonic: "STF3", trailing: :field, a: :read_triple, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 5, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+# ADDOF A,B,s,i,k is LDF A,B,s,i, the ADDOI of k, its last byte read signed, to
+# A, and STF A,B,s,i in one step: slot A and word i of the payload of the cell
+# of shape s that slot B names both become the sum of that word, read signed,
+# and k. It faults as those three do and in their order: with Bounds when B
+# names no such cell, then with Overflow when the sum lies outside the signed
+# range, and a step that faults writes neither. A may be B, which is read
+# first. The price is 2 and the words moved, one each way, no more than that of
+# the three.
+opcode(number: 0x3F, mnemonic: "ADDOF", trailing: :field_addend, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # The freeze. FREEZE A,s changes the shape in the header of the array that
 # slot A names to the vector shape s, in place: the object keeps its words,
 # its size and its reference. It resolves A under exactly the array shape that
@@ -483,6 +494,7 @@ accepts(mnemonic: "LDF2", kind: :closure).
 accepts(mnemonic: "LDF3", kind: :constructor). accepts(mnemonic: "LDF3", kind: :cell).
 accepts(mnemonic: "LDF3", kind: :closure).
 accepts(mnemonic: "STF2", kind: :cell). accepts(mnemonic: "STF3", kind: :cell).
+accepts(mnemonic: "ADDOF", kind: :cell).
 accepts(mnemonic: "LEN", kind: :array). accepts(mnemonic: "LEN", kind: :vector).
 accepts(mnemonic: "ALLOC", kind: :constructor). accepts(mnemonic: "ALLOC", kind: :cell).
 accepts(mnemonic: "ALLOC", kind: :closure).
@@ -502,7 +514,12 @@ accepts(mnemonic: "STEB", kind: :array).
 accepts(mnemonic: "FREEZE", kind: :vector).
 
 relation names_shape(trailing: trailing).
-names_shape(trailing: :shape). names_shape(trailing: :field). names_shape(trailing: :indexed).
+names_shape(trailing: :shape). names_shape(trailing: :indexed).
+names_shape(trailing: t) if names_field(trailing: t).
+# The kinds that name a field of the shape: the byte after the unit is its word
+# index.
+relation names_field(trailing: trailing).
+names_field(trailing: :field). names_field(trailing: :field_addend).
 
 # A row accepts kinds exactly when it names a shape.
 forbid shape_row_accepts_nothing if
@@ -512,13 +529,13 @@ forbid accepts_without_shape_operand if
 # A field lies in a fixed payload, so a field row accepts only kinds described
 # by a reference bitmap.
 forbid field_of_unsized_kind if
-  accepts(mnemonic: m, kind: k), opcode(mnemonic: m, trailing: :field),
+  accepts(mnemonic: m, kind: k), opcode(mnemonic: m, trailing: t), names_field(trailing: t),
   shape_kind(name: k, described: d), d != :bitmap.
 # 6: no store accepts a kind that is not writable.
 relation stores(mnemonic: opcode).
 stores(mnemonic: "STF"). stores(mnemonic: "STE"). stores(mnemonic: "STEW").
 stores(mnemonic: "STED"). stores(mnemonic: "STEB").
-stores(mnemonic: "STF2"). stores(mnemonic: "STF3").
+stores(mnemonic: "STF2"). stores(mnemonic: "STF3"). stores(mnemonic: "ADDOF").
 forbid store_accepts_unwritable if
   stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
 # The freeze resolves its object under the array shape that its operand names,
@@ -530,7 +547,8 @@ forbid freeze_of_unnamed_array if
 # The words a field row moves: the span of its value operand A.
 relation moves(mnemonic: opcode, words: integer) lone per mnemonic.
 moves(mnemonic: m, words: max(r, w)) if
-  opcode(mnemonic: m, trailing: :field, a: o), operand(name: o, reads: r, writes: w).
+  opcode(mnemonic: m, trailing: t, a: o), names_field(trailing: t),
+  operand(name: o, reads: r, writes: w).
 # A creation's inputs follow from the shape its row names, so a row that
 # reads them names a shape. The row's kinds give its form: of fixed payload,
 # a bitmap shape's words; of computed length, an array's length and element.
@@ -1020,6 +1038,7 @@ loop_step(mnemonic: "I2D").
 loop_step(mnemonic: "LDF"). loop_step(mnemonic: "STF").
 loop_step(mnemonic: "LDF2"). loop_step(mnemonic: "STF2").
 loop_step(mnemonic: "LDF3"). loop_step(mnemonic: "STF3").
+loop_step(mnemonic: "ADDOF").
 loop_step(mnemonic: "LDE"). loop_step(mnemonic: "STE").
 loop_step(mnemonic: "LDEW"). loop_step(mnemonic: "STEW").
 loop_step(mnemonic: "LDED"). loop_step(mnemonic: "STED").
@@ -1385,7 +1404,7 @@ forbid b_without_a if opcode(number: n, a: :none, b: r), r != :none.
 # field with a role, and the trailing kind's, which are the last. So the
 # opcode alone gives the length, and the trailing unit begins the kind's bytes
 # before the end.
-relation length(mnemonic: opcode, bytes: 1..6) one per mnemonic, in opcode(mnemonic).
+relation length(mnemonic: opcode, bytes: 1..7) one per mnemonic, in opcode(mnemonic).
 length(mnemonic: m, bytes: 1 + n) if
   opcode(mnemonic: m, trailing: t, a: :none), trailing(name: t, bytes: n).
 length(mnemonic: m, bytes: 2 + n) if
@@ -1541,7 +1560,7 @@ role(name: :test). role(name: :app).
 relation program(id: symbol, role: role) lone per id.
 relation function(prog: program, id: 0..65535, last_slot: 0..255)
   lone per (prog, id), in program(prog).
-relation code(prog: program, fn: integer, at: 0..16777215, size: 1..6, value: integer)
+relation code(prog: program, fn: integer, at: 0..16777215, size: 1..7, value: integer)
   lone per (prog, fn, at), some per (prog, fn), in function(prog, fn).
 
 # The shape table of a program, as admission reads it from the shape
@@ -1607,9 +1626,12 @@ span(prog: p, fn: f, lo: lo, hi: lo + n) if
 
 # Each byte of the code section, from its facts: byte i of a fact of n bytes
 # stands above the n - 1 - i after it.
-relation code_place(index: 0..5).
+relation code_place(index: 0..6).
 code_place(index: 0). code_place(index: 1). code_place(index: 2).
 code_place(index: 3). code_place(index: 4). code_place(index: 5).
+code_place(index: 6).
+# A place left out would leave the last byte of the longest rows unread.
+forbid code_place_missing if length(mnemonic: m, bytes: n), i = n - 1, not code_place(index: i).
 relation code_byte(prog: program, pc: integer, value: 0..255) lone per (prog, pc).
 code_byte(prog: p, pc: lo + a + i, value: band(shr(v, 8 * (n - 1 - i)), 255)) if
   code(prog: p, fn: f, at: a, size: n, value: v), code_place(index: i), i < n,
@@ -1657,7 +1679,7 @@ trailing_at(prog: p, fn: f, pc: pc, kind: t, at: pc + n - k, bytes: k) if
   whole(prog: p, fn: f, pc: pc, mnemonic: m, bytes: n), opcode(mnemonic: m, trailing: t),
   trailing(name: t, bytes: k), k > 0.
 # The trailing unit, the low byte first, and the byte after it, the operand
-# that the kinds of three bytes add.
+# that the kinds of three bytes and of four add.
 relation trailing_value(prog: program, fn: integer, pc: integer, kind: trailing, value: integer).
 trailing_value(prog: p, fn: f, pc: pc, kind: t, value: low + shl(high, 8)) if
   trailing_at(prog: p, fn: f, pc: pc, kind: t, at: q), code_byte(prog: p, pc: q, value: low),
@@ -1705,7 +1727,13 @@ index_slot(prog: p, fn: f, pc: pc, slot: c) if
   byte_after_unit(prog: p, fn: f, pc: pc, kind: :indexed, value: c).
 relation field_index(prog: program, fn: integer, pc: integer, index: integer).
 field_index(prog: p, fn: f, pc: pc, index: i) if
-  byte_after_unit(prog: p, fn: f, pc: pc, kind: :field, value: i).
+  byte_after_unit(prog: p, fn: f, pc: pc, kind: t, value: i), names_field(trailing: t).
+# The constant of a :field_addend, the last byte of its instruction, in two's
+# complement.
+relation addend(prog: program, fn: integer, pc: integer, value: integer).
+addend(prog: p, fn: f, pc: pc, value: v - shl(shr(v, 7), 8)) if
+  trailing_at(prog: p, fn: f, pc: pc, kind: :field_addend, at: q, bytes: k),
+  r = q + k - 1, code_byte(prog: p, pc: r, value: v).
 relation operation_number(prog: program, fn: integer, pc: integer, number: integer).
 operation_number(prog: p, fn: f, pc: pc, number: k) if
   byte_after_unit(prog: p, fn: f, pc: pc, kind: :operation, value: k).

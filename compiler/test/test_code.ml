@@ -328,6 +328,7 @@ let sample_values (operand : Instruction.operand) =
   | Shape -> [ 0; 4; 65535 ]
   | Descriptor | Need -> [ 0; 1; 65535 ]
   | Word_index | Index_slot | Operation -> [ 0; 1; 255 ]
+  | Addend -> [ -128; -1; 0; 1; 127 ]
   | Width -> [ 1; 8; 32; 33; 64 ]
   | Displacement -> [ 0; 1; 1023 ]
 

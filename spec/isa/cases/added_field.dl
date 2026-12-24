@@ -1,0 +1,19 @@
+# The constant added to a field over a table of four shapes (IDs from 4): a
+# cell of three words, a cell of one, a constructor and a closure. The word
+# lies inside its shape's payload, up to the last one, the slots in the frame,
+# up to the last one, and the sum's slot may be the reference's; the constant
+# is any byte, read signed. Admitted; the samples of samples.rb break one rule
+# each.
+program(id: :added_field, role: :test) {
+  shape(id: 4, kind: :cell, words: 3).
+  shape(id: 5, kind: :cell, words: 1).
+  shape(id: 6, kind: :constructor, words: 3).
+  shape(id: 7, kind: :closure, words: 3).
+  function(id: 0, last_slot: 3) {
+    code(at: 0,  size: 7, value: 0x3F030004000201).  # ADDOF r3,r0,4,2,1
+    code(at: 7,  size: 7, value: 0x3F0203050000FF).  # ADDOF r2,r3,5,0,-1
+    code(at: 14, size: 7, value: 0x3F01010400007F).  # ADDOF r1,r1,4,0,127
+    code(at: 21, size: 7, value: 0x3F000204000180).  # ADDOF r0,r2,4,1,-128
+    code(at: 28, size: 2, value: 0x0700).            # HALT r0
+  }
+}

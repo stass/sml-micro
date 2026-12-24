@@ -888,6 +888,8 @@ let off_switches : (string * Driver.options) list =
     ("with every jump to a jump kept", { Driver.chosen with jumps = Jump_as_written });
     ("with every function emitted", emit_every);
     ("with a step for every field", { Driver.chosen with fields = Fields_apart });
+    ("with a field loaded, added to and stored apart",
+      { Driver.chosen with field_sums = Add_apart });
     ("with the arity of every function kept", { Driver.chosen with arity = Keep_arity });
     ("with the calls through a value kept", { Driver.chosen with value_calls = Known_names });
     ("with every switch kept unfolded", { Driver.chosen with switches = Keep_switches });
@@ -982,6 +984,7 @@ let every_off_switch =
       jumps = Jump_as_written;
       merging = Emit_every;
       fields = Fields_apart;
+      field_sums = Add_apart;
       arity = Keep_arity;
       value_calls = Known_names;
       refs = Keep_refs;
@@ -4391,6 +4394,11 @@ let seeded_store_text =
   {|fun main () =
   let val r = ref (1, 2) in r := (7, 3); let val (a, b) = !r in a * 10 + b end end|}
 
+(* A cell of one word that is added to in one step: with another constant the
+   answer differs. *)
+let seeded_sum_text =
+  {|fun main () = let val r = ref 7 in r := !r + 5; !r end|}
+
 (* A closure of four scalar captures, whose code loads the first three in one
    step: one word further the step reads three captures still, and the value
    differs. *)
@@ -4432,8 +4440,8 @@ let field_seed_caught ?(fields = Emit.Fields_apart) runner ~(opcode : Isa.opcode
   in
   let sections = Driver.sections compiled in
   let code = sections.code_section in
-  (* The byte of the first [opcode]'s word index, where it is 0: its
-     instruction's last. *)
+  (* The last byte of the first [opcode] whose word index is 0: that index, or
+     the constant of a step that adds one. *)
   let rec index_byte pc =
     if pc >= String.length code then failwith "the seeded field program loads no word 0"
     else
@@ -4905,6 +4913,7 @@ let row_programs_hold runner =
         { as_written with additions = Load_constant } );
       ( "with only an added constant one step, every call kept",
         { as_written with branches = Compare_then_branch } );
+      ("with a field added to apart", { Driver.chosen with field_sums = Add_apart });
     ]
   in
   let failures =
@@ -6789,6 +6798,8 @@ let seeded_faults_caught runner ~seeded =
           field_seed_caught ~fields:Fields_together runner ~opcode:Opcode_ldf3 seeded_run_text );
       ( "a field store of the wrong word was not caught",
         fun () -> field_seed_caught runner ~opcode:Opcode_stf seeded_store_text );
+      ( "another constant added to a field was not caught",
+        fun () -> field_seed_caught runner ~opcode:Opcode_addof seeded_sum_text );
       ( "a capture loaded from the wrong word was not caught",
         fun () -> field_seed_caught runner ~opcode:Opcode_ldf seeded_closure_text );
       ( "a closure shape with a field dropped was not refused",

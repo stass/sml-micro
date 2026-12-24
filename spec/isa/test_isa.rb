@@ -130,7 +130,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3E, 0x40, *0x50..0x58, *0x60..0x6C, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xE7], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3F, 0x40, *0x50..0x58, *0x60..0x6C, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xE7], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, trailing_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, operand_values: 256, call_words: 13, creation_chunk: 12, bulk_chunk: 8, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
                    device_argument_slots: 3, device_result_slots: 2, device_units_max: 13,
@@ -142,7 +142,7 @@ class TestIsa < Minitest::Test
     assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR REPLY RESERVE SEND SENDS TIMER TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x65, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
-    assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x57, 0x67, 0x8B, 0x8C, *0xCD..0xD2, 0xE0, 0xE1, 0xE4, 0xE5], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
+    assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x3F, 0x57, 0x67, 0x8B, 0x8C, *0xCD..0xD2, 0xE0, 0xE1, 0xE4, 0xE5], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal [0x56], m.rows(:opcode).select { _1.cost == 8 }.map(&:number).sort
     assert_equal [0x62, 0x63, 0x66], m.rows(:opcode, pricing: :record).select { _1.cost == 9 }.map(&:number).sort
     assert_equal 10, m.rows(:family).count
@@ -164,7 +164,7 @@ class TestIsa < Minitest::Test
       [[row.a, row.b].count { _1 != :none }, kinds.fetch(row.trailing), m.fetch(:length, mnemonic: row.mnemonic).bytes]
     end
     assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 10, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [2, 2, 5] => 18,
-                   [2, 3, 6] => 15 }, forms.tally)
+                   [2, 3, 6] => 15, [2, 4, 7] => 1 }, forms.tally)
   end
 
   # The roles of an operand field, the bytes each trailing kind adds, and the
@@ -180,7 +180,7 @@ class TestIsa < Minitest::Test
                    message_in: [1, 0, 0, 0], message_out: [0, 3, 0, 0], send_address: [2, 1, 0, 0], found_out: [0, 3, 0, 0],
                    message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0], target_out: [0, 4, 0, 0], reply_address: [3, 1, 0, 0], device_values: [1, 1, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
-    assert_equal({ none: 0, k: 2, s: 2, fn: 2, shape: 2, field: 3, window: 2, indexed: 3, descriptor: 2, operation: 3 }, m.rows(:trailing).to_h { [_1.name, _1.bytes] })
+    assert_equal({ none: 0, k: 2, s: 2, fn: 2, shape: 2, field: 3, window: 2, indexed: 3, descriptor: 2, operation: 3, field_addend: 4 }, m.rows(:trailing).to_h { [_1.name, _1.bytes] })
     ldw = m.fetch(:opcode, mnemonic: "LDW")
     assert_equal [0x40, :window, :window_out, :base, :table], [ldw.number, ldw.trailing, ldw.a, ldw.b, ldw.pricing]
     # The window unit: the width less one in 6 bits, so 1 to 64, and the
@@ -188,7 +188,7 @@ class TestIsa < Minitest::Test
     assert_equal [64, 1023], %i[window_bits_max window_displacement_max].map { m.fetch(:constant, name: _1).value }
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR BUILDW CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DEVICE DIV DIV64 DIVU DIVU64 ENTER EXPECT F2IM F2IN
+    assert_equal %w[ADDO ADDO64 ADDOF ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR BUILDW CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DEVICE DIV DIV64 DIVU DIVU64 ENTER EXPECT F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDE LDEB LDED LDEW LDF LDF2 LDF3 LDW LEAVE LEN MOD MOD64 MULO
                     MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 REPLY RESERVE SEAL SEND SENDS STE STEB STED STEW STF STF2 STF3 SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRUNCW TRYALLOCRN],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
@@ -500,9 +500,10 @@ class TestIsa < Minitest::Test
       targets = m.rows(:branch).to_h { [[_1.prog, _1.pc], _1.target] }
       kinds = m.rows(:opcode).to_h { [_1.mnemonic, _1.trailing] }
       thirds = (m.rows(:index_slot) + m.rows(:field_index)).to_h { [[_1.prog, _1.pc], _1.to_h.values.last] }
+      addends = m.rows(:addend).to_h { [[_1.prog, _1.pc], _1.value & 0xFF] }
       admitted = m.rows(:admitted).map(&:prog)
       m.rows(:instr).select { admitted.include?(_1.prog) }.each do |i|
-        trailing = kinds.fetch(i.mnemonic) == :none ? [] : [i.imm & 0xFFFF, *thirds[[i.prog, i.pc]]]
+        trailing = kinds.fetch(i.mnemonic) == :none ? [] : [i.imm & 0xFFFF, *thirds[[i.prog, i.pc]], *addends[[i.prog, i.pc]]]
         where = "#{i.prog}, PC #{i.pc}: #{i.mnemonic}"
         assert_equal code.fetch(i.prog)[i.pc, i.bytes], layout.bytes(i.mnemonic, i.a, i.b, *trailing), where
         assert_equal i.bytes, layout.length(i.mnemonic), where
@@ -1204,7 +1205,7 @@ class TestIsa < Minitest::Test
       assert_refused(sample(name), :field_runs, [[0, 1, pc, reason]], [0, pc, reason])
     end
     moved = m.rows(:moves).to_h { [_1.mnemonic, _1.words] }
-    assert_equal({ "LDF" => 1, "LDF2" => 2, "LDF3" => 3, "STF" => 1, "STF2" => 2, "STF3" => 3 }, moved)
+    assert_equal({ "ADDOF" => 1, "LDF" => 1, "LDF2" => 2, "LDF3" => 3, "STF" => 1, "STF2" => 2, "STF3" => 3 }, moved)
     single = m.fetch(:opcode, mnemonic: "LDF").cost
     moved.each do |mnemonic, words|
       next if words == 1
@@ -1213,6 +1214,32 @@ class TestIsa < Minitest::Test
       assert_equal 2 + words, cost
       assert_operator cost, :<=, words * single
     end
+  end
+
+  # The constant added to a field: a word past the payload, a slot past the
+  # frame and a kind that no store takes are refused, and code that ends before
+  # the constant is cut. The constant is read signed, and the price is no more
+  # than that of the load, the addition and the store in its place.
+  def test_added_field
+    m = model("added_field")
+    assert_equal [], refusals(m, :added_field)
+    assert_equal [], verifier_breaches(m, :added_field)
+    assert_equal [1, -1, 127, -128], m.rows(:addend, prog: :added_field).sort_by(&:pc).map(&:value)
+    { added_field_past_payload: [7, :field_outside_shape],
+      added_field_index_255: [0, :field_outside_shape],
+      added_field_sum_past_frame: [0, :slot_out_of_frame],
+      added_field_reference_past_frame: [0, :slot_out_of_frame],
+      added_field_constructor: [0, :shape_not_accepted],
+      added_field_closure: [0, :shape_not_accepted] }.each do |name, (pc, reason)|
+      assert_refused(sample(name), :added_field, [[0, 1, pc, reason]], [0, pc, reason])
+    end
+    last = "code_place(index: 6)."
+    assert_equal [[:violation, :code_place_missing]], kinds(db("added_field", rules: patched(last => "")))
+    assert_refused(sample(:added_field_cut_before_constant), :added_field,
+                   [[0, 1, 21, :truncated_instruction], [0, 2, 21, :runs_off_end]], [0, 21, :truncated_instruction])
+    price = ->(mnemonic) { m.fetch(:opcode, mnemonic:).cost }
+    assert_equal 4, price["ADDOF"]
+    assert_operator price["ADDOF"], :<=, price["LDF"] + price["ADDOI"] + price["STF"]
   end
 
   # The rows of two-word and byte elements: a shape of any other element, a

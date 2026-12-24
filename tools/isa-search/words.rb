@@ -50,6 +50,7 @@ module IsaSearch
     'STF' => 'store %{a} in a field of the object %{b}',
     'STF2' => 'store %{a} and the next slot in two neighboring fields of the object %{b}',
     'STF3' => 'store %{a} and the next slots in three neighboring fields of the object %{b}',
+    'ADDOF' => 'add a constant to a field of the object %{b} and to %{a}, checked',
     'LEN' => 'load the length of the array %{b} into %{a}',
     'LDE' => 'load into %{a} the element of the array and index in %{b}',
     'STE' => 'store %{a} to the element of the array and index in %{b}',

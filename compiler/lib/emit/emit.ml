@@ -162,6 +162,7 @@ let operand_not_given operand =
        | Need -> "need number"
        | Operation -> "operation number"
        | Word_index -> "word index"
+       | Addend -> "constant added to a field"
        | Index_slot -> "index slot"
        | Width -> "window width"
        | Displacement -> "displacement"))
@@ -182,7 +183,7 @@ let slot_and_constant opcode slot k =
     | Slot_a -> slot
     | Constant -> k
     | (Slot_b | Immediate | Delta | Function | Shape | Descriptor | Need
-    | Word_index | Index_slot | Operation | Width | Displacement) as operand ->
+    | Word_index | Index_slot | Operation | Addend | Width | Displacement) as operand ->
         operand_not_given operand)
 
 (* A 32-bit word into [slot]: LI below 2^16, else LI of its low half and
@@ -198,7 +199,7 @@ let slot_pair opcode a b =
     | Slot_a -> a
     | Slot_b | Immediate -> b
     | (Constant | Delta | Function | Shape | Descriptor | Need
-    | Word_index | Index_slot | Operation | Width | Displacement) as operand ->
+    | Word_index | Index_slot | Operation | Addend | Width | Displacement) as operand ->
         operand_not_given operand)
 
 (* Constants *)
@@ -274,7 +275,7 @@ let write_field cx ~at ~result ~scratch (field : Select.field) =
       | Shape -> id
       | Word_index -> field.index
       | (Immediate | Constant | Delta | Function | Descriptor | Need
-      | Index_slot | Operation | Width | Displacement) as operand -> operand_not_given operand))
+      | Index_slot | Operation | Addend | Width | Displacement) as operand -> operand_not_given operand))
 
 (* One step of a selection (Select.step), A where its [a] points; an
    [LI] step's number is its trailing constant, and a step that names a
@@ -328,7 +329,7 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
           match operation with
           | Some { need; number } -> if operand = Need then need else number
           | None -> operand_not_given operand)
-      | (Delta | Function | Word_index) as operand -> operand_not_given operand))
+      | (Delta | Function | Word_index | Addend) as operand -> operand_not_given operand))
 
 (* The first slot of the result's place: of the one result, or of the
    run the results of an element read take, found from its first result
@@ -441,7 +442,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
         (made Opcode_reserve (function
           | Constant -> words
           | (Slot_a | Slot_b | Immediate | Delta | Function | Shape | Descriptor | Need
-          | Word_index | Index_slot | Operation | Width | Displacement) as operand ->
+          | Word_index | Index_slot | Operation | Addend | Width | Displacement) as operand ->
               operand_not_given operand)))
     reservation;
   moves cx ~at placements;
@@ -519,7 +520,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       (made Opcode_callc (function
         | Slot_a -> record
         | (Slot_b | Immediate | Constant | Delta | Function | Shape | Descriptor | Need
-        | Word_index | Index_slot | Operation | Width | Displacement) as operand ->
+        | Word_index | Index_slot | Operation | Addend | Width | Displacement) as operand ->
             operand_not_given operand))
   in
   let written ?site item =
@@ -652,7 +653,7 @@ let case_edge_of cx ~(subject : Core_ir.operand)
           | Shape -> id
           | Word_index -> word
           | (Immediate | Constant | Delta | Function | Descriptor | Need
-          | Index_slot | Operation | Width | Displacement) as operand -> operand_not_given operand)
+          | Index_slot | Operation | Addend | Width | Displacement) as operand -> operand_not_given operand)
       in
       { target; moves = []; loads = List.map load words }
   | ( Fields _,
@@ -965,7 +966,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
           | Slot_a -> span_start ~first ~words
           | Immediate -> words
           | (Slot_b | Constant | Delta | Function | Shape | Descriptor | Need
-          | Word_index | Index_slot | Operation | Width | Displacement) as
+          | Word_index | Index_slot | Operation | Addend | Width | Displacement) as
             operand ->
               operand_not_given operand))
   | ( (Tail_call { callee; _ } | Tail_call_with_environment { callee; _ }),
@@ -981,7 +982,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
         (made Opcode_fault (function
           | Immediate -> (Isa.fault_info fault).number
           | (Slot_a | Slot_b | Constant | Delta | Function | Shape | Descriptor | Need
-          | Word_index | Index_slot | Operation | Width | Displacement)
+          | Word_index | Index_slot | Operation | Addend | Width | Displacement)
             as operand ->
               operand_not_given operand))
   | Tail_call_value _, Tail_call { first; words; moves = placements } ->
@@ -992,7 +993,7 @@ let terminator cx ~next ~parameters (block : Ssa_ir.block)
           | Slot_a -> first
           | Immediate -> words
           | (Slot_b | Constant | Delta | Function | Shape | Descriptor | Need
-          | Word_index | Index_slot | Operation | Width | Displacement) as operand ->
+          | Word_index | Index_slot | Operation | Addend | Width | Displacement) as operand ->
               operand_not_given operand))
   | ( ( Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Tail_call _
   | Tail_call_with_environment _
@@ -1140,7 +1141,7 @@ let branch_instruction ~delta opcode ~a ~b =
     | Slot_b | Immediate -> b
     | Delta -> delta
     | (Constant | Function | Shape | Descriptor | Need
-    | Word_index | Index_slot | Operation | Width | Displacement) as
+    | Word_index | Index_slot | Operation | Addend | Width | Displacement) as
       operand ->
         operand_not_given operand
   in
@@ -1149,7 +1150,7 @@ let branch_instruction ~delta opcode ~a ~b =
   | Error Delta -> None
   | Error
       (Slot_a | Slot_b | Immediate | Constant | Function | Shape | Descriptor | Need
-      | Word_index | Index_slot | Operation | Width | Displacement)
+      | Word_index | Index_slot | Operation | Addend | Width | Displacement)
     ->
       Internal_error.unlocated "emission branched on a slot out of range"
 
@@ -1160,7 +1161,7 @@ let named_call ~function_id ~opcode ~slot ~words callee =
     | Immediate -> words
     | Function -> function_id callee
     | (Slot_b | Constant | Delta | Shape | Descriptor | Need
-    | Word_index | Index_slot | Operation | Width | Displacement) as operand ->
+    | Word_index | Index_slot | Operation | Addend | Width | Displacement) as operand ->
         operand_not_given operand)
 
 (* An item's length in bytes, which its opcode alone gives. *)
@@ -1501,7 +1502,7 @@ let capture_loads cx ~at code captures =
                  | Shape -> id
                  | Word_index -> index + word
                  | (Immediate | Constant | Delta | Function | Descriptor | Need
-                 | Index_slot | Operation | Width | Displacement) as operand ->
+                 | Index_slot | Operation | Addend | Width | Displacement) as operand ->
                      operand_not_given operand))
            done
          end;
@@ -1511,15 +1512,15 @@ let capture_loads cx ~at code captures =
 (* Field runs *)
 
 type field_steps = Fields_together | Fields_apart
+type field_additions = Add_in_place | Add_apart
 
-(* [items] with the instructions that stand between two other items moved
-   together where they are neighboring field steps.  A label, a site and a
-   root map are items of their own, so no run holds one: nothing jumps into a
-   run and no other instruction stands in it. *)
-let together items =
+(* [items] with [rewrite] of each list of instructions that stand between two
+   other items.  A label, a site and a root map are items of their own, so no
+   list holds one: nothing jumps into it. *)
+let side_by_side rewrite items =
   let flush instructions written =
     List.map (fun (at, instruction) -> (at, Instruction instruction))
-      (Field_runs.together instructions)
+      (rewrite instructions)
     @ written
   in
   let instructions, written =
@@ -1539,7 +1540,7 @@ let together items =
    from it and the function ID of each callee. *)
 type form = { ssa : Ssa_ir.func; last_slot : int; written : (Place.t * item) list }
 
-let form_of ~search ~order ~jumps ~fields ~layout ~shapes ~constants ~constructor_of
+let form_of ~search ~order ~jumps ~fields ~additions ~layout ~shapes ~constants ~constructor_of
     (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
@@ -1612,10 +1613,18 @@ let form_of ~search ~order ~jumps ~fields ~layout ~shapes ~constants ~constructo
       transfer cx ~at edge;
       jump cx ~at (Block edge.target))
     (List.rev cx.stubs);
-  let written = straightened jumps cx.items in
+  (* The additions first: a run would take the load or the store of one. *)
+  let steps instructions =
+    let added =
+      match additions with
+      | Add_in_place -> Field_additions.together instructions
+      | Add_apart -> instructions
+    in
+    match fields with Fields_together -> Field_runs.together added | Fields_apart -> added
+  in
   { ssa = func;
     last_slot = slots.frame - 1;
-    written = (match fields with Fields_together -> together written | Fields_apart -> written) }
+    written = side_by_side steps (straightened jumps cx.items) }
 
 let encoded ~function_id form =
   let span = Core_name.func_span form.ssa.name in
@@ -1794,7 +1803,7 @@ let duplicate_bytes kept written =
     (0, Int_set.empty) written
   |> fst
 
-let program search order jumps merging fields layout shapes constants checked =
+let program search order jumps merging fields additions layout shapes constants checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
   if List.compare_lengths ssa.functions slots.functions <> 0 then
@@ -1802,7 +1811,7 @@ let program search order jumps merging fields layout shapes constants checked =
   let forms =
     Array.of_list
       (List.map2
-         (form_of ~search ~order ~jumps ~fields ~layout ~shapes ~constants
+         (form_of ~search ~order ~jumps ~fields ~additions ~layout ~shapes ~constants
             ~constructor_of:(Select.object_constructor ssa.objects))
          ssa.functions slots.functions)
   in

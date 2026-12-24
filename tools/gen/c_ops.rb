@@ -73,6 +73,15 @@ module Gen
         \tsmlm_asm_fits(name, what, value, UINT16_MAX);
         \tsmlm_asm_put(p, value, SMLM_ISA_TRAILING_UNIT_BYTES);
         }
+
+        /* The byte that holds a constant in two's complement. */
+        static inline void
+        smlm_op_addend(smlm_asm_t *p, const char *name, int32_t value)
+        {
+        \tsmlm_asm_fits(name, "the constant and 128", (uint32_t)value + 128,
+        \t    UINT8_MAX);
+        \tsmlm_asm_put(p, (uint8_t)value, 1);
+        }
       C
     end
 
@@ -135,6 +144,7 @@ module Gen
         \t\tbreak;
         \tcase SMLM_ISA_TRAILING_SHAPE:
         \tcase SMLM_ISA_TRAILING_FIELD:
+        \tcase SMLM_ISA_TRAILING_FIELD_ADDEND:
         \tcase SMLM_ISA_TRAILING_INDEXED:
         \tcase SMLM_ISA_TRAILING_DESCRIPTOR:
         \tcase SMLM_ISA_TRAILING_OPERATION:
@@ -207,6 +217,10 @@ module Gen
       when "k", "shape", "descriptor" then unit(name, kind)
       when "fn" then unit(name, "function")
       when "field" then unit(name, "shape", "index")
+      when "field_addend"
+        field = unit(name, "shape", "index")
+        Trailing.new(params: [*field.params, "int32_t addend"],
+                     body: [*field.body, "smlm_op_addend(p, #{name}, addend);"])
       when "indexed" then unit(name, "shape", "slot")
       when "operation" then unit(name, "need", "operation")
       when "window"

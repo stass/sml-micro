@@ -217,7 +217,9 @@ M0 in progress (repo + skeletons). Today:
 Field runs: `Field_runs.together` (`lib/emit/`), called by `Emit` over each stretch of written instructions: LDF/STF side by side on one base slot + shape, neighboring
   words in neighboring slots -> LDF2/LDF3/STF2/STF3 (one judgment of the object); off = `Emit.Fields_apart` (`Driver` `fields`).
   Runtime: one funnel for every count (`row_run`, `near_load_fields`, `heap_store_fields`; count = span of the row's A).
-  Traps: `test_emit.ml` listings are built with `Fields_apart` unless `~fields`; a seed that counts LDF or STF does the same.
+  Before them `Field_additions.together`: LDF, ADDOI, STF of one field in one slot, constant -128 to 127 -> ADDOF; off = `Emit.Add_apart` (`Driver` `field_sums`).
+  `bench_counter --starts` lists no addend.
+  Traps: `test_emit.ml` listings are built with `Add_apart` and `Fields_apart` unless `~fields`; a seed that counts LDF or STF does the same.
 Merging equal functions (M5.11): `Emit.program search merging ...` builds each
 function's `form` (emission's items before encoding; a call = `Call_named`,
 callee unnumbered) once; key = text of layout (closure first, param + result

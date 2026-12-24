@@ -167,6 +167,11 @@ let spelled_value (operand : Instruction.operand) text =
   | Immediate | Constant | Function | Shape | Descriptor | Need | Word_index | Operation | Width | Displacement ->
     decimal text
   | Delta -> signed text
+  | Addend -> (
+      match text with
+      | "" -> Malformed
+      | _ when text.[0] = '-' -> negated (decimal (after_first text))
+      | _ -> decimal text)
 
 let operand_value operand token =
   let { Instruction.low; high } = Instruction.range operand in
@@ -296,6 +301,7 @@ let operand_description operand =
   | Need -> "the number of a need, " ^ span
   | Operation -> "the number of an operation, " ^ span
   | Word_index -> "a word index, " ^ span
+  | Addend -> "a constant, " ^ span
   | Width -> "a window width in bits, " ^ span
   | Displacement -> "a displacement in bits, " ^ span
 

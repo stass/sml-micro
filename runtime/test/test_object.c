@@ -933,6 +933,8 @@ emit_field(smlm_asm_t *p, smlm_isa_opcode_t op, uint8_t a, uint32_t shape,
 		smlm_op_stf(p, a, 1, shape, index);
 	else if (op == SMLM_ISA_OPCODE_STF2)
 		smlm_op_stf2(p, a, 1, shape, index);
+	else if (op == SMLM_ISA_OPCODE_ADDOF)
+		smlm_op_addof(p, a, 1, shape, index, 1);
 	else
 		smlm_op_stf3(p, a, 1, shape, index);
 }
@@ -972,6 +974,10 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 		{ SMLM_ISA_OPCODE_STF2, FIRST_REF, BIG, true, 0 },
 		{ SMLM_ISA_OPCODE_STF3, 0, BIG, true, 0 },
 		{ SMLM_ISA_OPCODE_STF3, FIRST_REF, BIG, true, 0 },
+		{ SMLM_ISA_OPCODE_ADDOF, 0, CELL, true, 0 },
+		{ SMLM_ISA_OPCODE_ADDOF, FIRST_REF, CELL, true, 0 },
+		{ SMLM_ISA_OPCODE_ADDOF, FIRST_REF + 4, CELL, true, 0 },
+		{ SMLM_ISA_OPCODE_ADDOF, FIRST_REF + 4 * 5, CELL, true, 0 },
 		{ SMLM_ISA_OPCODE_LDF2, FIRST_REF + 4, PAIR, true, 0 },
 		{ SMLM_ISA_OPCODE_LDF2, FIRST_REF, PAIR, false,
 		    PAIR << SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | 2 },
@@ -1310,6 +1316,81 @@ test_step_field_runs_in_region(smlm_unit_t *unit)
 	for (uint32_t i = 0; i < 5; i++)
 		SMLM_CHECK_EQ(unit, stack[12 + i], 11 + i);
 	release(f);
+}
+
+/*
+ * ADDOF to a cell in the heap and, by the cold leg, in the innermost region:
+ * the word and slot A become the sum, slot A being the reference's or another,
+ * and the words beside it stay.  A sum outside the signed range faults with
+ * Overflow and leaves the word and the slot.
+ */
+static void
+test_step_added_field(smlm_unit_t *unit)
+{
+	static const struct {
+		uint32_t	word;
+		int32_t		addend;
+		bool		overflows;
+		uint32_t	sum;
+	} cases[] = {
+		{ 41, 1, false, 42 },
+		{ 0, -1, false, UINT32_MAX },
+		{ 5, INT8_MAX, false, 132 },
+		{ 5, INT8_MIN, false, (uint32_t)-123 },
+		{ INT32_MAX - 1, 1, false, INT32_MAX },
+		{ (uint32_t)INT32_MIN + 1, -1, false, (uint32_t)INT32_MIN },
+		{ INT32_MAX, 1, true, INT32_MAX },
+		{ (uint32_t)INT32_MIN, -1, true, (uint32_t)INT32_MIN },
+	};
+	uint32_t stack[STEP_SLOTS];
+
+	for (size_t c = 0; c < 4 * sizeof(cases) / sizeof(cases[0]); c++) {
+		const typeof(cases[0]) *of = &cases[c / 4];
+		const bool in_region = c % 2 != 0;
+		/* The sum's slot: the reference's or one apart. */
+		const uint8_t a = c / 2 % 2 != 0 ? 1 : 20;
+		smlm_asm_t p = { .size = 0 };
+		smlm_call_t call;
+		fixture_t *f;
+
+		smlm_op_li(&p, 0, 4 * SCRATCH_WORDS);
+		smlm_op_enter(&p, 0);
+		if (in_region)
+			smlm_op_allocr(&p, 1, 2, BIG);
+		else {
+			smlm_op_reserve(&p, BIG_WORDS + 1);
+			smlm_op_alloc(&p, 1, 2, BIG);
+		}
+		smlm_op_mov(&p, 2, 1);
+		smlm_op_li(&p, 5, 11);
+		smlm_op_li(&p, 6, of->word & UINT16_MAX);
+		smlm_op_lih(&p, 6, of->word >> 16);
+		smlm_op_li(&p, 7, 13);
+		smlm_op_stf3(&p, 5, 1, BIG, BIG_WORDS - 3);
+		smlm_op_li(&p, 20, 77);
+		smlm_op_addof(&p, a, 1, BIG, BIG_WORDS - 2, of->addend);
+		smlm_op_ldf3(&p, 10, 2, BIG, BIG_WORDS - 3);
+		smlm_op_leave(&p);
+		f = step_fixture(unit, &p);
+		call = run_steps(unit, f, f->objects, stack);
+		if (of->overflows) {
+			SMLM_CHECK(unit, call.result ==
+			    SMLM_ISA_RESULT_FAULTED &&
+			    call.fault == SMLM_ISA_FAULT_OVERFLOW);
+			SMLM_CHECK_EQ(unit, stack[a], a == 1 ? stack[2] : 77);
+			SMLM_CHECK_EQ(unit, f->block[stack[2] / 4 +
+			    SMLM_IMAGE_OBJECT_HEADER_WORDS + BIG_WORDS - 2],
+			    of->word);
+		} else {
+			SMLM_CHECK(unit, call.result ==
+			    SMLM_ISA_RESULT_HALTED);
+			SMLM_CHECK_EQ(unit, stack[a], of->sum);
+			SMLM_CHECK_EQ(unit, stack[10], 11);
+			SMLM_CHECK_EQ(unit, stack[11], of->sum);
+			SMLM_CHECK_EQ(unit, stack[12], 13);
+		}
+		release(f);
+	}
 }
 
 /*
@@ -3378,7 +3459,7 @@ test_step_constant_writes_fault(smlm_unit_t *unit)
 	smlm_call_t call;
 	fixture_t *f;
 
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 6; i++) {
 		smlm_asm_t p = { .size = 0 };
 
 		smlm_op_li(&p, 0, 42);
@@ -3386,8 +3467,9 @@ test_step_constant_writes_fault(smlm_unit_t *unit)
 		if (i == 0 || i > 2) {
 			emit_image_ref(&p, 1, 0);
 			emit_field(&p, i == 0 ? SMLM_ISA_OPCODE_STF : i == 3 ?
-			    SMLM_ISA_OPCODE_STF2 : SMLM_ISA_OPCODE_STF3, 0,
-			    i == 0 ? CELL : BIG, 0);
+			    SMLM_ISA_OPCODE_STF2 : i == 4 ?
+			    SMLM_ISA_OPCODE_STF3 : SMLM_ISA_OPCODE_ADDOF, 0,
+			    i == 0 || i == 5 ? CELL : BIG, 0);
 		} else {
 			emit_image_ref(&p, 1, 6);
 			smlm_op_li(&p, 2, 0);
@@ -5209,7 +5291,8 @@ check_store_mid_collection(smlm_unit_t *unit, smlm_isa_opcode_t op)
 {
 	const smlm_frames_t none = { 0 };
 	const uint32_t held[BIG_WORDS] = { 5, 0, 7 };
-	const uint32_t shape = op == SMLM_ISA_OPCODE_STF ? CELL :
+	const uint32_t shape = op == SMLM_ISA_OPCODE_STF ||
+	    op == SMLM_ISA_OPCODE_ADDOF ? CELL :
 	    op == SMLM_ISA_OPCODE_STF2 || op == SMLM_ISA_OPCODE_STF3 ? BIG :
 	    op == SMLM_ISA_OPCODE_STED ? RUN :
 	    op == SMLM_ISA_OPCODE_STEB ? BYTES : WORDS;
@@ -5252,6 +5335,7 @@ test_step_store_mid_collection(smlm_unit_t *unit)
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STF);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STF2);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STF3);
+	check_store_mid_collection(unit, SMLM_ISA_OPCODE_ADDOF);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STE);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STEW);
 	check_store_mid_collection(unit, SMLM_ISA_OPCODE_STED);
@@ -5753,6 +5837,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_field_runs),
 	SMLM_UNIT_CASE(test_step_field_runs_in_region),
 	SMLM_UNIT_CASE(test_step_field_runs_fault),
+	SMLM_UNIT_CASE(test_step_added_field),
 	SMLM_UNIT_CASE(test_step_length),
 	SMLM_UNIT_CASE(test_step_constants),
 	SMLM_UNIT_CASE(test_step_odd_constants),

@@ -4,7 +4,7 @@
    names.  Its bytes are the opcode's number, one byte for each operand
    field, A and B, to which the opcode's row gives a role, then the bytes of
    the row's trailing kind: a trailing unit, least significant byte first,
-   and for two kinds one byte more.  [layout] gives each operand its place
+   and for some kinds one byte more, or two.  [layout] gives each operand its place
    among them, and [encode] and [decode] both read it, so they cannot
    disagree.  No number of a place is written here: the byte of a field, the
    bytes of a trailing kind and of its unit, the fields of a window and the
@@ -33,6 +33,7 @@ type operand =
   | Descriptor
   | Need
   | Word_index
+  | Addend
   | Index_slot
   | Operation
   | Width
@@ -83,6 +84,8 @@ let trailing_operands (trailing : Isa.trailing) ~at =
   | Trailing_shape -> [ (Shape, unit) ]
   | Trailing_descriptor -> [ (Descriptor, unit) ]
   | Trailing_field -> [ (Shape, unit); (Word_index, byte_after) ]
+  | Trailing_field_addend ->
+    [ (Shape, unit); (Word_index, byte_after); (Addend, byte (at + unit.bytes + 1)) ]
   | Trailing_indexed -> [ (Shape, unit); (Index_slot, byte_after) ]
   | Trailing_operation -> [ (Need, unit); (Operation, byte_after) ]
   | Trailing_window ->
@@ -113,12 +116,15 @@ let value t operand =
 
 let range operand =
   let of_bits width = { low = 0; high = (1 lsl width) - 1 } in
+  let signed width =
+    let half = 1 lsl (width - 1) in
+    { low = -half; high = half - 1 }
+  in
   match operand with
   | Slot_a | Slot_b | Immediate | Word_index | Index_slot | Operation -> of_bits 8
   | Constant | Function | Shape | Descriptor | Need -> of_bits (8 * Isa.trailing_unit_bytes)
-  | Delta ->
-    let half = 1 lsl ((8 * Isa.trailing_unit_bytes) - 1) in
-    { low = -half; high = half - 1 }
+  | Delta -> signed (8 * Isa.trailing_unit_bytes)
+  | Addend -> signed 8
   | Width -> { low = 1; high = Isa.window_bits_max }
   | Displacement -> { low = 0; high = Isa.window_displacement_max }
 
@@ -142,13 +148,13 @@ let make opcode value_of =
     let t = { opcode; values = List.map snd given } in
     if names_uncounted_slot t then Error Slot_a else Ok t
 
-(* A value as the bits its place holds, and back: a delta is in two's
+(* A value as the bits its place holds, and back: a delta and an addend are in two's
    complement, a window's width is stored less one, and every other value is
    itself. *)
 let bits_of_value operand { width; _ } value =
   match operand with
   | Width -> value - 1
-  | Delta -> value land ((1 lsl width) - 1)
+  | Delta | Addend -> value land ((1 lsl width) - 1)
   | Slot_a | Slot_b | Immediate | Constant | Function | Shape | Descriptor
   | Need | Word_index | Index_slot | Operation | Displacement ->
     value
@@ -156,7 +162,7 @@ let bits_of_value operand { width; _ } value =
 let value_of_bits operand { width; _ } bits =
   match operand with
   | Width -> bits + 1
-  | Delta -> if bits < 1 lsl (width - 1) then bits else bits - (1 lsl width)
+  | Delta | Addend -> if bits < 1 lsl (width - 1) then bits else bits - (1 lsl width)
   | Slot_a | Slot_b | Immediate | Constant | Function | Shape | Descriptor
   | Need | Word_index | Index_slot | Operation | Displacement ->
     bits

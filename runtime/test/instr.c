@@ -37,12 +37,14 @@ smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
 	/*
 	 * The trailing unit is the immediate, a branch's its delta, and the
 	 * byte after it a field's word index, the slot of an index or
-	 * an operation.
+	 * an operation.  A constant added to a field follows its index.
 	 */
 	if (got.trailing.bytes >= SMLM_ISA_TRAILING_UNIT_BYTES)
 		got.imm = (int32_t)smlm_trailing_unit(&o);
 	if (got.trailing.bytes > SMLM_ISA_TRAILING_UNIT_BYTES)
 		got.field = smlm_trailing_byte(&o);
+	if (got.opcode.trailing == SMLM_ISA_TRAILING_FIELD_ADDEND)
+		got.addend = smlm_trailing_addend(&o);
 	if (got.opcode.trailing == SMLM_ISA_TRAILING_S) {
 		got.imm = smlm_signed_unit((uint32_t)got.imm);
 		got.target = smlm_branch_target(pc, (uint32_t)got.imm);

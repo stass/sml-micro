@@ -20,7 +20,7 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    add_constant allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults field_runs fields freeze golden
+    add_constant added_field allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults field_runs fields freeze golden
     jump_forward_after_jmp jump_own_length leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret reversal shifts two wide_frame
     stated_elements widths window word_elements yield zero_view
@@ -331,6 +331,16 @@ module IsaSamples
     field_runs_store_triple_past_frame: ["field_runs", :field_runs, [[:recode, 18, "E7 04 00 05 00 00"]]],
     field_runs_store_pair_constructor: ["field_runs", :field_runs, [[:recode, 12, "E5 04 00 04 00 00"]]],
     field_runs_store_triple_closure: ["field_runs", :field_runs, [[:recode, 18, "E7 03 00 06 00 00"]]],
+    # The constant added to a field: a word past its shape's payload, a slot past
+    # the frame, a shape of a kind that no store takes, and the code's end before
+    # the constant.
+    added_field_past_payload: ["added_field", :added_field, [[:recode, 7, "3F 02 03 05 00 01 FF"]]],
+    added_field_index_255: ["added_field", :added_field, [[:recode, 0, "3F 03 00 04 00 FF 01"]]],
+    added_field_sum_past_frame: ["added_field", :added_field, [[:recode, 0, "3F 04 00 04 00 02 01"]]],
+    added_field_reference_past_frame: ["added_field", :added_field, [[:recode, 0, "3F 03 04 04 00 02 01"]]],
+    added_field_constructor: ["added_field", :added_field, [[:recode, 0, "3F 03 00 06 00 02 01"]]],
+    added_field_closure: ["added_field", :added_field, [[:recode, 0, "3F 03 00 07 00 02 01"]]],
+    added_field_cut_before_constant: ["added_field", :added_field, [[:cut, 27]]],
     # The rows of two-word and byte elements naming a shape of another element,
     # and slots past the frame.
     stated_elements_pair_word: ["stated_elements", :stated_elements, [[:recode, 0, "E0 04 00 08 00 03"]]],

@@ -220,6 +220,25 @@ let edges =
       (("u8", Program_gen.Integer U8), "255", [ "1"; "255" ]);
     ]
 
+(* [bump] adds the constant to the cell twice and sums what each addition
+   gives; it calls itself, so its cell stays an object.  The constants are the
+   ends of one byte read signed and their neighbors. *)
+let field_additions =
+  List.map
+    (fun (value, constant) ->
+      {
+        name = Printf.sprintf "%s + %s in a cell" value constant;
+        answer = int;
+        text =
+          Printf.sprintf
+            "fun bump (r : int ref, n : int) : int =\n\
+            \  if n = 0 then 0 else (r := !r + %s; !r mod 1000 + bump (r, n - 1))\n\
+             fun main () = let val r = ref %s in bump (r, 2) * 7 + !r mod 1000 end\n"
+            constant value;
+      })
+    [ ("5", "1"); ("5", "~1"); ("5", "127"); ("5", "128"); ("5", "~128"); ("5", "~129");
+      ("2147483645", "1"); ("2147483646", "1"); ("~2147483647", "~1"); ("~2147483646", "~1") ]
+
 let programs =
   every_type @ switches @ written
-  @ edges
+  @ edges @ field_additions

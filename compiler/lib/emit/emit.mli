@@ -129,6 +129,11 @@ type merging = Merge_equal | Emit_every
     in the same places. *)
 type field_steps = Fields_together | Fields_apart
 
+(** How a constant is added to a field: in one step ([Add_in_place]), or by a
+    load, an addition and a store ([Add_apart], the off switch, which the
+    differential test also runs). *)
+type field_additions = Add_in_place | Add_apart
+
 (** The functions emitted, by ID; the function ID that names each function
     of the program in a call or a closure's shape, under merging the ID of
     the function kept for its class; and the duplicate function bytes: the
@@ -140,7 +145,7 @@ type program = {
   duplicate_bytes : int;
 }
 
-(** [program search order jumps merging fields layout shapes constants checked] is the code,
+(** [program search order jumps merging fields additions layout shapes constants checked] is the code,
     the last slot and the origins of every function of [checked] that
     [merging] emits, in its order, or the first
     function, in that order, that cannot be emitted.  [shapes] numbers the
@@ -148,7 +153,8 @@ type program = {
     slot assignment never builds stops as an internal error.  A constant
     object is its image reference in [constants]. *)
 val program :
-  switch_search -> block_order -> jumps -> merging -> field_steps -> Layout.t -> Layout.shapes ->
+  switch_search -> block_order -> jumps -> merging -> field_steps -> field_additions ->
+  Layout.t -> Layout.shapes ->
   Constant_section.t -> Slots_check.t ->
   (program, refusal) result
 

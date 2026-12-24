@@ -1,8 +1,8 @@
 (** An instruction and its encoding as bytes. *)
 
 (** An instruction: its opcode and the value of each operand of
-    [operands opcode], in that order, a delta signed and every other value
-    zero-extended.  Every value is within its operand's range.  Only [make]
+    [operands opcode], in that order, a delta and an addend signed and every
+    other value zero-extended.  Every value is within its operand's range.  Only [make]
     and [decode] build one, so [encode] is total. *)
 type t = private {
   opcode : Isa.opcode;
@@ -30,6 +30,7 @@ type operand =
   | Descriptor
   | Need  (** the number of a need of the image, whose kind has the operation *)
   | Word_index
+  | Addend  (** the constant added to a field, of one byte *)
   | Index_slot  (** the slot of an element's index *)
   | Operation
   | Width

@@ -18,7 +18,7 @@ class InstructionLayout
 
   # The bytes of an instruction: a and b are given for every row, and a field
   # without a role has no byte; trailing is the value of the row's trailing
-  # unit and then, for the kinds that have one, of the byte after it.
+  # unit and then, for the kinds that have them, of each byte after it.
   def bytes(mnemonic, a, b, *trailing)
     row = @opcodes.fetch(mnemonic)
     operands = { a:, b: }.reject { |field, _| row.public_send(field) == :none }

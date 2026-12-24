@@ -29,7 +29,7 @@ type refusal =
 let operand_text (operand : Instruction.operand) value =
   match operand with
   | Slot_a | Slot_b | Index_slot -> "r" ^ Int.to_string value
-  | Immediate | Constant | Function | Shape | Descriptor | Need | Word_index | Operation | Width | Displacement ->
+  | Immediate | Constant | Function | Shape | Descriptor | Need | Word_index | Addend | Operation | Width | Displacement ->
     Int.to_string value
   | Delta when value < 0 -> Int.to_string value
   | Delta -> "+" ^ Int.to_string value

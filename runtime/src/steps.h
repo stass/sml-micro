@@ -324,6 +324,7 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 	X(SMLM_ISA_OPCODE_STF2, stf2)					\
 	X(SMLM_ISA_OPCODE_LDF3, ldf3)					\
 	X(SMLM_ISA_OPCODE_STF3, stf3)					\
+	X(SMLM_ISA_OPCODE_ADDOF, addof)					\
 	X(SMLM_ISA_OPCODE_LDE, lde)					\
 	X(SMLM_ISA_OPCODE_STE, ste)					\
 	X(SMLM_ISA_OPCODE_LDEW, ldew)					\
@@ -2268,6 +2269,63 @@ meaning_addoi(smlm_hot_t *r, const smlm_operands_t *o,
 	    smlm_signed_unit(smlm_trailing_unit(o))))
 		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
 	r->slots[o->a] = (uint32_t)result;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * ADDOF A,B,s,i,k: word i of the payload of the cell of exactly shape s that B
+ * names, and A, become the exact sum of that word and k, both read signed;
+ * Bounds without such a cell, then Overflow, with nothing written, when the sum
+ * lies outside the signed range.  It is LDF, ADDOI and STF on one judgment of
+ * the cell.  A word outside the heap, and a process with no object memory,
+ * answer SMLM_STEP_COLD for cold_addof().
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_addof(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	const uint32_t at = SMLM_IMAGE_OBJECT_HEADER_WORDS +
+	    smlm_trailing_byte(o);
+	writable_t cell;
+	int32_t sum;
+
+	switch (heap_cell(r->call->near, r->slots[o->b], named_shape(o),
+	    &cell)) {
+	case NEAR_DONE:
+		break;
+	case NEAR_REFUSED:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	case NEAR_FAR:
+		return (SMLM_STEP_COLD);
+	}
+	if (ckd_add(&sum, signed_word(cell.words[at]), smlm_trailing_addend(o)))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	put_word(cell, at, (uint32_t)sum);
+	r->slots[o->a] = (uint32_t)sum;
+	return (SMLM_STEP_GO_ON);
+}
+
+/* The cold leg of ADDOF: the load, the addition and the store, each apart. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_addof(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	const smlm_field_run_t run = { .index = smlm_trailing_byte(o),
+	    .count = 1 };
+	const uint32_t cell = r->slots[o->b];
+	smlm_objects_t *objects = r->call->objects;
+	uint32_t value;
+	int32_t sum;
+
+	if (objects == NULL || !smlm_load_fields_far(objects, cell,
+	    named_shape(o), run, &value))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	if (ckd_add(&sum, signed_word(value), smlm_trailing_addend(o)))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	value = (uint32_t)sum;
+	if (!smlm_store_fields_far(objects, cell, named_shape(o), run, &value))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	r->slots[o->a] = value;
 	return (SMLM_STEP_GO_ON);
 }
 

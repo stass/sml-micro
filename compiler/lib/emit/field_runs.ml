@@ -78,7 +78,7 @@ let instruction_of (first, words) =
       | Slot_b -> first.base
       | Shape -> first.shape
       | Word_index -> first.index
-      | Immediate | Constant | Delta | Function | Descriptor | Need | Index_slot
+      | Immediate | Constant | Addend | Delta | Function | Descriptor | Need | Index_slot
       | Operation | Width | Displacement ->
           Internal_error.unlocated "a field step was asked for an operand it does not have")
   with

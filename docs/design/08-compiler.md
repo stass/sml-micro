@@ -743,6 +743,8 @@ This pass of step 4 runs after "Flat refs", so that two fields of an object are 
 
 Emission moves neighboring fields together. Where field loads, or field stores, stand side by side on one reference in one slot under one shape, those of neighboring words in neighboring slots become one step of two or three words ([section 9](09-virtual-machine.md)). A run ends at anything else: a label, a site, a root map, another instruction, or the load that overwrites the reference. Inside it the words are read or written once each, so they are ordered by their place in the payload first, and a stretch that overwrites the reference goes last. The step has the source place of the first of them. It is done on the written instructions, after slots are given, since only then are both the slots and the neighbors known; the compiler reports the same fuel or less and no program computes anything else. The off switch keeps a step for each word.
 
+Before the runs are formed, a field load, the addition of a constant to its value and the store of the sum to the same field, side by side and all in one slot, become the one step that adds to a field ([section 9](09-virtual-machine.md)), where the constant fits its byte and the load does not overwrite the reference. One slot is what makes this a choice of emission alone: the sum stands there after the step as after the three, so no liveness is asked. The step has the source place of the addition, which is where its overflow is reported. It goes first, since a run would take the load or the store away. Its off switch keeps the three.
+
 ## SSA and slots
 
 Decisions every reader needs:

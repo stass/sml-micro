@@ -1613,6 +1613,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	case SMLM_ISA_TRAILING_NONE:
 		break;
 	case SMLM_ISA_TRAILING_FIELD:
+	case SMLM_ISA_TRAILING_FIELD_ADDEND:
 	case SMLM_ISA_TRAILING_INDEXED:
 	case SMLM_ISA_TRAILING_OPERATION:
 		decoded->after = smlm_trailing_byte(&decoded->o);
@@ -1797,7 +1798,8 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 	    form.slots != decoded->row.element.slots))
 		breach(least, SMLM_ISA_REASON_SHAPE_NOT_ACCEPTED);
 #endif
-	if (decoded->row.trailing != SMLM_ISA_TRAILING_FIELD)
+	if (decoded->row.trailing != SMLM_ISA_TRAILING_FIELD &&
+	    decoded->row.trailing != SMLM_ISA_TRAILING_FIELD_ADDEND)
 		return;
 	(void)smlm_isa_operand_lookup(decoded->row.a, &value);
 #if defined(SMLM_ADMISSION_SEED_NARROW_SUM)

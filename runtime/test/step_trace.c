@@ -56,6 +56,7 @@ typedef enum {
 	CONTROL,	/* reads no slot and is needed */
 	LOAD,		/* a field or an element */
 	STORE,
+	UPDATE,		/* a field that becomes a sum, which a slot gets too */
 	CREATE,		/* an object of fields, or an array */
 	FROZEN,		/* gives an array for good, in place */
 	CALL,
@@ -109,6 +110,8 @@ effect_of(smlm_isa_opcode_t opcode)
 		return (LOAD);
 	OP(STF): OP(STF2): OP(STF3): OP(STE): OP(STEW): OP(STED): OP(STEB):
 		return (STORE);
+	OP(ADDOF):
+		return (UPDATE);
 	OP(ALLOC): OP(ALLOCR): OP(ALLOCN): OP(ALLOCRN):
 		return (CREATE);
 	OP(FREEZE):
@@ -507,6 +510,7 @@ before(void)
 		return;
 	case LOAD:
 	case STORE:
+	case UPDATE:
 		use_object(b);
 		return;
 	case CREATE:
@@ -578,7 +582,7 @@ after(uint32_t next_base)
 {
 	const uint32_t a = base + now->instr.a, b = base + now->instr.b;
 	fact_t *found;
-	uint32_t n;
+	uint32_t n, sum;
 	bool known;
 
 	switch (now->effect) {
@@ -620,6 +624,12 @@ after(uint32_t next_base)
 		for (uint32_t i = 0; i < used.count; i++)
 			store_word(used.object, used.address + i * used.width,
 			    read_slot(a + i), step);
+		break;
+	case UPDATE:
+		(void)load_word(used.address, stack[a] - (uint32_t)now->instr.addend);
+		sum = new_value(stack[a]);
+		write_slot(a, sum);
+		store_word(used.object, used.address, sum, step);
 		break;
 	case CREATE:
 		created(a, b);

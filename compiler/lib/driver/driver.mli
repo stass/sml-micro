@@ -36,7 +36,8 @@ type t
     [merging] whether functions with equal keys are one function
     ([Merge_equal], or its off switch [Emit_every]), [fields] how neighboring
     fields of one object are moved ([Fields_together], or its off switch
-    [Fields_apart]), and [arity] whether
+    [Fields_apart]), [field_sums] how a constant is added to a field
+    ([Add_in_place], or its off switch [Add_apart]), and [arity] whether
     a full application of a function that only builds a closure calls a
     clone of the closure's code
     ([Raise], see Arity_raising, or its off switch [Keep_arity]), and
@@ -106,6 +107,7 @@ type options = {
   jumps : Emit.jumps;
   merging : Emit.merging;
   fields : Emit.field_steps;
+  field_sums : Emit.field_additions;
   arity : Arity_raising.switch;
   value_calls : Known_closures.calls;
   refs : Local_refs.switch;

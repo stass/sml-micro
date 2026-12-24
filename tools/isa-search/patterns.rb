@@ -27,7 +27,7 @@ module IsaSearch
       spans
     end
 
-    def immediate? = [a, b].any? { _1.immediate == 1 } || trailing.name == :k
+    def immediate? = [a, b].any? { _1.immediate == 1 } || %i[k field_addend].include?(trailing.name)
     def branch? = trailing.name == :s
 
     # The PC that a branch goes to.

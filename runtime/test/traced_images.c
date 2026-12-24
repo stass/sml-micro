@@ -264,6 +264,25 @@ equals(program_t *program)
 }
 
 /*
+ * Of two constants added to fields the first is needed and the second dead,
+ * whose field and slot nothing reads, and with it the constant that filled its
+ * field; the load of the first sum is known.
+ */
+static void
+sums(program_t *program)
+{
+	smlm_asm_t *p = &program->code;
+
+	smlm_op_li(p, 0, 3);
+	smlm_op_li(p, 1, 4);			/* dead: a dead step reads it */
+	cell(p, 2, 0);
+	smlm_op_addof(p, 5, 2, PAIR, 0, 1);
+	smlm_op_addof(p, 7, 2, PAIR, 1, -1);	/* dead */
+	smlm_op_ldf(p, 6, 2, PAIR, 0);		/* known: the sum */
+	smlm_op_ret(p, 6, 1);
+}
+
+/*
  * Each of two rounds makes a cell in a region of its own, at one address, and
  * both loads of a round are known.
  */
@@ -354,6 +373,7 @@ main(int argc, char *argv[])
 		{ "near", near },
 		{ "equals", equals },
 		{ "regions", regions },
+		{ "sums", sums },
 	};
 
 	if (argc != 2) {
