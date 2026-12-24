@@ -9,8 +9,5 @@ item(id: :isa_spec_lags_devices, title: "spec/isa lags design 13: scoped calls o
     driver a count, and an answer's take, which takes its outcome whole, differ in what the closing
     instruction reads, and an opening has one price whatever the driver answers. Align with plan row
     M9b.2.
-    The comment on the table of kinds numbers an operation by its place in the kind's declaration;
-    design 13, Declarations, numbers it by its place in the order of the operations' names, so that
-    the order of declaration changes nothing. Align with plan row M9a.2.
     """).
 }

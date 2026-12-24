@@ -903,8 +903,9 @@ opcode(number: 0x6A, mnemonic: "DEVICE", trailing: :operation, a: :device_values
 # The table of kinds that an image is judged against, which the image does not
 # hold: the operations of a kind of device, each with the slots of its
 # arguments and of its results and the fuel units that its driver's part takes.
-# An operation is numbered by its place in the kind's declaration, from zero,
-# and an instruction has a byte for the number, so a kind has at most 256.
+# An operation is numbered by its place among the kind's operations in the
+# order of their names, from zero, whatever the order that declares them, and
+# an instruction has a byte for the number, so a kind has at most 256.
 # Arguments and results cross in registers, which bounds them.
 constant(name: :device_argument_slots, value: 3).
 constant(name: :device_result_slots,   value: 2).
