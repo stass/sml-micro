@@ -15,10 +15,12 @@
 #             same price after it.  A few places compare and subtract another
 #             value in the same way, so as many as one for ten opcodes pass.
 #   dispatch  under the switch strategy the next opcode, the first byte of its
-#             instruction, is loaded
-#             in the straight run of code that ends in the jump through the
-#             table, with no jump between the two and nothing read from the
-#             stack or written there: what every step needs stays in registers.  A port asks for it
+#             instruction, is loaded in the straight run of code that ends in
+#             the jump through the table, with no jump out of or into the code
+#             between the two and nothing read from the stack or written there:
+#             what every step needs stays in registers.  The run starts at the
+#             first place that a jump lands on, since what lies above it is one
+#             step's own end, or the function's entry.  A port asks for it
 #             (SMLM_STRAIGHT_DISPATCH) where switch is its default.
 #   one set   under the tail-call strategy there is one step function for each
 #             opcode and no other.
@@ -56,6 +58,7 @@ module StepCode
   FLAGS = /\A(?:cmp|cmn|tst|teq|it|cb|b(?!lx?\z|ic|fc|fi)|adds|subs|rsbs|ands|orrs|eors|bics|lsls|lsrs|asrs|movs|mvns|muls|adcs|sbcs)/
   # Where a run of code ends: a jump that is always taken (leaves?).
   JUMP = /\A(?:b|b\.w|bx|tb[bh])\z/
+  CALL = /\Ablx?\z/
   # Where the load of an opcode finds it: at a register, or at one that the load
   # moves on to the next instruction.
   OPCODE = /\[\w+(?:\]|, #\w+\]!)\z/
@@ -190,12 +193,17 @@ module StepCode
   # Whether a jump through a table stands at the end of a run of code that
   # loads the byte of the opcode, the first of its instruction, so at a place
   # that a register holds or is moved to by the load, and no such run reads the
-  # stack or writes it.
+  # stack or writes it.  A run reaches up to a jump or a call, or only to the
+  # highest place below it that a jump lands on, the end that several steps
+  # share.  What a step reloads after its own call is its own work.
   def self.straight_dispatch?(code)
+    landings = code.filter_map { _1.operands[/\b0x(\h+)/, 1]&.hex if _1.name.match?(/\A(?:cb|b(?!lx?\z|x\z|ic|fc|fi))/) }
     runs = code.each_index.select { code[_1].name == "tbh" }
-               .map { |jump| code[0...jump].reverse.take_while { !leaves?(_1) } }
+               .map { |jump| code[0...jump].reverse.take_while { !leaves?(_1) && !_1.name.match?(CALL) } }
+               .map { |run| run.first((run.rindex { landings.include?(_1.at) } || run.size) + 1) }
                .select { |run| run.any? { _1.name.start_with?("ldrb") && _1.operands.match?(OPCODE) } }
-    runs.any? && runs.flatten.none? { _1.name.match?(/\A(?:ldr|str)/) && _1.operands.include?("[sp") }
+    below = runs.flat_map { |run| run.take_while { !(_1.name.start_with?("ldrb") && _1.operands.match?(OPCODE)) } }
+    runs.any? && below.none? { landings.include?(_1.at) } && runs.flatten.none? { _1.name.match?(/\A(?:ldr|str)/) && _1.operands.include?("[sp") }
   end
 end
 
@@ -307,6 +315,17 @@ class TestStepCode < Minitest::Test
     refute StepCode.straight_dispatch?(sample("ldrb\tr3, [r0, #0x1]\n#{range}"))
     refute StepCode.straight_dispatch?(sample("ldr\tr0, [sp, #0x28]\n#{load}#{range}"))
     refute StepCode.straight_dispatch?(sample("ldr\tr0, [sp, #0x28]\n#{load}#{range}\nb.w\t0x23a\n#{load}#{range}"))
+    # The end of one step above the place that the others jump to, the load at
+    # address 2; an end that others share, at address 0; and a jump past the load.
+    assert StepCode.straight_dispatch?(sample("ldr\tr0, [sp, #0x28]\n#{load}#{range}\nb.w\t0x2"))
+    refute StepCode.straight_dispatch?(sample("ldr\tr0, [sp, #0x28]\n#{load}#{range}\nb.w\t0x0"))
+    refute StepCode.straight_dispatch?(sample("ldr\tr0, [sp, #0x28]\n#{load}#{range}\nb.w\t0x0\nb.w\t0x2"))
+    after_call = "bl\t0x90\nldr\tr0, [sp, #0x28]\n#{load}#{range}\nb.w\t0x"
+    assert StepCode.straight_dispatch?(sample("#{after_call}4\nb.w\t0x0"))
+    refute StepCode.straight_dispatch?(sample("#{after_call}4\nb.w\t0x2"))
+    %w[b.w bne blt.w ble bls blo].each do |jump|
+      refute StepCode.straight_dispatch?(sample("#{load}#{range}\n#{jump}\t0x2")), jump
+    end
     refute StepCode.straight_dispatch?(sample("#{load}strd\tr1, r2, [sp, #0x28]\n#{range}"))
     refute StepCode.straight_dispatch?(sample("#{range}\n#{load}b.w\t0x23a"))
     refute StepCode.straight_dispatch?(sample("#{load}b.w\t0x23a\n#{range}"))
@@ -327,9 +346,9 @@ class TestStepCode < Minitest::Test
 
   private
 
-  # The instructions of a body, one address apart.
-  def sample(body) = StepCode.instructions(body.lines.each_with_index.map { |line, at| " #{at.to_s(16)}: \t#{line}" }.join)
-  def size_of(body) = StepCode.size(sample(body), 0, StepCode::WRITES_SLOT)
+  # The instructions of a body, each apart addresses after the one before.
+  def sample(body, apart: 2) = StepCode.instructions(body.lines.each_with_index.map { |line, i| " #{(apart * i).to_s(16)}: \t#{line}" }.join)
+  def size_of(body) = StepCode.size(sample(body, apart: 1), 0, StepCode::WRITES_SLOT)
   def calls_for_row?(code) = code.any? { _1.name.start_with?("bl") && _1.operands.match?(ROW) }
   def payments_in(body) = StepCode.payments(sample(body))
 end
