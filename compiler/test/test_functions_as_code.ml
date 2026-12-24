@@ -1243,7 +1243,7 @@ let given = { Driver.chosen with closures = Give_code Mono.chosen_figures }
 let kept = { Driver.chosen with closures = Keep_closures }
 
 (* Inlining's figures at which every callee it may copy is copied. *)
-let every_copy : Inlining.switch = Copy_calls { small = 10_000; spread = 10_000 }
+let every_copy : Inlining.switch = Copy_calls { small = 10_000; spread = 10_000; loops = 10_000; heads = 10_000 }
 
 let refusal_text : Driver.refusal -> string = function
   | Refused texts -> "refused: " ^ String.concat "; " texts

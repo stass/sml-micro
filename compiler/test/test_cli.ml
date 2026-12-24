@@ -54,9 +54,9 @@ let stub_names_its_item () =
 (* main calls sum twice, so sum is a function of its own, not blocks of
    main; so are the functions main calls
    twice below. *)
-let sum_loop =
-  "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
-   fun main () = sum (3, 0) + sum (4, 0)\n"
+let two_sums =
+  "fun sum (n : int) : int = if n = 0 then 0 else n + sum (n - 1)\n\
+   fun main () = sum 3 + sum 4\n"
 
 let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.img" ]
 
@@ -545,15 +545,15 @@ let region_programs_pass_lowering () =
     (box ^ place ^ "fun main () = f " ^ eight)
 
 let build_writes_the_image () =
-  let read, last_limit = reader [ ("p.sml", sum_loop) ] in
+  let read, last_limit = reader [ ("p.sml", two_sums) ] in
   let outcome = Cli.run ~read [ "build"; "p.sml"; "p.img" ] in
   check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
   Alcotest.(check (option int))
     "read limit" (Some Parse.max_source_bytes) !last_limit;
   Alcotest.(check string)
     "the same source, the same bytes" (image outcome)
-    (image (build_text sum_loop));
-  let functions, code = sections sum_loop in
+    (image (build_text two_sums));
+  let functions, code = sections two_sums in
   (* main and sum, a word each *)
   Alcotest.(check int) "function table" 8 (String.length functions);
   match Dis.disassemble code with
@@ -706,76 +706,74 @@ let build_refuses_inputs () =
     ~stderr:
       (Printf.sprintf "smlmc build: the source path is longer than %d bytes\n"
          Driver.max_path_bytes)
-    (run [ (long_path, sum_loop) ] [ "build"; long_path; "p.img" ]);
+    (run [ (long_path, two_sums) ] [ "build"; long_path; "p.img" ]);
   let overlap args =
     check_outcome ~status:2 ~stdout:""
       ~stderr:
         "smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or \
          one names another's .partial file\n"
-      (run [ ("p.sml", sum_loop) ] ("build" :: args))
+      (run [ ("p.sml", two_sums) ] ("build" :: args))
   in
   overlap [ "p.sml"; "p.sml" ];
   overlap [ "--listing"; "p.sml"; "p.sml"; "p.img" ];
   overlap [ "--listing"; "p.img"; "p.sml"; "p.img" ];
   overlap [ "p.sml"; "p.img"; "--listing"; "p.img" ]
 
-(* The listing of [sum_loop].  Its size report
-   checked by hand against the code part: main.0 is four LIs and two
-   CALLs of four bytes each, an ADDO and a RET of three, 30 bytes; sum.1 is
-   22 bytes (JEQI 5, then the recursive arm the test falls into, ADDOI 5,
-   ADDO 3, MOV 3, JMP 3, then the return, RET 3); the code section has
-   52 bytes; the function table 2 words of 4 bytes, 8 bytes; both 60; and
-   admission maps the 30 bytes of the larger function in 4.  Every instruction
+(* The listing of [two_sums].  Its size report
+   checked by hand against the code part: main.0 is two LIs and two
+   CALLs of four bytes each, an ADDO and a RET of three, 22 bytes; sum.1 is
+   27 bytes (JEQI 5, then the recursive arm the test falls into, ADDOI 5,
+   CALL 4, ADDO 3, RET 3, then the other, LI 4, RET 3); the code section has
+   49 bytes; the function table 2 words of 4 bytes, 8 bytes; both 57; and
+   admission maps the 27 bytes of the larger function in 4.  Every instruction
    has its source chain, one location until an inliner exists. *)
-let sum_loop_listing =
+let two_sums_listing =
   "slots\n\
-   fun main.0 : frame 5\n\
+   fun main.0 : frame 4\n\
   \  block 0 ():\n\
   \    move 1 <- 3:int.0\n\
-  \    move 2 <- 0:int.0\n\
-  \    let t.2@1 = call sum.1 (3:int, 0:int) record 0 roots {}\n\
+  \    let t.2@1 = call sum.1 (3:int) record 0 roots {}\n\
   \    move 3 <- 4:int.0\n\
-  \    move 4 <- 0:int.0\n\
-  \    let t.3@3 = call sum.1 (4:int, 0:int) record 2 roots {}\n\
+  \    let t.3@3 = call sum.1 (4:int) record 2 roots {}\n\
   \    let t.4@1 = add@int t.2 t.3\n\
   \    return 1 x1\n\
    fun sum.1 : frame 3\n\
-  \  block 0 (n.5@0, acc.6@1):\n\
+  \  block 0 (n.5@0):\n\
   \    branch eq@int n.5 0:int\n\
   \  block 1 ():\n\
-  \    return 1 x1\n\
+  \    move 0 <- 0:int.0\n\
+  \    return 0 x1\n\
   \  block 2 ():\n\
-  \    let t.8@2 = sub@int n.5 1:int constant added\n\
-  \    let t.9@1 = add@int acc.6 n.5\n\
-  \    move 0 <- 2\n\
-  \    jump 0\n\
+  \    let t.7@2 = sub@int n.5 1:int constant added\n\
+  \    let t.8@2 = call sum.1 (t.7) record 1 roots {}\n\
+  \    let t.9@0 = add@int n.5 t.8\n\
+  \    return 0 x1\n\
    code\n\
-   function 0 main.0: entry 0, 30 bytes, last slot 4\n\
+   function 0 main.0: entry 0, 22 bytes, last slot 3\n\
   \     0  01 01 03 00        LI r1,3                  ; p.sml:2:15 in main\n\
-  \     4  01 02 00 00        LI r2,0                  ; p.sml:2:15 in main\n\
-  \     8  20 00 01 00        CALL r0,1                ; p.sml:2:15 in main\n\
-  \    12  01 03 04 00        LI r3,4                  ; p.sml:2:28 in main\n\
-  \    16  01 04 00 00        LI r4,0                  ; p.sml:2:28 in main\n\
-  \    20  20 02 01 00        CALL r2,1                ; p.sml:2:28 in main\n\
-  \    24  11 01 03           ADDO r1,r3               ; p.sml:2:15 in main\n\
-  \    27  22 01 01           RET r1,1                 ; p.sml:2:15 in main\n\
-   function 1 sum.1: entry 30, 22 bytes, last slot 2\n\
-  \    30  b2 00 00 13 00     JEQI r0,0,+19            ; p.sml:1:35 in sum\n\
-  \    35  b4 02 00 ff ff     ADDOI r2,r0,65535        ; p.sml:1:60 in sum\n\
-  \    40  11 01 00           ADDO r1,r0               ; p.sml:1:67 in sum\n\
-  \    43  02 00 02           MOV r0,r2                ; p.sml:1:55 in sum\n\
-  \    46  06 f0 ff           JMP -16                  ; p.sml:1:55 in sum\n\
-  \    49  22 01 01           RET r1,1                 ; p.sml:1:32 in sum\n\
+  \     4  20 00 01 00        CALL r0,1                ; p.sml:2:15 in main\n\
+  \     8  01 03 04 00        LI r3,4                  ; p.sml:2:23 in main\n\
+  \    12  20 02 01 00        CALL r2,1                ; p.sml:2:23 in main\n\
+  \    16  11 01 03           ADDO r1,r3               ; p.sml:2:15 in main\n\
+  \    19  22 01 01           RET r1,1                 ; p.sml:2:15 in main\n\
+   function 1 sum.1: entry 22, 27 bytes, last slot 2\n\
+  \    22  b2 00 00 14 00     JEQI r0,0,+20            ; p.sml:1:30 in sum\n\
+  \    27  b4 02 00 ff ff     ADDOI r2,r0,65535        ; p.sml:1:57 in sum\n\
+  \    32  20 01 01 00        CALL r1,1                ; p.sml:1:52 in sum\n\
+  \    36  11 00 02           ADDO r0,r2               ; p.sml:1:48 in sum\n\
+  \    39  22 00 01           RET r0,1                 ; p.sml:1:48 in sum\n\
+  \    42  01 00 00 00        LI r0,0                  ; p.sml:1:27 in sum\n\
+  \    46  22 00 01           RET r0,1                 ; p.sml:1:27 in sum\n\
    placement\n\
    message limit 64 bytes\n\
    size\n\
-   function 0 main.0: 30 bytes\n\
-   function 1 sum.1: 22 bytes\n\
+   function 0 main.0: 22 bytes\n\
+   function 1 sum.1: 27 bytes\n\
    duplicate function bytes: 0\n\
-   code section: 52 bytes\n\
+   code section: 49 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 60 bytes\n\
+   all three: 57 bytes\n\
    admission's working memory: 4 bytes\n\
    inlining\n\
    functions made as copies: 0\n\
@@ -786,16 +784,16 @@ let sum_loop_listing =
 (* The listing goes to LISTING, wherever the option stands, and asking
    for it changes no byte of the sections. *)
 let build_writes_a_listing () =
-  let plain = image (build_text sum_loop) in
+  let plain = image (build_text two_sums) in
   List.iter
     (fun args ->
-      let outcome = run [ ("p.sml", sum_loop) ] ("build" :: args) in
+      let outcome = run [ ("p.sml", two_sums) ] ("build" :: args) in
       check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
       match outcome.output with
       | Image { image; listing = Some listing; _ } ->
         Alcotest.(check string) "image" plain image.contents;
         Alcotest.(check string) "listing path" "p.lst" listing.path;
-        Alcotest.(check string) "listing" sum_loop_listing listing.contents
+        Alcotest.(check string) "listing" two_sums_listing listing.contents
       | Image { listing = None; _ } | Nothing | File _ ->
         Alcotest.fail "no listing to write")
     [ [ "--listing"; "p.lst"; "p.sml"; "p.img" ];
@@ -943,8 +941,8 @@ let switch_stub =
 (* The listing of [switch_stub].  The edge to A's case copies its payload
    word into n, since x lives on, so the JEQI at 30 lands on a stub of its
    own, after the blocks: the MOV and JMP at 71, which carry the switch's
-   span (2:17), not that of the block written before them (2:54).  f calls
-   itself, so its calls in main are kept and it is emitted. *)
+   span (2:17), not that of the block written before them (2:54).  The
+   calls of f in main are kept, or its loop would be copied for each. *)
 let switch_stub_listing =
   "slots\n\
    fun main.0 : frame 6\n\
@@ -1011,8 +1009,6 @@ let switch_stub_listing =
    root-map table: 0 entries, 0 bytes\n\
    all three: 85 bytes\n\
    admission's working memory: 6 bytes\n\
-   inlining\n\
-   functions made as copies: 0\n\
    functions as code\n\
    datatype t.0 = t: A of int | B of int\n\
    function main.0 = main\n\
@@ -1022,16 +1018,12 @@ let switch_stub_listing =
    parameters branches to a stub of its own after the function's blocks;
    the stub's code has the origin of the switch. *)
 let listing_of_a_switch_stub () =
-  let outcome =
-    run [ ("p.sml", switch_stub) ]
-      [ "build"; "--listing"; "p.lst"; "p.sml"; "p.img" ]
+  let kept : Driver.options =
+    { Driver.chosen with calls = Keep_calls; first_tests = Test_in_callee }
   in
-  check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
-  match outcome.output with
-  | Image { listing = Some listing; _ } ->
-    Alcotest.(check string) "listing" switch_stub_listing listing.contents
-  | Image { listing = None; _ } | Nothing | File _ ->
-    Alcotest.fail "no listing to write"
+  match Result.bind (Driver.program kept ~path:"p.sml" switch_stub) Driver.listing with
+  | Ok listing -> Alcotest.(check string) "listing" switch_stub_listing listing
+  | Error _ -> Alcotest.fail "no listing"
 
 (* The deliberate fault: the image's FAULTs are FAULT 10,
    Unreachable, one for each application of [General.unreachable], and

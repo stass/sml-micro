@@ -15,9 +15,9 @@ end
 module Func_map = Map.Make (Func_order)
 module Func_set = Set.Make (Func_order)
 
-type figures = { small : int; spread : int }
+type figures = { small : int; spread : int; loops : int; heads : int }
 
-let chosen_figures = { small = 8; spread = 128 }
+let chosen_figures = { small = 8; spread = 288; loops = 128; heads = 128 }
 
 type switch = Keep_calls | Copy_calls of figures
 
@@ -205,10 +205,11 @@ let rec group state name =
   let { func; nodes; inside } = find state.finished name in
   (func, nodes, inside) :: List.concat_map (group state) inside
 
-(* [size state name]: the nodes of the group of [name], or [None] past the
-   largest size the rule chooses, where the count stops. *)
-let size state name =
-  let most = state.figures.small + state.figures.spread in
+(* [size state ~spread name]: the nodes of the group of [name], or [None]
+   past the largest size the rule chooses at [spread], where the count
+   stops. *)
+let size state ~spread name =
+  let most = state.figures.small + spread in
   let rec counted total = function
     | [] -> Some total
     | name :: rest ->
@@ -288,19 +289,21 @@ let given_copies state bindings =
   let bindings = with_callees ~in_blocks:Core_ir.map_bodies own_copy bindings in
   (bindings, List.rev !given)
 
-let within_rule figures ~sites size =
-  sites * max (size - figures.small) 0 <= figures.spread
+let within_rule figures ~spread ~sites size = sites * max (size - figures.small) 0 <= spread
 
 let takes_region state name =
   List.exists (fun ((func : Core_ir.func), _, _) -> Option.is_some func.region) (group state name)
 
-(* Judges [name], which does not reach itself, as the callee of [sites]
-   calls. *)
-let judge state name ~sites =
+(* Judges [name], which reaches itself in no way but as a loop does, as the
+   callee of [sites] calls from elsewhere, whose copies may add [spread]
+   nodes. *)
+let judge state name ~spread ~sites =
   if not (takes_region state name) then begin
-    let size = size state name in
+    let size = size state ~spread name in
     let copied =
-      match size with Some size -> within_rule state.figures ~sites size | None -> false
+      match size with
+      | Some size -> within_rule state.figures ~spread ~sites size
+      | None -> false
     in
     if copied then state.chosen <- Func_set.add name state.chosen;
     state.judged <- { name; size; sites; copied } :: state.judged
@@ -363,6 +366,17 @@ let graph functions (objects : Core_ir.constant_object list) =
             edges ~names:(Option.to_list (closure_code o)) ~objects:(objects_inside o))
           objects))
 
+(* The calls [func] makes of itself, where it is a loop and names itself in
+   no other way: in a guard, or as the code of a closure. *)
+let loop_calls continuations (func : Core_ir.func) =
+  let itself = List.filter (Core_name.same_func func.name) in
+  let calls = itself (sites_in func) in
+  if
+    One_continuation.is_loop continuations func.name
+    && List.compare_lengths calls (itself (names_in func)) = 0
+  then Some (List.length calls)
+  else None
+
 let with_copies figures names layout checked =
   let p = Core_check.program checked in
   let functions = p.functions in
@@ -395,15 +409,27 @@ let with_copies figures names layout checked =
       Func_map.add func.name { func; nodes = own_nodes func; inside } state.finished
   in
   let is_function node = node < Array.length nodes in
+  let judge_node node =
+    let func = nodes.(node) in
+    match
+      (One_continuation.verdict continuations func.name, Func_map.find_opt func.name sites)
+    with
+    | Own, Some sites ->
+        if not (List.mem node successors.(node)) then
+          judge state func.name ~spread:figures.spread ~sites
+        else
+          Option.iter
+            (fun calls ->
+              if sites > calls then
+                judge state func.name ~spread:figures.loops ~sites:(sites - calls))
+            (loop_calls continuations func)
+    | Own, None | (In_place | Unreached), _ -> ()
+  in
   List.iter
     (fun component ->
       List.iter finish (List.filter is_function component);
       match component with
-      | [ node ] when is_function node && not (List.mem node successors.(node)) -> (
-          let name = nodes.(node).name in
-          match (One_continuation.verdict continuations name, Func_map.find_opt name sites) with
-          | Own, Some sites -> judge state name ~sites
-          | Own, None | (In_place | Unreached), _ -> ())
+      | [ node ] when is_function node -> judge_node node
       | _ -> ())
     (Components.of_successors successors);
   let report = { callees = List.rev state.judged; copies = List.length state.made; in_guards } in
@@ -541,7 +567,7 @@ let heads_within figures names layout continuations (p : Core_ir.program) =
            && not (One_continuation.is_loop continuations func.name)
            && not (Func_set.mem func.name entered_elsewhere) -> (
         match split names layout func with
-        | Some (head, arms) when within_rule figures ~sites (own_nodes head) ->
+        | Some (head, arms) when within_rule figures ~spread:figures.heads ~sites (own_nodes head) ->
             Some (func.name, (head, arms))
         | Some _ | None -> None)
     | Some _, (Own | In_place | Unreached) | None, _ -> None

@@ -13,10 +13,13 @@
 
     A {i site} of a callee is a plain call of it outside the guards of
     matches, in a function some entry reaches, where the callee is a
-    function of its own, does not reach itself through the functions it
-    names, and has no function that takes a region in its group.  With [k] sites and a group
-    of [s] nodes, the callee is chosen when
-    [k * max (s - small) 0 <= spread], and then every site gets a copy.
+    function of its own and has no function that takes a region in its
+    group.  It reaches itself through no function it names, or it is a loop
+    (One_continuation.is_loop) that names itself in the calls of its rounds
+    alone, which are no sites: a copy of it is a loop where the call stood.
+    With [k] sites and a group of [s] nodes, the callee is chosen when
+    [k * max (s - small) 0 <= spread], or [<= loops] for a loop, and then
+    every site gets a copy.
     The functions are taken callee first, each once: when a callee is
     judged, the calls in its group already have their copies, so its size
     is what a copy of it makes.
@@ -32,10 +35,14 @@
     construction records the call the copy was entered by (Place), so a stop
     in a copy names what a stop in the function called would. *)
 
-(** The two constants of the rule, in nodes: a callee of at most [small]
-    is copied at every site, and the copies of a larger one add at most
-    [spread] beyond that size, all sites together. *)
-type figures = { small : int; spread : int }
+(** The constants of the rules, in nodes: a callee of at most [small] is
+    copied at every site, and the copies of a larger one add at most
+    [spread] beyond that size, all sites together, those of a loop [loops]
+    and those of a head (below) [heads].  A copied loop saves one call for
+    all its rounds, and a large one can push the values of its caller out of
+    their slots, so it has less room than a function each call of which
+    runs once. *)
+type figures = { small : int; spread : int; loops : int; heads : int }
 
 (** The figures the compiler copies by, chosen from the steps the tuning
     programs of the benchmarks run and the code they take. *)
@@ -107,7 +114,7 @@ val program :
     - each arm made a function takes the words a call can pass;
     - every function built in place in it is built in place still, where one
       that two arms end in would become a call, over its limits perhaps; and
-    - with [k] calls and a head of [s] nodes, [k * max (s - small) 0 <= spread].
+    - with [k] calls and a head of [s] nodes, [k * max (s - small) 0 <= heads].
 
     A head calls the arms and nothing else, so one walk gives every call its
     copy. *)

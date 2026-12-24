@@ -22,7 +22,7 @@ let copied ?(figures = Inlining.chosen_figures) ?basis text =
   let output, report = Inlining.program (Copy_calls figures) names layout input in
   { input = Core_check.program input; output; report }
 
-let everything : Inlining.figures = { small = 10_000; spread = 10_000 }
+let everything : Inlining.figures = { small = 10_000; spread = 10_000; loops = 10_000; heads = 10_000 }
 
 let functions t = (Core_check.program t.output).functions
 
@@ -125,6 +125,24 @@ let growth_is_bounded () =
   Alcotest.(check bool) "a later one is not" true
     (List.exists (fun (_, (_, copied)) -> not copied) (callees t))
 
+(* Two loops of one function, and the call it makes of itself is no site. *)
+let loop_is_copied () =
+  let sum = "fun sum (n : int, a : int) = if n = 0 then a else sum (n - 1, a + n)\n" in
+  let text = sum ^ "fun main () = sum (3, 0) + sum (4, 0)\n" in
+  let t = copied text in
+  check_callees t "two calls from elsewhere" [ ("sum", (2, true)) ];
+  check_own t "each loop in its copy" [ "main" ];
+  let t = copied ~figures:{ Inlining.chosen_figures with small = 0; loops = 0 } text in
+  check_callees t "a limit of its own" [ ("sum", (2, false)) ];
+  let t = copied "fun main () : int = main ()\n" in
+  check_callees t "a loop that nothing else calls" [];
+  let t =
+    copied ~figures:everything
+      "fun f (n : int, a : int) = case n of 0 => a | m if f (m - 1, a) = 9 => 1 | m => f (m - 1, a + m)\n\
+       fun main () = f (3, 0) + f (4, 0)\n"
+  in
+  Alcotest.(check int) "a loop that a guard of its own calls" 1 (count_of t "f")
+
 let recursion_is_not_copied () =
   let t =
     copied ~figures:everything
@@ -149,7 +167,7 @@ fun main () =
    then read in [pick] itself. *)
 let guards_are_left_alone () =
   let t =
-    copied ~figures:{ small = 8; spread = 16 }
+    copied ~figures:{ Inlining.chosen_figures with small = 8; spread = 16 }
       {|fun small (x : int) = x < 9
 fun pick (n : int) = case n of 0 => 1 | m if small m => 2 | _ => if small (n + 1) then 3 else 4
 fun main () = pick 3 + pick 20 + pick 7
@@ -185,7 +203,7 @@ let guards_in_place () =
   let t = in_guards (small ^ thrice ^ main) in
   check_callees t "a guard on three paths" [ ("small", (3, true)) ];
   check_own t "each path has its copy" [ "main" ];
-  let t = in_guards ~figures:{ small = 0; spread = 0 } (small ^ thrice ^ main) in
+  let t = in_guards ~figures:{ everything with small = 0; spread = 0 } (small ^ thrice ^ main) in
   check_callees t "past the figures" [ ("small", (3, false)) ];
   check_own t "the paths share the function" [ "main"; "small" ]
 
@@ -569,8 +587,8 @@ let built_in_place_stays () =
 
 (* The head of [doubling] has some nodes and three calls. *)
 let head_within_the_rule () =
-  let at small spread = tested_at_calls ~switch:(Test_at_call { small; spread }) doubling in
-  let split small spread = Option.is_some (at small spread) in
+  let at small heads = tested_at_calls ~switch:(Test_at_call { everything with small; heads }) doubling in
+  let split small heads = Option.is_some (at small heads) in
   let size = List.find (fun small -> split small 0) (List.init 100 Fun.id) in
   Alcotest.(check bool) "three copies one node over" true (split (size - 1) 3);
   Alcotest.(check bool) "and no room for them" false (split (size - 1) 2)
@@ -599,6 +617,7 @@ let () =
           case "a callee is copied with its loop" callee_copied_with_its_loop;
           case "a copy holds its own copies" copies_inside_copies;
           case "the growth of a doubling chain is bounded" growth_is_bounded;
+          case "a loop is copied for each call from elsewhere" loop_is_copied;
           case "a function that reaches itself is not copied" recursion_is_not_copied;
           case "a call in a match's guard is no site" guards_are_left_alone;
           case "a call in a guard where the tree tries it is one" guards_in_place;

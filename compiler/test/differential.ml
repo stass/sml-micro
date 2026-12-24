@@ -745,7 +745,7 @@ let duplicate_bytes = "duplicate function bytes with merging off, 0 with it on"
 (* Figures of inlining far over its own, so that one more build of each
    program holds copies of most callees that may be copied: what a program
    means must not depend on the figures. *)
-let generous : Inlining.figures = { small = 100; spread = 400 }
+let generous : Inlining.figures = { small = 100; spread = 400; loops = 400; heads = 400 }
 
 (* What [run_again] calls the builds of [others_of]. *)
 let other_builds = "under several choices at once, or with most functions copied"
@@ -1501,6 +1501,26 @@ fun main () =
       {|fun apply (f : int * int -> int, n : int, acc : int) = f (n, acc)
 fun loop (n : int, acc : int) = if n = 0 then acc else apply (loop, n - 1, acc + n)
 fun main () = loop (30000, 0)
+|} );
+    (* The last level of the recursion faults in one of its many calls, in
+       the copy of a function that also runs in the levels above. *)
+    ( "a fault in the last level of a recursion",
+      int,
+      {|fun move (a : int array, i : int) = (Array.update (a, i, 60 div Array.sub (a, i)); Array.sub (a, i))
+fun walk (a, n : int, i : int) =
+  if n = 1 then move (a, i)
+  else walk (a, n - 1, i) + move (a, i) + walk (a, n - 1, if i = 3 then 0 else i + 1)
+fun main () = let val a = Array.array (4, 7) in walk (a, 3, 0) + walk (a, 5, 2) end
+|} );
+    ( "loops of one function with a constant for each",
+      int,
+      {|fun fill (a : int array, i : int, step : int, v : int) =
+  if i >= Array.length a then () else (Array.update (a, i, v); fill (a, i + step, step, v * 3 + step))
+fun sum (a : int array, i : int, s : int) =
+  if i = Array.length a then s else sum (a, i + 1, s + Array.sub (a, i))
+fun main () =
+  let val a = Array.array (9, 1) and b = Array.array (0, 1)
+  in fill (a, 0, 2, 5); fill (a, 1, 3, 100000); fill (b, 0, 1, 7); sum (a, 0, 0) - sum (b, 0, 4) end
 |} );
     ( "a fault in a small function",
       int,
@@ -4628,12 +4648,13 @@ let show_closure_counts counts =
 
 (* The counting test of the block order.  sum's branch falls into its
    zero case, the recursive arm, so with the blocks chained an iteration
-   is 5 instructions (its listing in test_cli) and one JEQI decides it; in
+   is 5 instructions and one JEQI decides it; in
    SSA order the then arm follows the JEQI and the recursive arm pays a JMP
    besides.  The two runs, of 100 and 50 iterations, start exactly 150
    instructions fewer with the blocks chained, and the whole run is 762: 5
    for each of the 150 recursive iterations, JEQI and RET for each of the
-   two final calls, 8 in main. *)
+   two final calls, 8 in main.  The calls are kept, since the figures count
+   them. *)
 let block_order_counts_hold runner =
   let text =
     "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
@@ -4643,8 +4664,9 @@ let block_order_counts_hold runner =
     let _, started, _, _ = counted_run runner options ~what:"block order" text in
     List.fold_left (fun total (_, n) -> total + n) 0 started
   in
-  let chained = executed Driver.chosen in
-  let in_ssa_order = executed { Driver.chosen with order = Ssa_order } in
+  let kept = { Driver.chosen with calls = Keep_calls } in
+  let chained = executed kept in
+  let in_ssa_order = executed { kept with order = Ssa_order } in
   if chained <> 762 || in_ssa_order - chained <> 150 then (
     Printf.eprintf
       "differential: the block order's loop ran %d instructions chained, %d in SSA order; \
@@ -5386,17 +5408,15 @@ let run_build_counts_hold runner =
    and in the loop that adds the lengths the test of the list, the loads of
    the length and of the tail, the shift to bytes, the addition, and the test of
    the limit, whose constant takes two steps to load.  Each loop's test is
-   written last, so neither jumps back, but where the region's program calls
-   the loop of the lengths as a function of its own, whose test is its entry
-   and stays above it: one jump back more.  A
-   part adds no reservation and no byte is copied twice. *)
+   written last, so neither jumps back.  A part adds no reservation and no byte is copied twice. *)
 let concat_counts_hold runner =
   let holds_in (destination : Build_programs.destination) =
-    let reserve, other_reserve, steps =
+    let reserve, other_reserve =
       match destination with
-      | In_heap -> (Isa_types.Opcode_build, Isa_types.Opcode_buildr, 12)
-      | In_region -> (Opcode_buildr, Opcode_build, 13)
+      | In_heap -> (Isa_types.Opcode_build, Isa_types.Opcode_buildr)
+      | In_region -> (Opcode_buildr, Opcode_build)
     in
+    let steps = 12 in
     let run ~times ~parts ~bytes =
       let compiled, started, work, _ =
         counted_run runner constants_at_uses ~what:"concatenation"
@@ -5513,8 +5533,16 @@ let stopping_programs =
       ^ "fun main () =\n  let fun once (x : int, y : int) =\n    part (x, y)\n\
         \  in once (3, 0) + part (6, 2) end\n",
       same [ (1, "part"); (4, "once") ] );
-    ( "in a call kept at the end of a copy",
+    ( "in a loop copied at the end of a copy",
       "fun down (n : int, y : int) = if n = 0 then 1 div y else down (n - 1, y)\n\
+       fun go (y : int) =\n  down (3, y)\n\
+       fun main () =\n  go 1 +\n  go 0 +\n  down (1, 1)\n",
+      same [ (1, "down"); (6, "main") ] );
+    (* The loop is too large to be copied at two calls in any build. *)
+    ( "in a call kept at the end of a copy",
+      "fun down (n : int, y : int) = if n = 0 then 1 div y"
+      ^ String.concat "" (List.init 100 (fun _ -> " + n"))
+      ^ " else down (n - 1, y)\n\
        fun go (y : int) =\n  down (3, y)\n\
        fun main () =\n  go 1 +\n  go 0 +\n  down (1, 1)\n",
       ([ (1, "down"); (6, "main") ], [ (1, "down"); (3, "go"); (6, "main") ]) );
@@ -5655,6 +5683,28 @@ let first_tests_hold runner =
       "differential: a tree of calls ran %d CALLs with its test in the callee and %d with it at \
        the call; expected 15 and 7\n"
       whole split;
+    exit 1)
+
+(* Two loops of one function, which two calls enter with its loops kept and
+   none with each copied. *)
+let copied_loops_hold runner =
+  let text =
+    "fun sum (n : int, a : int) = if n = 0 then a else sum (n - 1, a + n)\n\
+     fun main () = sum (10, 0) + sum (20, 5)\n"
+  in
+  let calls loops =
+    let figures = { Inlining.chosen_figures with small = 0; loops } in
+    let compiled, started, _, returned =
+      counted_run runner { Driver.chosen with calls = Copy_calls figures } ~what:"copied loops" text
+    in
+    (started_of [ Opcode_call ] compiled started, returned)
+  in
+  let kept, answer = calls 0 in
+  let copied, same = calls Inlining.chosen_figures.loops in
+  if kept <> 2 || copied <> 0 || answer <> same then (
+    Printf.eprintf
+      "differential: two loops of one function ran %d CALLs kept and %d copied; expected 2 and none\n"
+      kept copied;
     exit 1)
 
 (* Functions as code and copies in one program: code is given where the core
@@ -6816,6 +6866,7 @@ let jobs (inputs : inputs) =
       ("closure-counts", fun () -> closure_counts_hold runner);
       ("copied-calls", fun () -> copied_calls_hold runner);
       ("first-tests", fun () -> first_tests_hold runner);
+      ("copied-loops", fun () -> copied_loops_hold runner);
       ("stops", fun () -> stops_hold runner);
       ("code-and-copies", fun () -> code_and_copies runner);
       ("copies-and-later-passes", fun () -> copies_meet_later_passes runner);
