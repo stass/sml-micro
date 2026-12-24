@@ -14,6 +14,7 @@ let probe =
   "structure = \"Probe\"\n\
    [kind.device]\n\
    ends = [\"off\"]\n\
+   default_end = \"off\"\n\
    [kind.device.operations]\n\
    read = { form = \"call\", arguments = [\"u8\", \"bool\"], results = [\"i8\"], price = 2, \
    errors = { Lost = [\"u8\"], Busy = [] } }\n\

@@ -51,6 +51,7 @@ val takes_only : t -> string list -> file:string -> idle:string list -> unit
 
 val text : t -> string -> string
 val number : t -> string -> int
+val flag : t -> string -> bool
 val between : t -> string -> least:int -> most:int -> int
 
 (** An array of strings. *)

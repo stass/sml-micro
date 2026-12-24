@@ -1,18 +1,26 @@
 (** The declaration of a structure's kinds of device: the TOML text that says
-    what operations a program has on a device of each, what a board states of
-    one, and what a call costs.  The text is untrusted.
+    what operations a program has on a device of each, what a project file states
+    of one, and what a call costs.  The text is untrusted.
 
     At the top level, [structure] is the name of the structure whose types and
     functions the kinds are, and each [[kind.NAME]] table declares the kind
     [NAME] of it.  A kind has these keys:
 
     - [operations], at least one: a table for each, by its name;
-    - [ends], at least one: the end policies a board chooses from;
-    - [fields], each with its type: what a board states of one device; none by
-      default, and none named [kind], [unit] or [end], which a board states of
-      every device;
-    - [identity], the fields that two devices of one unit never share; none by
-      default.
+    - [ends], at least one: the end policies that a device may have;
+    - [default_end], the one of them that a device has where its line of the
+      project file states none;
+    - [parameters], a table for each, by its name: what that line states of a
+      device; none by default, and none named [on] or [end], keys that it has
+      for every device;
+    - [identity], the parameters that two devices of one unit never share; none
+      by default.
+
+    A parameter has a [type], a scalar that one word holds, whose integers go
+    from [least] to [greatest], the type's own by default, or in its place
+    [words], a closed list of at least one name.  With a [default] a line may
+    leave it out: [true] or [false], an integer that it admits, or a word of its
+    list.
 
     An operation has these:
 

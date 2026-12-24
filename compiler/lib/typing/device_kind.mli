@@ -14,12 +14,26 @@ type operation = {
   price : int;
 }
 
+(** What a parameter admits: a flag; the integers from [least] to [greatest], of a
+    type of one word; or one of a closed list of words, in the order of their
+    names. *)
+type values =
+  | Flag
+  | Integers of { integer : Types.integer; least : int; greatest : int }
+  | Words of string list
+
+(** A parameter of a kind, and the number of the value that a build states where
+    a program's project file states none: a flag's is 0 or 1, and a word's its
+    place in its list. *)
+type parameter = { parameter : string; values : values; default : int option }
+
 type t = {
   name : string;
   identification : string;
   operations : operation list;
   ends : string list;
-  fields : (string * scalar) list;
+  default_end : string;
+  parameters : parameter list;
   identity : string list;
 }
 

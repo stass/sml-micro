@@ -366,7 +366,7 @@ let manifests_refused () =
     (run [ ("p.sml", source) ] [ "build"; "app.toml"; "p.sml"; "p.img" ])
 
 let lock_body =
-  "\n[kind.door]\nends = [\"open\"]\n\
+  "\n[kind.door]\nends = [\"open\"]\ndefault_end = \"open\"\n\
    [kind.door.operations]\nset = { form = \"call\", price = 1 }\n"
 
 let lock_kinds = "structure = \"Lock\"" ^ lock_body
@@ -391,7 +391,7 @@ let kinds_judged () =
     check_no_write outcome
   in
   refused ~files:[ ("a.toml", lock_kinds ^ "drive = 1\n") ]
-    "a.toml: line 6: [kind.door.operations] drive is not a table" [ "a.toml" ];
+    "a.toml: line 7: [kind.door.operations] drive is not a table" [ "a.toml" ];
   refused ~files:[ ("a.toml", lock_kinds); ("b.toml", lock_kinds) ]
     "b.toml: structure Lock: another of the files has a structure Lock" [ "a.toml"; "b.toml" ];
   refused ~files:[ ("a.toml", String.make 8193 '#') ] "a.toml is larger than 8192 bytes" [ "a.toml" ];

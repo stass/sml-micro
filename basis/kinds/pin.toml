@@ -2,11 +2,11 @@
 
 structure = "Pin"
 
-# A pin that the program drives.
+# A pin that the program drives.  Released, it is not driven, as after the
+# board's own reset.
 [kind.output]
-ends = ["off", "on", "hold"]
-fields = { pin = "u8" }
-identity = ["pin"]
+ends = ["release", "low", "high", "hold"]
+default_end = "release"
 
 [kind.output.operations]
 set = { form = "call", arguments = ["bool"], price = 1 }

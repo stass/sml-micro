@@ -13,12 +13,20 @@ type operation = {
   price : int;
 }
 
+type values =
+  | Flag
+  | Integers of { integer : Types.integer; least : int; greatest : int }
+  | Words of string list
+
+type parameter = { parameter : string; values : values; default : int option }
+
 type t = {
   name : string;
   identification : string;
   operations : operation list;
   ends : string list;
-  fields : (string * scalar) list;
+  default_end : string;
+  parameters : parameter list;
   identity : string list;
 }
 

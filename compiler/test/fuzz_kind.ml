@@ -46,15 +46,42 @@ let operation_gen operation : Kind.operation Gen.t =
 
 let fits operation = Kind.argument_words operation <= 3 && Kind.answer_words operation <= 2
 
+let limits integer =
+  let { Types.bits; signed } = Types.integer_form integer in
+  let least = if signed then -(1 lsl (bits - 1)) else 0 in
+  (least, least + (1 lsl bits) - 1)
+
+let integers_gen integer =
+  let least, greatest = limits integer in
+  Gen.(
+    int_range least greatest >>= fun least ->
+    map (fun greatest -> Kind.Integers { integer; least; greatest }) (int_range least greatest))
+
+let default_gen (values : Kind.values) =
+  Gen.option
+    (match values with
+     | Flag -> Gen.int_range 0 1
+     | Integers { least; greatest; _ } -> Gen.int_range least greatest
+     | Words words -> Gen.int_range 0 (List.length words - 1))
+
+let parameter_gen parameter : Kind.parameter Gen.t =
+  Gen.(
+    oneof
+      [ pure Kind.Flag; map (fun words -> Kind.Words words) (some_of ~least:1 [ "Up"; "down"; "int" ]);
+        oneof_list [ Types.I8; I16; I32; U8; U16; U32 ] >>= integers_gen ]
+    >>= fun values ->
+    map (fun default -> { Kind.parameter; values; default }) (default_gen values))
+
 let kind_gen name operations : Kind.t Gen.t =
   Gen.(
     all (List.map operation_gen operations) >>= fun operations ->
     some_of ~least:1 [ "drain"; "drop"; "off" ] >>= fun ends ->
+    oneof_list ends >>= fun default_end ->
     some_of ~least:0 [ "line"; "pace"; "pin" ] >>= fun names ->
-    all (List.map (fun name -> map (fun scalar -> (name, scalar)) (oneof_list (List.map snd scalars))) names)
-    >>= fun fields ->
+    all (List.map parameter_gen names) >>= fun parameters ->
     (if names = [] then pure [] else some_of ~least:0 names) >|= fun identity ->
-    { Kind.name = "Fuzz." ^ name; identification = ""; operations; ends; fields; identity })
+    { Kind.name = "Fuzz." ^ name; identification = ""; operations; ends; default_end; parameters;
+      identity })
 
 let structure_gen : Kind.structure Gen.t =
   Gen.(
@@ -89,14 +116,36 @@ let operation_text kind { Kind.operation; form; arguments; results; errors; pric
     let header = Printf.sprintf "[kind.%s.operations.%s] # an operation\n" kind operation in
     map (fun text -> header ^ text ^ "\n") (shuffled "\n" members))
 
-let kind_text { Kind.name; operations; ends; fields; identity; _ } =
+(* The range is left out where it is the whole of the type. *)
+let parameter_text { Kind.parameter; values; default } =
+  let key name value = name ^ " = " ^ value in
+  let stated, spelled =
+    match values with
+    | Flag -> (Gen.pure [ key "type" (quoted "bool") ], fun number -> string_of_bool (number = 1))
+    | Integers { integer; least; greatest } ->
+      let first, last = limits integer in
+      let unless whole name number = if number = whole then [] else [ key name (string_of_int number) ] in
+      ( Gen.pure
+          ((key "type" (quoted_type (Integer integer)) :: unless first "least" least)
+           @ unless last "greatest" greatest),
+        string_of_int )
+    | Words words ->
+      ( Gen.map (fun words -> [ key "words" words ]) (quoted_array words),
+        fun number -> quoted (List.nth words number) )
+  in
+  let default = List.map (fun number -> key "default" (spelled number)) (Option.to_list default) in
+  Gen.(stated >>= fun stated -> map (key parameter) (inline (stated @ default)))
+
+let kind_text { Kind.name; operations; ends; default_end; parameters; identity; _ } =
   let kind = String.sub name 5 (String.length name - 5) in
-  let field (name, scalar) = name ^ " = " ^ quoted_type scalar in
   Gen.(
     quoted_array ends >>= fun ends ->
     quoted_array identity >>= fun identity ->
-    inline (List.map field fields) >>= fun fields ->
-    shuffled "\n" [ "ends = " ^ ends; "identity = " ^ identity; "fields = " ^ fields; "# a kind" ]
+    all (List.map parameter_text parameters) >>= fun parameters ->
+    inline parameters >>= fun parameters ->
+    shuffled "\n"
+      [ "ends = " ^ ends; "default_end = " ^ quoted default_end; "identity = " ^ identity;
+        "parameters = " ^ parameters; "# a kind" ]
     >>= fun keys ->
     all (List.map (operation_text kind) operations) >|= fun operations ->
     Printf.sprintf "[kind.%s]\n%s\n" kind keys :: operations)
@@ -126,7 +175,7 @@ let read_back (structure, text, reordered) =
 let words =
   [ "["; "]"; "[["; "]]"; "{"; "}"; "="; "."; ","; "\n"; "\""; "\"\"\""; "'"; "'''"; "\\"; "#"; "kind";
     "structure"; "operations"; "form"; "\"call\""; "\"take\""; "price"; "errors"; "arguments"; "\"u64\"";
-    "ends"; "fields"; "identity"; "set"; "line"; "a"; "0x"; "1"; "-"; "1e9"; "9223372036854775808";
+    "ends"; "default_end"; "parameters"; "least"; "words"; "default"; "identity"; "set"; "line"; "a"; "0x"; "1"; "-"; "1e9"; "9223372036854775808";
     "true"; "inf"; "1979-05-27"; "\\u00"; "\255"; "\000"; " " ]
 
 let text_gen =
@@ -161,8 +210,8 @@ let deep_texts () =
     [ "a = " ^ String.make (bound - 4) '[';
       "kind" ^ repeated ((bound - 8) / 2) ".a" ^ " = 1";
       String.concat "" (List.init (bound / 9) (Printf.sprintf "a%d = 1\n"));
-      "structure = \"A\"\n[kind.a.fields]\n"
-      ^ String.concat "" (List.init ((bound - 40) / 13) (Printf.sprintf "a%d=\"u8\"\n")) ]
+      "structure = \"A\"\n[kind.a.parameters]\n"
+      ^ String.concat "" (List.init ((bound - 40) / 20) (Printf.sprintf "a%d={type=\"u8\"}\n")) ]
 
 let target ~name ~count ~seed ~print gen property =
   QCheck_alcotest.to_alcotest

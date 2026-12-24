@@ -1,14 +1,13 @@
-item(id: :runtime_lags_board_table, title: "The runtime, the pin's declaration and the kind reader lag design 13's board table and requests", severity: :medium) {
+item(id: :runtime_lags_board_table, title: "The runtime and the manifest's reader lag design 13's board table and requests", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
     Design 13: an entry of the board's table has a printed name, a unit, places and what it
     admits; a unit has pins; policy lists what an app may name; only bound devices are configured,
     observed and reset. runtime/include/smlmicro.h has a device with its kind, calls, reset and
     state alone, and says that a host that gives up an engine calls the reset of every device.
-    basis/kinds/pin.toml has fields, an identity of a field, and the end policies off, on and
-    hold; the kind reader (compiler/lib, Kind.read) digests no parameter and no end policy, and
-    the manifest's reader has no [devices] table. Plan rows M9a.2c (the reader and the
-    declaration), M9a.2a (the table and the header), M9a.3 (requests at load) and M9a.5 (the
-    manifest) bring them in line.
+    The manifest's reader has no [devices] table. The pin drivers of the three measured boards
+    take the end policies off, on and hold of runtime/ports/arm-m/pin_output.h, where the kind
+    has release, low, high and hold. Plan rows M9a.2a (the table and the header), M9a.3
+    (requests at load) and M9a.5 (the manifest) bring them in line.
     """).
 }

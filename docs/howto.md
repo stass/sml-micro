@@ -200,7 +200,8 @@ M0 in progress (repo + skeletons). Today:
   `Internal_error`); `Driver.max_path_bytes` bounds the source path.
   Kinds of device: `Kind.read` (`kind.ml`) = one TOML declaration ->
   canonical form (every list in name order: place = the number of an
-  operation / error case) + identification (`told` = the text digested;
+  operation / error case / parameter / end policy / word of a closed list) +
+  identification (`told` = the text digested: no range, default, identity;
   what is not in it changes no identification); `Kinds` = the release's +
   a product's (`smlmc build --kinds FILE`, judged; the program is not told of
   them). Tests `test/test_kind.ml` (one change / one fault at a time),

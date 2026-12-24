@@ -30,9 +30,9 @@ let spelling_in values value =
 
 (* {1 The identification} *)
 
-(* What a program can tell of a kind, a line for each fact.  No name holds a
+(* What an image can tell of a kind, a line for each fact.  No name holds a
    blank or a line's end, so two kinds of one text are one kind. *)
-let told name operations =
+let told ~name ~operations ~parameters ~ends =
   let line word values = String.concat " " (word :: values) ^ "\n" in
   let types = List.map (spelling_in scalars) in
   let error { case; carries } = line "error" (case :: types carries) in
@@ -42,10 +42,22 @@ let told name operations =
     ^ line "results" (types results)
     ^ String.concat "" (List.map error errors)
   in
-  line "kind" [ name ] ^ String.concat "" (List.map operation operations)
+  let parameter { parameter; values; _ } =
+    line "parameter"
+      (parameter
+       ::
+       (match values with
+        | Flag -> types [ Bool ]
+        | Integers { integer; _ } -> types [ Integer integer ]
+        | Words words -> "words" :: words))
+  in
+  line "kind" [ name ]
+  ^ String.concat "" (List.map operation operations)
+  ^ String.concat "" (List.map parameter parameters)
+  ^ line "ends" ends
 
-let identification name operations =
-  let digest = Digest.BLAKE256.string (told name operations) in
+let identification text =
+  let digest = Digest.BLAKE256.string text in
   String.sub digest 0 Image.process_need_kind.size
 
 (* {1 Names} *)
@@ -195,35 +207,103 @@ let operation_of operations operation ~header =
       (answer_words judged) Isa.device_result_slots;
   judged
 
-(* What a board states of every device, whatever its kind. *)
-let device_keys = [ "kind"; "unit"; "end" ]
+(* The keys that a device's line of a project file has beside its parameters. *)
+let line_keys = [ "on"; "end" ]
 
-let fields_of table ~header =
-  if not (states table "fields") then []
+let parameter_keys = [ "type"; "least"; "greatest"; "words"; "default" ]
+
+let has_none table keys what =
+  List.iter
+    (fun key -> if states table key then refuse_key table key ": %s has none" what)
+    keys
+
+(* The integers that a parameter admits: all of its type where it states no
+   end of its range. *)
+let integers_of table integer =
+  let { Types.bits; signed } = Types.integer_form integer in
+  if words [ Integer integer ] > 1 then
+    refuse_key table "type" ": a parameter's value has %d bits at most"
+      Isa.slot_bits;
+  let first = if signed then -(1 lsl (bits - 1)) else 0 in
+  let last = first + (1 lsl bits) - 1 in
+  let least =
+    if states table "least" then between table "least" ~least:first ~most:last
+    else first
+  in
+  let greatest =
+    if states table "greatest" then
+      between table "greatest" ~least ~most:last
+    else last
+  in
+  Integers { integer; least; greatest }
+
+let values_of table =
+  if states table "words" then begin
+    has_none table [ "type"; "least"; "greatest" ] "a closed list of words";
+    match listed table "words" with
+    | [] -> refuse_key table "words" " is empty"
+    | words -> Words words
+  end
   else
-    let fields = subtable table "fields" ~header in
+    match scalar_of table "type" (text table "type") with
+    | Integer integer -> integers_of table integer
+    | Bool ->
+      has_none table [ "least"; "greatest" ] "a bool";
+      Flag
+
+let default_of table = function
+  | Flag -> Bool.to_int (flag table "default")
+  | Integers { least; greatest; _ } -> between table "default" ~least ~most:greatest
+  | Words words -> (
+    let word = text table "default" in
+    match List.find_index (String.equal word) words with
+    | Some place -> place
+    | None -> refuse_key table "default" ": %s is none of the words" (shown word))
+
+let parameter_of parameters parameter ~header =
+  let table = subtable parameters parameter ~header:(header ("." ^ parameter)) in
+  takes_only table parameter_keys ~file ~idle:[];
+  let values = values_of table in
+  { parameter; values;
+    default =
+      (if states table "default" then Some (default_of table values) else None) }
+
+let parameters_of table ~header =
+  if not (states table "parameters") then []
+  else
+    let parameters = subtable table "parameters" ~header:(header "") in
     let judged table key name =
       judged_word table key name;
-      if List.mem name device_keys then
+      if List.mem name line_keys then
         refuse_key table key
-          ": a board states it of every device, so no field has the name"
+          ": a project file has the key for every device, so no parameter has \
+           the name"
     in
-    List.map
-      (fun name -> (name, scalar_of fields name (text fields name)))
-      (names_of fields ~judged)
+    List.map (parameter_of parameters ~header) (names_of parameters ~judged)
 
-let identity_of table fields =
+let identity_of table parameters =
   let identity =
     if states table "identity" then listed table "identity" else []
   in
   List.iter
     (fun name ->
-      if not (List.mem_assoc name fields) then
-        refuse_key table "identity" ": %s is no field of the kind" name)
+      if not (List.exists (fun { parameter; _ } -> String.equal parameter name) parameters)
+      then refuse_key table "identity" ": %s is no parameter of the kind" name)
     identity;
   identity
 
-let kind_keys = [ "operations"; "ends"; "fields"; "identity" ]
+let kind_keys =
+  [ "operations"; "ends"; "default_end"; "parameters"; "identity" ]
+
+let ends_of table =
+  let ends = listed table "ends" in
+  if ends = [] then
+    refuse_key table "ends" " is empty, and every device has an end policy";
+  let default = text table "default_end" in
+  if not (List.mem default ends) then
+    refuse_key table "default_end" ": %s is none of the end policies"
+      (shown default);
+  (ends, default)
 
 (* A kind and the table of its operations. *)
 let kind_of kinds ~structure kind =
@@ -240,18 +320,15 @@ let kind_of kinds ~structure kind =
       (names_of operations_table ~judged:judged_name)
   in
   if operations = [] then refuse table "has no operation";
-  let ends = listed table "ends" in
-  if ends = [] then
-    refuse_key table "ends"
-      " is empty, and a board states an end policy of every device";
-  let fields = fields_of table ~header:(header ".fields") in
+  let ends, default_end = ends_of table in
+  let parameters =
+    parameters_of table ~header:(fun key -> header (".parameters" ^ key))
+  in
   let name = structure ^ "." ^ kind in
   ( { name;
-      identification = identification name operations;
-      operations;
-      ends;
-      fields;
-      identity = identity_of table fields },
+      identification = identification (told ~name ~operations ~parameters ~ends);
+      operations; ends; default_end; parameters;
+      identity = identity_of table parameters },
     operations_table )
 
 (* The operations of a structure's kinds are functions of one structure. *)

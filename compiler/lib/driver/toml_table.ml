@@ -63,6 +63,11 @@ let number table key =
   | number -> number
   | exception Otoml.Type_error _ -> refuse_key table key " is not an integer"
 
+let flag table key =
+  match Otoml.get_boolean (member table key) with
+  | flag -> flag
+  | exception Otoml.Type_error _ -> refuse_key table key " is not true or false"
+
 let between table key ~least ~most =
   let number = number table key in
   if number < least || number > most then
