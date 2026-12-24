@@ -2215,6 +2215,9 @@ meaning_or(smlm_hot_t *r, const smlm_operands_t *o,
  * write.
  */
 
+static_assert(-1 >> 1 == -1,
+    "arithmetic shifts: >> of a negative number shifts in copies of its sign");
+
 /*
  * w shifted right arithmetically by n, 0 to 31: the bits shifted in are
  * copies of bit 31.
@@ -2222,10 +2225,7 @@ meaning_or(smlm_hot_t *r, const smlm_operands_t *o,
 [[gnu::always_inline]] static inline uint32_t
 shift_arithmetic(uint32_t w, uint32_t n)
 {
-	uint32_t sign;
-
-	sign = 0u - (w >> 31);
-	return (((w ^ sign) >> n) ^ sign);
+	return ((uint32_t)(signed_word(w) >> n));
 }
 
 /* MUL A,B: A becomes A times B, modulo 2^32. */
@@ -2641,16 +2641,12 @@ signed_pair(uint64_t v)
 
 /*
  * v shifted right arithmetically by n, 0 to 63: the bits shifted in are
- * copies of bit 63.  A negative v is complemented, shifted in zeros and
- * complemented back, so its zeros come back as ones.
+ * copies of bit 63.
  */
 [[gnu::always_inline]] static inline uint64_t
 shift_arithmetic_pair(uint64_t v, uint32_t n)
 {
-	uint64_t sign;
-
-	sign = 0u - (v >> 63);
-	return (((v ^ sign) >> n) ^ sign);
+	return ((uint64_t)(signed_pair(v) >> n));
 }
 
 /* ADD64, SUB64, MUL64 A,B: A becomes A op B, modulo 2^64. */

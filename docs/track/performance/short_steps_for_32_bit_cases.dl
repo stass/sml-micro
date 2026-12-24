@@ -1,9 +1,10 @@
-item(id: :short_steps_for_32_bit_cases, title: "Conversions and 64-bit shifts take the long way when 32 bits are enough", severity: :low) {
+item(id: :short_steps_for_32_bit_cases, title: "Shorter code in the steps for arithmetic shifts and the 32-bit case of conversions", severity: :low) {
+  closed(as: :done, note: "an arithmetic shift of a word is one machine instruction; the case of its own for FITS64 is not adopted").
   body(text: """
-    The steps written again with a short case, by hand: control-loop -9.1%, steps equal. The
-    compiler knows the case from the types. Hand figures are of one or a few of five programs,
-    their cycles by a model of the Alif, each against the form before it:
-    records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    control-loop written by hand took 9.1% fewer modeled cycles with shorter code in these
+    steps (records:measurements/2026-12-23-floor-by-hand.md@6acfefe). In today's images SAR is 0.35% of the tuning programs' steps, SARV 0.19% and FITS64
+    0.05%; none starts SAR64, whose half-word case the study by hand also wrote apart.
     """).
-  idea(name: :short_case_first, claim: "The two steps with their 32-bit case short take at least 5% off control-loop and slow no program on either board; settled by the two steps alone on both boards", verdict: :untested, evidence: "").
+  idea(name: :native_arithmetic_shifts, claim: "An arithmetic shift written as >> of a signed value, which clang compiles to one instruction in place of three, takes cycles off control-loop and math-cordic and makes the interpreter smaller", verdict: :implemented, evidence: "Alif -0.07% (control-loop -1.6%, math-cordic -0.7%, none slower), nRF54L15 under goto -2.02% over three placements, of which most is the place of the code: the 27 programs that run none of the steps gain 1.71%. interp.c 44 and 98 bytes smaller. records:measurements/2026-12-24-step-table-in-a-register.md@325567d").
+  idea(name: :fits64_of_one_slot, claim: "FITS64 with the width of a slot tests the high word against the sign of the low one in place of the 64-bit comparison, and gains for control-loop", verdict: :refuted, evidence: "0.9% of control-loop on the Alif, nothing elsewhere, 30 and 40 bytes more; worth another look if more programs narrow 64-bit values. records:measurements/2026-12-24-step-table-in-a-register.md@325567d").
 }
