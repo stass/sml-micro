@@ -495,7 +495,8 @@ let primitive_value (named : Primitive.named) =
   | Object_too_large_fault -> "Shim.objectTooLargeFault"
   | Process_send | Process_receive _ | Process_self | Service_send
   | Service_whereis | Time_due | Process_send_after | Process_send_every
-  | Process_cancel | Reply_expect | Reply_send | Reply_cancel ->
+  | Process_cancel | Reply_expect | Reply_send | Reply_cancel | Process_watch
+  | Device_operation _ ->
       "Shim.processOnly"
   | Bytes_concat -> "NJ.Word8Vector.concat"
   | Bytes_concat_in -> "Shim.regionOnly"
@@ -597,9 +598,9 @@ let rec structure_text path env =
         | Constructed { tycon; _ }
           when List.exists
                  (fun builtin -> Types.same_tycon tycon (Builtin builtin))
-                 [ Pid; Mailbox; Service; Reply_to ] ->
-            (* An address of either kind, a mailbox or a service, which no program the oracle runs
-               names. *)
+                 [ Pid; Mailbox; Service; Reply_to; Device ] ->
+            (* What only an app is handed or is answered: no program the oracle
+               runs names one. *)
             Printf.sprintf "%stype 'a %s = unit\n" indent name
         | Constructed { tycon = Datatype _ | Builtin _ | Abstract _; _ }
         | Variable _ | Function _ | Tuple _ | Record _ ->

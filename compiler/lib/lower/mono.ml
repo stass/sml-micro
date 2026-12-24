@@ -629,6 +629,14 @@ let layout t = t.layout
 let functions t = t.instances
 let entries t = t.entries
 
+let needs t =
+  List.map
+    (fun (root : Process_entry.t) ->
+      match root.form with
+      | Process { devices; message = _ } -> devices
+      | Unit_function | Other_type -> [])
+    t.roots
+
 let func instance = instance.func
 
 let given (instance : instance) = instance.given
@@ -1198,6 +1206,10 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Mailbox -> []
   (* Its number in the app. *)
   | Builtin Service -> [ Integer U32 ]
+  (* Its place among the devices of its process. *)
+  | Builtin Device -> [ Integer U32 ]
+  (* No value has it, and a function of devices of any kind is made for it. *)
+  | Builtin (Kind _) -> []
   | Builtin Ref -> [ Ref (held maker assignment span args) ]
   | Builtin Array -> [ Array (held maker assignment span args) ]
   | Builtin Vector -> [ Vector (held maker assignment span args) ]
@@ -1230,7 +1242,7 @@ let constructors_of registry span (tycon : Types.tycon) =
         (Constructor.of_builtin builtin)
   | Builtin
       ( Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector
-      | Bytes | Bits | Pid | Mailbox | Service | Reply_to ) ->
+      | Bytes | Bits | Pid | Mailbox | Service | Reply_to | Device | Kind _ ) ->
       Internal_error.at span "a datatype instance of a scalar or object type"
   | Datatype datatype -> (
       match Tycon_map.find_opt tycon registry.datatypes with
@@ -1318,7 +1330,7 @@ let exemption span constructors : Core_ir.exemption =
           tycon =
             Builtin
               ( Integer _ | Float _ | Bool | Char | String | Array
-              | Vector | Bytes | Bits | Pid | Mailbox | Service | Reply_to );
+              | Vector | Bytes | Bits | Pid | Mailbox | Service | Reply_to | Device | Kind _ );
           _;
         } ->
         true
@@ -2329,7 +2341,7 @@ let root_key var =
 let note_mailbox state position (entry : Process_entry.t) =
   match entry.form with
   | Unit_function | Other_type -> ()
-  | Process { message } ->
+  | Process { message; devices = _ } ->
       let instance = Function_map.find (root_key entry.var) state.function_table in
       note_message
         { state;

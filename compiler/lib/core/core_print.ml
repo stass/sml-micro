@@ -354,6 +354,11 @@ let leaf_text cx (computation : Core_ir.computation) =
            (if repeats then "every" else "after")
            (operand_text cx duration) message.descriptor)
         (List.map (operand_text cx) value)
+  | Message_step (Device_call { device; need; operation; arguments; takes = _; answers = _ }) ->
+      applied
+        (Printf.sprintf "operation %d of need %d on device %s" operation need
+           (operand_text cx device))
+        (List.map (operand_text cx) arguments)
   | Message_step (Cancel token) -> applied "cancel" [ operand_text cx token ]
   | Message_step Expect -> "open a reply target"
   | Message_step (Reply { target; serial; message; value }) ->

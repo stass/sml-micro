@@ -78,6 +78,15 @@
    happens.  Let go of a token once its last message has come: after very many
    registrations another can have the same.
 
+   A `'k device` is a device of the board that the process holds, of the kind
+   that `'k` stands for: the type of a kind, such as `Pin.output`, is one.  A
+   process is handed its devices when it starts; nothing else makes one, and no
+   message holds one.  `watch (device, mailbox, message)` has a copy of the
+   message arrive whenever an operation of the device that found nothing to do
+   is worth another attempt.  It proves nothing: the operation says what there
+   is.  A second watch of a device takes the place of the first.  The compiler
+   refuses a use of it as not compiled yet.
+
    `Reply.expect mailbox` opens a reply target, the place of one answer to this
    process: `replyTo`, which goes to another process of the app in the question,
    and `token`, by which this process knows it.  Whoever has `replyTo` answers
@@ -149,6 +158,7 @@ in
       Primitive.processSendAfter (mailbox, Time.microseconds delay, message)
     fun sendEvery (mailbox, period, message) =
       Primitive.processSendEvery (mailbox, Time.microseconds period, message)
+    val watch = Primitive.processWatch
     val cancel = Primitive.processCancel
   end
 

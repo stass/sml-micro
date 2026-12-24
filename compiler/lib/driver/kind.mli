@@ -16,8 +16,9 @@
 
     An operation has these:
 
-    - [form]: ["call"], ["take"], whose callback reads bytes that the driver
-      lends, or ["fill"], whose callback writes them;
+    - [form]: ["call"]; ["take"], whose callback reads bytes that the driver
+      lends and which its close takes whole; ["take_prefix"], whose callback
+      says how many of them it takes; or ["fill"], whose callback writes them;
     - [price], the fuel units of the driver's part, which a step pays beside
       its own price;
     - [arguments] and [results], the types of the scalars that cross, in order,
@@ -25,7 +26,8 @@
       being what comes back;
     - [errors], a table with each case of the operation's error type and the
       types of the scalars it carries: none by default, for an operation that
-      cannot fail.
+      cannot fail.  The other forms than a call state at least one, and a fill
+      none named [Callback], the case that every fill has.
 
     A type is one of [scalar]'s names, so nothing that is declared crosses as
     an address.  A name is at most [max_name_bytes] letters, digits and
@@ -35,40 +37,9 @@
     the case of their letters, and the operations of all the kinds of a
     structure are one list.  Every other key is refused by its name. *)
 
-(** ["bool"], or an integer type by its sized name, ["i8"] to ["u64"]. *)
-type scalar = Bool | Integer of Types.integer
-
-type form = Call | Take | Fill
-
-type error_case = { case : string; carries : scalar list }
-
-type operation = {
-  operation : string;
-  form : form;
-  arguments : scalar list;
-  results : scalar list;
-  errors : error_case list;
-      (** in the order of their names: a case's place is its number *)
-  price : int;
-}
-
-type t = {
-  name : string;  (** with its structure's, as in [Pin.output] *)
-  identification : string;
-      (** the bytes by which an image names the kind and a firmware finds it: of
-          the kind's name and its operations alone, whatever their order in the
-          text *)
-  operations : operation list;
-      (** in the order of their names: an operation's place is its number *)
-  ends : string list;  (** in the order of their names *)
-  fields : (string * scalar) list;  (** in the order of their names *)
-  identity : string list;  (** in the order of their names *)
-}
-
-type structure = {
-  structure : string;
-  kinds : t list;  (** in the order of their names *)
-}
+include module type of struct
+  include Device_kind
+end
 
 val max_name_bytes : int
 

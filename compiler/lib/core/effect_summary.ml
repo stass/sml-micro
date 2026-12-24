@@ -170,7 +170,7 @@ let computation_step layout span (computation : Core_ir.computation) =
   | Message_step (Receive_by { deadline = _; closes = _; message; origin = _; given = _ }) ->
       received Heap_allocation message
   | Message_step
-      ( Send _ | Instant_after _ | Timer _ | Cancel _ | Expect | Reply _ | Own_address
+      ( Send _ | Instant_after _ | Timer _ | Device_call _ | Cancel _ | Expect | Reply _ | Own_address
       | Service_address _ ) ->
       plain
   | Call { callee; _ } | Call_with_environment { callee; _ } -> Enters (Named callee)

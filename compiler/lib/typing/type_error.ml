@@ -326,6 +326,8 @@ let refused_text : Equality.refused -> string = function
   | On_bit_string ->
       "`bytes` and `bits`, whose length varies; compare them with \
        `Bytes.equal` or `Bits.equal`"
+  | On_device -> "devices, which have no comparison; a process tells its own apart by the \
+       names of their fields"
   | On_mailbox ->
       "mailboxes, which have no comparison; compare the addresses that \
        Process.self gives"
@@ -425,7 +427,7 @@ let builtin_number : Types.builtin -> number = function
   | Integer _ -> Integer_number
   | Float _ -> Float_number
   | Bool | Char | String | List | Option | Result | Ref | Array | Vector
-  | Bytes | Bits | Pid | Mailbox | Service | Reply_to ->
+  | Bytes | Bits | Pid | Mailbox | Service | Reply_to | Device | Kind _ ->
       Not_a_number
 
 let number_of ty =

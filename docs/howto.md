@@ -1369,6 +1369,16 @@ each test's comment names its seed).
   records unchanged. Seeds: `app_runner_seed_*` (`SMLM_PEERS_SEED_*`,
   `SMLM_CODEC_SEED_*`). A string that is no UTF-8: a changed image,
   `text_sent_unchecked` in `end_to_end/apps.rb`.
+* Devices: `Device_kind` = facts of a declaration (`Kind` reads the text into
+  it); `Kind_structure.declaration` = the made structure as an `Ast` declaration,
+  whose helper names no program can write; `Initial.kinds_primitives` binds the
+  raw operations (`Primitive.Device_operation`, typed by `Device_kind.answers`:
+  words, status first) + types (`Types.Device`, `Types.Kind NAME`); `Infer.app
+  ~kinds` types them after the Basis. `Process_entry.form` = the devices of an
+  entry, `Mono.needs` = the image's needs; `Core_ir.Device_call` -> `DEVICE`. A new
+  form's instruction: `Lower` refuses it (`Scoped_operation`) until selected.
+  Runners' devices: `runtime/test/runner_devices.c`, kinds of tests
+  `App_fixture.kinds` (a changed declaration = new identification bytes there).
 * `Locality_facts` (lib/core; M6.5c) = the validated core program as
   spec/locality's facts (`print layout checked`: text, one flat row per
   line; the schema's relations, plain OCaml `Row`, no generator: only

@@ -10,6 +10,26 @@ let entry_of (closed : Infer.closed) ({ name; entry; _ } : Manifest.process_clas
   | Error (Unbound | Not_function | Polymorphic _) ->
       failwith ("the entry of class " ^ name ^ " starts no process")
 
+let probe =
+  "structure = \"Probe\"\n\
+   [kind.device]\n\
+   ends = [\"off\"]\n\
+   [kind.device.operations]\n\
+   read = { form = \"call\", arguments = [\"u8\", \"bool\"], results = [\"i8\"], price = 2, \
+   errors = { Lost = [\"u8\"], Busy = [] } }\n\
+   wide = { form = \"call\", arguments = [\"u64\"], results = [\"u64\"], price = 1 }\n\
+   ready = { form = \"call\", results = [\"bool\", \"u16\"], price = 0 }\n\
+   drop = { form = \"call\", price = 0 }\n\
+   part = { form = \"take_prefix\", price = 1, errors = { Lost = [\"u32\"] } }\n\
+   send = { form = \"fill\", arguments = [\"u8\"], price = 1, errors = { Busy = [] } }\n\
+   stringEqual = { form = \"call\", price = 0 }\n\
+   take = { form = \"take\", price = 1, errors = { Empty = [] } }\n"
+
+let kinds =
+  match Kinds.with_product [ ("probe.toml", probe) ] with
+  | Ok kinds -> kinds
+  | Error reason -> failwith reason
+
 let service_of ({ name; entry; start; _ } : Manifest.process_class) : Infer.service option =
   if start = 1 then Some { class_name = name; entry } else None
 
@@ -17,7 +37,7 @@ let app ~step_bound (manifest : Manifest.t) text =
   let program = or_fail Parse.describe (Parse.program ~path:"p.sml" text) in
   let closed =
     or_fail Type_error.describe
-      (Infer.app ~basis:(Basis.declarations ())
+      (Infer.app ~basis:(Basis.declarations ()) ~kinds:kinds
          ~services:(List.filter_map service_of manifest.classes)
          program)
   in

@@ -20,7 +20,7 @@ let scalars : (string * Kind.scalar) list =
     [ Kind.Bool; Integer I8; Integer I16; Integer I32; Integer I64; Integer U8; Integer U16; Integer U32;
       Integer U64 ]
 
-let form_names : (Kind.form * string) list = [ (Call, "call"); (Take, "take"); (Fill, "fill") ]
+let form_names : (Kind.form * string) list = [ (Call, "call"); (Take, "take"); (Take_prefix, "take_prefix"); (Fill, "fill") ]
 
 let scalars_gen most = Gen.list_size (Gen.int_range 0 most) (Gen.oneof_list (List.map snd scalars))
 
@@ -37,7 +37,7 @@ let all gens = Gen.flatten_list gens
 let operation_gen operation : Kind.operation Gen.t =
   Gen.(
     oneof_list (List.map fst form_names) >>= fun form ->
-    some_of ~least:0 [ "Busy"; "Empty"; "Lost"; "a_1" ] >>= fun cases ->
+    some_of ~least:(if form = Kind.Call then 0 else 1) [ "Busy"; "Empty"; "Lost"; "a_1" ] >>= fun cases ->
     all (List.map (fun case -> map (fun carries -> { Kind.case; carries }) (scalars_gen 1)) cases)
     >>= fun errors ->
     scalars_gen 3 >>= fun arguments ->

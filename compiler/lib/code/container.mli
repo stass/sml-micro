@@ -6,6 +6,10 @@
     (runtime/src/container.h) is the independent decoder of what this
     writes. *)
 
+(** A device that a process is handed: the identification of its kind, and the
+    name of the field that has it. *)
+type need = { kind : string; name : string }
+
 (** A class's mailbox: the number of its message descriptor, the bytes of its
     ring, and the registration slots of each process, whose markers the ring
     has room for beside its messages. *)
@@ -35,6 +39,7 @@ type process_class = {
   scratch_bytes : int;
   mailbox : mailbox option;
   restart : restart option;  (** [None] for a class whose processes stay ended *)
+  needs : need list;  (** the devices its process is handed, in their order *)
 }
 
 (** [write sections shapes ~schemas ~constants ~message_limit ~classes] is the

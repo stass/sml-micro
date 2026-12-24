@@ -71,6 +71,12 @@ type _ Effect.t +=
   | Expect : (Mailbox.token * Value.reply_address) Effect.t
   | Reply : { target : Value.reply_address; message : Value.t } -> Eval_types.send_outcome Effect.t
   | Make_instant : { microseconds : Exact.t } -> Logical_time.ticks Effect.t
+  | Call_device : {
+      device : int;
+      call : Device_kind.call;
+      arguments : Exact.t list;
+    }
+      -> Exact.t list Effect.t
   | Register : {
       microseconds : Exact.t;
       repeats : bool;
@@ -495,6 +501,13 @@ let integer_of span (value : Value.t) =
   | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "an integer"
 
+let record_of span (value : Value.t) =
+  match value with
+  | Record parts -> parts
+  | Integer _ | Float _ | Char _ | String _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
+      not_a span "a tuple"
+
 let float_of span (value : Value.t) =
   match value with
   | Float pattern -> pattern
@@ -589,18 +602,18 @@ let process_name_of span (value : Value.t) =
 let address_of span value =
   match process_name_of span value with
   | Address address -> address
-  | Class _ | Mailbox _ | Reply_target _ -> not_a span "a process address"
+  | Class _ | Mailbox _ | Device _ | Reply_target _ -> not_a span "a process address"
 
 let own_address_of span value =
   match process_name_of span value with
   | Mailbox address -> address
-  | Class _ | Address _ | Reply_target _ -> not_a span "a mailbox"
+  | Class _ | Address _ | Device _ | Reply_target _ -> not_a span "a mailbox"
 
 let destination_of span value : Eval_types.destination =
   match process_name_of span value with
   | Address address -> To_process address
   | Class { class_name } -> To_service { class_name }
-  | Mailbox _ | Reply_target _ -> not_a span "a process address or a service"
+  | Mailbox _ | Device _ | Reply_target _ -> not_a span "a process address or a service"
 
 (* The constructor of a value of [bool] or of a nullary enum. *)
 let nullary_of span (value : Value.t) =
@@ -747,6 +760,8 @@ let at_build_time : Primitive.t -> build_time = function
   | Named Time_due -> State "reading the clock"
   | Named (Process_send_after | Process_send_every) -> State "registering a timer"
   | Named Process_cancel -> State "canceling a timer"
+  | Named (Device_operation _) -> State "an operation of a device"
+  | Named Process_watch -> State "watching a device"
   | Named Reply_expect -> State "opening a reply target"
   | Named Reply_send -> State "sending a reply"
   | Named Reply_cancel -> State "canceling a reply target"
@@ -1005,6 +1020,38 @@ let receive run span home ~origin mailbox =
   | Some message -> message
   | None -> Internal_error.at span "Eval: a receive without a deadline that gave up"
 
+(* A device's operation, its answer the schedule's. *)
+let call_device run span (call : Device_kind.call) arg : Value.t =
+  let { called; _ } : Device_kind.call = call in
+  if called.form <> Call then
+    stop_at span
+      (Unsupported (Scoped_device_operation { spelled = Device_kind.spelled call }));
+  match run.running with
+  | Build_time | Program_entry -> stop_at span (Unsupported Device_outside_app)
+  | App_process _ -> (
+      let device, arguments =
+        match (called.arguments, arg) with
+        | [], device -> (device, [])
+        | _ :: _, operands -> (
+            match Iarray.to_list (record_of span operands) with
+            | device :: arguments -> (device, arguments)
+            | [] -> not_a span "a device and the arguments of an operation")
+      in
+      let device =
+        match process_name_of span device with
+        | Device place -> place
+        | Class _ | Address _ | Mailbox _ | Reply_target _ -> not_a span "a device"
+      in
+      let scalar (scalar : Device_kind.scalar) value =
+        match scalar with
+        | Bool -> Exact.of_int (Bool.to_int (truth span value))
+        | Integer _ -> integer_of span value
+      in
+      let arguments = List.map2 scalar called.arguments arguments in
+      match Effect.perform (Call_device { device; call; arguments }) with
+      | [ answer ] -> Integer answer
+      | answers -> tuple (List.map (fun answer : Value.t -> Integer answer) answers))
+
 let instant_after run span microseconds =
   match run.running with
   | App_process _ -> number (Effect.perform (Make_instant { microseconds }))
@@ -1041,7 +1088,7 @@ let reply run span arg =
   match process_name_of span target with
   | Reply_target target ->
       outcome_value run (reply_error_constructor span) (Effect.perform (Reply { target; message }))
-  | Class _ | Address _ | Mailbox _ -> not_a span "a reply address"
+  | Class _ | Address _ | Mailbox _ | Device _ -> not_a span "a reply address"
 
 let whereis run span service =
   ignore (process_of run span : Message_codec.t * Types.t option);
@@ -1153,6 +1200,9 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
           option_value run (receive_by run span Global ~origin ~deadline ~closes mailbox)
       | _ -> not_a span "a triple")
   | Time_due -> instant_after run span (integer_of span arg)
+  | Device_operation call -> call_device run span call arg
+  | Process_watch ->
+      stop_at span (Unsupported (Scoped_device_operation { spelled = "Process.watch" }))
   | Process_send_after -> register run span ~repeats:false arg
   | Process_send_every -> register run span ~repeats:true arg
   | Process_cancel | Reply_cancel ->
@@ -1917,6 +1967,15 @@ let progress body : Eval_types.process =
                     { microseconds;
                       resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
+          | Call_device { device; call; arguments } ->
+              Some
+                (fun rest ->
+                  Eval_types.Calls_device
+                    { device;
+                      call;
+                      arguments;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
           | Register { microseconds; repeats; message } ->
               Some
                 (fun rest ->
@@ -1961,17 +2020,25 @@ type start = {
   codec : Message_codec.t;
   entry : Value_var.t;
   address : Value.address;
+  devices : int option;
   messages : Types.t option;
 }
 
-let process (outcome : outcome) ~step_bound { app; codec; entry; address; messages } =
+let process (outcome : outcome) ~step_bound { app; codec; entry; address; devices; messages } =
   let span = Value_var.span entry in
   let run =
     start (App_process { app; codec; messages }) { next_stamp = outcome.stamps_drawn } step_bound
   in
   let arg =
     match messages with
-    | Some _ -> tuple [ unit; Process (Mailbox address) ]
+    | Some _ ->
+        let argument =
+          match devices with
+          | None -> unit
+          | Some count ->
+              tuple (List.init count (fun place : Value.t -> Process (Device place)))
+        in
+        tuple [ argument; Process (Mailbox address) ]
     | None -> unit
   in
   match
@@ -2006,6 +2073,8 @@ let describe_unsupported (unsupported : unsupported) =
   | Regions ->
       "a region block, which build-time evaluation may not run (open the \
        region in the process that uses it)"
+  | Device_outside_app -> "an operation of a device outside an app"
+  | Scoped_device_operation { spelled } -> spelled ^ " is not evaluated yet"
   | Clock_outside_app ->
       "a reading of the clock outside the processes of an app, where the clock has no value"
 

@@ -281,6 +281,7 @@ let write_field cx ~at ~result ~scratch (field : Select.field) =
    shape names its selection's [shape]. *)
 let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
     ~(message : Select.message option)
+    ~(operation : Select.operation option)
     (step : Select.step) =
   let shape () =
     match (shape : Select.shape option) with
@@ -323,7 +324,11 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
           match message with
           | Some { descriptor; taken = _ } -> descriptor
           | None -> operand_not_given operand)
-      | (Delta | Function | Need | Word_index | Operation) as operand -> operand_not_given operand))
+      | (Need | Operation) as operand -> (
+          match operation with
+          | Some { need; number } -> if operand = Need then need else number
+          | None -> operand_not_given operand)
+      | (Delta | Function | Word_index) as operand -> operand_not_given operand))
 
 (* The first slot of the result's place: of the one result, or of the
    run the results of an element read take, found from its first result
@@ -441,7 +446,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
     reservation;
   moves cx ~at placements;
   match (selection : Select.selection) with
-  | Selected { steps; shape; fields; message; _ } ->
+  | Selected { steps; shape; fields; message; operation; _ } ->
       (* A write defines no leaf, and reads no result's place. *)
       let result () = result_slot cx instruction in
       let step_map (step : Select.step) =
@@ -468,7 +473,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
           | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
           | Message_step
               ( Send { destination = To_process _; _ } | Receive _ | Receive_by _ | Instant_after _
-              | Timer _ | Cancel _ | Expect | Reply _ | Own_address )
+              | Timer _ | Device_call _ | Cancel _ | Expect | Reply _ | Own_address )
           | Match _
           | Decide _ | Region_block _ )
       | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
@@ -493,7 +498,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
                      target = Lazy.force past })
           | Flow_seq | Flow_cond | Flow_jump | Flow_end | Flow_pause | Flow_return | Flow_call
           | Flow_tail ->
-              write_step cx ~at ~result ~scratch ~shape ~message step)
+              write_step cx ~at ~result ~scratch ~shape ~message ~operation step)
         steps;
       if Lazy.is_val past then put cx ~at (Place (Lazy.force past));
       List.iter (write_field cx ~at ~result ~scratch) fields

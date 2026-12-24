@@ -1,4 +1,9 @@
-type form = Process of { message : Types.t } | Unit_function | Other_type
+type device = { field : string; kind : string }
+
+type form =
+  | Process of { devices : device list; message : Types.t }
+  | Unit_function
+  | Other_type
 type t = { var : Value_var.t; ty : Types.t; form : form }
 
 type refusal =
@@ -21,16 +26,34 @@ let messages_of ty =
       Some message
   | Constructed _ | Variable _ | Tuple _ | Record _ | Function _ -> None
 
+let device_of ({ label; field_ty } : Types.field) =
+  match Types.view field_ty with
+  | Constructed { tycon; args = [ kind ] } when Types.same_tycon tycon (Builtin Device) -> (
+      match Types.view kind with
+      | Constructed { tycon; args = _ } ->
+          Option.map (fun kind -> { field = label; kind }) (Types.kind_name tycon)
+      | Variable _ | Tuple _ | Record _ | Function _ -> None)
+  | Constructed _ | Variable _ | Tuple _ | Record _ | Function _ -> None
+
+(* The devices of a record of nothing else, or of a unit, which has none. *)
+let devices_of ty =
+  match Types.revealed_view ty with
+  | Tuple [] -> Some []
+  | Record fields ->
+      let devices = List.filter_map device_of fields in
+      if List.compare_lengths devices fields = 0 then Some devices else None
+  | Tuple (_ :: _) | Variable _ | Function _ | Constructed _ -> None
+
 let form ty =
   match Types.view ty with
   | Function { domain; range } -> (
       if is_unit domain then Unit_function
       else
         match Types.view domain with
-        | Tuple [ argument; mailbox ] when is_unit argument && is_unit range -> (
-            match messages_of mailbox with
-            | Some message -> Process { message }
-            | None -> Other_type)
+        | Tuple [ argument; mailbox ] when is_unit range -> (
+            match (devices_of argument, messages_of mailbox) with
+            | Some devices, Some message -> Process { devices; message }
+            | None, _ | _, None -> Other_type)
         | Tuple _ | Variable _ | Record _ | Function _ | Constructed _ -> Other_type)
   | Variable _ | Tuple _ | Record _ | Constructed _ -> Other_type
 

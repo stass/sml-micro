@@ -96,6 +96,7 @@ let told =
     ("the kind's name", String.concat "[kind.part" (split_at "[kind.device" bus));
     ("an operation's name", swapped "operations.probe" "operations.scan");
     ("a form", swapped "form = \"fill\"" "form = \"take\"");
+    ("what a take's close takes", swapped "form = \"fill\"" "form = \"take_prefix\"");
     ("an argument's type", swapped "[\"u8\", \"u64\"]" "[\"i8\", \"u64\"]");
     ("the order of arguments", swapped "[\"u8\", \"u64\"]" "[\"u64\", \"u8\"]");
     ("an argument less", swapped "\"u8\", \"u64\"" "\"u64\"");
@@ -179,7 +180,7 @@ let refusals =
     (swapped "identity = [\"address\"]" "identity = [\"adress\"]",
      "line 5: [kind.device] identity: adress is no field of the kind");
     (swapped "\"call\"" "\"stream\"",
-     "line 7: [kind.device.operations.probe] form is not \"call\", \"take\" or \"fill\"");
+     "line 7: [kind.device.operations.probe] form is not \"call\", \"take\", \"take_prefix\" or \"fill\"");
     (swapped "form = \"call\"\n" "",
      "line 6: [kind.device.operations.probe] has no key form, which has no default");
     (swapped "price = 3\n" "",
@@ -195,6 +196,14 @@ let refusals =
     (swapped "Busy = [\"u8\"]" "Busy = [\"u8\", \"u8\"]",
      "line 6: [kind.device.operations.probe] answers in 3 words, one of them a status where it can fail, \
       and a call has registers for 2");
+    (swapped "price = 5\n\
+   errors = { Unavailable = [], Busy = [] }\n" "price = 5\n",
+     "line 12: [kind.device.operations.exchange] declares no case of an error, and a driver needs one \
+      to decline a take or a fill with");
+    (swapped "price = 5\n\
+   errors = { Unavailable = [], Busy = [] }\n" "price = 5\nerrors = { Busy = [], Callback = [] }\n",
+     "line 16: [kind.device.operations.exchange] errors: Callback is the case of every fill for the \
+      error of its callback, and none declares it");
     (swapped "form = \"call\"" "form = \"take\"",
      "line 9: [kind.device.operations.probe] results: a take and a fill have none, their callback's value \
       being what comes back");
@@ -279,6 +288,9 @@ let of_a_build () =
     [ ("p.toml", swapped "\"Bus\"" "\"Pin\"") ];
   check "one of the Basis" (Error "l.toml: structure List: the Basis has a structure List")
     [ ("l.toml", swapped "\"Bus\"" "\"List\"") ];
+  check "that of an app's services"
+    (Error "s.toml: structure Services: an app with a service has a structure Services")
+    [ ("s.toml", swapped "\"Bus\"" "\"Services\"") ];
   check "one but for the case of letters"
     (Error "p.toml: structure PIN: this smlmc's release has a structure Pin")
     [ ("p.toml", swapped "\"Bus\"" "\"PIN\"") ];
@@ -286,6 +298,29 @@ let of_a_build () =
     [ ("b.toml", bus); ("c.toml", bus_reversed) ];
   check "a refused file" (Error "a\\010b: line 1: structure is not a string")
     [ ("b.toml", bus); ("a\nb", swapped "\"Bus\"" "1") ]
+
+(* Every structure that the Basis leaves a program is taken, wherever its files
+   declare it. *)
+let basis_structures_taken () =
+  match Infer.program ~basis:(Basis.declarations ()) [] with
+  | Error error -> Alcotest.fail (Type_error.describe error)
+  | Ok closed ->
+    let names =
+      List.filter_map
+        (fun (binding : Env.binding) ->
+          match binding with
+          | Structure_name { name; structure = _ } -> Some name
+          | Value_name _ | Type_name _ | Opened _ -> None)
+        (Env.bindings closed.basis_environment)
+    in
+    Alcotest.(check bool) "Process is one" true (List.mem "Process" names);
+    List.iter
+      (fun name ->
+        Alcotest.(check bool) name true
+          (Result.is_error
+             (Kinds.with_product
+                [ ("k.toml", swapped "\"Bus\"" (Printf.sprintf "%S" name)) ])))
+      names
 
 let one_identification () =
   let bus = read bus in
@@ -306,4 +341,5 @@ let () =
           Alcotest.test_case "refusals" `Quick refused;
           Alcotest.test_case "hostile names" `Quick hostile_names;
           Alcotest.test_case "the kinds of a build" `Quick of_a_build;
+          Alcotest.test_case "the structures of the Basis" `Quick basis_structures_taken;
           Alcotest.test_case "two kinds of one identification" `Quick one_identification ] ) ]

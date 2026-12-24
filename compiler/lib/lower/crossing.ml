@@ -70,7 +70,7 @@ let rec walk (message : Sendable.t) steps ty =
       | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes), _ -> ()
       | Builtin (Pid | Service | Reply_to), _ -> refuse (Address (type_text ty))
       | Builtin Vector, _ -> List.iter (within Element) args
-      | Builtin (Ref | Array | Bits | Mailbox), _ ->
+      | Builtin (Ref | Array | Bits | Mailbox | Device | Kind _), _ ->
           Internal_error.at message.span "a part that the sendable check refuses"
       | Abstract _, _ -> (
           match Types.constructed_datatype tycon with

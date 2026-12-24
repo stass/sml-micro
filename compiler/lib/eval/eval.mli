@@ -86,6 +86,7 @@ type start = {
   codec : Message_codec.t;
   entry : Value_var.t;
   address : Value.address;
+  devices : int option;  (** how many its process holds; none for a unit *)
   messages : Types.t option;
 }
 

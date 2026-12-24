@@ -214,12 +214,13 @@ type build = {
 
 let inputs { kinds; manifest; source; _ } = kinds @ Option.to_list manifest @ [ source ]
 
-(* The kinds are judged before the program, which is not told of them. *)
+(* The structures of the kinds, those of a product among them, judged before the
+   program. *)
 let with_kinds_judged ~read { kinds; _ } next =
   let rec texts read_so_far = function
     | [] -> (
       match Kinds.with_product (List.rev read_so_far) with
-      | Ok _ -> next ()
+      | Ok kinds -> next kinds
       | Error reason -> input_refused "build" reason)
     | path :: paths ->
       build_input ~read
@@ -227,7 +228,7 @@ let with_kinds_judged ~read { kinds; _ } next =
         ~path ~limit:Toml_table.max_bytes
         (fun text -> texts ((path, text) :: read_so_far) paths)
   in
-  if kinds = [] then next () else texts [] kinds
+  texts [] kinds
 
 let with_manifest ~read { manifest; _ } next =
   match manifest with
@@ -239,15 +240,28 @@ let with_manifest ~read { manifest; _ } next =
         | Error reason -> input_refused "build" ("the manifest: " ^ reason)
         | Ok manifest -> next (Some manifest))
 
+(* smlm-verify judges an image against the kinds of a firmware, which nothing
+   hands it, so it would refuse every image that needs one. *)
+let with_devices_refused answer =
+  Result.bind answer (fun built ->
+      if Driver.takes_devices built then
+        Error
+          (Driver.Refused
+             [ "the app takes a device, and no image of one is written yet: smlm-verify, which \
+                checks every image, is not told of the kinds of device" ])
+      else Ok built)
+
 let build_files ~read ({ source; image; listing; _ } as build) =
-  with_kinds_judged ~read build (fun () ->
+  with_kinds_judged ~read build (fun kinds ->
       with_manifest ~read build (fun manifest ->
           build_input ~read ~word:"the source" ~path:source
             ~limit:Parse.max_source_bytes (fun text ->
               compiled ~sources:(inputs build) ~image ~listing
                 (match manifest with
                 | None -> Driver.program Driver.chosen ~path:source text
-                | Some manifest -> Driver.app Driver.chosen ~manifest ~path:source text))))
+                | Some manifest ->
+                  with_devices_refused
+                    (Driver.app Driver.chosen ~kinds ~manifest ~path:source text)))))
 
 let outputs_overlap =
   refuse

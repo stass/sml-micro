@@ -29,10 +29,16 @@ type closed = private {
     writes. *)
 val program : basis:Ast.program -> Ast.program -> (closed, Type_error.t) result
 
+(** The name of the structure of an app's services, which no kind of device may
+    have for its own. *)
+val services_structure : string
+
 (** A process class whose one process the program names by its service. *)
 type service = { class_name : string; entry : Ast.long_name }
 
-(** [app ~basis ~services ast] is [program ~basis ast] where the program can
+(** [app ~basis ~kinds ~services ast] is [program ~basis ast] where the program
+    has the structure of each of [kinds] (Kind_structure) beside those of the
+    Basis, none of whose names a kind has, and can
     read [Services.NAME], for each of [services], of type ['a service].  The
     ['a] is one type, that of the messages of the mailbox which the class's
     entry takes.  What names it first settles it: the entry's declaration, or a
@@ -43,6 +49,7 @@ type service = { class_name : string; entry : Ast.long_name }
     refused where [services] has one. *)
 val app :
   basis:Ast.program ->
+  kinds:Device_kind.structure list ->
   services:service list ->
   Ast.program ->
   (closed, Type_error.t) result

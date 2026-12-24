@@ -171,7 +171,15 @@ val build : options -> prepared -> (t, refusal) result
     entry's frame, a refusal of a build, so the program is built again as
     [program] says. *)
 val app :
-  options -> manifest:Manifest.t -> path:string -> string -> (t, refusal) result
+  options ->
+  kinds:Device_kind.structure list ->
+  manifest:Manifest.t ->
+  path:string ->
+  string ->
+  (t, refusal) result
+
+(** Whether a process of [t] is handed a device. *)
+val takes_devices : t -> bool
 
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t

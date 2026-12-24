@@ -1,0 +1,58 @@
+(** Device_kind: what a declaration states of a kind of device, in its canonical
+    form, and what the compiler reads off it.  Kind makes one of a text. *)
+
+type scalar = Bool | Integer of Types.integer
+type form = Call | Take | Take_prefix | Fill
+type error_case = { case : string; carries : scalar list }
+
+type operation = {
+  operation : string;
+  form : form;
+  arguments : scalar list;
+  results : scalar list;
+  errors : error_case list;
+  price : int;
+}
+
+type t = {
+  name : string;
+  identification : string;
+  operations : operation list;
+  ends : string list;
+  fields : (string * scalar) list;
+  identity : string list;
+}
+
+type structure = { structure : string; kinds : t list }
+
+(** The words that an operation's arguments cross in, and those of its answer:
+    a status where it can fail, and the widest of its results and of what a case
+    carries. *)
+val argument_words : operation -> int
+
+val answer_words : operation -> int
+
+val words : scalar list -> int
+
+(** The type of whole words at which a driver answers a scalar: the scalar's own
+    where any word is a value of it. *)
+val raw : scalar -> Types.integer
+
+(** The type at which each part of a call's answer comes from the driver: of
+    whole words, so that no word it answers is a value its type lacks.  The
+    status comes first, where there is one: 0 for success, and otherwise the
+    place of the case among the declared ones, from 1. *)
+val answers : operation -> Types.integer list
+
+(** An operation of the kind of the name [kind], with the number that an
+    instruction names it by. *)
+type call = { kind : string; number : int; called : operation }
+
+(** The operations of a kind, in the order of their numbers. *)
+val calls : t -> call list
+
+(** ["Pin.output.set"], for a diagnostic. *)
+val spelled : call -> string
+
+(** Whether the operation is one step, which lends no memory. *)
+val is_call : call -> bool

@@ -23,7 +23,7 @@ let two = [ class_ "sensor" "sense"; class_ "log" "Log.run" ]
 
 let build classes text =
   match
-    Driver.app Driver.chosen ~manifest:{ max_message_bytes = 64; classes } ~path:"p.sml" text
+    Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~manifest:{ max_message_bytes = 64; classes } ~path:"p.sml" text
   with
   | Ok built -> Ok built
   | Error (Refused texts) -> Error texts
@@ -87,7 +87,9 @@ let entries =
          (fun (at, name, ty) ->
            Printf.sprintf
              "p.sml:%s: process class %s: its entry %s has type %s; expected unit * t mailbox \
-              -> unit, where t is the type of the process's messages"
+              -> unit, where t is the type of the process's messages, or with a record of the \
+             devices of the process in the place of unit, each field of the type of a kind of \
+             device, such as Pin.output"
              at name name ty)
          [ ("1:5", "a", "unit * int -> unit");
            ("2:5", "b", "unit * int mailbox -> int");

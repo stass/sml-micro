@@ -1,0 +1,8 @@
+item(id: :sealed_types_in_entry_devices, title: "An entry may take a sealed record of devices, but not a record with a sealed device", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Process_entry.devices_of reads through the seal of the record and device_of not through that
+    of a field's type, and design 13 states neither. Either is safe: the image's need states the
+    kind. Decide one rule and state it in the design.
+    """).
+}

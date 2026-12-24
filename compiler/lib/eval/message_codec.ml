@@ -105,6 +105,7 @@ let shape t ty =
       | Builtin Ref, _ -> not_sendable "a ref"
       | Builtin Array, _ -> not_sendable "an array"
       | Builtin Mailbox, _ -> not_sendable "a mailbox"
+      | Builtin (Device | Kind _), _ -> not_sendable "a device"
       | Abstract _, _ -> Internal_error.unlocated "Eval: an abstract type after its seal is read")
 
 (* ---- Widths ---- *)
@@ -180,7 +181,7 @@ let rec put t out ty (value : Value.t) =
       | Fields _ | Constructors _ ),
       ( Integer _ | Float _ | Char _ | String _ | Bit_string _ | Vector _ | Record _
       | Constructed _ | Ref _ | Array _ | Function _ | Region _ | Writer _
-      | Process (Class _ | Address _ | Mailbox _ | Reply_target _) ) ) ->
+      | Process (Class _ | Address _ | Mailbox _ | Device _ | Reply_target _) ) ) ->
       Internal_error.unlocated "Eval: a message with a value that its type does not have"
 
 and put_byte_string out count_bytes bits =

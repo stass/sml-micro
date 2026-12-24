@@ -1,0 +1,9 @@
+item(id: :refusal_named_in_made_structure, title: "A take, a fill or an operation of a kind that is not handed is refused at the made structure, not at the call", severity: :low) {
+  body(text: """
+    The structure of a kind is made in memory, so its functions have no place in a file. A refusal
+    that lowering makes in the body of one (Lower: Scoped_operation, Kind_not_handed) names "the
+    kinds of device:1:1" and the operation, and not the program's call. Mono's refusals carry the
+    path of instances from an entry; lowering's do not. The first two go when the engine has the
+    scoped calls; Kind_not_handed stays.
+    """).
+}

@@ -37,6 +37,8 @@ type restart = {
   window_ms : int;
 }
 
+type need = { kind : string; name : string }
+
 type process_class = {
   entry : int;
   start : int;
@@ -47,11 +49,12 @@ type process_class = {
   scratch_bytes : int;
   mailbox : mailbox option;
   restart : restart option;
+  needs : need list;
 }
 
 (* The quota section: the message limit and the count of restarts, then the
-   table of process classes and the table of restarts, each one entry after
-   another. *)
+   table of process classes, the table of restarts and the table of the needs of
+   the classes, each one entry after another, and last the names of the needs. *)
 let quota_section ~message_limit classes =
   let restarts =
     List.concat
@@ -61,14 +64,16 @@ let quota_section ~message_limit classes =
          classes)
   in
   let restarts_at = Image.app_quota_size + (List.length classes * Image.process_class_size) in
-  let section =
-    Bytes.make (restarts_at + (List.length restarts * Image.class_restart_size)) '\000'
-  in
+  let needs = List.concat_map (fun { needs; _ } -> needs) classes in
+  let needs_at = restarts_at + (List.length restarts * Image.class_restart_size) in
+  let names_at = needs_at + (List.length needs * Image.process_need_size) in
+  let names = String.concat "" (List.map (fun { name; _ } -> name) needs) in
+  let section = Bytes.make (names_at + String.length names) '\000' in
   put section ~base:0 Image.app_quota_max_message_bytes message_limit;
   put section ~base:0 Image.app_quota_restart_count (List.length restarts);
   List.iteri
     (fun index { entry; start; slots; memory; stack_bytes; heap_space_bytes; scratch_bytes; mailbox;
-           restart = _ } ->
+           restart = _; needs } ->
       let put = put section ~base:(Image.app_quota_size + (index * Image.process_class_size)) in
       put Image.process_class_entry entry;
       put Image.process_class_stack_bytes stack_bytes;
@@ -76,6 +81,7 @@ let quota_section ~message_limit classes =
       put Image.process_class_scratch_bytes scratch_bytes;
       put Image.process_class_start start;
       put Image.process_class_slots slots;
+      put Image.process_class_needs (List.length needs);
       put Image.process_class_memory (Image.process_memory_info memory).id;
       Option.iter
         (fun { descriptor; bytes; registrations } ->
@@ -93,6 +99,21 @@ let quota_section ~message_limit classes =
       put Image.class_restart_restart_limit limit;
       put Image.class_restart_restart_window_ms window_ms)
     restarts;
+  Bytes.blit_string names 0 section names_at (String.length names);
+  let _, name_ends =
+    List.fold_left_map
+      (fun at { name; _ } ->
+        let name_end = at + String.length name in
+        (name_end, name_end))
+      0 needs
+  in
+  List.iteri
+    (fun index ({ kind; name = _ }, name_end) ->
+      let base = needs_at + (index * Image.process_need_size) in
+      Bytes.blit_string kind 0 section (base + Image.process_need_kind.offset)
+        Image.process_need_kind.size;
+      put section ~base Image.process_need_name_end name_end)
+    (List.combine needs name_ends);
   Bytes.to_string section
 
 (* The bytes of the section of [kind], or [None] for the optional kind,

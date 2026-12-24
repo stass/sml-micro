@@ -484,8 +484,7 @@ let stack_of_the_manifest () =
         scratch_bytes = 0; mailbox_bytes = None; registrations = None; restart = None;
       } ] }
     in
-    Driver.app
-      { Driver.chosen with calls; first_tests = Test_in_callee; refs = Keep_refs }
+    Driver.app { Driver.chosen with calls; first_tests = Test_in_callee; refs = Keep_refs } ~kinds:(Kinds.release ())
       ~manifest ~path:"test.sml" text
   in
   let on = accepted (app (Copy_calls everything)) and off = accepted (app Keep_calls) in

@@ -41,6 +41,12 @@ type line = { event : App_run.event; found_no_room : int option }
 let act_of_line classes line =
   let bad () = fail "the runner printed: %s" (String.escaped line) in
   let number text = match int_of_string_opt text with Some n -> n | None -> bad () in
+  (* Up to the greatest u64. *)
+  let unsigned text =
+    match Int64.of_string_opt ("0u" ^ text) with
+    | Some bits -> Exact.of_unsigned_int64 bits
+    | None -> bad ()
+  in
   let address slot generation : Value.address =
     { slot = number slot; generation = number generation }
   in
@@ -98,6 +104,17 @@ let act_of_line classes line =
             Registered { token = number token; due = number due }
         | [ "canceled"; token ] -> Canceled (number token)
         | [ "gave_up" ] -> Gave_up
+        | "called" :: device :: operation :: crossed ->
+            let rec split arguments = function
+              | "=" :: answers -> (List.rev arguments, answers)
+              | argument :: rest -> split (argument :: arguments) rest
+              | [] -> bad ()
+            in
+            let arguments, answers = split [] crossed in
+            let numbers = List.map unsigned in
+            Called
+              { device = number device; operation = number operation;
+                arguments = numbers arguments; answers = numbers answers }
         | [ "instant"; ticks ] -> Made_instant (number ticks)
         | [ "whereis"; named; "none" ] ->
             Looked_up { class_name = service named; found = None }
@@ -228,7 +245,7 @@ let mailboxes_hold ({ classes; _ } : App_programs.t) lines =
           fail "event %d is refused a mailbox with room" index
     | Received _ -> ignore (Queue.pop queues.(process.slot))
     | Returned | Faulted _ -> Queue.clear queues.(process.slot)
-    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Made_instant _
+    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Called _ | Made_instant _
     | Received_from_timer _ | Received_answer _ | Expected _ | Replied _ | Removed_marker
     | Registered _ | Canceled _ ->
         ()
@@ -265,7 +282,7 @@ let orders (events : App_run.event list) =
           else "an answer in time"
         in
         (clock, limit, None, Option.to_list (Option.map order arrived) @ said)
-    | Made_instant _ | Gave_up | Received _
+    | Called _ | Made_instant _ | Gave_up | Received _
     | Sent { destination = To_process _ | To_service _; sent = Delivered _ | Refused _ }
     | Received_from_timer _ | Received_answer _ | Expected _ | Replied _ | Removed_marker
     | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->
@@ -309,7 +326,7 @@ let manifest ({ limit; classes; _ } : App_programs.t) : Manifest.t =
 type built = Image of string | Not_built of string
 
 let build options (program : App_programs.t) =
-  match Driver.app options ~manifest:(manifest program) ~path:"p.sml" program.text with
+  match Driver.app options ~kinds:App_fixture.kinds ~manifest:(manifest program) ~path:"p.sml" program.text with
   | Error (Refused texts) -> Not_built (String.concat "; " texts)
   | Error (Internal text) -> fail "internal error: %s" text
   | Ok built -> (
@@ -417,7 +434,9 @@ let caught ~runners ~work_dir seed programs =
 
 let read_file path = In_channel.with_open_bin path In_channel.input_all
 
-(* The apps of runtime/test/apps/, each a source and its manifest. *)
+(* The apps of runtime/test/apps/, each a source and its manifest.  One that finds
+   a wrong value ends with a fault, on the evaluator too where the fault is of
+   the stages they share, so a process of each must return. *)
 let of_directory directory =
   let read name = read_file (Filename.concat directory name) in
   let program source =
@@ -425,7 +444,8 @@ let of_directory directory =
     match Manifest.read (read (name ^ ".toml")) with
     | Error text -> fail "%s.toml: %s" name text
     | Ok { max_message_bytes = limit; classes } ->
-        { App_programs.name; limit; classes; text = read source; settled = []; shows = [] }
+        { App_programs.name; limit; classes; text = read source; settled = [];
+          shows = [ "returns" ] }
   in
   let sources =
     Sys.readdir directory |> Array.to_list

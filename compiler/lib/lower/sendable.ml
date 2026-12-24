@@ -155,6 +155,7 @@ let rec expand cx here ty : Codec_table.t =
       | Builtin Reply_to, _ -> [ Fixed Reply_to ]
       | Builtin Bits, _ -> refuse here Bits
       | Builtin Mailbox, _ -> refuse here Mailbox
+      | Builtin (Device | Kind _), _ -> refuse here Device
       | Builtin Ref, _ -> refuse here Ref
       | Builtin Array, _ -> refuse here Array
       | Datatype _, _ when Types.is_region ty -> refuse here Region
@@ -268,6 +269,7 @@ let part_text : part -> string = function
   | Array -> "an array"
   | Bits -> "a bits value"
   | Mailbox -> "a mailbox, which only its own process receives from"
+  | Device -> "a device, which only the process that holds it uses"
   | Region -> "a region"
   | Runtime_value name ->
       Printf.sprintf "a %s, which only the process that has it can use" name
@@ -317,6 +319,7 @@ let instead_text : part -> string = function
        names what to do, and let the receiver apply its own function"
   | Ref -> "; send what the ref holds"
   | Mailbox -> "; send its address, which Process.self gives"
+  | Device -> "; send what the receiver would do with it to the process that holds it"
   | Array -> "; send its elements as a vector"
   | Region ->
       "; send the value kept in the region, which is copied out of it"

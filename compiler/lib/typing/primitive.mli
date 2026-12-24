@@ -226,6 +226,13 @@ type named =
   | Process_send_every
       (** ['a mailbox * u64 * 'a -> token]: [Process.sendEvery], the same after
           each further period *)
+  | Process_watch
+      (** ['k device * 'a mailbox * 'a -> token]: a copy of the message arrives
+          when an operation of the device is worth another attempt *)
+  | Device_operation of Device_kind.call
+      (** an operation of a kind of device, as its driver answers it
+          (Initial.primitive_scheme); not one of [all], which are the same for
+          every program *)
   | Process_cancel
       (** [token -> unit]: [Process.cancel], the end of the registration *)
   | Reply_expect

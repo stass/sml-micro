@@ -336,6 +336,19 @@ type message_step = private
           defines the registration's token, a [u32]; it faults with Quota where
           the process has no free registration or the message is above the app's
           limit *)
+  | Device_call of {
+      device : operand;
+      need : int;
+      operation : int;
+      arguments : operand list;
+      takes : Core_type.leaf list;
+      answers : Core_type.leaf list;
+    }
+      (** calls the operation numbered [operation] of the kind of the app's need
+          numbered [need] on the device that this [u32], its place among those
+          of the process, names, with [arguments] of the types [takes] for the driver, and defines
+          what it answers, the leaves [answers], of whole words; one past the
+          last that the operation has is a word that nothing reads *)
   | Cancel of operand
       (** ends the registration whose token this [u32] is, if it is one, and
           defines nothing *)
@@ -894,6 +907,17 @@ val reply :
   target:operand -> serial:operand -> message:message -> value:operand list -> computation
 
 val own_address : Core_name.authority -> computation
+
+(** A [Device_call]. *)
+val device_call :
+  Core_name.authority ->
+  device:operand ->
+  need:int ->
+  operation:int ->
+  arguments:operand list ->
+  takes:Core_type.leaf list ->
+  answers:Core_type.leaf list ->
+  computation
 val service_address : Core_name.authority -> service:operand -> computation
 
 (** The leaves of a process's address: its slot and the slot's generation. *)

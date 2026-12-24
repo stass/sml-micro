@@ -999,7 +999,7 @@ let layout_type ty : Bit_layout_check.name_type =
       | Bytes -> Byte_string
       | Bits -> Bit_string
       | Float _ | Bool | Char | String | List | Option | Result | Ref | Array
-      | Vector | Pid | Mailbox | Service | Reply_to ->
+      | Vector | Pid | Mailbox | Service | Reply_to | Device | Kind _ ->
           Other)
   | Constructed { tycon = Datatype _ | Abstract _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
@@ -1361,7 +1361,7 @@ let builds_value (con : Constructor.t) =
   | Builtin Ref -> false
   | Builtin
       ( Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits | Pid
-      | Mailbox | Service | Reply_to ) ->
+      | Mailbox | Service | Reply_to | Device | Kind _ ) ->
       Internal_error.unlocated "a constructor of a type that has none"
 
 let is_value_constructor (exp : pending_exp) =
@@ -3725,7 +3725,7 @@ let refuse_messages class_ (found : Process_entry.t) fixed_at =
 let settle_messages cx environment class_ =
   match Process_entry.declared environment class_.service.entry with
   | None | Some { form = Unit_function | Other_type; _ } -> class_.entry_messages <- None
-  | Some ({ var; form = Process { message }; _ } as entry) -> (
+  | Some ({ var; form = Process { message; devices = _ }; _ } as entry) -> (
       let span = Value_var.span var in
       class_.entry_messages <- Some (span, message);
       match class_.fixed_at with
@@ -3793,14 +3793,15 @@ let service_span =
   let start : Span.position = { line = 1; column = 1 } in
   { Span.file = Source_text.path "the manifest"; start; stop = start }
 
-(* The Basis's items, then the program's in the environment the Basis
-   leaves: one sequence, the order of build-time evaluation.  The Basis
+(* The Basis's items, the structures of the kinds of device, which see the
+   primitives too, then the program's in the environment the two
+   leave: one sequence, the order of build-time evaluation.  The Basis
    alone sees the structure [Primitive] (Initial.basis_environment): the
    program's environment is the initial one and what the Basis bound,
    never the environment the Basis was elaborated in.  An operator
    inside the Basis looks its function up among the Basis items before
    it, and in the program among all of them. *)
-let infer_program ~basis ~services program =
+let infer_program ~basis ~kinds ~services program =
   let types = Types.start () in
   let vars = Value_var.supply () in
   let cx =
@@ -3842,25 +3843,34 @@ let infer_program ~basis ~services program =
   let basis = List.concat basis in
   Body_only_check.check basis basis_bindings;
   let after_basis = Env.extend Initial.environment basis_bindings in
-  cx.fixed <- after_basis;
+  let with_kinds = Env.extend after_basis [ Initial.kinds_primitives kinds ] in
+  cx.fixed <- with_kinds;
+  let made =
+    List.map (fun kind -> infer_item cx with_kinds (Kind_structure.declaration kind)) kinds
+  in
+  let kinds_bindings = List.concat_map snd made in
+  List.iter refuse_primitive_export kinds_bindings;
+  let made = List.concat_map fst made in
+  let before_program = Env.extend after_basis kinds_bindings in
+  cx.fixed <- before_program;
   let program, bindings =
     item_sequence ~item:infer_program_item cx
-      (Env.extend after_basis (services_bindings cx.classes))
+      (Env.extend before_program (services_bindings cx.classes))
       program
   in
-  let environment = Env.extend after_basis bindings in
+  let environment = Env.extend before_program bindings in
   List.iter (check_mailbox cx environment) cx.classes;
   {
-    typed = basis @ service_definitions cx.classes @ program;
+    typed = basis @ made @ service_definitions cx.classes @ program;
     basis;
     environment;
     basis_environment = after_basis;
     binders = cx.vars;
   }
 
-let app ~basis ~services program =
-  match infer_program ~basis ~services program with
+let app ~basis ~kinds ~services program =
+  match infer_program ~basis ~kinds ~services program with
   | typed -> Ok typed
   | exception Failed error -> Error error
 
-let program ~basis program = app ~basis ~services:[] program
+let program ~basis program = app ~basis ~kinds:[] ~services:[] program

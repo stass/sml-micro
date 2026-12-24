@@ -83,6 +83,9 @@ type act =
       (** a receive found the place of a canceled registration at the head of the mailbox
           and removed it; the receive itself is still to come *)
   | Made_instant of Logical_time.ticks
+  | Called of { device : int; operation : int; arguments : Exact.t list; answers : Exact.t list }
+      (** an operation, by its number, of the device in this place among those of
+          the process, with what crossed and what the driver answered *)
   | Registered of { token : Mailbox.token; due : Logical_time.ticks }
   | Canceled of Mailbox.token
   | Looked_up of { class_name : string; found : Value.address option }
@@ -105,6 +108,9 @@ val describe_event : event -> string
 (** What the outside answers at an act. *)
 type supplied =
   | Nothing
+  | Answers of Exact.t list
+      (** the act is a call on a device, whose driver answers these parts; where
+          [Nothing] is supplied it answers zeros *)
   | Mailbox_full
       (** the act is a send, and its destination has no room.  A send that is
           refused for a reason looked for before this one is refused for that
@@ -129,6 +135,8 @@ type misfit =
   | Not_a_send  (** [Mailbox_full] for another act *)
   | Not_a_resource_fault  (** a fault that only the program can cause *)
   | Not_due  (** the process has no timer of this token that is due *)
+  | Not_a_call
+      (** [Answers] for another act, or of another count of parts *)
   | Not_a_reading
       (** the clock would go back, or be at its end, where nothing runs *)
 

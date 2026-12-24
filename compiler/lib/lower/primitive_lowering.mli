@@ -120,6 +120,9 @@ type form =
           region argument names; without [origin], the words that say where the
           message came from are not read *)
   | Instant_after  (** the instant a count of microseconds after the clock *)
+  | Device_operation of Device_kind.call
+      (** a call is one step; the other forms are not compiled *)
+  | Device_watch  (** not compiled *)
   | Timer of { repeats : bool }
       (** one registration of a timer that delivers the message to the process
           itself, which gives its token *)

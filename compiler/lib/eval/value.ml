@@ -46,6 +46,7 @@ and process_name =
   | Class of { class_name : string }
   | Address of address
   | Mailbox of address
+  | Device of int  (** its place among the devices of the process *)
   | Reply_target of reply_address
 
 and address = { slot : int; generation : int }

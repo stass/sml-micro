@@ -23,6 +23,10 @@ let option content = Types.constructed (Builtin Option) [ content ]
 
 let result ok err = Types.constructed (Builtin Result) [ ok; err ]
 
+let device_of kind = Types.constructed (Builtin Device) [ kind ]
+
+let device_type kind = device_of (Types.constructed (Builtin (Kind kind)) [])
+
 let pair first second = Types.tuple [ first; second ]
 
 let pid message = Types.constructed (Builtin Pid) [ message ]
@@ -63,6 +67,39 @@ let one_variable build = function
   | [ a ] -> build a
   | _ -> Internal_error.unlocated "initial scheme of the wrong arity"
 
+(* What an operation of a device is typed as where it is still the driver's
+   answer: a call's words, or for a scope the status, the word that a case
+   carries and what the callback returned. *)
+let device_operation ({ kind; called; _ } : Device_kind.call) =
+  let scalar : Device_kind.scalar -> Types.t = function
+    | Bool -> bool
+    | Integer integer -> Types.constructed (Builtin (Integer integer)) []
+  in
+  let operands = device_type kind :: List.map scalar called.arguments in
+  let one_or_tuple = function [ one ] -> one | parts -> Types.tuple parts in
+  let word : Types.t = Types.constructed (Builtin (Integer U32)) [] in
+  let scoped ~lent ~returned =
+    marked_tuple
+      (List.map (fun operand -> (operand, plain)) operands
+      @ [ (marked (lent, local) (returned, plain), plain) ])
+      (Types.tuple [ word; word; returned ], plain)
+  in
+  match called.form with
+  | Call ->
+      Types.monomorphic
+        (arrow (one_or_tuple operands)
+           (one_or_tuple
+              (List.map
+                 (fun integer -> Types.constructed (Builtin (Integer integer)) [])
+                 (Device_kind.answers called))))
+  | Take ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> scoped ~lent:bytes ~returned:a))
+  | Take_prefix -> Types.monomorphic (scoped ~lent:bytes ~returned:int)
+  | Fill ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun e -> scoped ~lent:Types.writer ~returned:(result unit e)))
+
 let two_variables build = function
   | [ a; b ] -> build a b
   | _ -> Internal_error.unlocated "initial scheme of the wrong arity"
@@ -96,7 +133,7 @@ let constructor_scheme (con : Constructor.t) =
         ~result:(one_variable ref_type)
   | Builtin
       ( Integer _ | Float _ | Char | String | Array | Vector | Bytes | Bits
-      | Pid | Mailbox | Service | Reply_to )
+      | Pid | Mailbox | Service | Reply_to | Device | Kind _ )
   | Declared _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
@@ -335,6 +372,13 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
                [ (mailbox a, plain); (integer U64, plain); (a, local) ]
                (Types.token, plain)))
   | Process_cancel -> Types.monomorphic (arrow Types.token unit)
+  | Process_watch ->
+      Types.generic_scheme ~arity:2
+        (two_variables (fun k a ->
+             marked_tuple
+               [ (device_of k, plain); (mailbox a, plain); (a, local) ]
+               (Types.token, plain)))
+  | Device_operation call -> device_operation call
   | Reply_expect ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->
@@ -440,6 +484,7 @@ let build_structures =
       (datatype "failure" Types.parse_failure_datatype Types.parse_failure);
     structure "Process"
       (builtin_type "pid" Pid :: builtin_type "mailbox" Mailbox
+      :: builtin_type "device" Device
       :: Env.abbreviation "token" (Types.monomorphic Types.token)
       :: datatype "sendError" Types.send_error_datatype Types.send_error
       @ datatype "origin" Types.origin_datatype Types.origin);
@@ -449,16 +494,41 @@ let build_structures =
       :: datatype "replyError" Types.reply_error_datatype Types.reply_error);
     structure "Service" [ builtin_type "service" Service ] ]
 
+let primitive_binding named =
+  Env.Value_name
+    { name = Primitive.name named; entry = Primitive (Named_reference named) }
+
 (* The structure [Primitive]: every named primitive under its name, and
    the structures of the build functions and of the reason of `parse`. *)
 let primitives =
   Env.extend Env.empty
     (List.map
-       (fun named ->
-         Env.Value_name
-           { name = Primitive.name named; entry = Primitive (Named_reference named) })
-       Primitive.all
+       primitive_binding Primitive.all
     @ build_structures)
+
+let kinds_primitives structures =
+  let kinds = List.concat_map (fun ({ kinds; _ } : Device_kind.structure) -> kinds) structures in
+  let operations =
+    List.map
+      (fun call -> primitive_binding (Device_operation call))
+      (List.concat_map Device_kind.calls kinds)
+  in
+  (* What makes a scalar of a word of a driver's answer. *)
+  let truncations =
+    List.map
+      (fun into ->
+        primitive_binding (Convert { from = U32; into; misfit = Keep_low_bits }))
+      ([ I8; I16; I32; U8; U16 ] : Types.integer list)
+  in
+  let types =
+    List.map
+      (fun ({ name; _ } : Device_kind.t) ->
+        Env.abbreviation name (Types.monomorphic (device_type name)))
+      kinds
+  in
+  Env.Structure_name
+    { name = Kind_structure.primitives;
+      structure = Env.extend primitives (operations @ truncations @ types) }
 
 let basis_environment =
   Env.extend environment

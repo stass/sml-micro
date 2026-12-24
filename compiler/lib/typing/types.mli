@@ -73,6 +73,13 @@ type builtin =
   | Service  (** the name of a process class's one process, by the type of its messages *)
   | Reply_to
       (** the address of a reply target, by the type of its owner's messages *)
+  | Device
+      (** a device of the process itself, by the kind it is of: a value that a
+          process is handed and nothing makes *)
+  | Kind of string
+      (** what stands for the kind of this name, with its structure's, as the
+          argument of [Device] alone; it has no values *)
+
 
 (** A datatype a program declares.  Each declaration makes a new one,
     different from every other, whatever its name, and it carries its
@@ -147,6 +154,9 @@ val same_tycon : tycon -> tycon -> bool
 (** A total order on type constructors that agrees with [same_tycon]: the
     built-in ones first, then datatypes in the order they were declared. *)
 val compare_tycon : tycon -> tycon -> int
+
+(** The name of the kind of device that a type constructor stands for. *)
+val kind_name : tycon -> string option
 
 (** [tycon_name tycon] is the name of [tycon] in source: [int] for
     [Integer I32], a datatype's declared name.  An abstract type's is

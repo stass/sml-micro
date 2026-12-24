@@ -69,6 +69,11 @@ val text_comparison_scheme : Types.scheme
     program that names [Primitive] gets the unbound-name diagnostic. *)
 val basis_environment : Env.t
 
+(** The structure of the primitives that the structures of the kinds of device
+    are made of (Kind_structure): the named ones, and of each kind its operations
+    and the type of its devices, each under a name with a dot in it. *)
+val kinds_primitives : Device_kind.structure list -> Env.binding
+
 (** [bindable name] is whether a program can give a value the name: one
     identifier that is no reserved word, no infix operator and no constructor
     of [environment]. *)

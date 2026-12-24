@@ -30,6 +30,7 @@ let record_pieces fields =
 let process_text : Value.process_name -> string = function
   | Class { class_name } -> Primitive.spelling (Service { class_name })
   | Address { slot; generation } -> Printf.sprintf "process %d.%d" slot generation
+  | Device place -> Printf.sprintf "device %d of its process" place
   | Mailbox { slot; generation } ->
       Printf.sprintf "mailbox of process %d.%d" slot generation
   | Reply_target { target; serial } -> Printf.sprintf "reply target %d.%d" target serial

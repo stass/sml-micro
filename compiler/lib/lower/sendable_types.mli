@@ -14,6 +14,7 @@ type part =
   | Array
   | Bits
   | Mailbox  (** the mailbox of the process that has it *)
+  | Device  (** a device that a process holds *)
   | Region  (** the name of a region *)
   | Runtime_value of string
       (** a value of this type, which has no constructor: only the runtime

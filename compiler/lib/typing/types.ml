@@ -107,6 +107,8 @@ type builtin =
   | Mailbox
   | Service
   | Reply_to
+  | Device
+  | Kind of string
 
 type declared_constructor = { constructor_name : string; has_argument : bool }
 
@@ -358,9 +360,19 @@ let builtin_rank = function
   | Mailbox -> 22
   | Service -> 23
   | Reply_to -> 24
+  | Device -> 25
+  | Kind _ -> 26
 
-(* A builtin by its rank, a datatype or an abstract type by its stamp,
-   which the two draw from one numbering. *)
+let kind_name = function
+  | Builtin (Kind name) -> Some name
+  | Builtin
+      ( Integer _ | Float _ | Bool | Char | String | List | Option | Result | Ref | Array
+      | Vector | Bytes | Bits | Pid | Mailbox | Service | Reply_to | Device )
+  | Datatype _ | Abstract _ ->
+      None
+
+(* A builtin by its rank, and a kind of device by its name too; a datatype or an
+   abstract type by its stamp, which the two draw from one numbering. *)
 let tycon_key = function
   | Builtin builtin -> (0, builtin_rank builtin)
   | Datatype datatype -> (1, datatype.stamp)
@@ -369,14 +381,16 @@ let tycon_key = function
 let compare_tycon a b =
   let a_kind, a_rank = tycon_key a and b_kind, b_rank = tycon_key b in
   match Int.compare a_kind b_kind with
+  | 0 when a_rank = b_rank ->
+      Option.compare String.compare (kind_name a) (kind_name b)
   | 0 -> Int.compare a_rank b_rank
   | order -> order
 
 let same_tycon a b = compare_tycon a b = 0
 
 let arity = function
-  | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes | Bits) -> 0
-  | Builtin (List | Option | Ref | Array | Vector | Pid | Mailbox | Service | Reply_to) -> 1
+  | Builtin (Integer _ | Float _ | Bool | Char | String | Bytes | Bits | Kind _) -> 0
+  | Builtin (List | Option | Ref | Array | Vector | Pid | Mailbox | Service | Reply_to | Device) -> 1
   | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
   | Abstract abstract -> List.length abstract.representation.quantified
@@ -410,6 +424,8 @@ let tycon_name = function
   | Builtin Mailbox -> "mailbox"
   | Builtin Service -> "service"
   | Builtin Reply_to -> "replyTo"
+  | Builtin Device -> "device"
+  | Builtin (Kind name) -> name
   | Datatype datatype -> datatype.name
   | Abstract abstract -> Qualified_name.spelled abstract.abstract_name
 
@@ -1110,7 +1126,8 @@ let builtin_family = function
   | Bool | Pid -> Some Equality_only
   | String -> Some Textual
   | Bytes | Bits -> Some Binary
-  | List | Option | Result | Ref | Array | Vector | Mailbox | Service | Reply_to -> None
+  | List | Option | Result | Ref | Array | Vector | Mailbox | Service | Reply_to
+  | Device | Kind _ -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =
@@ -1831,7 +1848,8 @@ let rec borrows cx depth t =
   | Var _ | Arrow _ | Con { tycon = Abstract _; _ } -> true
   | Con
       { tycon =
-          Builtin (Integer _ | Float _ | Bool | Char | Pid | Mailbox | Service | Reply_to);
+          Builtin (Integer _ | Float _ | Bool | Char | Pid | Mailbox | Service | Reply_to
+            | Device | Kind _);
         _ } ->
       false
   | Con { tycon = Builtin (String | List | Ref | Array | Vector | Bytes | Bits); _ }
@@ -2256,6 +2274,12 @@ let print_variable printer variable =
 
 let add_name printer name = Buffer.add_string printer.buffer (printed_name name)
 
+(* The name of the kind that [args] stand for, those of the type of devices. *)
+let kind_of_devices tycon args =
+  match List.map resolve args with
+  | [ Con { tycon = kind; _ } ] when same_tycon tycon (Builtin Device) -> kind_name kind
+  | [] | [ (Con _ | Var _ | Arrow _ | Product _ | Fields _) ] | _ :: _ :: _ -> None
+
 let rec print printer depth precedence t =
   printer.nodes_left <- printer.nodes_left - 1;
   if depth > max_printed_depth || printer.nodes_left < 0 then
@@ -2340,6 +2364,11 @@ and print_fields printer depth ~first = function
       end
 
 and print_constructed printer depth tycon args =
+  match kind_of_devices tycon args with
+  | Some name -> add_name printer name
+  | None -> print_applied printer depth tycon args
+
+and print_applied printer depth tycon args =
   (match args with
   | [] -> ()
   | [ arg ] ->

@@ -159,11 +159,25 @@ let entry_refusal (closed : Infer.closed) (stated : Manifest.process_class) =
     Some (at (Value_var.span var) (described (Printf.sprintf text shown)))
   in
   match Process_entry.find closed.environment closed.typed stated.entry with
-  | Ok { form = Process _ | Unit_function; _ } -> None
+  | Ok { form = Process { devices = _ :: _ as devices; message = _ }; _ } ->
+      let count = List.length devices in
+      if count > Image.greatest_needs then
+        Some
+          (described
+             (Printf.sprintf "takes %d devices, and a process has at most %d" count
+                Image.greatest_needs))
+      else if stated.start <> 1 || stated.slots <> 1 then
+        Some
+          (described
+             "takes devices, which one process holds at a time, so the class states start = 1 \
+              and slots = 1")
+      else None
+  | Ok { form = Process { devices = []; message = _ } | Unit_function; _ } -> None
   | Ok { form = Other_type; var; ty } ->
       refused var ty
         "has type %s; expected unit * t mailbox -> unit, where t is the type of the \
-         process's messages"
+         process's messages, or with a record of the devices of the process in the \
+         place of unit, each field of the type of a kind of device, such as Pin.output"
   | Error (Polymorphic { var; ty }) ->
       refused var ty
         "has the polymorphic type %s; the messages of a class have one type: annotate \
@@ -176,10 +190,10 @@ let entry_refusal (closed : Infer.closed) (stated : Manifest.process_class) =
 let service_of (stated : Manifest.process_class) : Infer.service option =
   if stated.start = 1 then Some { class_name = stated.name; entry = stated.entry } else None
 
-let typed_app (classes : Manifest.process_class list) program =
+let typed_app ~kinds (classes : Manifest.process_class list) program =
   let closed =
     typed
-      (Infer.app ~basis:(Basis.declarations ())
+      (Infer.app ~basis:(Basis.declarations ()) ~kinds
          ~services:(List.filter_map service_of classes)
          program)
   in
@@ -277,8 +291,13 @@ let shapes_of layout descriptors checked =
    limits of a call, on the effect annotations and on the sizes of its
    objects, which no later stage changes. *)
 let lowered authority expansion ~services messages mono =
+  let needs =
+    List.concat_map
+      (List.map (fun ({ kind; _ } : Process_entry.device) -> kind))
+      (Mono.needs mono)
+  in
   let descriptors = App_messages.descriptors messages in
-  match Lower.program ~processes:{ messages = Some messages; services } authority expansion mono with
+  match Lower.program ~processes:{ messages = Some messages; services; needs } authority expansion mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
   | Ok lowered -> (
       let accepted =
@@ -645,6 +664,7 @@ let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~classes 
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let mono = settled (Mono.program names (written elaborated) entries) in
+  let classes = classes mono in
   let sendable = sendable ~message_limit ~class_names in
   let messages = sendable mono in
   (* What the manifest states of the mailboxes is judged here, on the program as
@@ -731,7 +751,7 @@ let caught run =
 let prepare_program ~path text =
   prepare_from ~typed:typed_program ~class_names:[] ~services:[] ~entries:[ entry ]
     ~message_limit:(Manifest.message_limit None)
-    ~classes:(fun _ _ _ -> []) ~path text
+    ~classes:(fun _ _ _ _ -> []) ~path text
 
 let program options ~path text = caught (fun () -> built options (prepare_program ~path text))
 let prepared ~path text = caught (fun () -> prepare_program ~path text)
@@ -781,8 +801,13 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
                "mailbox_bytes is %d, and the mailbox needs %d, for %s" bytes least holds)
       | Some bytes -> Some { descriptor = number; bytes; registrations })
 
-let app options ~(manifest : Manifest.t) ~path text =
-  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox entry =
+let app options ~kinds ~(manifest : Manifest.t) ~path text =
+  let need_of ({ field; kind } : Process_entry.device) : Container.need =
+    let is_named ({ name; _ } : Device_kind.t) = String.equal name kind in
+    let declared = List.concat_map (fun ({ kinds; _ } : Device_kind.structure) -> kinds) kinds in
+    { kind = (List.find is_named declared).identification; name = field }
+  in
+  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox devices entry =
     let frame = 4 * ((List.nth emitted.functions entry).code.last_slot + 1) in
     if stated.stack_bytes < frame then
       refuse
@@ -799,15 +824,17 @@ let app options ~(manifest : Manifest.t) ~path text =
       stack_bytes = stated.stack_bytes;
       heap_space_bytes = stated.heap_space_bytes;
       scratch_bytes = stated.scratch_bytes;
+      needs = List.map need_of devices;
     }
   in
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
   let message_limit = Manifest.message_limit (Some manifest) in
-  let classes messages =
+  let classes mono messages =
     let mailboxes = List.mapi (mailbox_of messages ~message_limit) manifest.classes in
+    let given = List.combine mailboxes (Mono.needs mono) in
     fun emitted ids ->
-      List.map2 (fun (stated, mailbox) id -> class_of emitted stated mailbox id)
-        (List.combine manifest.classes mailboxes) ids
+      List.map2 (fun (stated, (mailbox, devices)) id -> class_of emitted stated mailbox devices id)
+        (List.combine manifest.classes given) ids
   in
   let services =
     List.map (fun (service : Infer.service) -> service.class_name)
@@ -815,11 +842,15 @@ let app options ~(manifest : Manifest.t) ~path text =
   in
   caught (fun () ->
       built options
-        (prepare_from ~typed:(typed_app manifest.classes)
+        (prepare_from ~typed:(typed_app ~kinds manifest.classes)
            ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
            ~services ~entries ~message_limit ~classes ~path text))
 
 let gives_code t = t.gives_code
+
+let takes_devices ({ classes; _ } : t) =
+  List.exists (fun ({ needs; _ } : Container.process_class) -> needs <> []) classes
+
 let tests_at_calls t = t.tests_at_calls
 let instances t = t.instances
 let sections t = t.sections

@@ -30,6 +30,9 @@
 
 type reason =
   | Constant_too_large
+  | Scoped_operation of Device_kind.call
+  | Device_watch
+  | Kind_not_handed of Device_kind.call
   | Ref_pattern
   | Function_constant
   | Placement_without_object of { constructor : string; datatype : string }
@@ -50,6 +53,18 @@ let describe_error error =
          constants, more than a program's top-level values may hold"
         max_constant_nodes
   | Ref_pattern -> "a ref pattern is not compiled yet"
+  | Scoped_operation call ->
+      Printf.sprintf
+        "%s is not compiled yet: the engine has no instruction for an operation \
+         whose driver lends memory to a callback, only for one of the form call"
+        (Device_kind.spelled call)
+  | Device_watch ->
+      "Process.watch is not compiled yet: the engine has no watch of a device"
+  | Kind_not_handed call ->
+      Printf.sprintf
+        "%s can never run: no process class of the app is handed a device of the kind \
+         %s, which an entry takes in a record, as in fun main ({device : %s}, self) = ..."
+        (Device_kind.spelled call) call.kind call.kind
   | Function_constant ->
       "this top-level value holds a function that 0.1 cannot write as a \
        constant: a partial application, a fun declared inside a let or a \
@@ -148,9 +163,13 @@ type objects = {
   mutable written : Core_ir.constant_object list;
 }
 
-type processes = { messages : App_messages.t option; services : string list }
+type processes = {
+  messages : App_messages.t option;
+  services : string list;
+  needs : string list;
+}
 
-let no_processes = { messages = None; services = [] }
+let no_processes = { messages = None; services = []; needs = [] }
 
 type state = {
   processes : processes;
@@ -413,7 +432,7 @@ let is_bool (con : Constructor.t) =
   | Builtin Bool -> true
   | Builtin
       ( Integer _ | Float _ | Char | String | List | Option | Result | Ref
-      | Array | Vector | Bytes | Bits | Pid | Mailbox | Service | Reply_to )
+      | Array | Vector | Bytes | Bits | Pid | Mailbox | Service | Reply_to | Device | Kind _ )
   | Declared _ ->
       false
 
@@ -631,7 +650,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
       (* [value_constants] gives a view its three leaves. *)
       Internal_error.at span "a view as one leaf"
   | _, Process (Class { class_name }) -> service_constant state span class_name
-  | _, Process (Address _ | Mailbox _ | Reply_target _) ->
+  | _, Process (Address _ | Mailbox _ | Device _ | Reply_target _) ->
       Internal_error.at span "a top-level value holding what only a process has"
   | _, Region _ ->
       (* Build-time evaluation stops at a region block. *)
@@ -815,7 +834,7 @@ let view_type (pat : Typed_tree.pat) : Core_ir.view_type =
         tycon =
           Builtin
             ( Float _ | Bool | List | Option | Result | Ref | Array | Vector
-            | Char | Integer _ | Pid | Mailbox | Service | Reply_to )
+            | Char | Integer _ | Pid | Mailbox | Service | Reply_to | Device | Kind _ )
           | Datatype _ | Abstract _;
         args = _;
       }
@@ -1887,6 +1906,40 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Receive { form = Closing_target; origin }, [ token; deadline ] ->
       lower_receive_by ~name cx builder exp result primitive ~arg_ty ~origin ~closes:(Some token)
         deadline
+  | Device_operation ({ called; kind; number } as call), device :: arguments
+    when Device_kind.is_call call -> (
+      match List.find_index (String.equal kind) cx.state.processes.needs with
+      | None -> refuse (Kind_not_handed call) exp.span
+      | Some need ->
+          let takes =
+            List.map
+              (fun (scalar : Device_kind.scalar) : Core_type.leaf ->
+                match scalar with Bool -> Bool | Integer integer -> Integer integer)
+              called.arguments
+          in
+          let answers =
+            List.map
+              (fun integer : Core_type.leaf -> Integer integer)
+              (Device_kind.answers called)
+          in
+          (* The arguments of a step stand where it writes its answer, so an
+             answer of several parts has a word for each of theirs.  One of a
+             single part needs none: its place is as wide as what is written
+             there. *)
+          let kept : Core_type.leaf list =
+            if List.length answers < 2 then []
+            else
+              List.init
+                (max 0 (Device_kind.argument_words called - Device_kind.answer_words called))
+                (fun _ : Core_type.leaf -> Integer U32)
+          in
+          let count = List.length answers in
+          define cx builder name exp.span (result @ kept)
+            (Core_ir.device_call cx.state.authority ~device ~need ~operation:number ~arguments
+               ~takes ~answers:(answers @ kept))
+          |> List.filteri (fun index _ -> index < count))
+  | Device_operation call, _ -> refuse (Scoped_operation call) exp.span
+  | Device_watch, _ -> refuse Device_watch exp.span
   | Instant_after, [ duration ] ->
       compute builder (Core_ir.instant_after cx.state.authority ~duration)
   | Timer { repeats }, duration :: value ->

@@ -6,29 +6,7 @@
 
 open Toml_table
 
-type scalar = Bool | Integer of Types.integer
-type form = Call | Take | Fill
-type error_case = { case : string; carries : scalar list }
-
-type operation = {
-  operation : string;
-  form : form;
-  arguments : scalar list;
-  results : scalar list;
-  errors : error_case list;
-  price : int;
-}
-
-type t = {
-  name : string;
-  identification : string;
-  operations : operation list;
-  ends : string list;
-  fields : (string * scalar) list;
-  identity : string list;
-}
-
-type structure = { structure : string; kinds : t list }
+include Device_kind
 
 let file = "a kind's declaration"
 
@@ -43,27 +21,12 @@ let scalars =
     ("u32", Integer U32);
     ("u64", Integer U64) ]
 
-let forms = [ ("call", Call); ("take", Take); ("fill", Fill) ]
+let forms =
+  [ ("call", Call); ("take", Take); ("take_prefix", Take_prefix); ("fill", Fill) ]
 
 (* The spelling of a value in one of the two lists above. *)
-let spelled values value =
+let spelling_in values value =
   fst (List.find (fun (_, other) -> other = value) values)
-
-let words scalars =
-  let word_count = function
-    | Bool -> 1
-    | Integer integer ->
-      let { Types.bits; _ } = Types.integer_form integer in
-      (bits + Isa.slot_bits - 1) / Isa.slot_bits
-  in
-  List.fold_left (fun sum scalar -> sum + word_count scalar) 0 scalars
-
-let argument_words { arguments; _ } = words arguments
-
-let answer_words { results; errors; _ } =
-  let status = if errors = [] then 0 else 1 in
-  let carried = List.map (fun { carries; _ } -> words carries) errors in
-  status + List.fold_left max (words results) carried
 
 (* {1 The identification} *)
 
@@ -71,10 +34,10 @@ let answer_words { results; errors; _ } =
    blank or a line's end, so two kinds of one text are one kind. *)
 let told name operations =
   let line word values = String.concat " " (word :: values) ^ "\n" in
-  let types = List.map (spelled scalars) in
+  let types = List.map (spelling_in scalars) in
   let error { case; carries } = line "error" (case :: types carries) in
   let operation { operation; form; arguments; results; errors; price } =
-    line "operation" [ operation; spelled forms form; string_of_int price ]
+    line "operation" [ operation; spelling_in forms form; string_of_int price ]
     ^ line "arguments" (types arguments)
     ^ line "results" (types results)
     ^ String.concat "" (List.map error errors)
@@ -178,7 +141,7 @@ let form table =
   match List.assoc_opt (text table "form") forms with
   | Some form -> form
   | None ->
-    refuse_key table "form" " is not \"call\", \"take\" or \"fill\""
+    refuse_key table "form" " is not \"call\", \"take\", \"take_prefix\" or \"fill\""
 
 let errors table ~header =
   if not (states table "errors") then []
@@ -187,6 +150,10 @@ let errors table ~header =
     List.map
       (fun case -> { case; carries = scalars_at cases case })
       (names_of cases ~judged:judged_name)
+
+(* The case that every fill has for its callback's error, beside the declared
+   ones: no driver answers it, so it has no number. *)
+let callback_case = Kind_structure.callback_case
 
 let operation_keys = [ "form"; "price"; "arguments"; "results"; "errors" ]
 
@@ -199,11 +166,22 @@ let operation_of operations operation ~header =
     refuse_key table "results"
       ": a take and a fill have none, their callback's value being what comes \
        back";
+  let errors = errors table ~header:(fun key -> header ("." ^ key)) in
+  if form <> Call && errors = [] then
+    refuse table
+      "declares no case of an error, and a driver needs one to decline a take or \
+       a fill with";
+  if form = Fill && List.exists (fun { case; _ } -> String.equal case callback_case) errors
+  then
+    refuse_key table "errors"
+      ": %s is the case of every fill for the error of its callback, and none \
+       declares it"
+      callback_case;
   let judged =
     { operation; form;
       arguments = scalars_stated table "arguments";
       results = scalars_stated table "results";
-      errors = errors table ~header:(fun key -> header ("." ^ key));
+      errors;
       price = between table "price" ~least:0 ~most:Isa.device_units_max }
   in
   if argument_words judged > Isa.device_argument_slots then

@@ -57,7 +57,7 @@ let facts ~path text =
   in
   let* core =
     later Lower.describe_error
-      (Lower.program ~processes:{ messages = Some messages; services = [] }
+      (Lower.program ~processes:{ messages = Some messages; services = []; needs = [] }
          (snd (Core_name.program_names ()))
          (Combinator_expansion.of_checked checked) mono)
   in

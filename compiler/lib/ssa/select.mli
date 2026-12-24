@@ -68,6 +68,10 @@ type shape = Allocated of Layout.subject | Named of Layout.subject
     for any other. *)
 type message = { descriptor : int; taken : int }
 
+(** The operation of a device that a step calls: the number of the need whose
+    kind it is of, and its number in the kind. *)
+type operation = { need : int; number : int }
+
 (** A leaf computation in two-address form: its [parts]
     are put at the result's place one after another from its first word,
     each copied from its operand's slots or loaded when it is a constant;
@@ -137,6 +141,7 @@ type t = {
   fields : field list;
   exchange : Core_ir.operand option;
   message : message option;
+  operation : operation option;
 }
 
 type selection =

@@ -269,6 +269,11 @@ val functions : t -> instance list
 (** The instances of the entries, in the order given. *)
 val entries : t -> instance list
 
+(** The devices that the process of each entry is handed, in the order of the
+    entries given: the label and the kind of each, in the order of the words
+    that they are handed in. *)
+val needs : t -> Process_entry.device list list
+
 val func : instance -> Core_name.func
 
 (** The source function this is an instance of. *)

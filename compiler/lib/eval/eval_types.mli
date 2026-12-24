@@ -9,6 +9,8 @@ type unsupported =
   | Regions
       (** a region block, which build-time evaluation does not run: a
           region exists only while the program runs *)
+  | Device_outside_app
+  | Scoped_device_operation of { spelled : string }
   | Clock_outside_app
       (** a reading of the clock in a program evaluated by itself, where no
           schedule gives the clock a value *)
@@ -110,6 +112,15 @@ type process =
       resume : Logical_time.ticks -> process;
       abandon : unit -> unit;
     }  (** resumed with the instant so many microseconds after the clock *)
+  | Calls_device of {
+      device : int;
+      call : Device_kind.call;
+      arguments : Exact.t list;
+      resume : Exact.t list -> process;
+      abandon : unit -> unit;
+    }
+      (** a call on the device in this place among those of the process, resumed
+          with the parts of the driver's answer (Device_kind.answers) *)
   | Registers of {
       microseconds : Exact.t;
       repeats : bool;

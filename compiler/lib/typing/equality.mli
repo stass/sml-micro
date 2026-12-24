@@ -14,6 +14,7 @@ type refused =
   | On_vector  (** a vector: [Vector.collate] *)
   | On_bit_string  (** [bytes] or [bits] *)
   | On_mailbox  (** a mailbox: no comparison exists *)
+  | On_device  (** a device: no comparison exists *)
   | On_service  (** a service: no comparison exists *)
   | On_reply_address  (** the address of a reply target: no comparison exists *)
   | On_function  (** no comparison exists *)

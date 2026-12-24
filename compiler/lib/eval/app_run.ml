@@ -36,9 +36,15 @@ type t = {
 
 let messages_of { name; entry; _ } =
   match entry.form with
-  | Process { message } -> Some message
+  | Process { message; devices = _ } -> Some message
   | Unit_function -> None
   | Other_type -> invalid_arg ("App_run.app: no process starts at the entry of class " ^ name)
+
+(* How many devices the process of a class is handed, if its entry takes any. *)
+let devices_of { entry; _ } =
+  match entry.form with
+  | Process { devices = _ :: _ as devices; message = _ } -> Some (List.length devices)
+  | Process { devices = []; message = _ } | Unit_function | Other_type -> None
 
 (* The first process of a slot. *)
 let first_of slot : Value.address = { slot; generation = 0 }
@@ -79,6 +85,7 @@ let app program classes ~number ~message_limit ~tick_hz ~step_bound =
           codec;
           entry = process_class.entry.var;
           address = first_of (first + i);
+          devices = devices_of process_class;
           messages })
   in
   let starts = List.concat_map starts_of placed in
@@ -115,6 +122,7 @@ type act =
   | Gave_up
   | Removed_marker
   | Made_instant of Logical_time.ticks
+  | Called of { device : int; operation : int; arguments : Exact.t list; answers : Exact.t list }
   | Registered of { token : Mailbox.token; due : Logical_time.ticks }
   | Canceled of Mailbox.token
   | Looked_up of { class_name : string; found : Value.address option }
@@ -126,7 +134,7 @@ type event =
   | Observed of Logical_time.ticks
   | Fired of { process : Value.address; token : Mailbox.token; count : int }
 
-type supplied = Nothing | Mailbox_full | Resource_fault of Eval_types.fault
+type supplied = Nothing | Answers of Exact.t list | Mailbox_full | Resource_fault of Eval_types.fault
 
 type choice =
   | Turn of { process : Value.address; supplied : supplied }
@@ -139,6 +147,7 @@ type misfit =
   | Not_a_send
   | Not_a_resource_fault
   | Not_due
+  | Not_a_call
   | Not_a_reading
 
 (* Whether a process ends with the fault for want of something the evaluator
@@ -194,7 +203,7 @@ let waits { clock; _ } { next; mailbox; _ } =
       match Mailbox.head mailbox with
       | Dead_marker _ | Item _ -> false
       | Empty -> clock < deadline_of deadline)
-  | Sends _ | Looks_up _ | Makes_instant _ | Registers _ | Expects _ | Replies _ | Cancels _
+  | Sends _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Expects _ | Replies _ | Cancels _
   | Returned | Stopped _ ->
       false
 
@@ -234,6 +243,7 @@ let abandon live =
   | Receives { abandon; _ }
   | Looks_up { abandon; _ }
   | Makes_instant { abandon; _ }
+  | Calls_device { abandon; _ }
   | Registers { abandon; _ }
   | Expects { abandon; _ }
   | Replies { abandon; _ }
@@ -384,7 +394,7 @@ let end_from_outside t state live (fault : Eval_types.fault) =
   | Expects _ when fault = Quota && Mailbox.has_free_slot live.mailbox ->
       Misfits Not_a_resource_fault
   | Replies _ when fault = Quota -> Misfits Not_a_resource_fault
-  | Registers _ | Expects _ | Replies _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _
+  | Registers _ | Expects _ | Replies _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _ | Calls_device _
   | Cancels _ | Returned | Stopped _ ->
       cut_short state live fault
 
@@ -400,11 +410,24 @@ let act t state process supplied =
           send t state supplied live destination message resume
       | (Nothing | Mailbox_full), Stopped stopped -> stop state supplied live stopped
       | ( Mailbox_full,
-          ( Receives _ | Looks_up _ | Makes_instant _ | Registers _ | Expects _ | Replies _
+          ( Receives _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Expects _ | Replies _
           | Cancels _ | Returned ) ) ->
           Misfits Not_a_send
       | Nothing, Makes_instant { microseconds; resume; abandon = _ } ->
           make_instant t state live microseconds resume
+      | (Nothing | Answers _), Calls_device { device; call; arguments; resume; abandon = _ } ->
+          let parts = List.length (Device_kind.answers call.called) in
+          let answers =
+            match supplied with
+            | Answers answers -> answers
+            | Nothing | Mailbox_full | Resource_fault _ -> List.init parts (fun _ -> Exact.zero)
+          in
+          if List.length answers <> parts then Misfits Not_a_call
+          else
+            acted state
+              { live with next = resume answers }
+              (Called { device; operation = call.number; arguments; answers })
+      | Answers _, _ -> Misfits Not_a_call
       | Nothing, Registers { microseconds; repeats; message; resume; abandon = _ } ->
           register t state live ~microseconds ~repeats message resume
       | Nothing, Expects { resume; abandon = _ } -> expect t state live resume
@@ -464,7 +487,7 @@ let wakes live =
     match live.next with
     | Receives { deadline = Some deadline; _ } when deadline < Logical_time.time_end ->
         Some deadline
-    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Registers _ | Expects _ | Replies _
+    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Expects _ | Replies _
     | Cancels _ | Returned | Stopped _ ->
         None
   in
@@ -533,6 +556,7 @@ type verdict =
 (* What the outside answered at a recorded act. *)
 let supplied_at : act -> supplied = function
   | Sent { sent = Refused Full; _ } -> Mailbox_full
+  | Called { answers; _ } -> Answers answers
   | Faulted fault when is_resource_fault fault -> Resource_fault fault
   | Sent { sent = Refused (Closed | Too_large) | Delivered _; _ }
   | Expected _ | Replied _ | Received_answer _
@@ -549,7 +573,7 @@ let choice_of = function
 let registers live =
   match live.next with
   | Registers _ | Expects _ -> true
-  | Sends _ | Receives _ | Replies _ | Looks_up _ | Makes_instant _ | Cancels _ | Returned
+  | Sends _ | Receives _ | Replies _ | Looks_up _ | Makes_instant _ | Calls_device _ | Cancels _ | Returned
   | Stopped _ ->
       false
 
@@ -559,7 +583,7 @@ let ends_early state = function
   | Observed _ | Fired _ -> false
   | Acted { process; act } -> (
       match supplied_at act with
-      | Nothing | Mailbox_full -> false
+      | Nothing | Answers _ | Mailbox_full -> false
       | Resource_fault fault ->
           not (fault = Quota && Option.fold ~none:false ~some:registers (live_at state process)))
 
@@ -631,7 +655,8 @@ let rec compared t state number ~cut ~whole events =
            another act: the difference is that act. *)
         | Misfits Not_a_send -> against (without_supply choice)
         | Misfits
-            ((No_process | Waits | Not_a_resource_fault | Not_due | Not_a_reading) as misfit) ->
+            ((No_process | Waits | Not_a_resource_fault | Not_due | Not_a_reading
+            | Not_a_call) as misfit) ->
             (differs (Cannot_act misfit), state)
         | Gives_no_act stopped ->
             (judged_stop number (Some recorded) (chosen choice) stopped, state)
@@ -686,6 +711,10 @@ let act_text = function
       Printf.sprintf "receives %s as the answer of token %d" (bytes_text bytes) token
   | Gave_up -> "receives nothing by its deadline"
   | Removed_marker -> "removes the place of a canceled registration"
+  | Called { device; operation; arguments; answers } ->
+      let words parts = String.concat " " (List.map Exact.to_string parts) in
+      Printf.sprintf "calls operation %d of device %d with (%s), answered (%s)" operation device
+        (words arguments) (words answers)
   | Made_instant instant -> Printf.sprintf "makes the instant %d" instant
   | Registered { token; due } -> Printf.sprintf "registers timer %d, due at %d" token due
   | Canceled token -> Printf.sprintf "cancels registration %d" token
@@ -708,6 +737,7 @@ let misfit_text = function
   | Not_a_send -> "the process does not send"
   | Not_a_resource_fault -> "the process has no such fault from outside"
   | Not_due -> "the process has no such timer that is due"
+  | Not_a_call -> "the process calls no device that answers in so many parts"
   | Not_a_reading -> "the clock has not gone back, nor is it at its end"
 
 let describe_verdict = function

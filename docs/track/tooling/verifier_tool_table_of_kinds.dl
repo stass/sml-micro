@@ -7,7 +7,8 @@ item(id: :verifier_tool_table_of_kinds, title: "How smlm-verify, a released C to
     (tools/smlm-verify/smlm-verify.c) and is released as a binary, so it cannot hold a product's
     kinds, and smlmc build runs it on every image. smlmc build therefore hands it the table as data:
     identifications and, for each operation, the words of its arguments and results and its price.
-    Design 10 states no such form. Decide it there before plan row M9a.3, with its reader a parser
+    Until it is, smlmc build refuses an app that takes a device (Cli.with_devices_refused), and
+    the differential test alone builds and runs one. Design 10 states no such form. Decide it there before plan row M9a.3, with its reader a parser
     of untrusted input in the tool (bounds, a fuzz target). Options to weigh: a file beside the
     image in a layout of spec/image; the same facts as a section of the image that only the tool
     reads and admission on a device ignores, which design 13 rules out for admission (an image's

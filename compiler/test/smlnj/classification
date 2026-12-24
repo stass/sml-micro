@@ -413,6 +413,7 @@ Process.self added SMLMicro's processes, which SML lacks
 Process.send added SMLMicro's processes, which SML lacks
 Process.sendAfter added SMLMicro's processes, which SML lacks
 Process.sendEvery added SMLMicro's processes, which SML lacks
+Process.watch added SMLMicro's processes, which SML lacks
 Real.!= pair NJ.Real.!=
 Real.== pair NJ.Real.==
 Real.~ pair NJ.Real.~

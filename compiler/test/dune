@@ -776,6 +776,11 @@
  (libraries basis syntax typing eval))
 
 (test
+ (name test_devices)
+ (modules test_devices)
+ (libraries app_testing basis str syntax typing code driver alcotest))
+
+(test
  (name test_process_classes)
  (modules test_process_classes)
  (libraries syntax typing code driver alcotest))

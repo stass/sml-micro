@@ -40,6 +40,7 @@ let ending_text : App_run.ending -> string = function
         | Not_a_send -> "not a send"
         | Not_a_resource_fault -> "not a resource fault"
         | Not_due -> "not due"
+        | Not_a_call -> "not a call"
         | Not_a_reading -> "not a reading")
   | Evaluation_stopped { process; stopped } ->
       Printf.sprintf "%s: %s" (slots_text [ process ]) (Eval.describe_stop stopped)
@@ -198,7 +199,7 @@ let seen : App_run.event -> seen = function
       | Received_from_timer { bytes; _ } -> Takes { from_timer = true; bytes }
       | Gave_up -> Gives_up
       | Sent { sent = Refused _; _ }
-      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _
+      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _ | Called _
       | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->
           Other)
 

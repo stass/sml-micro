@@ -5,9 +5,13 @@
     type.  A program compiled without process classes starts at a function of
     a unit. *)
 
+(** A device that the process is handed: the field that has it, and the name of
+    its kind with its structure's. *)
+type device = { field : string; kind : string }
+
 (** What an entry's type makes of it. *)
 type form =
-  | Process of { message : Types.t }
+  | Process of { devices : device list; message : Types.t }
       (** [unit * message Process.mailbox -> unit], [message] as the program
           writes it outside the entry's structure, its seals kept *)
   | Unit_function  (** [unit -> t] *)

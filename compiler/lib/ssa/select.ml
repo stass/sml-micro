@@ -24,6 +24,7 @@ type field = { cell : Layout.subject; ref : Core_name.var; index : int; access :
 type shape = Allocated of Layout.subject | Named of Layout.subject
 
 type message = { descriptor : int; taken : int }
+type operation = { need : int; number : int }
 
 type t = {
   parts : part list;
@@ -33,6 +34,7 @@ type t = {
   fields : field list;
   exchange : Core_ir.operand option;
   message : message option;
+  operation : operation option;
 }
 
 type selection = Selected of t | By_convention
@@ -135,7 +137,8 @@ let width_step integer =
 
 (* The selection of no step, which every selection is made from. *)
 let nothing =
-  { parts = []; scratch = []; steps = []; shape = None; fields = []; exchange = None; message = None }
+  { parts = []; scratch = []; steps = []; shape = None; fields = []; exchange = None; message = None;
+    operation = None }
 
 (* The operands loaded into the scratch words, latest first, gathered as
    the steps are made, and the words they take. *)
@@ -917,6 +920,27 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
   | Timer { duration; repeats; message; value } ->
       let repeats = u32 (Exact.of_int (Bool.to_int repeats)) in
       with_message Isa_types.Opcode_timer [ duration; repeats ] message value
+  | Device_call { device; need; operation; arguments; takes = _; answers } ->
+      (* The arguments are placed from the result's place on, where the answer
+         takes theirs.  Without an answer they are read where they stand, or in
+         scratch words where there are several; an operation of neither names no
+         slot. *)
+      let a, parts =
+        match (arguments, answers) with
+        | [], [] -> (Immediate 0, [])
+        | [ argument ], [] -> (from_slot scratch argument 0, [])
+        | _ :: _ :: _, [] ->
+            let first = Scratch scratch.words in
+            List.iter (fun argument -> ignore (load scratch argument)) arguments;
+            (first, [])
+        | _, _ :: _ -> (Result_word 0, List.map (whole layout) arguments)
+      in
+      let device = second scratch Opcode_device device 0 in
+      { nothing with
+        scratch = loaded scratch;
+        parts;
+        steps = [ { opcode = Opcode_device; a; second = device } ];
+        operation = Some { need; number = operation } }
   | Expect -> { nothing with steps = [ at_result Opcode_expect (Immediate 0) ] }
   | Reply { target; serial; message; value } ->
       with_message Isa_types.Opcode_reply [ target; serial ] message value
@@ -963,7 +987,7 @@ let awaited : Ssa_ir.operation -> awaited option = function
       Some { message; by_deadline = false }
   | Compute
       ( Message_step
-          ( Send _ | Instant_after _ | Timer _ | Cancel _ | Expect | Reply _ | Own_address
+          ( Send _ | Instant_after _ | Timer _ | Device_call _ | Cancel _ | Expect | Reply _ | Own_address
           | Service_address _ )
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _

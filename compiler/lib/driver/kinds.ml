@@ -16,15 +16,16 @@ let same_identification structures =
     (fun { Kind.identification; _ } -> identification)
     (List.concat_map (fun { Kind.kinds; _ } -> kinds) structures)
 
-let basis_structures () =
+let rec structures_of declarations =
   List.concat_map
     (fun { Ast.desc; _ } ->
       match desc with
+      | Ast.Local { visible; hidden = _ } -> structures_of visible
       | Ast.Structure bindings ->
         List.map (fun { Ast.desc; _ } -> desc.Ast.structure_name) bindings
-      | Val _ | Fun _ | Type _ | Datatype _ | Datatype_replication _ | Local _
+      | Val _ | Fun _ | Type _ | Datatype _ | Datatype_replication _
       | Open _ | Signature _ -> [])
-    (Basis.declarations ())
+    declarations
 
 exception Refused of string
 
@@ -38,7 +39,8 @@ let with_product files =
     List.map (fun name -> (Kind.folded name, (owner, name))) names
   in
   let taken =
-    owned_by "the Basis" (basis_structures ())
+    owned_by "the Basis" (structures_of (Basis.declarations ()))
+    @ owned_by "an app with a service" [ Infer.services_structure ]
     @ owned_by "this smlmc's release"
         (List.map (fun { Kind.structure; _ } -> structure) release)
   in

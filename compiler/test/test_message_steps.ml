@@ -19,7 +19,7 @@ let class_ ?(start = 1) ?mailbox_bytes ?registrations name entry : Manifest.proc
 
 let build ?(options = Driver.chosen) classes text =
   match
-    Driver.app options ~manifest:{ max_message_bytes = 64; classes } ~path:"p.sml" text
+    Driver.app options ~kinds:(Kinds.release ()) ~manifest:{ max_message_bytes = 64; classes } ~path:"p.sml" text
   with
   | Ok built -> Ok built
   | Error (Refused texts) -> Error texts

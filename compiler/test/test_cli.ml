@@ -160,7 +160,7 @@ let app_states_its_message_limit () =
   in
   let source = "fun main () = 7\n" in
   listed "the app's limit"
-    (Driver.app Driver.chosen ~path:"p.sml" source
+    (Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~path:"p.sml" source
        ~manifest:(Result.get_ok (Manifest.read manifest)))
     "message limit 200 bytes\n";
   listed "no manifest"
@@ -333,7 +333,7 @@ let manifests_refused () =
     { read with classes }
   in
   let source = "fun main () = 7\n" in
-  (match Driver.app Driver.chosen ~path:"p.sml" source
+  (match Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~path:"p.sml" source
            ~manifest:(with_stack 0) with
    | Error (Refused messages) ->
      Alcotest.(check (list string)) "a stack below the entry's frame"
@@ -350,7 +350,7 @@ let manifests_refused () =
   in
   let built options stack_bytes =
     match
-      Driver.app options ~path:"p.sml" held
+      Driver.app options ~kinds:(Kinds.release ()) ~path:"p.sml" held
         ~manifest:(with_stack stack_bytes)
     with
     | Ok _ -> true
@@ -693,6 +693,14 @@ let build_refuses_inputs () =
   let input_refused args stderr =
     check_outcome ~status:1 ~stdout:"" ~stderr (run [] args)
   in
+  check_outcome ~status:1 ~stdout:""
+    ~stderr:
+      "smlmc build: the app takes a device, and no image of one is written yet: smlm-verify, which \
+       checks every image, is not told of the kinds of device\n"
+    (build_app
+       ~source:
+         "fun main ({led : Pin.output}, _ : int Process.mailbox) : unit = Pin.set (led, true)\n"
+       manifest);
   input_refused [ "build"; "none.sml"; "p.img" ]
     "smlmc build: cannot read the source: No such file or directory\n";
   check_outcome ~status:1 ~stdout:""
