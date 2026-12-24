@@ -20,7 +20,10 @@
 #ifndef SMLM_RP2040_H
 #define SMLM_RP2040_H
 
+#include <stddef.h>
 #include <stdint.h>
+
+#include "smlm_run.h"
 
 /*
  * The run deadline in microseconds of the timer, which counts from zero at
@@ -69,6 +72,18 @@ void	smlm_rp2040_main(void);
  */
 void	smlm_rp2040_pendsv(void);
 
+/*
+ * Forces the watchdog's reset at once, from any context: the end of a fault,
+ * and of a request for BOOTSEL, which the next start enters.
+ */
+[[noreturn]] void	smlm_rp2040_force_reset(void);
+
+/*
+ * The USB controller's handler (console.c); a stray interrupt, which forces
+ * the watchdog's reset, in a firmware with no console.
+ */
+void	smlm_rp2040_usb(void);
+
 /* The timer's microseconds since reset, read race-free from its raw halves. */
 uint64_t	smlm_rp2040_now_us(void);
 
@@ -77,5 +92,34 @@ void	smlm_rp2040_feed(void);
 
 /* Records a progress mark in the witness, with the timer's reading. */
 void	smlm_rp2040_progress(uint32_t mark);
+
+/*
+ * The console (console.c), called from thread mode alone.  init brings the
+ * USB device up; opened says whether a program on the host has the console
+ * open.  write waits for room, feeding the watchdog, so a host that stops
+ * reading ends the run at its deadline; while no program has the console
+ * open, the newest bytes are kept and older ones dropped.  read takes the
+ * oldest bytes from the host once a runner's line's length has arrived, and
+ * returns false until then; discard drops what has arrived.
+ */
+void	smlm_rp2040_console_init(void);
+bool	smlm_rp2040_console_opened(void);
+void	smlm_rp2040_console_write(const char *bytes, size_t length);
+void	smlm_rp2040_console_discard(void);
+bool	smlm_rp2040_console_read(
+	    uint8_t line[static SMLM_RUN_RUNNER_LINE_BYTES]);
+
+/*
+ * The frame of a run on the console (run.c).  begin writes the ready line
+ * each time the host opens the console, until the runner's start line has
+ * arrived, and opens the result block; a line that is no start line is
+ * refused and the firmware does no work: it waits, answering picotool, until
+ * the run deadline.  out writes one line of the block, and end the block's last
+ * line, with its checksum.  A line the run format cannot carry is a fault of
+ * the firmware: the board is reset into BOOTSEL and the run has no result.
+ */
+void	smlm_rp2040_run_begin(uint32_t build);
+void	smlm_rp2040_run_out(const char *message);
+void	smlm_rp2040_run_end(smlm_run_result_t result, uint32_t status);
 
 #endif

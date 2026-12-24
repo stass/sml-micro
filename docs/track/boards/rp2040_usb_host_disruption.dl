@@ -1,0 +1,16 @@
+item(id: :rp2040_usb_host_disruption, title: "What a USB host can do to TinyUSB that stops the RP2040's console or resets the board", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    Read in TinyUSB at the pinned commit, none seen on the board. A halt set on a bulk endpoint
+    with a transfer armed, then cleared, leaves the endpoint claimed, so that direction of the
+    console stays silent until the host configures the device again. A bus reset or a change of
+    configuration that races a finished transfer can reach the controller driver's panic, which
+    resets the board into BOOTSEL. A halt on an endpoint the device lacks writes through a null
+    pointer, to the boot ROM's addresses; so does data that a host controller breaking the
+    protocol sends in the status stage of a request the device answers, and what such a write
+    does is not established. Each ends in BOOTSEL, at once or at the run deadline,
+    and the host may ask for BOOTSEL anyway. It matters to a product firmware with a console:
+    refuse the endpoint requests the device does not need where the control requests are bounded
+    (runtime/ports/rp2040/control.h), or take a TinyUSB release that handles them.
+    """).
+}

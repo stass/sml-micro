@@ -9,8 +9,8 @@ item(id: :rp2040_board_revision_b2, title: "The owner's KB2040 carries RP2040-B2
     source of B2 and recheck the premise's reboot paths (reset_usb_boot, watchdog_reboot,
     PICOBOOT's reboot) and the PICOBOOT read ranges against it; design 23's text on the
     revision ("The board", "Unverified facts") and errata: E5 is fixed in hardware on B2, and
-    TinyUSB at the pinned commit uses the endpoint abort bits on B2, whose wait in the USB
-    handler R1.4 checks. The first board runs agree with the premise: every load started the
+    TinyUSB at the pinned commit uses the endpoint abort bits on B2, with a wait in the USB
+    handler. The first board runs agree with the premise: every load started the
     firmware, and every seeded failure after the arming reached BOOTSEL by the mark.
     The boot ROM source of B2 is pinned: pico-bootrom-rp2040 tag b2, commit ef22cd8e, tarball
     SHA-256 43fd120d...5fb10 (the repository has tags b0, b1, b2 only). The premise holds on it:
@@ -18,6 +18,9 @@ item(id: :rp2040_board_revision_b2, title: "The owner's KB2040 carries RP2040-B2
     reset_usb_boot, PICOBOOT's REBOOT and the end of a UF2 download; the watchdog boot clears
     scratch 4 before its jump; b1 to b2 changes nothing in scratch handling; BOOTSEL's own SRAM
     use leaves the witness bank alone and PICOBOOT READ admits it (records:measurements/2026-12-21-rp2040-seed-repetitions-kb2040.md@b516067). Left: design 23's
-    text on the revision, its source citation and errata, and R1.4's check of the endpoint abort.
+    text on the revision, its source citation and errata. The endpoint abort: TinyUSB uses it on
+    B2 for a control transfer that a new SETUP packet cuts short, and waits for the controller
+    in the USB handler; a wait without end stops the feeding and ends in BOOTSEL. The console
+    firmware's runs on this board, with refused control requests among them, met no such wait.
     """).
 }

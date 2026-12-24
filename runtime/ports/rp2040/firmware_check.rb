@@ -14,7 +14,11 @@
 #   table names, an exception frame (eight words and one of alignment) and
 #   the handler's own deepest path, as if every handler could nest above
 #   the others.  A function's frame is what its pushes and immediate
-#   subtractions from sp take, summed over its body.  An indirect call, a
+#   subtractions from sp take, summed over its body.  FILE lists the
+#   functions that make indirect calls ("callers: NAME...") and those that
+#   such a call may reach ("targets: NAME..."); each caller counts as
+#   calling every target, and in a firmware that links one, every name must
+#   be linked.  An indirect call in any other function, a
 #   recursion, or a write to sp other than those makes the bound unknown
 #   and is refused, naming the function.
 #
@@ -24,7 +28,7 @@
 #   3, which runs after the copy.  A call through one of the linker's thunks
 #   counts as a call of its target.
 #
-#   ruby firmware_check.rb [--report] OBJDUMP NM FIRMWARE
+#   ruby firmware_check.rb [--report] [--indirect FILE] OBJDUMP NM FIRMWARE
 #
 # OBJDUMP and NM are llvm-objdump and llvm-nm.  With --report, every linked
 # function's frame and deepest path are printed.  Findings go to standard
@@ -48,15 +52,37 @@ module FirmwareCheck
   ROM_CALLS = { "enter_bootsel" => 256 }.freeze
   BOOT_ROM = "(the boot ROM)"
 
-  # A function of the disassembly: its frame, callees, indirect branches,
+  # A function of the disassembly: its frame, callees, indirect calls and
+  # branches by register, those whose targets are not known,
   # whether it computes a branch target from its own address (a jump within
   # its body, as the run-time library's division does), what makes its
   # stack use unknown, and the section that holds it.
-  Function = Struct.new(:name, :frame, :callees, :jumps, :computes_jump, :unknown, :section) do
+  Function = Struct.new(:name, :frame, :callees, :calls, :jumps, :computes_jump, :unknown, :section) do
     def findings
       jumps_out = computes_jump ? [] : jumps.map { |reg| "an indirect branch (bx #{reg})" }
-      (unknown + jumps_out).map { |what| "#{name}: #{what}" }
+      calls_out = calls.map { |reg| "an indirect call (blx #{reg})" }
+      (unknown + calls_out + jumps_out).map { |what| "#{name}: #{what}" }
     end
+
+    # Takes targets as what its indirect calls and branches reach.
+    def reach(targets)
+      callees.concat(targets)
+      calls.clear
+      jumps.clear
+    end
+  end
+
+  # The callers and the targets that an indirect-calls file lists.
+  def self.indirect_calls(path)
+    lists = { "callers" => [], "targets" => [] }
+    File.foreach(path, chomp: true) do |line|
+      next if line.empty? || line.start_with?("#")
+
+      list, names = line.split(": ", 2)
+      abort "firmware_check.rb: #{path}: neither callers nor targets: #{line}" unless lists.key?(list) && names
+      lists[list].concat(names.split)
+    end
+    lists.values
   end
 
   def self.symbols(nm, elf)
@@ -74,14 +100,14 @@ module FirmwareCheck
   # Each function of the disassembly, keyed by name.
   def self.functions(objdump, elf)
     functions = {}
-    ROM_CALLS.each_value { |bytes| functions[BOOT_ROM] = Function.new(BOOT_ROM, bytes, [], [], false, [], nil) }
+    ROM_CALLS.each_value { |bytes| functions[BOOT_ROM] = Function.new(BOOT_ROM, bytes, [], [], [], false, [], nil) }
     current = nil
     section = nil
     run(objdump, "-d", "--no-show-raw-insn", elf).each_line do |line|
       if (m = line.match(/\ADisassembly of section (\S+):/))
         section = m[1]
       elsif (m = line.match(/\A\h+ <(.+)>:\s*\z/))
-        current = functions[m[1]] = Function.new(m[1], 0, [], [], false, [], section)
+        current = functions[m[1]] = Function.new(m[1], 0, [], [], [], false, [], section)
       elsif current && (m = line.chomp.match(/\A\s*\h+:\s+(\S+)\s*(.*)\z/))
         instruction(current, m[1], m[2].strip)
       end
@@ -108,7 +134,7 @@ module FirmwareCheck
       if ROM_CALLS.key?(function.name)
         function.callees << BOOT_ROM
       else
-        function.unknown << "an indirect call (blx #{args})"
+        function.calls << args
       end
     when "adr"
       function.computes_jump = true
@@ -173,12 +199,18 @@ module FirmwareCheck
     words.drop(1).map { |address| by_address.fetch(address & ~1) }
   end
 
-  def self.check(objdump, nm, elf, report)
+  def self.check(objdump, nm, elf, report, indirect)
     findings = all_names(nm, elf).grep(FLASH_ROUTINE).uniq.map do |name|
       "no_flash_routine: the firmware links #{name}"
     end
     symbols = symbols(nm, elf)
     functions = functions(objdump, elf)
+    callers, targets = indirect
+    if callers.any? { |name| functions.key?(name) }
+      missing = (callers + targets).reject { |name| functions.key?(name) }
+      findings.concat(missing.map { |name| "stack_bound: indirect calls: #{name} is listed and not linked" })
+      callers.each { |name| functions[name]&.reach(targets & functions.keys) }
+    end
     findings.concat(boot_calls(functions))
     by_address = symbols.select { |name, _, type| type.match?(/[TtWw]/) && functions.key?(name) }
                         .to_h { |name, address, _| [address, name] }
@@ -213,9 +245,11 @@ module FirmwareCheck
 
   def self.main(argv)
     report = !argv.delete("--report").nil?
-    abort "usage: ruby firmware_check.rb [--report] OBJDUMP NM FIRMWARE" unless argv.size == 3
+    at = argv.index("--indirect")
+    indirect = at ? indirect_calls(argv.slice!(at, 2).last) : [[], []]
+    abort "usage: ruby firmware_check.rb [--report] [--indirect FILE] OBJDUMP NM FIRMWARE" unless argv.size == 3
     objdump, nm, elf = argv
-    findings = check(objdump, nm, elf, report)
+    findings = check(objdump, nm, elf, report, indirect)
     findings.each { |finding| warn "#{elf}: #{finding}" }
     exit(findings.empty? ? 0 : 1)
   end

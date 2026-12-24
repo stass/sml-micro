@@ -42,6 +42,14 @@ if(NOT IS_DIRECTORY "${SMLM_PICO_SDK}/src/rp2040")
 	    "\"${SMLM_PICO_SDK}/src/rp2040\" does not exist")
 endif()
 
+# TinyUSB, the console's USB device stack, in the same way.
+set(SMLM_TINYUSB "" CACHE PATH "TinyUSB as make fetch unpacked it")
+if(NOT IS_DIRECTORY "${SMLM_TINYUSB}/src/device")
+	message(FATAL_ERROR "The RP2040's build needs TinyUSB: set "
+	    "SMLM_TINYUSB to the directory make fetch unpacked it into; "
+	    "\"${SMLM_TINYUSB}/src/device\" does not exist")
+endif()
+
 # pico-sdk's headers include two files its CMake would generate: the
 # configuration header, which this port supplies (sdk/), and the version
 # header, made here from the SDK's own template with the version the
@@ -155,6 +163,7 @@ foreach(variant IN LISTS smlm_rp2040_variants)
 	    ${smlm_rp2040_sdk_sources})
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
+	target_link_libraries(smlm_rp2040_${variant} PUBLIC smlm_run_lines)
 	target_include_directories(smlm_rp2040_${variant} SYSTEM PUBLIC
 	    ${smlm_rp2040_includes})
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
@@ -166,32 +175,71 @@ foreach(variant IN LISTS smlm_rp2040_variants)
 	endif()
 endforeach()
 
-# A firmware: test_seeds.c built for one case over a port library, with the
-# stage 2 at its start, linked with nothing implicit (the builtins give the
-# run-time ABI helpers, the C library the memory functions alone).  The run
-# deadline is three seconds, so a healthy firmware reaches BOOTSEL soon
-# after.  Its stack is 4 KB unless its SMLM_STACK_BYTES property says
-# otherwise.  Its link check runs as a test.
-function(smlm_rp2040_firmware name case port)
-	add_executable(${name} test_seeds.c stage2_block.c)
-	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING})
-	target_compile_definitions(${name} PRIVATE SMLM_RP2040_CASE_${case}
-	    SMLM_RP2040_RUN_DEADLINE_US=3000000u ${ARGN})
-	target_compile_options(${name} PRIVATE
+# The USB console and the frame of a run on it, over TinyUSB: its device
+# half, its console class and its RP2040 controller driver, compiled as its
+# authors wrote them with the port's tusb_config.h.
+set(smlm_rp2040_tinyusb_sources
+    ${SMLM_TINYUSB}/src/tusb.c
+    ${SMLM_TINYUSB}/src/common/tusb_fifo.c
+    ${SMLM_TINYUSB}/src/device/usbd.c
+    ${SMLM_TINYUSB}/src/device/usbd_control.c
+    ${SMLM_TINYUSB}/src/class/cdc/cdc_device.c
+    ${SMLM_TINYUSB}/src/portable/raspberrypi/rp2040/dcd_rp2040.c
+    ${SMLM_TINYUSB}/src/portable/raspberrypi/rp2040/rp2040_usb.c
+    # The chip's revision, which the controller driver asks for.
+    ${SMLM_PICO_SDK}/src/rp2040/pico_platform/platform.c)
+set_source_files_properties(${smlm_rp2040_tinyusb_sources} PROPERTIES
+    COMPILE_OPTIONS "-w")
+add_library(smlm_rp2040_console STATIC console.c run.c
+    ${smlm_rp2040_tinyusb_sources})
+target_compile_options(smlm_rp2040_console PRIVATE ${SMLM_FREESTANDING}
+    -ffunction-sections -fdata-sections)
+target_include_directories(smlm_rp2040_console SYSTEM PRIVATE
+    ${SMLM_TINYUSB}/src ${SMLM_TINYUSB}/src/portable/raspberrypi/rp2040
+    ${SMLM_PICO_SDK}/src/common/pico_usb_reset_interface_headers/include
+    ${SMLM_PICO_SDK}/src/rp2_common/hardware_timer/include)
+target_link_libraries(smlm_rp2040_console PUBLIC smlm_rp2040_plain)
+target_link_options(smlm_rp2040_console INTERFACE
+    -Wl,--wrap=dcd_event_handler)
+
+# A firmware: source over a port library, with the stage 2 at its start,
+# linked with nothing implicit (the builtins give the run-time ABI helpers,
+# the C library the memory functions alone), and any further arguments its
+# definitions.  Its build identifier is the first word of the SHA-256 of its
+# name, as the other boards' firmware's, written beside the ELF as ELF.build
+# for the runner.  Its stack is 4 KB unless its SMLM_STACK_BYTES property
+# says otherwise.  Its link check runs as a test.
+function(smlm_rp2040_link name source port deadline_us)
+	string(SHA256 build ${name})
+	string(SUBSTRING ${build} 0 8 build)
+	add_executable(${name} ${source} stage2_block.c)
+	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING}
 	    --embed-dir=${CMAKE_CURRENT_BINARY_DIR})
+	target_compile_definitions(${name} PRIVATE SMLM_RP2040_BUILD=0x${build}u
+	    SMLM_RP2040_RUN_DEADLINE_US=${deadline_us}u ${ARGN})
 	add_dependencies(${name} stage2_block)
 	target_link_libraries(${name} PRIVATE smlm_rp2040_${port}
 	    ${SMLM_ARM_RUNTIMES}/lib/libc.a
 	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
 	target_link_options(${name} PRIVATE -nostdlib --ld-path=${SMLM_LLD}
 	    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld -Wl,--gc-sections
+	    -Wl,--orphan-handling=error
 	    -Wl,-Map,$<TARGET_FILE:${name}>.map
 	    -Wl,--defsym=SMLM_RP2040_STACK_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>,4096>)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf
 	    LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld)
+	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 	add_test(NAME firmware_check_${name} COMMAND ${SMLM_RUBY}
 	    ${CMAKE_CURRENT_SOURCE_DIR}/firmware_check.rb --report
+	    --indirect ${CMAKE_CURRENT_SOURCE_DIR}/indirect_calls.txt
 	    ${SMLM_LLVM_OBJDUMP} ${SMLM_LLVM_NM} $<TARGET_FILE:${name}>)
+endfunction()
+
+# test_seeds.c built for one case.  The run deadline is three seconds, so a
+# healthy firmware reaches BOOTSEL soon after.
+function(smlm_rp2040_firmware name case port)
+	smlm_rp2040_link(${name} test_seeds.c ${port} 3000000
+	    SMLM_RP2040_CASE_${case} ${ARGN})
 endfunction()
 
 foreach(case IN ITEMS healthy hang handler_hang fault guard below_sram clocks)
@@ -200,6 +248,10 @@ endforeach()
 smlm_rp2040_firmware(rp2040_fault_aligned fault plain SMLM_RP2040_ALIGNED)
 smlm_rp2040_firmware(rp2040_early_hang healthy early_hang)
 smlm_rp2040_firmware(rp2040_seed_guard_off guard guard_off)
+
+# The console's firmware: its deadline leaves the runner half a minute from
+# the load to the end line.
+smlm_rp2040_link(rp2040_console test_console.c console 30000000)
 
 # Firmware the link check refuses, each with the finding its test expects.
 # The overrun firmware, its seed on a stack above check words and the flash

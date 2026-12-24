@@ -4083,6 +4083,23 @@ Run from repo root.
   CMakeLists.txt (`smlm_rp2040_link_seeds`); `rp2040_overrun`,
   `rp2040_overrun_above`, `rp2040_flash_probe` are refused yet run on the
   board.
+* RP2040 USB console (`runtime/ports/rp2040/console.c`; frame of a run
+  `run.c`; firmware `rp2040_console` from `test_console.c`): TinyUSB from
+  `make fetch` (`SMLM_TINYUSB`), config `sdk/tusb_config.h`; all interfaces
+  behind the port's one class driver. Host's control requests bounded
+  in `control.h` (host test `rp2040_control_*` in `check-runtime`), applied
+  in `__wrap_dcd_event_handler`: TinyUSB copies by the packet's length and
+  ignores a request's direction, so a new request w/ data from the host is
+  admitted there first. Its
+  work runs in the USB handler; thread mode enters TinyUSB only w/ that IRQ
+  masked (`irq_set_enabled`), so add calls only in `console.c`. BOOTSEL
+  request = forced watchdog reset (the mark rule does the rest). Calls
+  through a pointer: `indirect_calls.txt` (callers + every target) or
+  `firmware_check` refuses them; a new callback -> add it there by hand,
+  nothing finds a missing target. Linker script takes no orphan section. On
+  the host: `ioreg -r -c IOUSBHostDevice -n "SMLMicro test firmware" -l`
+  -> `IOCalloutDevice`; ready line comes when the console is opened; leave
+  w/ `picotool reboot -f -u`.
 * KB2040 by hand (until R1.5's runner): count one RP2040 (`ioreg -p IOUSB -l
   -w0`, vendor 11914) before each board-changing command; clear witness
   `picotool load -o 0x20040000 zero40.bin`; `picotool load -x FW.elf`; wait

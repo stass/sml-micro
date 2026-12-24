@@ -397,18 +397,19 @@ check-qemu: app-images
 # pico-sdk's own tool made; and the port's test firmware for the board, built
 # and link-checked only (firmware_check.rb), never run here.  It takes the
 # same ARM_TOOLCHAIN and QEMU as check-qemu, so the gate runs it wherever
-# those are present, and pico-sdk from make fetch.
+# those are present, and pico-sdk and TinyUSB from make fetch.
 ARM_MULTILIB_RP2040 = lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size
 
 check-rp2040:
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-rp2040: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)/lib/libclang_rt.builtins.a' || { echo 'make check-rp2040: $(ARM_TOOLCHAIN) has no multilib armv6m_soft_nofp_size' >&2; exit 2; }
 	@test -d '$(PICO_SDK)' || { echo 'make check-rp2040: pico-sdk $(PICO_SDK_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
+	@test -d '$(TINYUSB)' || { echo 'make check-rp2040: TinyUSB $(TINYUSB_COMMIT) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
 	$(RUBY) tools/fetch/test_fetch.rb
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/rp2040' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=rp2040 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/rp2040/toolchain.cmake)' \
-	    '-DSMLM_PICO_SDK=$(PICO_SDK)' \
+	    '-DSMLM_PICO_SDK=$(PICO_SDK)' '-DSMLM_TINYUSB=$(TINYUSB)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)'
 	$(CMAKE) --build '$(BUILD)/runtime/rp2040'
@@ -479,6 +480,9 @@ check-alif-hp: app-images runtime-profile
 PICO_SDK_VERSION = 2.3.1
 PICO_SDK_SHA256 = 38d315b7091985134721cd3bb6a9656f0ef8462ec8dc7b62d5886bc7a9d275a2
 PICO_SDK = $(abspath $(BUILD))/external/pico-sdk-$(PICO_SDK_SHA256)
+TINYUSB_COMMIT = 86ad6e56c1700e85f1c5678607a762cfe3aa2f47
+TINYUSB_SHA256 = 9f43fd2a745e2543a42ac79b99774c24155e6ef1e0d2ae3cb16ed4ffacf5c517
+TINYUSB = $(abspath $(BUILD))/external/tinyusb-$(TINYUSB_SHA256)
 NRFX_VERSION = 4.7.1
 NRFX_SHA256 = 5e86e28e1e24385b2b4d6c87ddaa5a0dc4a9891eef33328386d239beb1628c0e
 NRFX = $(abspath $(BUILD))/external/nrfx-$(NRFX_SHA256)
@@ -491,6 +495,9 @@ fetch:
 	$(RUBY) tools/fetch/fetch.rb \
 	    'https://github.com/raspberrypi/pico-sdk/archive/refs/tags/$(PICO_SDK_VERSION).tar.gz' \
 	    '$(PICO_SDK_SHA256)' '$(PICO_SDK)'
+	$(RUBY) tools/fetch/fetch.rb \
+	    'https://codeload.github.com/hathach/tinyusb/tar.gz/$(TINYUSB_COMMIT)' \
+	    '$(TINYUSB_SHA256)' '$(TINYUSB)'
 	$(RUBY) tools/fetch/fetch.rb \
 	    'https://github.com/NordicSemiconductor/nrfx/archive/refs/tags/v$(NRFX_VERSION).tar.gz' \
 	    '$(NRFX_SHA256)' '$(NRFX)'

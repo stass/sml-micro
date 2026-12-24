@@ -42,6 +42,7 @@
 
 #include "hardware/clocks.h"
 #include "hardware/pll.h"
+#include "hardware/regs/intctrl.h"
 #include "hardware/resets.h"
 #include "hardware/structs/mpu.h"
 #include "hardware/structs/psm.h"
@@ -94,7 +95,6 @@ extern uint32_t smlm_rp2040_bss_start[];
 extern uint32_t smlm_rp2040_bss_end[];
 
 void	smlm_rp2040_reset(void);
-void	smlm_rp2040_hard_fault(void);
 [[noreturn, gnu::noinline]] static void	phase_three(uint32_t reason);
 
 typedef void (*vector_t)(void);
@@ -109,10 +109,11 @@ typedef void (*vector_t)(void);
 /*
  * The vector table, at the image's start in flash, where the stage 2 points
  * VTOR: the initial stack pointer, reset, and HardFault for every fault and
- * every exception or interrupt nothing enabled.  PendSV is the firmware's
- * (weak below), for tests that run code in a handler.
+ * every exception or interrupt nothing enabled.  PendSV is the firmware's,
+ * for tests that run code in a handler, and the USB controller's interrupt
+ * the console's (both weak below).
  */
-#define FAULT	smlm_rp2040_hard_fault
+#define FAULT	smlm_rp2040_force_reset
 [[gnu::section(".vectors"), gnu::used]]
 static const vector_t smlm_rp2040_vectors[16 + 32] = {
 	(vector_t)(uintptr_t)smlm_rp2040_stack_top,
@@ -120,12 +121,14 @@ static const vector_t smlm_rp2040_vectors[16 + 32] = {
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,		/* 2 to 7 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,		/* 8 to 13 */
 	smlm_rp2040_pendsv, FAULT,				/* 14, 15 */
-	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* IRQ 0 to 7 */
+	FAULT, FAULT, FAULT, FAULT, FAULT, smlm_rp2040_usb,	/* IRQ 0 to 5 */
+	FAULT, FAULT,						/* 6, 7 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 8 to 15 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 16 to 23 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 24 to 31 */
 };
 #undef FAULT
+static_assert(USBCTRL_IRQ == 5, "the USB controller's place in the table");
 
 /*
  * Phase 1's call into the boot ROM's reboot into BOOTSEL: both of its
@@ -229,7 +232,7 @@ smlm_rp2040_reset(void)
  * fault in phase 1 too.
  */
 [[BOOT, noreturn]] void
-smlm_rp2040_hard_fault(void)
+smlm_rp2040_force_reset(void)
 {
 	hw_set_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_TRIGGER_BITS);
 	for (;;)
@@ -240,7 +243,14 @@ smlm_rp2040_hard_fault(void)
 [[gnu::weak]] void
 smlm_rp2040_pendsv(void)
 {
-	smlm_rp2040_hard_fault();
+	smlm_rp2040_force_reset();
+}
+
+/* The USB controller's interrupt in a firmware with no console. */
+[[gnu::weak]] void
+smlm_rp2040_usb(void)
+{
+	smlm_rp2040_force_reset();
 }
 
 /*

@@ -1,0 +1,11 @@
+item(id: :run_frame_shared, title: "One frame of a run for the boards: the ready line, the runner's line, the block", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    runtime/ports/alif-hp/run.c, runtime/ports/nrf54l15/run.c with its console.c, and
+    runtime/ports/rp2040/run.c each hold the frame of a run over their console: make the line,
+    add its bytes to the block's checksum, send it, take the runner's line, refuse it. What
+    differs is the console's write and read, what a port does when a line cannot be made, and the
+    nRF54L15's block that outlives a re-entry. One frame over a port's write and read would leave
+    each port its console alone; the reentry decides whether all three fit it.
+    """).
+}
