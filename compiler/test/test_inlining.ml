@@ -401,7 +401,7 @@ let divisions listing =
 
 let places_in_copies () =
   let text =
-    "fun part (x : int, y : int) =\n  x div y\nfun main () = let val r = ref 6 in part (!r, 2) + part (!r, 0) end\n"
+    "fun part (x : int, y : int) =\n  x div y\nfun main () = let val r = ref 6 in part (!r, 3) + part (!r, 0) end\n"
   in
   let listed calls = divisions (accepted (Driver.listing (accepted (compiled calls text)))) in
   match (listed Keep_calls, listed (Copy_calls Inlining.chosen_figures)) with

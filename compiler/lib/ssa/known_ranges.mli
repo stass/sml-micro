@@ -17,6 +17,8 @@
       or is that number where it goes back to its type;
     - an [i64] whose range fits [int], computed from such values and read
       only where an [int] serves, is computed as an [int] (Narrowing);
+    - a quotient and a remainder by a power of two that round down are a
+      shift and an and;
     - a multiplication by a power of two that cannot overflow is a shift,
       and two additions of constants are one, where the first cannot
       overflow and nothing else reads it: the one overflows where the

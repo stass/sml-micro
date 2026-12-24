@@ -15,29 +15,34 @@ open Number_work
 type switch = Use_ranges | Ignore_ranges
 
 type comparison = {
-  operation : Infix.operation;
+  test : Infix.operation;
   at : Types.integer;
   left : Core_ir.operand;
   right : Core_ir.operand;
 }
 
-(* An addition of a constant that cannot overflow. *)
-type sum = { at : Types.integer; base : Core_ir.operand; added : Exact.t }
+(* A calculation whose exact result its type holds. *)
+type exact = {
+  operation : operation;
+  at : Types.integer;
+  left : Core_ir.operand;
+  right : Core_ir.operand;
+}
 
 (* What the walk has found of a function's values, each by the value it
-   defines.  [same], [comparisons] and [sums] serve the walk itself:
+   defines.  [same], [comparisons] and [exact] serve the walk itself:
 
    - [same]: the value that this one is another type's name of, itself no
      such name;
    - [comparisons]: those that can give either answer;
-   - [sums]: the additions of constants that cannot overflow.
+   - [exact]: the calculations that cannot overflow.
 
    The others serve the steps after it:
 
    - [constants]: the results that are always one constant, each of an
      instruction that is [harmless];
-   - [copies]: the conversions back to the type of the value that the operand
-     was widened from, each with that value;
+   - [copies]: the results that are always another operand, each with it, and
+     of an instruction that is [harmless];
    - [widened], [narrow]: Narrowing.able's;
    - [harmless]: what an instruction gives that cannot fault and has no
      effect but its result. *)
@@ -47,7 +52,7 @@ type facts = {
   mutable comparisons : comparison Var_map.t;
   mutable constants : Core_ir.constant Var_map.t;
   mutable copies : Core_ir.operand Var_map.t;
-  mutable sums : sum Var_map.t;
+  mutable exact : exact Var_map.t;
   mutable widened : Var_set.t;
   mutable narrow : Var_set.t;
   mutable harmless : Var_set.t;
@@ -93,36 +98,88 @@ let exponent value =
 
 let never_overflows integer range = Interval.within range (of_type integer)
 
-(* The operation of [left] and [right], or a cheaper one that ranges show to
-   give the same: a shift for a product, one sum for two. *)
-let cheaper facts ranges operation at left right =
-  let shifted operand factor =
-    match (constant operand, Option.bind (constant factor) exponent) with
-    | None, Some count
-      when Option.fold ~none:false ~some:(never_overflows at)
-             (Interval.arithmetic Multiply (range facts ranges at operand)
-                (range facts ranges at factor)) ->
-        Some (Bitwise Shift_left, operand, integer_constant U32 (Exact.of_int count))
-    | (Some _ | None), (Some _ | None) -> None
+(* The one number that [operand] is, once it is computed: what gives it can
+   still fault. *)
+let known_number facts ranges at operand =
+  let { Interval.least; greatest } = range facts ranges at operand in
+  if Exact.equal least greatest then Some least else None
+
+(* The exact calculation that gives [operand], where nothing else reads it. *)
+let read_here facts (operand : Core_ir.operand) =
+  match operand with
+  | Var var when facts.read_once var -> Var_map.find_opt var facts.exact
+  | Var _ | Constant _ -> None
+
+let one = Exact.of_int 1
+
+let shift kind left count =
+  (Bitwise kind, left, integer_constant U32 (Exact.of_int count))
+
+(* The steps below give the operation of [left] and the constant [number] in
+   a cheaper form that ranges show to give the same, a fault where it
+   faults. *)
+
+(* A product that cannot overflow as a shift. *)
+let product facts ranges at left number =
+  let whole =
+    Interval.arithmetic Multiply (range facts ranges at left)
+      (Interval.point number)
   in
-  let one_sum (sum : Core_ir.operand) more =
-    let sum =
-      match sum with
-      | Var sum when facts.read_once sum -> Var_map.find_opt sum facts.sums
-      | Var _ | Constant _ -> None
-    in
-    match (sum, constant more) with
-    | Some { at = summed_at; base; added }, Some more
-      when summed_at = at && Integer_arithmetic.fits at (Exact.add added more) ->
-        Some (operation, base, integer_constant at (Exact.add added more))
-    | (Some _ | None), (Some _ | None) -> None
+  if Option.fold ~none:false ~some:(never_overflows at) whole then
+    Option.map (shift Shift_left left) (exponent number)
+  else None
+
+(* A quotient rounded down as a shift, which rounds down too. *)
+let quotient at left number =
+  let kind : Core_ir.integer_operation =
+    if (Types.integer_form at).signed then Shift_right_arithmetic else Shift_right_logical
+  in
+  Option.map (shift kind left) (exponent number)
+
+(* What a quotient rounded down leaves, never negative: the low bits. *)
+let remainder at left number =
+  Option.map
+    (fun _ -> (Bitwise And, left, integer_constant at (Exact.subtract number one)))
+    (exponent number)
+
+(* One sum for two. *)
+let sum facts at left number =
+  match read_here facts left with
+  | Some { operation; at = summed_at; left = base; right }
+    when operation = Checked Add && summed_at = at ->
+      Option.bind (constant right) (fun added ->
+          let number = Exact.add added number in
+          if Integer_arithmetic.fits at number then
+            Some (operation, base, integer_constant at number)
+          else None)
+  | Some _ | None -> None
+
+(* The operation of [left] and [right], or a cheaper one that gives the
+   same. *)
+let cheaper facts ranges operation at left right =
+  let by_constant step = Option.bind (known_number facts ranges at right) step in
+  (* The quotient toward zero is the one down where nothing is negative. *)
+  let rounds_down =
+    List.for_all
+      (fun operand -> Interval.never_negative (range facts ranges at operand))
+      [ left; right ]
   in
   let found =
     match operation with
     | Checked Multiply -> (
-        match shifted left right with Some shift -> Some shift | None -> shifted right left)
-    | Checked Add -> one_sum left right
-    | Checked (Subtract | Floor_divide | Floor_modulo | Float_divide) | Bitwise _ -> None
+        match by_constant (product facts ranges at left) with
+        | Some _ as found -> found
+        | None -> Option.bind (known_number facts ranges at left) (product facts ranges at right))
+    | Checked Floor_divide -> by_constant (quotient at left)
+    | Checked Floor_modulo -> by_constant (remainder at left)
+    | Bitwise Quotient when rounds_down -> by_constant (quotient at left)
+    | Bitwise Remainder when rounds_down -> by_constant (remainder at left)
+    | Checked Add -> by_constant (sum facts at left)
+    | Checked (Subtract | Float_divide)
+    | Bitwise
+        ( Quotient | Remainder | And | Or | Xor | Shift_left | Shift_right_logical
+        | Shift_right_arithmetic ) ->
+        None
   in
   Option.value found ~default:(operation, left, right)
 
@@ -168,12 +225,8 @@ let calculated facts ranges result operation at left right =
       facts.constants <- Var_map.add result only facts.constants
   end;
   if same_at_int then facts.narrow <- Var_set.add result facts.narrow;
-  if operation = Checked Add && sure then
-    Option.iter
-      (fun added ->
-        let sum = { at; base = left; added } in
-        facts.sums <- Var_map.add result sum facts.sums)
-      (constant right);
+  if sure then
+    facts.exact <- Var_map.add result { operation; at; left; right } facts.exact;
   with_range facts ranges (Var result) given
 
 let compared facts ranges var (operation : Infix.operation) integer left right =
@@ -183,7 +236,7 @@ let compared facts ranges var (operation : Infix.operation) integer left right =
   match Interval.decided operation left_range right_range with
   | Some holds -> facts.constants <- Var_map.add var (Core_ir.Bool holds) facts.constants
   | None ->
-      let comparison = { operation; at = integer; left; right } in
+      let comparison = { test = operation; at = integer; left; right } in
       facts.comparisons <- Var_map.add var comparison facts.comparisons;
       if
         integer = Types.I64
@@ -287,10 +340,10 @@ let on_edge facts ranges (terminator : Ssa_ir.terminator) target =
   match terminator with
   | Switch { subject = Var subject; cases; default } -> (
       match Var_map.find_opt subject facts.comparisons with
-      | Some { operation; at; left; right } -> (
+      | Some { test; at; left; right } -> (
           let holds = Branch_fusion.target_of true cases default = Some target in
           let range operand = range facts ranges at operand in
-          match Interval.refined operation holds (range left) (range right) with
+          match Interval.refined test holds (range left) (range right) with
           | Some (left_range, right_range) ->
               with_range facts (with_range facts ranges left left_range) right right_range
           | None -> ranges)
@@ -454,7 +507,7 @@ let func names (func : Ssa_ir.func) =
       comparisons = Var_map.empty;
       constants = Var_map.empty;
       copies = Var_map.empty;
-      sums = Var_map.empty;
+      exact = Var_map.empty;
       widened = Var_set.empty;
       narrow = Var_set.empty;
       harmless = Var_set.empty;

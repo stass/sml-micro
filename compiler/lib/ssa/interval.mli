@@ -22,6 +22,9 @@ val within : t -> t -> bool
 
 val holds_zero : t -> bool
 
+(** Whether no integer of the interval is below 0. *)
+val never_negative : t -> bool
+
 (** The values of both, where there are any. *)
 val meet : t -> t -> t option
 

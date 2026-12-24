@@ -3847,6 +3847,7 @@ let build_programs_hold runner ~vectors =
   if spec = [] then failed "the builds of the bit-syntax specification" "none is read";
   let written =
     Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
+    @ Constant_programs.programs
     @ Repeat_programs.programs
     @ Sinking_programs.programs
     @ Held_constant_programs.programs
@@ -5815,6 +5816,22 @@ let copies_meet_later_passes runner =
   let direct, same_number = ran options "a word cut" folded steps in
   expect "a word widened and cut" widened [ 3; 1 ];
   expect "a word cut" direct [ 1; 1 ];
+  (* The steps of [text]'s run with no range of an integer used, and with
+     them. *)
+  let counted what text (steps : Isa.opcode list list) ~computed ~settled =
+    let plain, answer = ran { options with ranges = Ignore_ranges } what text steps in
+    let short, same = ran options what text steps in
+    expect (what ^ ", computed") plain computed;
+    expect what short settled;
+    if answer <> same then (
+      prerr_endline ("differential: ranges changed the answer of " ^ what);
+      exit 1)
+  in
+  counted "a quotient and a remainder by a power of two"
+    "fun f (x : int) = x div 65536 + x mod 65536\n\
+     fun main () = let val r = ref 1234567 in f (!r) end\n"
+    [ [Opcode_div; Opcode_mod]; [Opcode_li; Opcode_lih]; [Opcode_sar; Opcode_zext] ]
+    ~computed:[ 2; 4; 0 ] ~settled:[ 0; 2; 2 ];
   if
     answer <> same || also <> again || rotation <> same_rotation || number <> same_number
   then (
