@@ -95,13 +95,17 @@ Stopped. The board has no program and starts none at power on.
 What `smlm run` says when it cannot do that:
 
 ```
-No board found. Plug one in with a cable that carries data.
+No board found. Plug one in with a cable that carries data. If it does not run SMLMicro yet, hold BOOTSEL while you plug it in.
 2 boards found. Unplug all but one.
 This board does not run SMLMicro yet. Hold BOOTSEL, plug it in, and drag the file for your board, such as smlmicro-0.1-kb2040.uf2, onto the drive that appears.
+The board is in its loader and holds no SMLMicro. Drag the file for your board, such as smlmicro-0.1-kb2040.uf2, onto its drive, RPI-RP2.
+The board did not go into its loader. Hold BOOTSEL, plug it in, and run this again.
+The write did not finish. What the board holds is not known until it reports: run this again.
 The board has no program. Run it again.
 The program on the board is damaged. Run it again.
-The board runs SMLMicro 0.1 and this smlm builds for 0.2. Drag smlmicro-0.2-kb2040.uf2 onto the board, or use smlm 0.1.
+The board runs SMLMicro 0.1 and this smlm builds for 0.2. Drag the file for your board, such as smlmicro-0.2-kb2040.uf2, onto the board, or use smlm 0.1.
 The board went back to its loader instead of starting. If no button was held, SMLMicro itself failed: please report it.
+picotool is missing. Get it with: brew install picotool
 ```
 
 `smlm run` builds the app, writes it into the board's app slot through the board's USB connector and restarts the board, which then starts the program at every power on; moving the LED to D9 is one edited line and the same command. The firmware judges the pin's name at each start and reports the refusal in numbers, and `smlm` words it from the project file and the names the board gave. A fault is reported the same way, as a code offset that `smlm` turns into a file and a line from the image it built. The lines are examples; the slot, the firmware and what each command does are section 28's.
