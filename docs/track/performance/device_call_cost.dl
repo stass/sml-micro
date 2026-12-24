@@ -21,5 +21,12 @@ item(id: :device_call_cost, title: "The cycles of a device call are not measured
     and 557 under switch on the nRF54L15, 210 on the Alif: records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597), and a pin's reset is the
     shortest of any driver's. Still owed: those paths, a closure call in the same loop, the flag
     read of an observation, and the reset of a driver with a bus.
+
+    On the RP2040 (records:measurements/2026-12-24-pin-set-cycles-rp2040.md@899daea), greatest cycles:
+    Pin.set 246 under goto, its default, and 1,021 under switch; a reset's start 267 under both. No R0
+    is derived there, so the record judges no price. The function that calls the driver is the same
+    code under both strategies; under switch the step lies in the function of rare steps, outside the
+    loop. What that way costs is not measured, nor whether it is what doubles the call under switch on
+    the Alif too.
     """).
 }

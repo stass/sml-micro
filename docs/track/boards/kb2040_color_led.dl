@@ -1,0 +1,11 @@
+item(id: :kb2040_color_led, title: "The KB2040's one LED needs a driver of a data signal", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    The one LED of the KB2040 that a program can light is an addressable color LED (WS2812B or
+    SK6805) on GPIO 17: it takes 24 bits as pulses of under a microsecond, so Pin.output, which sets
+    a level, cannot light it, and the port keeps the GPIO from that driver (design 23, "Devices").
+    Whoever starts with this board and nothing wired sees no blink. A kind of its own, one color
+    written in one call, would serve every board with such an LED; on the RP2040 a state machine
+    makes the signal with no work of the processor.
+    """).
+}

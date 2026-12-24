@@ -3735,9 +3735,11 @@ Run from repo root.
   `SMLM_ALIF_HP_NOT_SYSTICK_VECTORS`).
 * Devices on the boards: kind `Pin.output` = `arm-m/pin_output.{h,c}` (table of
   kinds `smlm_board_kinds`, end policies); driver + the board's table of
-  devices = `<port>/pin.{h,c}` (LED: nRF54L15 P2.09, Alif P6_2). Blink test
+  devices = `<port>/pin.{h,c}` (LED: nRF54L15 P2.09, Alif P6_2; KB2040 has no
+  plain LED: D2, `SMLM_KB2040_USER_PINS` = its pins, `SMLM_RP2040_PIN` refuses
+  others; `rp2040_pins` drives all 20, nothing may be wired). Blink test
   `arm-m/test_blink.c` over `<port>/test_pin.c` (pin read back) -> firmware
-  `{nrf54l15,alif_hp}_blink`; its images, by hand, = host program
+  `{nrf54l15,alif_hp,rp2040}_blink`; its images, by hand, = host program
   `runtime/test/blink_images.c`, written by `make app-images` beside
   `app_images.c`; the same test on the host = `test_blink_plain`
   (`port_test_host.c`: pin + clock in memory; seconds, run it first). A new

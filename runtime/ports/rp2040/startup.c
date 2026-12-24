@@ -88,6 +88,13 @@
 /* Armv6-M's MPU region attributes: execute never; access bits 0, none. */
 #define MPU_RASR_XN	(1u << 28)
 
+/*
+ * What phase 3 takes into reset and out again: the timer, and the user GPIOs
+ * and their pads, which leaves each an input with the pad's own pull-down.
+ */
+#define PERIPHERALS	(RESETS_RESET_TIMER_BITS |			\
+	RESETS_RESET_IO_BANK0_BITS | RESETS_RESET_PADS_BANK0_BITS)
+
 /* The linker script's symbols (rp2040.ld). */
 extern uint32_t smlm_rp2040_stack_top[];
 extern uint32_t smlm_rp2040_sram_load[];
@@ -369,8 +376,8 @@ phase_three(uint32_t reason)
 	start_clocks();
 	watchdog_hw->tick = WATCHDOG_TICK_ENABLE_BITS | TICK_CYCLES;
 	watchdog_hw->load = WATCHDOG_LONGEST;
-	reset_block(RESETS_RESET_TIMER_BITS);
-	unreset_block_wait(RESETS_RESET_TIMER_BITS);
+	reset_block(PERIPHERALS);
+	unreset_block_wait(PERIPHERALS);
 	nvic_hw->ipr[TIMER_IRQ_0 / 4u] = SMLM_RP2040_ALARM_PRIORITIES;
 	start_guard();
 	witness_start(reason, early_left);

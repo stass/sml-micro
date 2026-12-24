@@ -210,7 +210,10 @@ target_link_options(smlm_rp2040_console INTERFACE
 # and the second of them has the exchange leave interrupts on.
 foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
     engine_hang exchange_probed exchange_unmasked)
-	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c)
+	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c
+	    pin.c ${PROJECT_SOURCE_DIR}/ports/arm-m/pin_output.c)
+	target_include_directories(smlm_rp2040_${variant} PUBLIC
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m)
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
 	target_link_libraries(smlm_rp2040_${variant} PUBLIC
@@ -327,6 +330,19 @@ foreach(seed IN ITEMS passed_unseen lap_unseen sleep_unbounded)
 	smlm_rp2040_port_test(seed_${seed} test_clock.c ${seed})
 endforeach()
 
+# Every user pin through the driver, with its seed; and the GPIOs that the
+# board keeps, each refused by the compiler where a pin is made of it.
+smlm_rp2040_port_test(pins test_pins.c engine)
+smlm_rp2040_port_test(seed_wrong_pin test_pins.c engine
+    SMLM_RP2040_SEED_WRONG_PIN)
+foreach(gpio IN ITEMS 11 17 25)
+	add_test(NAME pin_refused_${gpio} COMMAND ${CMAKE_COMMAND}
+	    "-DCOMMAND=${CMAKE_C_COMPILER}|--target=${CMAKE_C_COMPILER_TARGET}|${device_flags}|${SMLM_C_STANDARD}|-fsyntax-only|${freestanding_flags}|-DREFUSED=${gpio}|-I${PROJECT_SOURCE_DIR}/include|-I${PROJECT_SOURCE_DIR}/ports/arm-m"
+	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/refused_pin.c
+	    "-DEXPECT=the board uses this GPIO itself or takes it nowhere"
+	    -P ${PROJECT_SOURCE_DIR}/test/expect_compile_error.cmake)
+endforeach()
+
 # The float vectors through the runtime's own steps, with its seed.
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/float_steps.cmake)
 smlm_rp2040_port_test(float_steps "${smlm_float_step_sources}" engine)
@@ -350,6 +366,27 @@ if(SMLM_APP_IMAGES)
 		    SMLM_APP_SEED_${definition})
 	endforeach()
 	smlm_rp2040_port_test(seed_engine_hang "${app}" engine_hang)
+
+	# The blinking pin (arm-m/test_blink.c), whose images lie beside the app
+	# test's.  Its seeds: for the board, an end policy that leaves the pin as
+	# it is; and, built only by its test, which expects the stack bound's
+	# refusal, a driver whose function no target of the bound names.
+	get_filename_component(images ${SMLM_APP_IMAGES} DIRECTORY)
+	set(blink ${PROJECT_SOURCE_DIR}/ports/arm-m/test_blink.c test_pin.c
+	    ${images}/blink_images.c)
+	smlm_rp2040_port_test(blink "${blink}" engine)
+	smlm_rp2040_port_test(blink_seed_held "${blink}" engine
+	    SMLM_BLINK_SEED_HELD)
+	set(seed rp2040_seed_stack_driver_unnamed)
+	smlm_rp2040_port_test(seed_stack_driver_unnamed "${blink}" engine
+	    SMLM_BLINK_SEED_UNNAMED)
+	set_target_properties(${seed} ${seed}_stack PROPERTIES
+	    EXCLUDE_FROM_ALL ON)
+	set_tests_properties(firmware_check_${seed} PROPERTIES DISABLED ON)
+	add_test(NAME ${seed} COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
+	    --target ${seed}_stack)
+	set_tests_properties(${seed} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "stack bound: undeclared_target: the address of unnamed_call")
 endif()
 
 # The measurement firmware of compiled programs (test_figures.c over the
