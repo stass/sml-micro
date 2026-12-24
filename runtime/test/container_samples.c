@@ -348,31 +348,74 @@ replace_section(smlm_sample_t *s, smlm_image_section_kind_t kind,
 	s->total += more;
 }
 
+/* Writes the request of need, if it has one, to out; returns its bytes. */
+static size_t
+put_request(const smlm_sample_need_t *need, uint8_t *out)
+{
+	size_t at = SMLM_IMAGE_DEVICE_REQUEST_SIZE, bytes;
+
+	if (need->asked == NULL)
+		return (0);
+	bytes = strlen(need->asked);
+	out[SMLM_IMAGE_DEVICE_REQUEST_VALUE_COUNT_OFFSET] =
+	    (uint8_t)need->value_count;
+	out[SMLM_IMAGE_DEVICE_REQUEST_VALUE_COUNT_OFFSET + 1] =
+	    (uint8_t)(need->value_count >> 8);
+	out[SMLM_IMAGE_DEVICE_REQUEST_END_POLICY_OFFSET] = (uint8_t)need->end;
+	out[SMLM_IMAGE_DEVICE_REQUEST_NAME_BYTES_OFFSET] = (uint8_t)bytes;
+	for (uint32_t i = 0; i < need->value_count; i++) {
+		put32(out + at, (uint32_t)need->values[i]);
+		put32(out + at + 4, (uint32_t)((uint64_t)need->values[i] >> 32));
+		at += SMLM_IMAGE_REQUEST_VALUE_SIZE;
+	}
+	memcpy(out + at, need->asked, bytes);
+	return (at + bytes);
+}
+
 /*
- * Writes the count needs at needs and their names to out, and returns how many
- * bytes they take, or 0 when there is no room.
+ * Writes the count needs at needs, their names and their requests to out, and
+ * returns how many bytes they take, or 0 when there is no room.
  */
 static size_t
 put_needs(const smlm_sample_need_t *needs, size_t count, uint8_t *out)
 {
 	uint8_t *names = out + count * SMLM_IMAGE_PROCESS_NEED_SIZE;
-	size_t end = 0, bytes;
+	size_t end = 0, asked = 0, bytes;
 
 	if (count > SMLM_SAMPLE_NEEDS)
 		return (0);
 	for (size_t i = 0; i < count; i++) {
-		bytes = strlen(needs[i].field);
-		if (bytes > SMLM_SAMPLE_NAMES - end)
-			return (0);
-		memcpy(names + end, needs[i].field, bytes);
-		end += bytes;
+		end += strlen(needs[i].field);
+		if (needs[i].asked != NULL)
+			asked += SMLM_IMAGE_DEVICE_REQUEST_SIZE +
+			    needs[i].value_count * SMLM_IMAGE_REQUEST_VALUE_SIZE +
+			    strlen(needs[i].asked);
+	}
+	if (end + asked > SMLM_SAMPLE_NAMES)
+		return (0);
+	bytes = count * SMLM_IMAGE_PROCESS_NEED_SIZE + end + asked;
+	asked = end;
+	end = 0;
+	for (size_t i = 0; i < count; i++) {
+		memcpy(names + end, needs[i].field, strlen(needs[i].field));
+		end += strlen(needs[i].field);
 		memcpy(out + SMLM_IMAGE_PROCESS_NEED_KIND_OFFSET, needs[i].kind,
 		    sizeof(needs[i].kind));
 		put32(out + SMLM_IMAGE_PROCESS_NEED_NAME_END_OFFSET,
 		    (uint32_t)end);
 		out += SMLM_IMAGE_PROCESS_NEED_SIZE;
 	}
-	return (count * SMLM_IMAGE_PROCESS_NEED_SIZE + end);
+	/* The requests, counted from the end of the names. */
+	names += asked;
+	out -= count * SMLM_IMAGE_PROCESS_NEED_SIZE;
+	asked = 0;
+	for (size_t i = 0; i < count; i++) {
+		asked += put_request(&needs[i], names + asked);
+		put32(out + SMLM_IMAGE_PROCESS_NEED_REQUEST_END_OFFSET,
+		    (uint32_t)asked);
+		out += SMLM_IMAGE_PROCESS_NEED_SIZE;
+	}
+	return (bytes);
 }
 
 /*

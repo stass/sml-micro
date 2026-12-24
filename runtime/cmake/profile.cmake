@@ -74,7 +74,7 @@ set(smlm_profile_options -Werror=profile-instr-out-of-date
 # What no program of the profile reaches: the verifier, which only host tools
 # call.  What the profile never saw run the compiler builds small and slow, so
 # a file that a program does reach belongs in the profile and not here.
-set(smlm_never_profiled verifier.c)
+set(smlm_never_profiled verifier.c refusal_text.c)
 list(TRANSFORM smlm_never_profiled PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/src/)
 
 # What the sources of the target name need beside the options of

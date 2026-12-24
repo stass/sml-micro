@@ -406,13 +406,22 @@ check-cbmc:
 # each built from its source and manifest and run on this host; and beside them
 # the images of the blink test (test_blink.c), written by hand.
 APP_IMAGES = $(abspath $(BUILD))/app-images/app_images.c
+# The pins that blink, one for each board (smlm_port_test_pin_name).
+BLINK_PINS = D2 LED0 D11_R
 
 app-images: image-tools
 	$(RUBY) runtime/ports/arm-m/app_images.rb \
 	    --smlmc '$(abspath $(BUILD))/bin/smlmc' \
 	    --runner '$(abspath $(BUILD))/runtime/plain/test/engine_runner' \
 	    --out '$(dir $(APP_IMAGES))'
-	'$(BUILD)/runtime/plain/test/blink_images' > '$(dir $(APP_IMAGES))blink_images.c'
+	$(DUNE) build --root . --build-dir '$(abspath $(BUILD))/compiler' \
+	    compiler/test/asked_image.exe
+	set -e; for pin in $(BLINK_PINS); do \
+	    '$(abspath $(BUILD))/compiler/default/compiler/test/asked_image.exe' \
+	    runtime/test/device_apps/blink.toml runtime/test/device_apps/blink.sml \
+	    led "$$pin" release '$(dir $(APP_IMAGES))'"blink_$$pin.img"; done
+	'$(BUILD)/runtime/plain/test/blink_images' $(foreach pin,$(BLINK_PINS),$(pin) \
+	    '$(dir $(APP_IMAGES))blink_$(pin).img') > '$(dir $(APP_IMAGES))blink_images.c'
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain

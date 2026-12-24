@@ -311,7 +311,7 @@ read_images(image_t images[], size_t count)
 		}
 		left -= image->file.size;
 
-		verdict = image_judge(SMLM_ISA_ROLE_APP, image->file.bytes,
+		verdict = image_judge(SMLM_ISA_ROLE_APP, NULL, 0, image->file.bytes,
 		    image->file.size);
 		if (verdict.kind != IMAGE_ADMITTED) {
 			say_verdict(image->path, &verdict);

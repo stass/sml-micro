@@ -1,13 +1,9 @@
-item(id: :runtime_lags_board_table, title: "The loader and the manifest's reader lag design 13's bindings and requests", severity: :medium) {
+item(id: :runtime_lags_board_table, title: "The manifest's reader lags design 13's requests: there is no [devices] table", severity: :medium) {
   tag(name: :stopgap).
   body(text: """
-    The board's table, its checks at smlm_init, and the configuration, the observation and the reset
-    of bound devices alone are in the runtime. Behind design 13 are still: a request in the image;
-    the entries that an app's requests may name; one unit for each pin, so two bindings to two names
-    of one pad are both admitted, and a host must bind one; more than one place of an entry, of
-    which this engine gives the first alone, whatever the entry states; the identity within a unit;
-    a load's refusal that names the holder. The parameters that a binding names are kept by
-    reference until smlm_start() returns: a request's need storage of their own. The manifest's
-    reader has no [devices] table. Plan rows M9a.3 and M9a.5.
+    The loader binds an app's needs by policy or by the request in the image, and refuses with the
+    holder; Driver.app takes the requests. The manifest's reader has no [devices] table, so no
+    smlmc build writes a request: tests make them through Driver.app (compiler/test/asked_image.ml).
+    Plan row M9a.5.
     """).
 }

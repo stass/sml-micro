@@ -832,3 +832,9 @@
  (name app_differential)
  (modules app_differential app_programs app_gen)
  (libraries tables eval typing driver host app_testing))
+
+; Builds an app whose image asks for a pin by name (the boards' blink test).
+(executable
+ (name asked_image)
+ (modules asked_image)
+ (libraries tables typing code driver))

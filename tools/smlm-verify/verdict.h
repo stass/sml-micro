@@ -52,9 +52,12 @@ typedef struct image_verdict {
 	const char		*unjudged;	/* why, for IMAGE_UNJUDGED */
 } image_verdict_t;
 
-/* Judges the size bytes at bytes in role; the bytes are untrusted. */
-image_verdict_t	image_judge(smlm_isa_role_t role, const uint8_t *bytes,
-    size_t size);
+/*
+ * Judges the size bytes at bytes in role, by the count kinds of device at kinds;
+ * the bytes are untrusted.
+ */
+image_verdict_t	image_judge(smlm_isa_role_t role, const smlm_kind_t kinds[],
+    uint32_t count, const uint8_t *bytes, size_t size);
 
 /*
  * Writes the verdict's words to stream, without a newline: "admitted";

@@ -1,0 +1,9 @@
+item(id: :fuzz_kinds_table, title: "The reader of the verifier's table of kinds has no libFuzzer target", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    tools/smlm-verify/kinds_file.c reads the file that smlmc kinds writes. Its test
+    (test_smlm_verify.c, test_kinds) refuses every shorter file and one broken byte of each field
+    under the sanitizers; make soak has no target of it, as every other parser of untrusted input
+    has. To do: a target beside fuzz_container, with the shipped kinds' table as its seed.
+    """).
+}

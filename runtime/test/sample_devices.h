@@ -51,18 +51,18 @@ static const smlm_kind_t sample_kinds[SAMPLE_KINDS] = {
 	    .end_count = 1, .identification = SLOW_BYTES } };
 
 /* The numbers of every end policy that a kind here has at most. */
-static const uint8_t sample_ends[] = { 0, 1, 2, 3 };
+static const uint8_t sample_ends[] = { 1, 2, 3, 4 };
 
 /*
- * An entry of a board's table with one place and the first unit, which admits
+ * An entry of a board's table, on the first unit and with no place, which admits
  * the first end policies of its kind, as many as admitted says; a parameter is
- * what the caller adds.
+ * what the caller adds, as it does the places.
  */
 #define	SAMPLE_DEVICE(row, printed, driver, configures, resets, at, admitted) \
 	.kind = &sample_kinds[(row)], .name = (printed),		\
 	    .calls = (driver), .configure = (configures),		\
 	    .reset = (resets), .state = (at), .ends = sample_ends,	\
-	    .end_count = (admitted), .places = 1
+	    .end_count = (admitted)
 
 /* What a bus's entry admits, all that its kind does, and one bus's values. */
 static const smlm_range_t bus_admits[] = { { 8, 119 }, { -1, -1 } };
@@ -70,9 +70,9 @@ static const int64_t bus_values[] = { 8, -1 };
 
 /* The binding of the need field of the class to an entry, and to a bus. */
 #define	BIND(need, class, entry)					\
-	{ .field = (need), .class_index = (class), .device = (entry) }
+	{ .field = (need), .class_index = (class), .device = (entry), .end = 1 }
 #define	BIND_BUS(need, class, entry)					\
 	{ .field = (need), .class_index = (class), .device = (entry),	\
-	    .parameters = bus_values, .parameter_count = 2 }
+	    .parameters = bus_values, .parameter_count = 2, .end = 1 }
 
 #endif /* !SMLM_SAMPLE_DEVICES_H */

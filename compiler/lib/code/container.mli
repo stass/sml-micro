@@ -6,9 +6,15 @@
     (runtime/src/container.h) is the independent decoder of what this
     writes. *)
 
-(** A device that a process is handed: the identification of its kind, and the
-    name of the field that has it. *)
-type need = { kind : string; name : string }
+(** What an image asks for a need that policy leaves open: the board's name of a
+    device, 1 to 31 printable characters without a space; the value of each
+    parameter of its kind, in the order of their names; and an end policy, one
+    more than its place in the order of the names of its kind's. *)
+type request = { device : string; values : int list; end_policy : int }
+
+(** A device that a process is handed: the identification of its kind, the
+    name of the field that has it, and the request that it carries, if any. *)
+type need = { kind : string; name : string; request : request option }
 
 (** A class's mailbox: the number of its message descriptor, the bytes of its
     ring, and the registration slots of each process, whose markers the ring

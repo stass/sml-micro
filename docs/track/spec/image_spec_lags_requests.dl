@@ -10,4 +10,5 @@ item(id: :image_spec_lags_requests, title: "spec/image lags design 13: a need's 
     values that run past the section). spec/budget gets the rules on bindings, requests and use
     with their order and refusals (budget_spec_lags_devices). Align with plan row M9a.3.
     """).
+  closed(as: :done, note: "spec/image states the request, its rules and the bound and grammar of a name; image minor 25.").
 }

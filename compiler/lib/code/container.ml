@@ -37,7 +37,8 @@ type restart = {
   window_ms : int;
 }
 
-type need = { kind : string; name : string }
+type request = { device : string; values : int list; end_policy : int }
+type need = { kind : string; name : string; request : request option }
 
 type process_class = {
   entry : int;
@@ -52,9 +53,32 @@ type process_class = {
   needs : need list;
 }
 
+(* A request as its bytes: the header, the values and the name. *)
+let request_text { device; values; end_policy } =
+  if
+    String.length device = 0
+    || String.length device > Image.greatest_device_name
+    || not
+         (String.for_all
+            (fun c -> Char.code c >= Image.least_name_byte && Char.code c <= Image.greatest_name_byte)
+            device)
+  then invalid_arg "Container: a request for a name that no board can print";
+  let head = Bytes.make Image.device_request_size '\000' in
+  put head ~base:0 Image.device_request_value_count (List.length values);
+  put head ~base:0 Image.device_request_end_policy end_policy;
+  put head ~base:0 Image.device_request_name_bytes (String.length device);
+  let value number =
+    let bytes = Bytes.make Image.request_value_size '\000' in
+    put bytes ~base:0 Image.request_value_low (number land 0xffff_ffff);
+    put bytes ~base:0 Image.request_value_high ((number asr 32) land 0xffff_ffff);
+    Bytes.to_string bytes
+  in
+  Bytes.to_string head ^ String.concat "" (List.map value values) ^ device
+
 (* The quota section: the message limit and the count of restarts, then the
    table of process classes, the table of restarts and the table of the needs of
-   the classes, each one entry after another, and last the names of the needs. *)
+   the classes, each one entry after another, then the names of the needs, and
+   last their requests. *)
 let quota_section ~message_limit classes =
   let restarts =
     List.concat
@@ -68,7 +92,11 @@ let quota_section ~message_limit classes =
   let needs_at = restarts_at + (List.length restarts * Image.class_restart_size) in
   let names_at = needs_at + (List.length needs * Image.process_need_size) in
   let names = String.concat "" (List.map (fun { name; _ } -> name) needs) in
-  let section = Bytes.make (names_at + String.length names) '\000' in
+  let request_of { request; _ } = Option.fold ~none:"" ~some:request_text request in
+  let requests = List.map request_of needs in
+  let requests_at = names_at + String.length names in
+  let asked = String.concat "" requests in
+  let section = Bytes.make (requests_at + String.length asked) '\000' in
   put section ~base:0 Image.app_quota_max_message_bytes message_limit;
   put section ~base:0 Image.app_quota_restart_count (List.length restarts);
   List.iteri
@@ -100,20 +128,24 @@ let quota_section ~message_limit classes =
       put Image.class_restart_restart_window_ms window_ms)
     restarts;
   Bytes.blit_string names 0 section names_at (String.length names);
-  let _, name_ends =
-    List.fold_left_map
-      (fun at { name; _ } ->
-        let name_end = at + String.length name in
-        (name_end, name_end))
-      0 needs
+  Bytes.blit_string asked 0 section requests_at (String.length asked);
+  let ends texts =
+    snd
+      (List.fold_left_map
+         (fun at text ->
+           let text_end = at + String.length text in
+           (text_end, text_end))
+         0 texts)
   in
+  let name_ends = ends (List.map (fun { name; _ } -> name) needs) in
   List.iteri
-    (fun index ({ kind; name = _ }, name_end) ->
+    (fun index ({ kind; name = _; request = _ }, (name_end, request_end)) ->
       let base = needs_at + (index * Image.process_need_size) in
       Bytes.blit_string kind 0 section (base + Image.process_need_kind.offset)
         Image.process_need_kind.size;
-      put section ~base Image.process_need_name_end name_end)
-    (List.combine needs name_ends);
+      put section ~base Image.process_need_name_end name_end;
+      put section ~base Image.process_need_request_end request_end)
+    (List.combine needs (List.combine name_ends (ends requests)));
   Bytes.to_string section
 
 (* The bytes of the section of [kind], or [None] for the optional kind,

@@ -31,6 +31,7 @@
 #include "defs.h"
 #include "engine.h"
 #include "fuzz_container.h"
+#include "sample_devices.h"
 #include "smlm_image.h"
 #include "smlmicro.h"
 
@@ -39,6 +40,51 @@
 #define	NORMAL_SHARE	32768u
 #define	RUNS		4
 #define	RUN_FUEL	2048u
+
+/* The drivers of a board with every sample kind, which do nothing. */
+static uint64_t
+operate(void *state SMLM_UNUSED, uint32_t a SMLM_UNUSED,
+    uint32_t b SMLM_UNUSED, uint32_t c SMLM_UNUSED)
+{
+	return (0);
+}
+
+static void
+configure(void *state SMLM_UNUSED, const int64_t values[] SMLM_UNUSED,
+    uint32_t end SMLM_UNUSED)
+{
+}
+
+static void
+reset(void *state SMLM_UNUSED)
+{
+}
+
+static smlm_device_call_t *const calls[BUS_OPERATIONS] = { operate, operate,
+    operate, operate };
+static uint8_t state;
+
+/* A pin, one that is a line of the bus, the firmware's, and the bus twice. */
+#define	DEVICE(row, printed, on, admitted)				\
+	SAMPLE_DEVICE(row, printed, calls, configure, reset, &state, admitted), \
+	    .unit = (on)
+
+static const smlm_device_t devices[] = {
+	{ DEVICE(PIN, "D7", 0, 4), .places = 1 },
+	{ DEVICE(PIN, "D2", 1, 2), .places = 1 },
+	{ DEVICE(PIN, "TX", 2, 4), .places = 1 },
+	{ DEVICE(BUS, "I2C0", 3, 1), .admits = bus_admits, .places = 2 },
+	{ DEVICE(SLOW, "S", 4, 1), .places = 1 } };
+static const uint16_t pins[] = { 0, 1, 2, 3 };
+static const smlm_unit_t units[] = {
+	{ .pins = &pins[0], .pin_count = 1 },
+	{ .pins = &pins[1], .pin_count = 1 },
+	{ .pins = &pins[2], .pin_count = 1, .firmware = 1 },
+	{ .pins = &pins[1], .pin_count = 1 },
+	{ .pins = &pins[3], .pin_count = 1 } };
+static const smlm_board_t board = { .devices = devices, .units = units,
+    .device_count = sizeof(devices) / sizeof(devices[0]),
+    .unit_count = sizeof(units) / sizeof(units[0]), .pin_count = 4 };
 
 static uint64_t
 now(void *ctx)
@@ -76,7 +122,9 @@ static void
 check_load(const uint8_t *data, size_t size)
 {
 	const smlm_config_t cfg = { .apps = 1, .fast_bytes = FAST_SHARE,
-	    .normal_bytes = NORMAL_SHARE };
+	    .normal_bytes = NORMAL_SHARE, .kinds = sample_kinds,
+	    .kind_count = SAMPLE_KINDS, .board = &board };
+	const smlm_policy_t policy = { .entry_count = SMLM_EVERY_ENTRY };
 	uint64_t clock = 0, wake;
 	const smlm_port_t port = { .ctx = &clock, .now = now,
 	    .alarm = alarm_none, .tick_hz = 1000000 };
@@ -111,7 +159,10 @@ check_load(const uint8_t *data, size_t size)
 		abort();
 	memcpy(tables, normal, layout.tables_end);
 	image = (smlm_image_t){ .bytes = bytes, .size = size };
-	if (smlm_load(e, &image, NULL, NULL) != SMLM_OK) {
+	if (smlm_load(e, &image, &policy, NULL) != SMLM_OK) {
+		/* All but the report of the refusal, which was empty. */
+		smlm_engine_refused(e, &(smlm_device_refusal_t){
+		    .rule = SMLM_RULE_NONE });
 		if (memcmp(tables, normal, layout.tables_end) != 0)
 			abort();
 	} else {

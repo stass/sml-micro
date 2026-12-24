@@ -151,7 +151,7 @@ configure(void *state, const int64_t parameters[], uint32_t end)
 }
 
 /* What every entry here admits: the first end policy of its kind. */
-static const uint8_t first_end[] = { 0 };
+static const uint8_t first_end[] = { 1 };
 static const smlm_unit_t one_unit;
 
 static smlm_device_call_t *const pin_calls[] = { pin_set };
@@ -212,7 +212,7 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 			    "D%" PRIu32, at);
 			d->bindings[at] = (smlm_binding_t){
 			    .field = d->fields[at], .class_index = c,
-			    .device = at };
+			    .device = at, .end = 1 };
 		}
 		if (smlm_class_at(sections, c).start > 0)
 			slot += smlm_class_at(sections, c).slots;

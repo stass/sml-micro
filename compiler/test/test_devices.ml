@@ -149,6 +149,32 @@ let no_address () =
       List.iter (fun kind -> List.iter check (Device_kind.calls kind)) kinds)
     App_fixture.kinds
 
+(* A request goes into the image of the need of its field, once. *)
+let requested () =
+  let app requests =
+    Driver.app ~requests Driver.chosen ~kinds:App_fixture.kinds
+      ~manifest:{ max_message_bytes = 48; classes }
+      ~path:"p.sml"
+      ("datatype msg = M\n" ^ with_probe "()")
+  in
+  let image requests =
+    match app requests with
+    | Ok built -> Result.get_ok (Driver.image built)
+    | Error _ -> Alcotest.fail "refused"
+  in
+  let request : Container.request = { device = "D7"; values = [ -2 ]; end_policy = 4 } in
+  let bytes = "\001\000\004\002\254\255\255\255\255\255\255\255D7" in
+  let holds image =
+    match Str.search_forward (Str.regexp_string bytes) image 0 with
+    | (_ : int) -> true
+    | exception Not_found -> false
+  in
+  Alcotest.(check (pair bool bool)) "with and without" (true, false)
+    (holds (image [ ("d", request) ]), holds (image []));
+  match app [ ("lamp", request) ] with
+  | _ -> Alcotest.fail "a request of no field"
+  | exception Invalid_argument _ -> ()
+
 let () =
   let case (name, body) = Alcotest.test_case name `Quick (admitted body) in
   let refusal (name, body, reason) = Alcotest.test_case name `Quick (refused body reason) in
@@ -159,4 +185,5 @@ let () =
           (refused ~classes:twice (with_probe "()")
              "so the class states start = 1 and slots = 1")
         :: List.map refusal refusals );
+      ("requests", [ Alcotest.test_case "in the image" `Quick requested ]);
       ("operations", [ Alcotest.test_case "no form carries an address" `Quick no_address ]) ]

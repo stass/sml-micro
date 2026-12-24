@@ -19,8 +19,10 @@
  * code with the start map of its constants and the kinds of its needs, and
  * the app's processes.
  *
- * The policy binds the needs to devices.  It is judged on its own before the
- * image is read, and against the image as each process is handed its devices.
+ * Each need is bound to a device, by the policy or by the image's request
+ * (bound.h).  The policy is judged on its own before the image is read; and once
+ * the image's figures stand, each need is decided whole, in their order, before
+ * anything is reserved.  A process is then handed the rows of its needs.
  *
  * An image that needs a section past what this build loads (engine.h,
  * smlm_loads_section) is refused as unsupported, never loaded without it.
@@ -43,6 +45,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "bound.h"
 #include "container.h"
 #include "defs.h"
 #include "devices.h"
@@ -61,7 +64,7 @@
  * have one, and timers, how many timer entries its slots have; and end, the
  * bytes of the grant they end at, as reserved.  app is the figures that the
  * plan judged, needs_at where the kinds of the needs lie among the tables, and
- * policy what binds the needs to the devices of the engine e.
+ * binding what binds the needs to devices.
  */
 typedef struct load {
 	smlm_sections_t		 sections;
@@ -76,8 +79,7 @@ typedef struct load {
 	uint32_t		 registrations;
 	smlm_app_figures_t	 app;
 	size_t			 needs_at;
-	const smlm_policy_t	*policy;
-	const smlm_engine_t	*e;
+	smlm_binding_load_t	 binding;
 	smlm_app_layout_t	 end;
 } load_t;
 
@@ -98,15 +100,19 @@ static bool	place(const load_t *load, uint32_t index,
     smlm_app_layout_t *l, placed_t *out);
 static uint32_t	started_slots(const smlm_class_t *c);
 static bool	has_service(const smlm_class_t *c);
-static smlm_err	check_policy(const smlm_engine_t *e,
-    const smlm_policy_t *policy);
-static smlm_err	hand_devices(const load_t *load, uint32_t index,
-    const smlm_class_t *c, const smlm_kind_t *const kinds[], uint32_t first,
-    smlm_holding_t *holding);
+static bool	next_ask(const load_t *load, uint32_t index, uint32_t need,
+    smlm_need_t *stated, smlm_ask_t *ask);
+static bool	find_need(const load_t *load, const smlm_binding_t *binding,
+    smlm_ask_t *ask);
+static smlm_err	check_bindings(const load_t *load,
+    smlm_device_refusal_t *refusal);
+static smlm_err	bind_needs(load_t *load, smlm_device_refusal_t *refusal);
+static const smlm_held_t *hand_devices(const load_t *load,
+    const smlm_class_t *c, const smlm_kind_t *const kinds[], uint32_t first);
+static smlm_err	load_image(smlm_engine_t *e, const smlm_image_t *image,
+    load_t *load, smlm_device_refusal_t *refusal);
 static const smlm_kind_t **needs_of(const load_t *load,
     const smlm_grant_t *grant);
-static const smlm_binding_t *binding_of(const load_t *load, uint32_t index,
-    const smlm_need_t *need);
 static smlm_err	plan(load_t *load, smlm_demand_t *demand);
 static size_t	round_up(size_t bytes);
 static smlm_err	start_processes(const load_t *load,
@@ -181,6 +187,7 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 		    load->app.message_limit)
 			return (SMLM_ERR_IMAGE);
 #endif
+		out->held = &load->binding;
 		return (start_processes(load, grant, out));
 	case SMLM_REFUSED:
 		return (SMLM_ERR_IMAGE);
@@ -253,10 +260,9 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 	uint8_t *base, *normal = grant->normal;
 	uint32_t *services;
 	uint32_t next = 0, timers = 0, needs = 0;
-	smlm_holding_t *holding;
+	const smlm_held_t *held;
 	smlm_peers_t *peers;
 	smlm_app_layout_t l;
-	smlm_err err;
 	placed_t p;
 
 	if (sections->class_count == 0)
@@ -311,32 +317,29 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 		    smlm_class_timers(&p.class) > load->timers - timers)
 			return (SMLM_ERR_IMAGE);
 #endif
-		/*
-		 * Seeded faults: without the first, a class that gained needs
-		 * reads past those that were counted; without the second, the
-		 * processes of one that gained slots hold one device together.
-		 */
-#ifndef SMLM_LOADER_SEED_UNBOUNDED_NEEDS
+		/* A class that gained needs reads no row past those bound. */
 		if (p.class.needs > load->app.need_count - needs)
 			return (SMLM_ERR_IMAGE);
-#endif
 #ifndef SMLM_LOADER_SEED_DEVICE_OF_TWO_SLOTS
+		/*
+		 * Seeded fault: without this, the processes of a class that
+		 * gained slots hold one device together.
+		 */
 		if (p.class.needs != 0 && started_slots(&p.class) != 1)
 			return (SMLM_ERR_IMAGE);
 #endif
 		base = (p.memory == SMLM_MEMORY_FAST ? (uint8_t *)grant->fast :
 		    normal) + p.run.at;
-		holding = NULL;
+		held = NULL;
 		if (p.class.needs != 0) {
-			holding = (void *)(base + p.block.holding_at);
-			err = hand_devices(load, i, &p.class,
-			    needs_of(load, grant) + needs, needs, holding);
-			if (err != SMLM_OK)
-				return (err);
+			held = hand_devices(load, &p.class,
+			    needs_of(load, grant) + needs, needs);
+			if (held == NULL)
+				return (SMLM_ERR_IMAGE);
 			needs += p.class.needs;
 		}
 		for (uint32_t s = 0; s < started_slots(&p.class); s++) {
-			peers->slots[next].holding = holding;
+			peers->slots[next].held = held;
 			/*
 			 * Admission judged the class, and this judges the
 			 * copy that runs: the mailbox here, the rest in the
@@ -373,72 +376,139 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 	    peers->service_count == load->services ? SMLM_OK : SMLM_ERR_IMAGE);
 }
 
-/* Whether a field's name, which ends with a zero byte, is the need's. */
+/*
+ * The need of number need, of class index, as the decision on it takes it; false
+ * where its kind is known no more, its bytes having changed since the rules
+ * passed.  A request that is whole no more is none.
+ */
 static bool
-names_need(const char *field, const smlm_need_t *need)
+next_ask(const load_t *load, uint32_t index, uint32_t need, smlm_need_t *stated,
+    smlm_ask_t *ask)
 {
-	uint32_t i;
+	const smlm_sections_t *sections = &load->sections;
+	smlm_request_t request;
 
-	/* A zero byte inside the need's name never matches. */
-	for (i = 0; i < need->name_bytes; i++)
-		if (field[i] == '\0' || (uint8_t)field[i] != need->name[i])
-			return (false);
-	return (field[i] == '\0');
+	*stated = smlm_need_at(sections, &load->app, need);
+	*ask = (smlm_ask_t){
+		.kind = smlm_kind_identified(sections->kinds,
+		    sections->kind_count, stated->kind),
+		.field = stated->name,
+		.field_bytes = stated->name_bytes,
+		.class_index = index,
+	};
+	if (stated->request != NULL && smlm_request_of(stated, &request)) {
+		ask->has_request = true;
+		ask->values = request.values;
+		ask->value_count = request.value_count;
+		ask->name = request.asked;
+		ask->name_bytes = request.asked_bytes;
+		ask->end = request.end_policy;
+	}
+	return (ask->kind != NULL);
 }
 
-/* What policy binds to need, of class index, or NULL. */
-static const smlm_binding_t *
-binding_of(const load_t *load, uint32_t index, const smlm_need_t *need)
+/* Whether binding is of a need of the image, which *ask then states. */
+static bool
+find_need(const load_t *load, const smlm_binding_t *binding, smlm_ask_t *ask)
 {
-	const smlm_binding_t *b;
+	const smlm_sections_t *sections = &load->sections;
+	uint32_t first = 0, needs;
+	smlm_need_t stated;
 
-	for (uint32_t i = 0; i < load->policy->binding_count; i++) {
-		b = &load->policy->bindings[i];
-		if (b->class_index == index && names_need(b->field, need))
-			return (b);
+	if (binding->class_index >= sections->class_count)
+		return (false);
+	for (uint32_t i = 0; i < binding->class_index; i++)
+		first += smlm_class_at(sections, i).needs;
+	needs = smlm_class_at(sections, binding->class_index).needs;
+	for (uint32_t i = 0; i < needs && first + i < load->app.need_count; i++)
+		if (next_ask(load, binding->class_index, first + i, &stated,
+		    ask) && smlm_binding_names(binding, ask))
+			return (true);
+	return (false);
+}
+
+/* Whether each binding of the policy is of one need, and of the need's kind. */
+static smlm_err
+check_bindings(const load_t *load, smlm_device_refusal_t *refusal)
+{
+	const smlm_policy_t *policy = load->binding.policy;
+	const smlm_board_t *board = load->binding.bound->board;
+	uint32_t rule = SMLM_RULE_NONE;
+	const smlm_binding_t *b;
+	smlm_ask_t ask;
+
+	for (uint32_t i = 0; i < policy->binding_count; i++) {
+		b = &policy->bindings[i];
+		if (!find_need(load, b, &ask))
+			rule = SMLM_RULE_BINDING_WITHOUT_NEED;
+		for (uint32_t j = 0; j < i && rule == SMLM_RULE_NONE; j++)
+			if (smlm_binding_names(&policy->bindings[j], &ask))
+				rule = SMLM_RULE_BINDING_WITHOUT_NEED;
+		if (rule == SMLM_RULE_NONE &&
+		    board->devices[b->device].kind != ask.kind)
+			rule = SMLM_RULE_BINDING_OF_ANOTHER_KIND;
+		if (rule != SMLM_RULE_NONE) {
+			smlm_binding_refused(&load->binding, i, rule, refusal);
+			return (SMLM_ERR_CATALOG);
+		}
 	}
-	return (NULL);
+	return (SMLM_OK);
 }
 
 /*
- * Hands the slot of class index its devices, one for each need that c states:
- * the needs from first on, whose kinds are at kinds.  A binding serves one
- * need, though a class may name two alike whose bytes have changed since the
- * names were judged: with a device for each need, and as many bindings as
- * needs, policy and image agree exactly.  The one way from a binding's number to
- * a device is the engine's, which gives none that is held.
+ * Binds each need of the image, in their order: no more of them than were
+ * judged, whatever the classes count by now, and fewer are found when the
+ * processes are handed their devices.  An app of many needs stops at the first
+ * that finds no place, so this makes at most one pass over the board's table and
+ * the record for each place there is, and one more.
  */
 static smlm_err
-hand_devices(const load_t *load, uint32_t index, const smlm_class_t *c,
-    const smlm_kind_t *const kinds[], uint32_t first, smlm_holding_t *holding)
+bind_needs(load_t *load, smlm_device_refusal_t *refusal)
 {
-	/* The room behind the devices. */
-	smlm_configuration_t *configurations =
-	    (void *)&holding->devices[c->needs];
-	const smlm_binding_t *binding;
-	const smlm_device_t *device;
-	smlm_need_t need;
+	uint32_t at = 0, needs;
+	smlm_need_t stated;
+	smlm_held_t *first;
+	smlm_ask_t ask;
 
-	for (uint32_t i = 0; i < c->needs; i++) {
-		need = smlm_need_at(&load->sections, &load->app, first + i);
-		binding = binding_of(load, index, &need);
-		device = binding == NULL ? NULL :
-		    smlm_engine_free_device(load->e, binding->device);
-		if (device == NULL || device->kind != kinds[i])
-			return (SMLM_ERR_CATALOG);
-#ifndef SMLM_LOADER_SEED_BINDING_SERVES_TWO
-		/* Seeded fault: without this, one device answers two needs. */
-		for (uint32_t j = 0; j < i; j++)
-			if (holding->devices[j] == device)
+	for (uint32_t i = 0; i < load->sections.class_count &&
+	    at < load->app.need_count; i++) {
+		needs = smlm_class_at(&load->sections, i).needs;
+		first = &load->binding.bound->rows[load->binding.bound->count +
+		    load->binding.rows];
+		for (uint32_t n = 0; n < needs && at < load->app.need_count;
+		    n++, at++) {
+			if (!next_ask(load, i, at, &stated, &ask))
+				return (SMLM_ERR_IMAGE);
+			if (!smlm_need_binds(&load->binding, &ask, refusal)) {
+				refusal->kind = (uint32_t)(ask.kind -
+				    load->sections.kinds);
 				return (SMLM_ERR_CATALOG);
-#endif
-		holding->devices[i] = device;
-		configurations[i] = (smlm_configuration_t){
-		    .parameters = binding->parameters, .end = binding->end };
+			}
+			/* Each row says how many follow it, and the first all. */
+			for (uint32_t k = 0; k <= n; k++)
+				first[k].devices = (uint8_t)(n + 1 - k);
+		}
 	}
-	holding->count = c->needs;
-	holding->configurations = configurations;
-	return (SMLM_OK);
+	return (at == load->app.need_count ? SMLM_OK : SMLM_ERR_IMAGE);
+}
+
+/*
+ * The rows of the needs from first on, one for each need that c states, if they
+ * are those of one class and of the kinds that admission found; else NULL.
+ */
+static const smlm_held_t *
+hand_devices(const load_t *load, const smlm_class_t *c,
+    const smlm_kind_t *const kinds[], uint32_t first)
+{
+	const smlm_bound_t *bound = load->binding.bound;
+	const smlm_held_t *held = &bound->rows[bound->count + first];
+
+	if (held->devices != c->needs)
+		return (NULL);
+	for (uint32_t i = 0; i < c->needs; i++)
+		if (held[i].entry->kind != kinds[i])
+			return (NULL);
+	return (held);
 }
 
 /*
@@ -521,50 +591,16 @@ smlm_load_demand(const smlm_sections_t *sections, smlm_demand_t *out)
 	return (plan(&load, out));
 }
 
-/*
- * The rules of the policy alone: each binding is whole and names a device of
- * the table that nothing holds, with values that the device's entry admits, and
- * no two bindings the same one.
- */
+/* The load of image, whose policy stands; *refusal is set by a device's rule. */
 static smlm_err
-check_policy(const smlm_engine_t *e, const smlm_policy_t *policy)
+load_image(smlm_engine_t *e, const smlm_image_t *image, load_t *load,
+    smlm_device_refusal_t *refusal)
 {
-	const smlm_binding_t *b = policy->bindings;
-	const smlm_device_t *device;
-
-	if (b == NULL && policy->binding_count != 0)
-		return (SMLM_ERR_CATALOG);
-	for (uint32_t i = 0; i < policy->binding_count; i++) {
-		device = smlm_engine_free_device(e, b[i].device);
-		if (b[i].field == NULL || device == NULL ||
-		    !smlm_device_admits(device, &b[i]))
-			return (SMLM_ERR_CATALOG);
-#ifndef SMLM_LOADER_SEED_DEVICE_BOUND_TWICE
-		/* Seeded fault: without this, two classes hold one device. */
-		for (uint32_t j = 0; j < i; j++)
-			if (b[j].device == b[i].device)
-				return (SMLM_ERR_CATALOG);
-#endif
-	}
-	return (SMLM_OK);
-}
-
-smlm_err
-smlm_load(smlm_engine_t *e, const smlm_image_t *image,
-    const smlm_policy_t *policy, smlm_app_id *out SMLM_UNUSED)
-{
-	const smlm_policy_t nothing = { .binding_count = 0 };
 	smlm_container_t container;
 	smlm_demand_t demand;
 	smlm_image_t bytes;
-	load_t load;
 	smlm_err err;
 
-	if (policy == NULL)
-		policy = &nothing;
-	err = check_policy(e, policy);
-	if (err != SMLM_OK)
-		return (err);
 	if (image == NULL)
 		return (SMLM_ERR_IMAGE);
 	/* Read once: the host's descriptor is not checked and then reread. */
@@ -582,13 +618,40 @@ smlm_load(smlm_engine_t *e, const smlm_image_t *image,
 		    (smlm_image_section_kind_t)kind).size != 0)
 			return (SMLM_ERR_UNSUPPORTED);
 
-	load = (load_t){ .sections = smlm_image_sections(&container),
-	    .policy = policy, .e = e };
-	load.sections.kinds = smlm_engine_kinds(e, &load.sections.kind_count);
-	err = plan(&load, &demand);
-	if (err != SMLM_OK)
-		return (err);
-	if (policy->binding_count != load.app.need_count)
-		return (SMLM_ERR_CATALOG);
-	return (smlm_engine_load(e, &demand, admit_into, &load));
+	load->sections = smlm_image_sections(&container);
+	load->sections.kinds = smlm_engine_kinds(e, &load->sections.kind_count);
+	err = plan(load, &demand);
+	if (err == SMLM_OK)
+		err = check_bindings(load, refusal);
+	if (err == SMLM_OK)
+		err = bind_needs(load, refusal);
+	if (err == SMLM_OK)
+		err = smlm_engine_load(e, &demand, admit_into, load);
+	return (err);
+}
+
+smlm_err
+smlm_load(smlm_engine_t *e, const smlm_image_t *image,
+    const smlm_policy_t *policy, smlm_app_id *out SMLM_UNUSED)
+{
+	const smlm_policy_t nothing = { .binding_count = 0 };
+	smlm_device_refusal_t refusal = { .rule = SMLM_RULE_NONE };
+	load_t load = { .binding = { .bound = smlm_engine_bound(e),
+	    .policy = policy != NULL ? policy : &nothing } };
+	smlm_err err;
+
+	err = smlm_engine_takes_app(e);
+	if (err == SMLM_OK && !smlm_policy_stands(&load.binding, &refusal))
+		err = SMLM_ERR_CATALOG;
+	if (err == SMLM_OK)
+		err = load_image(e, image, &load, &refusal);
+	if (err != SMLM_OK) {
+		smlm_bound_drop(&load.binding);
+		/* What an earlier need left of a decision that passed is none. */
+		if (refusal.rule == SMLM_RULE_NONE)
+			refusal = (smlm_device_refusal_t){
+			    .rule = SMLM_RULE_NONE };
+		smlm_engine_refused(e, &refusal);
+	}
+	return (err);
 }

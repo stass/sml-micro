@@ -66,6 +66,47 @@ enum {
 	SMLM_ERR_CATALOG,
 };
 
+/* No entry, no value, no need, where a number says which. */
+#define SMLM_NONE		UINT32_MAX
+
+/*
+ * Why a load refused a device, in the order in which the rules are judged:
+ * those on the policy's bindings by themselves, those on them beside the needs
+ * of the image, and then those on each need.
+ */
+enum {
+	SMLM_RULE_NONE = 0,
+	/* A binding states no field, no entry, or what its entry does not admit. */
+	SMLM_RULE_BINDING_REFUSED,
+	SMLM_RULE_FIRMWARE_UNIT_BOUND,
+	SMLM_RULE_PIN_BOUND_TWICE,
+	SMLM_RULE_PLACES_EXCEEDED,
+	SMLM_RULE_IDENTITY_BOUND_TWICE,
+	SMLM_RULE_BINDING_WITHOUT_NEED,
+	SMLM_RULE_BINDING_OF_ANOTHER_KIND,
+	/* No binding is of the need, and the image asks for nothing. */
+	SMLM_RULE_NEED_UNBOUND,
+	/* No entry has the name and the kind, or policy lets no request name it. */
+	SMLM_RULE_REQUEST_FINDS_NO_ENTRY,
+	SMLM_RULE_REQUESTED_VALUE_REFUSED,
+	SMLM_RULE_REQUESTED_END_REFUSED,
+	SMLM_RULE_FIRMWARE_UNIT_REQUESTED,
+	SMLM_RULE_REQUESTED_PIN_IN_USE,
+	SMLM_RULE_REQUESTED_PLACES_TAKEN,
+	SMLM_RULE_REQUESTED_IDENTITY_IN_USE,
+	SMLM_RULE_COUNT
+};
+
+/* Who has what a refused app was to hold. */
+enum {
+	SMLM_HOLDER_NONE = 0,
+	SMLM_HOLDER_FIRMWARE,
+	/* An app that was loaded before. */
+	SMLM_HOLDER_APP,
+	/* The refused app itself, by a need before or a binding of its policy. */
+	SMLM_HOLDER_THIS_APP,
+};
+
 /*
  * The kind of RAM an arena is: an SMLM_MEMORY_ constant.  FAST is for process
  * blocks that should sit in the core's fastest data memory, though this
@@ -187,14 +228,15 @@ struct smlm_parameter {
 /*
  * A kind of device: its operations, its parameters and its end policies, each
  * named by its place in the kind, and the identification by which an image
- * states the kind.  An end policy is its number alone here.
+ * states the kind.  An end policy is its number alone here, from 1 to end_count:
+ * no end policy is 0, so one that was left out is refused.
  */
 struct smlm_kind {
 	const smlm_operation_t	*operations;
 	const smlm_parameter_t	*parameters;		/* null without one */
 	uint32_t		 operation_count;	/* 1 to 256 */
 	uint32_t		 parameter_count;	/* at most 256 */
-	uint32_t		 end_count;		/* 1 to 256 */
+	uint32_t		 end_count;		/* 1 to 255 */
 	uint8_t			 identification[SMLM_KIND_IDENTIFICATION];
 };
 
@@ -251,9 +293,10 @@ struct smlm_range {
  * prints beside the thing: 1 to SMLM_NAME_BYTES_MAX printable ASCII characters,
  * no space among them, and a zero byte.  A name stands once with one kind.
  * admits has a range within the kind's own for each parameter, and ends the
- * numbers of the end policies that a binding may state.  places is how many
- * holders the entry can have at once; this engine gives it one at a time,
- * whatever it states.
+ * numbers of the end policies that a holder may state.  places is how many
+ * holders the entry can have at once.  A place's state is place_bytes behind
+ * the one before it, state being the first's; with place_bytes 0 they share it.
+ * The engine keeps some words of RAM for each place.
  */
 struct smlm_device {
 	const smlm_kind_t		*kind;
@@ -264,9 +307,10 @@ struct smlm_device {
 	const char			*name;
 	const smlm_range_t		*admits;	/* null without one */
 	const uint8_t			*ends;
-	uint32_t			 end_count;	/* 1 to 256 */
+	uint32_t			 end_count;	/* 1 to 255 */
 	uint32_t			 unit;		/* by its place */
 	uint32_t			 places;	/* at least 1 */
+	uint32_t			 place_bytes;
 };
 
 /*
@@ -365,7 +409,7 @@ struct smlm_image {
  * image's; the field of the class's record that holds the device, by its name,
  * which ends with a zero byte; the device, by its place in the board's table;
  * and what its driver is handed, a value for each parameter of its kind and an
- * end policy, all of which the device's entry admits.
+ * end policy, all of which the device's entry admits.  An end policy is never 0.
  */
 typedef struct smlm_binding smlm_binding_t;
 
@@ -379,15 +423,74 @@ struct smlm_binding {
 };
 
 /*
- * What the host grants an app: a device for each need of its image and nothing
- * more.  The load reads it, and it need not outlive the call, but for the
- * parameters that its bindings name, which stay until smlm_start() returns.
+ * What the host grants an app: bindings, each a device for a need of its image,
+ * which stand whatever the image asks for; and the entries of the board's table,
+ * by their places, that a request of the image may name for a need without a
+ * binding.  With an entry_count of SMLM_EVERY_ENTRY and no entries, a request may
+ * name any.  The load reads it, and it need not outlive the call.
  */
+#define SMLM_EVERY_ENTRY	UINT32_MAX
+
 typedef struct smlm_policy smlm_policy_t;
 
 struct smlm_policy {
 	const smlm_binding_t	*bindings;	/* null without one */
+	const uint32_t		*entries;	/* null without one */
 	uint32_t		 binding_count;
+	uint32_t		 entry_count;
+};
+
+/*
+ * A name as a refusal copies it: its bytes, more than SMLM_NAME_BYTES_MAX for one
+ * that was cut at that many.  It may be an image's, and then nothing is known of
+ * the characters: it goes to a terminal only escaped.
+ */
+typedef struct smlm_name smlm_name_t;
+
+struct smlm_name {
+	uint32_t	bytes;
+	char		untrusted[SMLM_NAME_BYTES_MAX + 1];
+};
+
+/*
+ * A load's refusal over a device: the rule, an SMLM_RULE_ constant; the need, by
+ * its number among the image's, with its field, or for a rule on a binding by
+ * itself the binding's place in the policy; the need's kind, by its place in the
+ * configuration's table, or 0 for a binding; the name that the image asked for,
+ * of no bytes where a request had no part; the entry that was found, or
+ * SMLM_NONE, which with SMLM_RULE_REQUEST_FINDS_NO_ENTRY is one that policy lets
+ * no request name; value, the first parameter that was refused.  Of a thing in
+ * use, holder says who has it, an SMLM_HOLDER_ constant: for an app its number,
+ * counted from 0 in the order of the loads, its need, or SMLM_NONE for a binding
+ * of the policy at hand, and that need's field; and holder_entry the entry that
+ * it holds.  A member that says nothing is zero.
+ */
+typedef struct smlm_device_refusal smlm_device_refusal_t;
+
+struct smlm_device_refusal {
+	uint32_t	rule;
+	uint32_t	need;
+	uint32_t	kind;
+	uint32_t	entry;
+	uint32_t	value;
+	uint32_t	holder;
+	uint32_t	holder_app;
+	uint32_t	holder_need;
+	uint32_t	holder_entry;
+	smlm_name_t	field;
+	smlm_name_t	asked;
+	smlm_name_t	holder_field;
+};
+
+/*
+ * The engine's report to its host.  This build reports the last refusal of a
+ * load alone; its rule is SMLM_RULE_NONE where the load was not refused over a
+ * device.
+ */
+typedef struct smlm_health_report smlm_health_report_t;
+
+struct smlm_health_report {
+	smlm_device_refusal_t	refusal;
 };
 
 /*
@@ -435,8 +538,10 @@ SMLM_LAYOUT_CHECK(device_state,
     offsetof(smlm_device_t, state) == 3 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(device_places,
     offsetof(smlm_device_t, places) == 8 * SMLM_PTR + 8);
+SMLM_LAYOUT_CHECK(device_place_bytes,
+    offsetof(smlm_device_t, place_bytes) == 8 * SMLM_PTR + 12);
 SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) ==
-    (8 * SMLM_PTR + 12 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+    (8 * SMLM_PTR + 16 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(range_size, sizeof(smlm_range_t) == 16);
 SMLM_LAYOUT_CHECK(unit_size, sizeof(smlm_unit_t) == SMLM_PTR + 8);
 SMLM_LAYOUT_CHECK(board_size, sizeof(smlm_board_t) ==
@@ -446,8 +551,10 @@ SMLM_LAYOUT_CHECK(binding_device,
 SMLM_LAYOUT_CHECK(binding_size,
     sizeof(smlm_binding_t) == 2 * SMLM_PTR + 16);
 SMLM_LAYOUT_CHECK(policy_count,
-    offsetof(smlm_policy_t, binding_count) == SMLM_PTR);
-SMLM_LAYOUT_CHECK(policy_size, sizeof(smlm_policy_t) == 2 * SMLM_PTR);
+    offsetof(smlm_policy_t, binding_count) == 2 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(policy_size, sizeof(smlm_policy_t) == 2 * SMLM_PTR + 8);
+SMLM_LAYOUT_CHECK(name_size, sizeof(smlm_name_t) == 36);
+SMLM_LAYOUT_CHECK(refusal_size, sizeof(smlm_device_refusal_t) == 144);
 SMLM_LAYOUT_CHECK(port_now, offsetof(smlm_port_t, now) == SMLM_PTR);
 SMLM_LAYOUT_CHECK(port_poll, offsetof(smlm_port_t, poll) == 4 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(port_tick_hz,
@@ -477,9 +584,6 @@ typedef struct smlm_engine smlm_engine_t;
 
 /* The identity of a loaded app; declared only. */
 typedef struct smlm_app_id smlm_app_id;
-
-/* The engine's report to the host's watchdog policy; declared only. */
-typedef struct smlm_health_report smlm_health_report_t;
 
 /*
  * Bytes the engine places in class cls for configuration cfg, a multiple of
@@ -528,10 +632,10 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
  * the NORMAL share is SMLM_ERR_MEMORY.  This build takes one image, and an
  * image that needs a part this build does not load is SMLM_ERR_UNSUPPORTED, as
  * is a load after smlm_start(); it gives an app no identity, so *out is not
- * written.  policy binds each need of the image to a device of its kind that no
- * app holds and the firmware does not use, with values that its entry admits,
- * and nothing else, or the load is SMLM_ERR_CATALOG; null binds none.  Two
- * devices whose units occupy one pin are not told apart here: a host binds one.
+ * written.  Each need of the image is bound to a device of its kind, by policy or
+ * else by the image's request, or the load is SMLM_ERR_CATALOG and smlm_health()
+ * says why.  A pin has one unit among all that is bound, and a device one holder;
+ * a null policy binds nothing and lets no request through.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, smlm_app_id *out);
@@ -580,7 +684,7 @@ bool		smlm_post_isr(smlm_engine_t *e, uint32_t queue,
 /* Halts an app; a separate event reports when its stop is complete. */
 smlm_err	smlm_stop(smlm_engine_t *e, smlm_app_id app);
 
-/* Fills *out with the engine's current health facts. */
+/* Fills *out with what the engine reports. */
 void		smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
 
 /*

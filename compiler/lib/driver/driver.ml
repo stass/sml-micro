@@ -872,11 +872,12 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
                "mailbox_bytes is %d, and the mailbox needs %d, for %s" bytes least holds)
       | Some bytes -> Some { descriptor = number; bytes; registrations })
 
-let app options ~kinds ~(manifest : Manifest.t) ~path text =
+let app ?(requests = []) options ~kinds ~(manifest : Manifest.t) ~path text =
   let need_of ({ field; kind } : Process_entry.device) : Container.need =
     let is_named ({ name; _ } : Device_kind.t) = String.equal name kind in
     let declared = List.concat_map (fun ({ kinds; _ } : Device_kind.structure) -> kinds) kinds in
-    { kind = (List.find is_named declared).identification; name = field }
+    { kind = (List.find is_named declared).identification; name = field;
+      request = List.assoc_opt field requests }
   in
   let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox devices entry =
     let frame = 4 * ((List.nth emitted.functions entry).code.last_slot + 1) in
@@ -902,7 +903,14 @@ let app options ~kinds ~(manifest : Manifest.t) ~path text =
   let message_limit = Manifest.message_limit (Some manifest) in
   let classes mono messages =
     let mailboxes = List.mapi (mailbox_of messages ~message_limit) manifest.classes in
-    let given = List.combine mailboxes (Mono.needs mono) in
+    let needs = Mono.needs mono in
+    let is_field name ({ field; _ } : Process_entry.device) = String.equal name field in
+    List.iter
+      (fun (name, _) ->
+        if not (List.exists (List.exists (is_field name)) needs) then
+          invalid_arg "Driver.app: a request of a field that no class has")
+      requests;
+    let given = List.combine mailboxes needs in
     fun emitted ids ->
       List.map2 (fun (stated, (mailbox, devices)) id -> class_of emitted stated mailbox devices id)
         (List.combine manifest.classes given) ids
@@ -919,8 +927,12 @@ let app options ~kinds ~(manifest : Manifest.t) ~path text =
 
 let gives_code t = t.gives_code
 
-let takes_devices ({ classes; _ } : t) =
-  List.exists (fun ({ needs; _ } : Container.process_class) -> needs <> []) classes
+let device_kinds ~kinds ({ classes; _ } : t) =
+  let needs = List.concat_map (fun ({ needs; _ } : Container.process_class) -> needs) classes in
+  let needed ({ identification; _ } : Device_kind.t) =
+    List.exists (fun ({ kind; _ } : Container.need) -> String.equal kind identification) needs
+  in
+  Kinds_c.by_name kinds |> List.filter needed
 
 let tests_at_calls t = t.tests_at_calls
 let instances t = t.instances

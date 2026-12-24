@@ -335,21 +335,39 @@ struct smlm_restart {
 
 /*
  * A device that a class's process is handed, as its entry of the table of needs
- * states it: the identification of the device's kind, and the name of the field
- * that holds it, name_bytes bytes at name.  Both lie in the section.  The name is
- * an image's bytes: no text until a sink escapes it.
+ * states it: the identification of the device's kind, the name of the field
+ * that holds it, name_bytes bytes at name, and the request, request_bytes bytes
+ * at request, of none where the need carries none.  All lie in the section.  The
+ * name is an image's bytes: no text until a sink escapes it.
  */
 typedef struct smlm_need smlm_need_t;
 
 struct smlm_need {
 	const uint8_t	*kind;
 	const uint8_t	*name;
+	const uint8_t	*request;
 	uint32_t	 name_bytes;
+	uint32_t	 request_bytes;
+};
+
+/*
+ * What a request asks for: an entry of the board's table, by the asked_bytes
+ * bytes of its name at asked; value_count values, each a number of
+ * SMLM_IMAGE_REQUEST_VALUE_SIZE bytes, from values on; and an end policy.
+ */
+typedef struct smlm_request smlm_request_t;
+
+struct smlm_request {
+	const uint8_t	*values;
+	const uint8_t	*asked;
+	uint32_t	 value_count;
+	uint32_t	 end_policy;
+	uint32_t	 asked_bytes;
 };
 
 /*
  * The message limit of an app in bytes, the entries of its restarts and of its
- * needs, and the bytes of the names of these.
+ * needs, and the bytes of the names of these and of their requests.
  */
 typedef struct smlm_app_figures smlm_app_figures_t;
 
@@ -358,6 +376,7 @@ struct smlm_app_figures {
 	uint32_t	restart_count;
 	uint32_t	need_count;
 	uint32_t	names_bytes;
+	uint32_t	requests_bytes;
 };
 
 /*
@@ -396,6 +415,12 @@ smlm_restart_t	smlm_restart_at(const smlm_sections_t *sections,
  */
 smlm_need_t	smlm_need_at(const smlm_sections_t *sections,
     const smlm_app_figures_t *app, uint32_t index);
+
+/*
+ * The request that need carries, read from its bytes once; false for one that
+ * is not its header, its values and its name, and for a need without one.
+ */
+bool		smlm_request_of(const smlm_need_t *need, smlm_request_t *out);
 
 /*
  * A function of admitted code, from its word in the function table: the PC

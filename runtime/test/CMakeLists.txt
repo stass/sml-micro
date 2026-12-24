@@ -354,6 +354,7 @@ foreach(source IN LISTS unit_tests)
 endforeach()
 
 target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
+target_link_libraries(test_requests PRIVATE smlm_container_samples)
 target_link_libraries(test_timers PRIVATE smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_sched_replay PRIVATE smlm_sched_traces)
@@ -2006,9 +2007,9 @@ foreach(seed_case IN ITEMS
 endforeach()
 
 # An image whose bytes change inside a load (changed_classes.c): the loader
-# with its call of admission renamed to the test's, which changes the class
-# table.  It passes as it is, and a case of it fails without each of the
-# loader's bounds on the second walk.
+# with its calls of admission and of the judgment of the quotas renamed to the
+# test's, which change the class table and the needs.  It passes as it is, and a
+# case of it fails without each of the loader's bounds on the second walk.
 foreach(seed_case IN ITEMS "|"
     "SMLM_LOADER_SEED_UNBOUNDED_NORMAL|test_grown_class"
     "SMLM_LOADER_SEED_UNBOUNDED_FAST|test_grown_fast_class"
@@ -2016,9 +2017,8 @@ foreach(seed_case IN ITEMS "|"
     "SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS|test_grown_registrations"
     "SMLM_LOADER_SEED_LIMIT_CHANGES|test_grown_limit"
     "SMLM_LOADER_SEED_UNBOUNDED_TIMERS|test_grown_timers"
-    "SMLM_LOADER_SEED_BINDING_SERVES_TWO|test_changed_needs"
-    "SMLM_LOADER_SEED_UNBOUNDED_NEEDS|test_changed_needs"
-    "SMLM_LOADER_SEED_DEVICE_OF_TWO_SLOTS|test_changed_holders")
+    "SMLM_LOADER_SEED_DEVICE_OF_TWO_SLOTS|test_changed_holders"
+    "SMLM_BOUND_SEED_BINDING_SERVES_TWO|test_needs_alike")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)
@@ -2029,13 +2029,15 @@ foreach(seed_case IN ITEMS "|"
 		string(APPEND name ${suffix})
 	endif()
 	list(APPEND class_seed_tests ${name})
-	add_library(${name}_loader OBJECT ${PROJECT_SOURCE_DIR}/src/loader.c)
+	add_library(${name}_loader OBJECT ${PROJECT_SOURCE_DIR}/src/loader.c
+	    ${PROJECT_SOURCE_DIR}/src/bound.c)
 	target_include_directories(${name}_loader PRIVATE
 	    ${PROJECT_SOURCE_DIR}/include)
 	target_link_libraries(${name}_loader PRIVATE smlm_tables)
 	target_compile_options(${name}_loader PRIVATE ${SMLM_FREESTANDING})
 	target_compile_definitions(${name}_loader PRIVATE
-	    smlm_admit=meddling_admit ${seed})
+	    smlm_admit=meddling_admit
+	    smlm_quotas_stated=meddling_quotas_stated ${seed})
 	add_executable(${name} changed_classes.c
 	    $<TARGET_OBJECTS:${name}_loader>)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -2287,12 +2289,11 @@ set(device_seeds
     "ADMISSION_SEED_NO_OPERATION_SPAN|test_specified"
     "ADMISSION_SEED_ANY_FORM|test_specified"
     "ADMISSION_SEED_ANY_ARGUMENTS|test_needs_refused"
-    "ENGINE_SEED_DEVICE_OF_TWO_APPS|test_bindings"
-    "ENGINE_SEED_DEVICE_OF_FIRMWARE|test_bindings"
+    "BOUND_SEED_PLACE_OF_TWO|test_bindings"
+    "BOUND_SEED_FIRMWARE_UNIT|test_bindings"
     "ENGINE_SEED_RESET_OF_EVERY_ENTRY|test_held_alone"
     "DEVICES_SEED_NAME_BEGINS|test_tables_whole"
     "DEVICES_SEED_END_OF_KIND|test_bindings"
-    "LOADER_SEED_DEVICE_BOUND_TWICE|test_bindings"
     "ENGINE_SEED_ONE_RESET|test_end_without_fuel|test_restarts|test_many_devices"
     "ENGINE_SEED_RESET_OF_FIRST_HOLDER|test_restarts|test_busy_after_reset"
     "ENGINE_SEED_RESETS_DROPPED|test_end_without_fuel|test_books_unmoved"
@@ -2307,6 +2308,30 @@ foreach(strategy IN ITEMS switch goto tail)
 	    test_devices_${strategy} "")
 endforeach()
 smlm_deadline_seeds(test_devices ${device_seeds})
+
+# What the needs of an app are bound to at a load (test_requests.c), and the
+# seeded faults: two units on one pin; two needs with one device; two devices with
+# one address; the firmware's unit handed out; a request looked up in the whole
+# table; the image's count of values for the kind's; the values of a kind that has
+# no room for them forgotten; a refused load that keeps
+# what it took; the policy's bindings held against no request; an end policy of
+# the kind for one of the entry's; and an image's name put on a terminal as it is.
+set(request_seeds
+    "BOUND_SEED_PIN_OF_TWO_UNITS|test_requests_refused|test_requests_of_apps|test_policy_first"
+    "BOUND_SEED_PLACE_OF_TWO|test_requests_refused|test_requests_of_apps"
+    "BOUND_SEED_IDENTITY_OF_TWO|test_requests_refused|test_requests_of_apps"
+    "BOUND_SEED_FIRMWARE_UNIT|test_requests_refused"
+    "BOUND_SEED_NAMES_ANY_ENTRY|test_requests_refused|test_policy_first"
+    "BOUND_SEED_COUNT_OF_IMAGE|test_requests_refused"
+    "BOUND_SEED_FORGETS_ANY_KIND|test_absent_kind"
+    "BOUND_SEED_NOT_GIVEN_BACK|test_requests_of_apps"
+    "BOUND_SEED_POLICY_COMES_LATER|test_policy_first"
+    "DEVICES_SEED_END_OF_KIND|test_requests_refused"
+    "REFUSAL_SEED_UNESCAPED|test_names_escaped")
+smlm_deadline_seeds(test_requests ${request_seeds})
+# A request whose name may hold any byte.
+smlm_deadline_seeds(test_admission
+    "ADMISSION_SEED_REQUEST_NAME_ANY_BYTE|test_needs")
 
 # The source of timers: test_timers over a runtime that counts the matches of the
 # due times; and the seeded faults, each a runtime archive compiled with one,

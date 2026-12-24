@@ -134,20 +134,19 @@ static smlm_device_call_t *const calls[BUS_OPERATIONS] = { operation_0,
     operation_1, operation_2, operation_2 };
 
 /*
- * The devices of the tests: two pins, a bus, one of the dear kind, a pin that the
- * firmware uses, and one of a unit of its own on a pin of the firmware's.  The
+ * The devices of the tests: two pins, a bus, one of the dear kind, a pin that
+ * the firmware uses, and one of a unit of its own on a pin of the firmware's.  The
  * heater's name begins with the relay's.
  */
 enum { LED, RELAY, SENSOR, HEATER, CONSOLE, BESIDE, DEVICES };
 
-/* The units: the relay and the bus are listed on one pin. */
-enum { PINS = 4, UNITS = DEVICES };
+enum { PINS = 5, UNITS = DEVICES };
 
 static driver_t drivers[DEVICES];
 
 #define	DEVICE(at, row, printed, admitted)				\
 	SAMPLE_DEVICE(row, printed, calls, configure, reset, &drivers[at], \
-	    admitted), .unit = (at)
+	    admitted), .places = 1, .unit = (at)
 
 static const smlm_device_t devices[DEVICES] = {
 	[LED] = { DEVICE(LED, PIN, "LED", 3) },
@@ -157,12 +156,13 @@ static const smlm_device_t devices[DEVICES] = {
 	[CONSOLE] = { DEVICE(CONSOLE, PIN, "D10", 4) },
 	[BESIDE] = { DEVICE(BESIDE, PIN, "D3", 4) } };
 
-static const uint16_t led_pin[] = { 0 }, shared_pin[] = { 1 },
+static const uint16_t led_pin[] = { 0 }, relay_pin[] = { 1 },
+    bus_pin[] = { 4 },
     console_pins[] = { 2, 3 }, beside_pin[] = { 3 };
 static const smlm_unit_t units[UNITS] = {
 	[LED] = { .pins = led_pin, .pin_count = 1 },
-	[RELAY] = { .pins = shared_pin, .pin_count = 1 },
-	[SENSOR] = { .pins = shared_pin, .pin_count = 1 },
+	[RELAY] = { .pins = relay_pin, .pin_count = 1 },
+	[SENSOR] = { .pins = bus_pin, .pin_count = 1 },
 	[CONSOLE] = { .pins = console_pins, .pin_count = 2, .firmware = 1 },
 	[BESIDE] = { .pins = beside_pin, .pin_count = 1 } };
 static const smlm_board_t board = { .devices = devices, .units = units,
@@ -347,7 +347,8 @@ slot_of(const host_t *h, uint32_t process)
 static void
 pin_and_bus(app_t *a)
 {
-	*a = (app_t){ .needs = { { PIN_BYTES, "led" }, { BUS_BYTES, "rx" } } };
+	*a = (app_t){ .needs = { { .kind = PIN_BYTES, .field = "led" },
+	    { .kind = BUS_BYTES, .field = "rx" } } };
 	enter(a, 2);
 }
 
@@ -365,7 +366,7 @@ test_tables_whole(smlm_unit_t *unit)
 	static const char *const names[] = { NULL, "", "a b", "D\x7f",
 	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef" };
 	static const uint16_t beyond[] = { 0, PINS };
-	static const uint8_t high_end[] = { 4 };
+	static const uint8_t high_end[] = { 5 };
 	enum { SAMPLES = 47 };
 	/* One operation more than an instruction can name, which the last
 	 * sample leaves out. */
@@ -431,7 +432,7 @@ test_tables_whole(smlm_unit_t *unit)
 			break;
 		case 19: parameter.greatest = parameter.least - 1; break;
 		case 20: kinds[BUS].end_count = 0; break;
-		case 21: kinds[BUS].end_count = SMLM_ISA_OPERAND_VALUES + 1; break;
+		case 21: kinds[BUS].end_count = SMLM_ISA_OPERAND_VALUES; break;
 		case 22: table[LED].configure = NULL; break;
 		case 23: case 24: case 25: case 26: case 27:
 			table[LED].name = names[i - 23];
@@ -443,7 +444,7 @@ test_tables_whole(smlm_unit_t *unit)
 		case 31: table[LED].end_count = 0; break;
 		case 32: table[LED].ends = high_end; break;
 		case 33:
-			table[LED].end_count = SMLM_ISA_OPERAND_VALUES + 1;
+			table[LED].end_count = SMLM_ISA_OPERAND_VALUES;
 			break;
 		case 34: table[LED].places = 0; break;
 		case 35: table[LED].unit = UNITS; break;
@@ -565,19 +566,21 @@ test_bindings(smlm_unit_t *unit)
 		/* What the firmware uses, and what an entry does not admit. */
 		{ 2, { BIND("led", 0, CONSOLE), BIND_BUS("rx", 0, SENSOR) } },
 		{ 2, { BIND("led", 0, BESIDE), BIND_BUS("rx", 0, SENSOR) } },
-		{ 2, { { .field = "led", .device = LED, .end = 3 },
+		{ 2, { { .field = "led", .device = LED, .end = 4 },
 		    BIND_BUS("rx", 0, SENSOR) } },
-		{ 2, { { .field = "led", .device = LED,
+		{ 2, { { .field = "led", .device = LED },
+		    BIND_BUS("rx", 0, SENSOR) } },
+		{ 2, { { .field = "led", .device = LED, .end = 1,
 		    .parameters = bus_values, .parameter_count = 1 },
 		    BIND_BUS("rx", 0, SENSOR) } },
 		{ 2, { BIND("led", 0, LED), BIND("rx", 0, SENSOR) } },
 		{ 2, { BIND("led", 0, LED), { .field = "rx", .device = SENSOR,
+		    .end = 1, .parameter_count = 2 } } },
+		{ 2, { BIND("led", 0, LED), { .field = "rx", .device = SENSOR,
+		    .end = 1, .parameters = above_last,
 		    .parameter_count = 2 } } },
 		{ 2, { BIND("led", 0, LED), { .field = "rx", .device = SENSOR,
-		    .parameters = above_last,
-		    .parameter_count = 2 } } },
-		{ 2, { BIND("led", 0, LED), { .field = "rx", .device = SENSOR,
-		    .parameters = above_first,
+		    .end = 1, .parameters = above_first,
 		    .parameter_count = 2 } } },
 	};
 	host_t h;
@@ -595,7 +598,7 @@ test_bindings(smlm_unit_t *unit)
 	pin_and_bus(&both);
 	smlm_op_ret(&both.code, 0, 0);
 	enter(&both, 1);
-	both.needs[2] = (smlm_sample_need_t){ PIN_BYTES, "led" };
+	both.needs[2] = (smlm_sample_need_t){ .kind = PIN_BYTES, .field = "led" };
 	smlm_op_ret(&both.code, 0, 0);
 	finish(unit, &both);
 	SMLM_CHECK_EQ(unit, load(&h, &both, (const smlm_binding_t[]){
@@ -605,7 +608,7 @@ test_bindings(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, load(&h, &a, led_and_rx, 2), SMLM_OK);
 	/* The app that holds them is another's obstacle, and no other's is. */
 	SMLM_CHECK_EQ(unit, load(&h, &a, led_and_rx, 2), SMLM_ERR_CATALOG);
-	a.needs[1] = (smlm_sample_need_t){ SLOW_BYTES, "rx" };
+	a.needs[1] = (smlm_sample_need_t){ .kind = SLOW_BYTES, .field = "rx" };
 	finish(unit, &a);
 	SMLM_CHECK_EQ(unit, load(&h, &a, (const smlm_binding_t[]){
 	    BIND("rx", 0, HEATER), BIND("led", 0, RELAY) }, 2), SMLM_OK);
@@ -624,7 +627,7 @@ test_held_alone(smlm_unit_t *unit)
 	static const smlm_binding_t bindings[] = {
 		{ .field = "led", .device = LED, .end = 2 },
 		{ .field = "rx", .device = SENSOR, .parameters = values,
-		    .parameter_count = 2 } };
+		    .parameter_count = 2, .end = 1 } };
 	host_t h;
 	app_t a;
 
@@ -710,7 +713,7 @@ test_specified(smlm_unit_t *unit)
 {
 	enum { NEEDS = COUNT(smlm_vector_needs) };
 	const smlm_class_t class = class_of(0, NEEDS);
-	smlm_sample_need_t needs[NEEDS];
+	smlm_sample_need_t needs[NEEDS] = { 0 };
 	static char names[NEEDS][2];
 	uint8_t image[SMLM_SAMPLE_MAX];
 	smlm_asm_t ret = { .size = 0 };
@@ -774,7 +777,7 @@ test_calls(smlm_unit_t *unit)
 	app_t a;
 
 	pin_and_bus(&a);
-	a.needs[2] = (smlm_sample_need_t){ PIN_BYTES, "led" };
+	a.needs[2] = (smlm_sample_need_t){ .kind = PIN_BYTES, .field = "led" };
 	for (uint32_t i = 2; i < 6; i++)
 		smlm_op_li(&a.code, i, 10 + i);
 	smlm_op_device(&a.code, 2, 0, 0, 0);
@@ -924,8 +927,8 @@ test_first_frame(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, smlm_run(h.e, GRANT, SMLM_NEVER).reason,
 	    SMLM_RUN_IDLE);
 	SMLM_CHECK(unit, slot_of(&h, 0)->process == NULL &&
-	    slot_of(&h, 0)->holding->count == 2 &&
-	    slot_of(&h, 0)->holding->devices[1] == &devices[SENSOR]);
+	    slot_of(&h, 0)->held->devices == 2 &&
+	    slot_of(&h, 0)->held[1].entry == &devices[SENSOR]);
 	free(h.normal);
 }
 
@@ -991,7 +994,8 @@ test_end_without_fuel(smlm_unit_t *unit)
 	host_t h;
 	app_t a, other;
 
-	a = (app_t){ .needs = { { SLOW_BYTES, "hot" }, { PIN_BYTES, "led" } } };
+	a = (app_t){ .needs = { { .kind = SLOW_BYTES, .field = "hot" },
+	    { .kind = PIN_BYTES, .field = "led" } } };
 	enter(&a, 2);
 	for (uint32_t i = 1; i < SMLM_ISA_TURN_SIZE / SMLM_ISA_MAXSTEP; i++)
 		smlm_op_device(&a.code, 2, 0, 0, 0);
@@ -1087,8 +1091,10 @@ test_restarts(smlm_unit_t *unit)
 	host_t h;
 	app_t a;
 
-	a = (app_t){ .needs = { { PIN_BYTES, "a" }, { SLOW_BYTES, "b" },
-	    { PIN_BYTES, "c" }, { BUS_BYTES, "d" } } };
+	a = (app_t){ .needs = { { .kind = PIN_BYTES, .field = "a" },
+	    { .kind = SLOW_BYTES, .field = "b" },
+	    { .kind = PIN_BYTES, .field = "c" },
+	    { .kind = BUS_BYTES, .field = "d" } } };
 	enter(&a, 4);
 	smlm_op_li(&a.code, 0, 9);
 	smlm_op_device(&a.code, 4, 2, 2, 0);
@@ -1223,11 +1229,13 @@ many_open(smlm_unit_t *unit, many_t *m, uint32_t options)
 	*m = (many_t){ .sink = { .stop_at = UINT32_MAX } };
 	for (uint32_t i = 0; i < MANY; i++) {
 		names[i][0] = (char)('a' + i);
-		a->needs[i] = (smlm_sample_need_t){ PIN_BYTES, names[i] };
+		a->needs[i] = (smlm_sample_need_t){ .kind = PIN_BYTES,
+		    .field = names[i] };
 		bindings[i] = (smlm_binding_t)BIND(names[i], 0, i);
 		m->states[i] = (driver_t){ .number = i };
 		m->table[i] = (smlm_device_t){ SAMPLE_DEVICE(PIN, names[i],
-		    calls, configure, reset, &m->states[i], 4) };
+		    calls, configure, reset, &m->states[i], 4),
+		    .places = 1 };
 	}
 	enter(a, MANY);
 	smlm_op_ret(&a->code, 0, 0);

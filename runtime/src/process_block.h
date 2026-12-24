@@ -20,7 +20,6 @@
 #include <stdint.h>
 
 #include "admission.h"
-#include "devices.h"
 #include "interp.h"
 #include "object.h"
 #include "peers.h"
@@ -41,12 +40,10 @@ static_assert(SMLM_MARK_STACK_ENTRIES * 2 * SMLM_IMAGE_WORD_BYTES >=
 /*
  * The parts of a block of bytes bytes, by their offsets from its start,
  * which is aligned to SMLM_ARENA_ALIGN: the process's storage at 0, the
- * storage of its object memory, the record of its mailbox, the devices that its
- * slot holds, its stack, the
+ * storage of its object memory, the record of its mailbox, its stack, the
  * block of its object memory, laid out as memory says, the ring of its
  * mailbox, and its registration slots, each with room for a message of
- * message_limit bytes.  A class without a need has no devices, and one without
- * a mailbox has neither its record nor
+ * message_limit bytes.  A class without a mailbox has neither its record nor
  * its ring, and one without registrations ends with the ring.
  */
 typedef struct smlm_process_block smlm_process_block_t;
@@ -55,7 +52,6 @@ struct smlm_process_block {
 	size_t			bytes;
 	size_t			objects_at;
 	size_t			inbox_at;
-	size_t			holding_at;
 	size_t			stack_at;
 	size_t			memory_at;
 	size_t			ring_at;

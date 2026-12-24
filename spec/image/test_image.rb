@@ -1076,15 +1076,17 @@ class TestImage < Minitest::Test
   # cases/base.dl with a quota section of `bytes` that holds the message
   # limit and `classes`, `count` of them counted by the header.
   # `needs` lists the [kind, name] pairs of each class, by its index, and
-  # `ends` the ends of the names where they are not where the names end. The
-  # table of kinds holds KINDS.
+  # `ends` the ends of the names where they are not where the names end.
+  # `requests` are by the index of the need, each the bytes of its name with what
+  # differs from a whole request without a value. The table of kinds holds KINDS.
   KINDS = %w[0011223344556677 8899aabbccddeeff].freeze
 
-  def class_text(classes, restarts = [], needs: {}, ends: {}, count: classes.size, restart_count: restarts.size,
+  def class_text(classes, restarts = [], needs: {}, ends: {}, requests: {}, count: classes.size, restart_count: restarts.size,
                  bytes: nil, limit: 64)
     entries = needs.sort.flat_map(&:last)
     name_ends = entries.each_index.map { |x| ends.fetch(x, entries[..x].sum { |_, name| name.bytesize }) }
-    bytes ||= 4 + (32 * classes.size) + (12 * restarts.size) + (12 * entries.size) + (name_ends.last || 0)
+    asked, requests_end = request_rows(entries.size, requests)
+    bytes ||= 4 + (32 * classes.size) + (12 * restarts.size) + (16 * entries.size) + (name_ends.last || 0) + requests_end
     rows = classes.each_with_index.map do |c, x|
       "class_entry(image: :classes, index: #{x}, #{c.map { |k, v| "#{k}: #{v}" }.join(", ")})."
     end
@@ -1095,6 +1097,7 @@ class TestImage < Minitest::Test
     rows += entries.each_with_index.map do |(kind, name), x|
       "need_entry(image: :classes, index: #{x}, kind: #{kind.inspect}, name_end: #{name_ends[x]}, name: #{name.inspect})."
     end
+    rows += asked
     rows += KINDS.map { "known_kind(identification: #{_1.inspect})." }
     <<~DL
       image(id: :classes) {
@@ -1109,6 +1112,21 @@ class TestImage < Minitest::Test
     DL
   end
 
+  # The rows of the requests, and where the last of them ends.
+  def request_rows(count, requests)
+    at = 0
+    rows = (0...count).flat_map do |x|
+      name, stated = requests[x]
+      next [] unless name
+
+      row = { value_count: 0, end_policy: 1, name_bytes: name.bytesize }.merge(stated || {})
+      at = row.delete(:request_end) || (at + 4 + (8 * row[:value_count]) + name.bytesize)
+      ["need_request(image: :classes, index: #{x}, request_end: #{at}, #{row.map { |k, v| "#{k}: #{v}" }.join(", ")}).",
+       *name.bytes.each_with_index.map { |b, i| "request_name_byte(image: :classes, index: #{x}, at: #{i}, value: #{b})." }]
+    end
+    [rows, at]
+  end
+
   # [the first refusal of the section: its rule, then the class, the restart
   #  or the need if it names one; every rule the table breaks; admitted].
   def class_verdict(...)
@@ -1120,14 +1138,16 @@ class TestImage < Minitest::Test
   # A case that states an entry past the count, or leaves one out, is no case.
   def test_class_case_rules
     text = class_text([GOOD_CLASS])
-    needy = class_text([GOOD_CLASS], needs: { 0 => [[KINDS[0], "x"]] }, bytes: 48)
+    needy = class_text([GOOD_CLASS], needs: { 0 => [[KINDS[0], "x"]] }, bytes: 57, requests: { 0 => ["D7"] })
     { class_entry_outside_count: text.sub("index: 0, entry", "index: 1, entry"),
       class_entry_not_stated: text.sub(/^class_entry.*$/, ""),
       message_limit_not_stated: text.sub(/^message_limit.*$/, ""),
       restart_count_not_stated: text.sub(/^restart_count.*$/, ""),
       class_needs_outside_count: "#{text}class_needs(image: :classes, index: 1, needs: 0).\n",
       need_entry_outside_count: needy.sub("need_entry(image: :classes, index: 0", "need_entry(image: :classes, index: 1"),
-      need_entry_not_stated: needy.sub(/^need_entry.*$/, "") }.each do |rule, broken|
+      need_entry_not_stated: class_text([GOOD_CLASS], needs: { 0 => [[KINDS[0], "x"]] }, bytes: 52).sub(/^need_entry.*$/, ""),
+      need_request_outside_count: "#{needy}need_request(image: :classes, index: 1, request_end: 6, value_count: 0, end_policy: 1, name_bytes: 0).",
+      request_name_not_stated: needy.sub(/^request_name_byte.*$/, "") }.each do |rule, broken|
       assert_equal [rule], PROGRAM.database(text: broken, name: "c").check.findings.map { summary(_1)[1] }, rule
     end
   end
@@ -1273,7 +1293,8 @@ class TestImage < Minitest::Test
                   [15, :spawned_class_restarts, :restart], [16, :restart_limit_out_of_range, :restart],
                   [17, :restart_window_zero, :restart], [18, :class_needs_too_many, :class],
                   [19, :class_needs_without_one_process, :class], [20, :need_name_empty, :need],
-                  [21, :need_name_repeated, :need], [22, :need_kind_unknown, :need]],
+                  [21, :need_name_repeated, :need], [22, :request_size, :need], [23, :request_name_length, :need],
+                  [24, :request_name_character, :need], [25, :need_kind_unknown, :need]],
                  db.check!.rows(:quota_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
   end
 
@@ -1367,6 +1388,33 @@ class TestImage < Minitest::Test
     end
     assert_equal [[:need_name_empty, 0], [:need_name_empty], false],
                  class_verdict([GOOD_CLASS], needs: { 0 => [[KINDS[0], ""]] })
+  end
+
+  # A request beside a need without one, of each length a name may have, with
+  # values and with an end policy that no kind has: the image holds numbers.
+  def test_requests_admitted
+    needs = { 0 => [[KINDS[0], "led"], [KINDS[1], "line"], [KINDS[0], "fan"]] }
+    [{ 0 => ["D7"] }, { 1 => ["I2C0", { value_count: 2 }], 2 => ["!"] }, { 2 => ["~" * 31, { end_policy: 0 }] },
+     { 0 => ["D7", { value_count: 256 }], 1 => ["D7"], 2 => ["D7"] }].each do |requests|
+      assert_equal [[], [], true], class_verdict([GOOD_CLASS], [GOOD_RESTART], needs:, requests:), requests
+    end
+  end
+
+  # Each rule on a request, broken alone by the second need's between two that
+  # are whole. Seeded failure: a longest name of 32 bytes admits the third.
+  def test_request_rules
+    needs = { 0 => [[KINDS[0], "led"], [KINDS[1], "line"], [KINDS[0], "fan"]] }
+    [["", {}, :request_name_length], ["D" * 32, {}, :request_name_length], ["D 7", {}, :request_name_character],
+     ["D\x1f", {}, :request_name_character], ["D\x7f", {}, :request_name_character], ["D\xc3", {}, :request_name_character],
+     ["D7", { request_end: 11 }, :request_size], ["D7", { request_end: 13 }, :request_size],
+     ["D7", { request_end: 5 }, :request_size]].each do |name, stated, rule|
+      requests = { 0 => ["D6"], 1 => [name, stated], 2 => ["D8"] }
+      # The first need's request ends at 6, and the case's ends state where the
+      # third's would, so the second's size alone is wrong.
+      assert_equal [[rule, 1], [rule], false], class_verdict([GOOD_CLASS], needs:, requests:), [name, stated]
+    end
+    past = { 0 => ["D6"], 1 => ["D7", { request_end: 40 }], 2 => ["D8", { request_end: 18 }] }
+    assert_equal [[:request_size, 1], [:request_size], false], class_verdict([GOOD_CLASS], needs:, requests: past)
   end
 
   # Each rule on a restart, broken alone by the second of two, after a

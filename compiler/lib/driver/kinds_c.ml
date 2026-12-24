@@ -88,8 +88,11 @@ let errors_section kind { operation; errors; _ } =
   ^ enumeration (List.mapi member errors)
 
 let ends_section kind =
-  "/* The end policies by their numbers. */\n"
-  ^ numbered (List.map (end_policy kind) kind.ends) (end_count kind)
+  let first = function name :: names -> (name ^ " = 1") :: names | [] -> [] in
+  "/* The end policies by their numbers, from 1: none is 0. */\n"
+  ^ enumeration
+      (List.map (fun name -> name ^ ",") (first (List.map (end_policy kind) kind.ends))
+      @ [ Printf.sprintf "%s = %d" (end_count kind) (List.length kind.ends) ])
 
 let limits = function
   | Flag -> (0, 1)
@@ -242,8 +245,56 @@ let fake_file kinds =
           (lines include_line [ "smlm_fake.h"; fake_header ]
            :: List.concat_map adapted kinds) }
 
+(* {1 The table for the verifier} *)
+
+(* The one byte or word that [field] of a layout of [size] bytes holds. *)
+let put bytes (field : Image.field) value =
+  for place = 0 to field.size - 1 do
+    Bytes.set_uint8 bytes (field.offset + place) ((value lsr (8 * place)) land 0xff)
+  done
+
+let verifier_table kinds =
+  let laid size fill =
+    let bytes = Bytes.make size '\000' in
+    fill bytes;
+    Bytes.to_string bytes
+  in
+  let form_number operation =
+    let form : Image.device_form =
+      match operation.form with
+      | Call -> Image_types.Call
+      | Take -> Take
+      | Take_prefix -> Take_prefix
+      | Fill -> Fill
+    in
+    (Image.device_form_info form).id
+  in
+  let row operation =
+    laid Image.kind_table_operation_size (fun bytes ->
+        put bytes Image.kind_table_operation_arguments (Device_kind.argument_words operation);
+        put bytes Image.kind_table_operation_results (Device_kind.answer_words operation);
+        put bytes Image.kind_table_operation_form (form_number operation);
+        put bytes Image.kind_table_operation_units operation.price)
+  in
+  let stated kind =
+    laid Image.kind_table_kind_size (fun bytes ->
+        Bytes.blit_string kind.identification 0 bytes
+          Image.kind_table_kind_identification.offset
+          Image.kind_table_kind_identification.size;
+        put bytes Image.kind_table_kind_operation_count (List.length kind.operations))
+    ^ lines row kind.operations
+  in
+  laid Image.kind_table_size (fun bytes ->
+      put bytes Image.kind_table_magic Image.kinds_magic;
+      put bytes Image.kind_table_kind_count (List.length kinds))
+  ^ lines stated kinds
+
+let by_name structures =
+  let earlier a b = String.compare a.Device_kind.name b.Device_kind.name in
+  List.sort earlier (List.concat_map (fun { kinds; _ } -> kinds) structures)
+
 let files structures =
-  let by_name a b = String.compare a.Device_kind.name b.Device_kind.name in
-  let kinds = List.sort by_name (List.concat_map (fun { kinds; _ } -> kinds) structures) in
+  let kinds = by_name structures in
   List.map kind_file kinds
-  @ [ kinds_header_file kinds; kinds_file kinds; fake_header_file kinds; fake_file kinds ]
+  @ [ kinds_header_file kinds; kinds_file kinds; fake_header_file kinds; fake_file kinds;
+      { name = "smlm_kinds.table"; contents = verifier_table kinds } ]

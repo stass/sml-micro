@@ -97,10 +97,12 @@ load_phase(id: :bindings, rank: 8).
 # whose outcomes are `required_app_does_not_fit` and `optional_app_left_out`;
 # the rules from `need_unbound` to `requested_identity_in_use` are those that
 # decide a need which policy leaves open, and their outcomes are
-# `required_app_device_refused` and `optional_app_device_refused`;
+# `required_app_device_refused` and `optional_app_device_refused`; of these,
+# the case states no value that an entry admits, so none breaks
+# `requested_value_refused` or `requested_end_refused` here;
 # `forms_differ` and `address_on_route` are the outcomes of the binding
 # decision, which `route_forms_differ` checks at build for the first.
-relation load_rule(rule: symbol, phase: load_phase, rank: 1..28)
+relation load_rule(rule: symbol, phase: load_phase, rank: 1..30)
   lone per rule, lone per rank.
 load_rule(rule: :call_state, phase: :call, rank: 1).
 load_rule(rule: :selection_exceeds_app_slots, phase: :selection, rank: 2).
@@ -121,15 +123,17 @@ load_rule(rule: :figure_above_ceiling, phase: :policy, rank: 16).
 load_rule(rule: :cap_without_period, phase: :policy, rank: 17).
 load_rule(rule: :need_unbound, phase: :policy, rank: 18).
 load_rule(rule: :request_finds_no_entry, phase: :policy, rank: 19).
-load_rule(rule: :firmware_unit_requested, phase: :policy, rank: 20).
-load_rule(rule: :requested_pin_in_use, phase: :policy, rank: 21).
-load_rule(rule: :requested_places_taken, phase: :policy, rank: 22).
-load_rule(rule: :requested_identity_in_use, phase: :policy, rank: 23).
-load_rule(rule: :process_block_too_large, phase: :capacity, rank: 24).
-load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 25).
-load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 26).
-load_rule(rule: :address_on_route, phase: :bindings, rank: 27).
-load_rule(rule: :forms_differ, phase: :bindings, rank: 28).
+load_rule(rule: :requested_value_refused, phase: :policy, rank: 20).
+load_rule(rule: :requested_end_refused, phase: :policy, rank: 21).
+load_rule(rule: :firmware_unit_requested, phase: :policy, rank: 22).
+load_rule(rule: :requested_pin_in_use, phase: :policy, rank: 23).
+load_rule(rule: :requested_places_taken, phase: :policy, rank: 24).
+load_rule(rule: :requested_identity_in_use, phase: :policy, rank: 25).
+load_rule(rule: :process_block_too_large, phase: :capacity, rank: 26).
+load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 27).
+load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 28).
+load_rule(rule: :address_on_route, phase: :bindings, rank: 29).
+load_rule(rule: :forms_differ, phase: :bindings, rank: 30).
 
 # The engine-wide reservations the board states in bytes.
 relation reservation_kind(id: symbol).

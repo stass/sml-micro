@@ -4348,14 +4348,14 @@ call_device(const smlm_process_t *process, uint32_t named, uint32_t word,
 {
 	const smlm_kind_t *kind = smlm_code_need_kind(process->code,
 	    named & UINT16_MAX);
-	const smlm_device_t *device = smlm_peer_device(process->peers,
+	const smlm_held_t *device = smlm_peer_device(process->peers,
 	    process->slot, word);
 	const smlm_operation_t *operation;
 	uint32_t count;
 	uint64_t answer;
 
 #ifndef SMLM_STEPS_SEED_DEVICE_OF_ANY_KIND
-	if (device == NULL || device->kind != kind)
+	if (device == NULL || device->entry->kind != kind)
 #else
 	/* The seeded fault: the word is trusted to be of the need's kind. */
 	if (device == NULL)
@@ -4363,7 +4363,7 @@ call_device(const smlm_process_t *process, uint32_t named, uint32_t word,
 		return (false);
 	operation = &kind->operations[named >> 16];
 	count = operation->arguments;
-	answer = device->calls[named >> 16](device->state, count > 0 ? a[0] : 0,
+	answer = device->entry->calls[named >> 16](device->state, count > 0 ? a[0] : 0,
 	    count > 1 ? a[1] : 0, count > 2 ? a[2] : 0);
 #ifndef SMLM_STEPS_SEED_DEVICE_WRITES_ALL
 	if (operation->results > 0)

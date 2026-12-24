@@ -26,9 +26,10 @@ type input =
   | Too_large
   | Unreadable of string
 
-type role = Image | Code | Listing | Generated of string
+type role = Image | Code | Listing | Kinds_table | Generated of string
 
 let role_word = function
+  | Kinds_table -> "the verifier's table of kinds"
   | Image -> "IMAGE"
   | Code -> "CODE"
   | Listing -> "LISTING"
@@ -42,6 +43,7 @@ type output =
   | Image of {
       sources : string list;
       image : file;
+      kinds : file option;
       listing : file option;
     }
   | Files of { sources : string list; files : file list }
@@ -173,29 +175,38 @@ let driver_refused (refusal : Driver.refusal) =
   | Refused messages -> input_refused_each "build" messages
   | Internal message -> internal "build" message
 
-let image ~sources ~image ~listing compiled =
+(* The table of the kinds that an image needs, for the verifier, or none. *)
+let kinds_table ~kinds ~image compiled =
+  match Driver.device_kinds ~kinds compiled with
+  | [] -> None
+  | needed ->
+    Some
+      { role = Kinds_table; path = image ^ ".kinds"; contents = Kinds_c.verifier_table needed }
+
+let image ~sources ~kinds ~image ~listing compiled =
   match Driver.image compiled with
   | Ok contents ->
     { (answer ~status:0 ~stdout:"" ~stderr:"") with
       output =
-        Image { sources; image = { role = Image; path = image; contents }; listing }
+        Image { sources; image = { role = Image; path = image; contents };
+          kinds = kinds_table ~kinds ~image compiled; listing }
     }
   | Error refusal -> driver_refused refusal
 
 (* The listing is made only when LISTING is given. *)
-let listed ~sources ~image:path ~listing compiled =
+let listed ~sources ~kinds ~image:path ~listing compiled =
   match listing with
-  | None -> image ~sources ~image:path ~listing:None compiled
+  | None -> image ~sources ~kinds ~image:path ~listing:None compiled
   | Some listing -> (
     match Driver.listing compiled with
     | Ok text ->
       let listing = { role = Listing; path = listing; contents = text } in
-      image ~sources ~image:path ~listing:(Some listing) compiled
+      image ~sources ~kinds ~image:path ~listing:(Some listing) compiled
     | Error refusal -> driver_refused refusal)
 
-let compiled ~sources ~image ~listing program =
+let compiled ~sources ~kinds ~image ~listing program =
   match program with
-  | Ok compiled -> listed ~sources ~image ~listing compiled
+  | Ok compiled -> listed ~sources ~kinds ~image ~listing compiled
   | Error refusal -> driver_refused refusal
 
 (* The bytes of one input of [command], as [word] calls it, and what [next]
@@ -246,28 +257,16 @@ let with_manifest ~read { manifest; _ } next =
         | Error reason -> input_refused "build" ("the manifest: " ^ reason)
         | Ok manifest -> next (Some manifest))
 
-(* smlm-verify judges an image against the kinds of a firmware, which nothing
-   hands it, so it would refuse every image that needs one. *)
-let with_devices_refused answer =
-  Result.bind answer (fun built ->
-      if Driver.takes_devices built then
-        Error
-          (Driver.Refused
-             [ "the app takes a device, and no image of one is written yet: smlm-verify, which \
-                checks every image, is not told of the kinds of device" ])
-      else Ok built)
-
 let build_files ~read ({ source; image; listing; _ } as build) =
   with_kinds_judged "build" ~read build.kinds (fun kinds ->
       with_manifest ~read build (fun manifest ->
           input "build" ~read ~word:"the source" ~path:source
             ~limit:Parse.max_source_bytes (fun text ->
-              compiled ~sources:(inputs build) ~image ~listing
+              compiled ~sources:(inputs build) ~kinds ~image ~listing
                 (match manifest with
                 | None -> Driver.program Driver.chosen ~path:source text
                 | Some manifest ->
-                  with_devices_refused
-                    (Driver.app Driver.chosen ~kinds ~manifest ~path:source text)))))
+                  Driver.app Driver.chosen ~kinds ~manifest ~path:source text))))
 
 let too_many_kinds command =
   refuse

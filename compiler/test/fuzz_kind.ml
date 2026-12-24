@@ -34,7 +34,7 @@ let comment_words =
     "0 64 The What Where Written a an and answered answers are arguments at bits by call can carries \
      declarations driver each edited either end error errors fake fail fill fills first follows for \
      form from function functions h half i16 i32 i64 i8 bool in is it its kind kinds low number numbers \
-     not of operation operations or order parameter parameters place policies range results s smlm_fake \
+     none not of operation operations or order parameter parameters place policies range results s smlm_fake \
      smlmc success table take take_prefix takes taking that the their those two types u16 u32 u64 u8 value \
      what whose with word words"
 
@@ -73,7 +73,9 @@ let written_c_is_ours structure =
       is_ours (Filename.chop_extension name)
       && String.for_all (fun c -> is_word_byte c || is_mark c) contents
       && all [] code && all comment_words comments)
-    (Kinds_c.files [ structure ])
+    (List.filter
+       (fun { Kinds_c.name; _ } -> Filename.check_suffix name ".c" || Filename.check_suffix name ".h")
+       (Kinds_c.files [ structure ]))
 
 let unidentified (structure : Kind.structure) =
   { structure with

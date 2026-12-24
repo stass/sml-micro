@@ -10,4 +10,5 @@ item(id: :driver_is_not_told_its_place, title: "No driver's function is told whi
     an argument, which every driver then pays for. The first costs a figure in each entry and a
     state in each holding, and nothing in a call.
     """).
+  closed(as: :done, note: "An entry states the bytes of a place's state (place_bytes), and the engine hands a driver the state of the device's own place.").
 }

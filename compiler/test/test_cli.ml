@@ -418,7 +418,8 @@ let kinds_written () =
       (sources, List.map (fun (file : Cli.file) -> file.path) files)
     | Nothing | File _ | Image _ -> Alcotest.fail "no files"
   in
-  let shared = [ "out/smlm_kinds.h"; "out/smlm_kinds.c"; "out/smlm_kinds_fake.h"; "out/smlm_kinds_fake.c" ] in
+  let shared = [ "out/smlm_kinds.h"; "out/smlm_kinds.c"; "out/smlm_kinds_fake.h"; "out/smlm_kinds_fake.c";
+      "out/smlm_kinds.table" ] in
   let paths = Alcotest.(pair (list string) (list string)) in
   Alcotest.check paths "the release's" ([], "out/smlm_kind_Pin_output.h" :: shared) (names [ "out" ]);
   Alcotest.check paths "with a product's"
@@ -480,11 +481,12 @@ let any_manifest_answered () =
 (* The image an answer writes. *)
 let image (outcome : Cli.outcome) =
   match outcome.output with
-  | Image { sources; image; listing } ->
+  | Image { sources; image; kinds; listing } ->
     Alcotest.(check (list string)) "sources" [ "p.sml" ] sources;
     Alcotest.(check string) "path" "p.img" image.path;
     Alcotest.(check string) "role" "IMAGE" (Cli.role_word image.role);
     Alcotest.(check bool) "no listing" true (Option.is_none listing);
+    Alcotest.(check bool) "no table of kinds" true (Option.is_none kinds);
     image.contents
   | Nothing | File _ | Files _ -> Alcotest.fail "no image to write"
 
@@ -729,18 +731,24 @@ let refusals =
      "p.sml:1:5: f.1 is too large: a branch of its code reaches past the \
       -32768 to 32767 bytes a branch spans; split the function") ]
 
+(* The verifier is handed the kinds that an image needs, beside the image: the
+   layout's magic and count, the kind's identification and count of operations,
+   and its operation of one word, for one unit. *)
+let build_hands_over_kinds () =
+  let source = "fun main ({led : Pin.output}, _ : int Process.mailbox) : unit = Pin.set (led, true)\n" in
+  match (build_app ~source manifest).output with
+  | Image { kinds = Some { path; contents; role }; _ } ->
+    Alcotest.(check string) "path" "p.img.kinds" path;
+    Alcotest.(check string) "role" "the verifier's table of kinds" (Cli.role_word role);
+    Alcotest.(check int) "bytes" 24 (String.length contents);
+    Alcotest.(check string) "header" "SMKT\001\000\000\000" (String.sub contents 0 8);
+    Alcotest.(check string) "operation" "\001\000\000\000\001\000\000\001" (String.sub contents 16 8)
+  | Image { kinds = None; _ } | Nothing | File _ | Files _ -> Alcotest.fail "no table of kinds"
+
 let build_refuses_inputs () =
   let input_refused args stderr =
     check_outcome ~status:1 ~stdout:"" ~stderr (run [] args)
   in
-  check_outcome ~status:1 ~stdout:""
-    ~stderr:
-      "smlmc build: the app takes a device, and no image of one is written yet: smlm-verify, which \
-       checks every image, is not told of the kinds of device\n"
-    (build_app
-       ~source:
-         "fun main ({led : Pin.output}, _ : int Process.mailbox) : unit = Pin.set (led, true)\n"
-       manifest);
   input_refused [ "build"; "none.sml"; "p.img" ]
     "smlmc build: cannot read the source: No such file or directory\n";
   check_outcome ~status:1 ~stdout:""
@@ -1695,6 +1703,7 @@ let () =
             "build computes top-level values"
             `Quick
             build_computes_top_level_values;
+          Alcotest.test_case "build hands over kinds" `Quick build_hands_over_kinds;
           Alcotest.test_case "build refuses inputs" `Quick build_refuses_inputs;
           Alcotest.test_case "build writes a listing" `Quick build_writes_a_listing;
           Alcotest.test_case "listing of a switch stub" `Quick

@@ -32,6 +32,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "bound.h"
 #include "devices.h"
 #include "interp.h"
 #include "process_block.h"
@@ -52,6 +53,8 @@ struct smlm_layout {
 	size_t	sources_at;	/* offset of the sources' ready bits in NORMAL */
 	size_t	timers_at;	/* offset of the apps' timer records in NORMAL */
 	size_t	firsts_at;	/* offset of their first due times in NORMAL */
+	size_t	rows_at;	/* offset of the rows of what is bound */
+	size_t	values_at;	/* offset of the parameters of what is bound */
 	size_t	rings_at;	/* offset of the first queue's ring in NORMAL */
 	size_t	ring_bytes;	/* the bytes of each ring; 0 without queues */
 	size_t	tables_end;	/* offset of NORMAL's first free byte */
@@ -126,7 +129,9 @@ struct smlm_grant {
  * armed, in timers, all in the blocks; the engine sets in peers what
  * is its own.  The empty slots of spawned
  * classes follow the count, with room for their bits, and the engine reads
- * none.  An app whose image has no started class has a count of 0.
+ * none.  An app whose image has no started class has a count of 0.  held is what
+ * the load took of the record of devices, which counts once the slot is filled, or
+ * NULL.
  */
 typedef struct smlm_admitted smlm_admitted_t;
 
@@ -135,6 +140,7 @@ struct smlm_admitted {
 	smlm_peers_t		*peers;
 	uint32_t		*ready;
 	smlm_due_times_t	 timers;
+	const smlm_binding_load_t *held;
 	uint32_t		 count;
 };
 
@@ -172,12 +178,18 @@ bool		smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes,
 /* The configuration's table of kinds, and in *count its entries. */
 const smlm_kind_t *smlm_engine_kinds(const smlm_engine_t *e, uint32_t *count);
 
+/* The record of what the engine's apps hold, which a load adds to. */
+smlm_bound_t	*smlm_engine_bound(smlm_engine_t *e);
+
 /*
- * The device of number device of the configuration's table, or NULL for one
- * that the table lacks and for one that a process of a loaded app holds.
+ * Whether the engine takes an app now: SMLM_ERR_UNSUPPORTED once it has started,
+ * SMLM_ERR_APPS where no slot is free, before anything of a load is judged.
  */
-const smlm_device_t *smlm_engine_free_device(const smlm_engine_t *e,
-    uint32_t device);
+smlm_err	smlm_engine_takes_app(const smlm_engine_t *e);
+
+/* Keeps what smlm_health() reports of the load that was refused last. */
+void		smlm_engine_refused(smlm_engine_t *e,
+    const smlm_device_refusal_t *refusal);
 
 /*
  * The ring of queue, or NULL when queue is not below the configuration's

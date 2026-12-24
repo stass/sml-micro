@@ -1,0 +1,9 @@
+item(id: :trace_names_no_place, title: "A trace names a device by its entry, not by its place", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    The device operations and resets of a trace have the entry's row as their subject. Two processes
+    on one bus entry are two places of it, so their operations differ in the process alone and a
+    reset does not say which place it was of. Matters with the first kind of more than one place
+    (a bus); a field for the place, or its number in the subject's high bits, settles it.
+    """).
+}

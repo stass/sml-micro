@@ -226,6 +226,8 @@ static void	refuse_need(smlm_refusal_t *refusal,
     smlm_image_quota_rule_t rule, uint32_t index);
 static bool	shapes_admitted(const smlm_sections_t *sections,
     smlm_code_t *code, smlm_refusal_t *refusal);
+static uint32_t	request_end(const smlm_sections_t *sections,
+    const smlm_app_figures_t *app, uint32_t index);
 static size_t	scratch_need(uint32_t longest, size_t schemas_bytes);
 static bool	second_pass(const smlm_code_t *code,
     const smlm_function_t *function, const uint8_t *map, uint32_t *pc,
@@ -568,7 +570,7 @@ smlm_quotas_stated(const smlm_sections_t *sections, smlm_app_figures_t *app,
 }
 
 /*
- * Whether the section holds its five parts and nothing else, with *app what
+ * Whether the section holds its six parts and nothing else, with *app what
  * says so.  Each count is read once, from a part that the section holds: the
  * bytes may change, and every later reader goes by these.
  */
@@ -597,11 +599,14 @@ size_stated(const smlm_sections_t *sections, smlm_app_figures_t *app)
 	for (index = 0; index < sections->class_count; index++)
 		app->need_count += smlm_class_at(sections, index).needs;
 	size = (uint64_t)app->need_count * SMLM_IMAGE_PROCESS_NEED_SIZE;
-	if (left < size || left - size > UINT32_MAX)
+	if (left < size)
 		return (false);
-	app->names_bytes = (uint32_t)(left - size);
-	return (app->names_bytes == (app->need_count == 0 ? 0 :
-	    name_end(sections, app, app->need_count - 1)));
+	left -= size;
+	if (app->need_count == 0)
+		return (left == 0);
+	app->names_bytes = name_end(sections, app, app->need_count - 1);
+	app->requests_bytes = request_end(sections, app, app->need_count - 1);
+	return (left == (uint64_t)app->names_bytes + app->requests_bytes);
 }
 
 /*
@@ -659,6 +664,9 @@ class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 	case SMLM_IMAGE_QUOTA_RULE_RESTART_WINDOW_ZERO:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED:
+	case SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE:
+	case SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_LENGTH:
+	case SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_CHARACTER:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN:
 		return (false);
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_SIZE_MISALIGNED:
@@ -711,6 +719,9 @@ restart_breaks(const smlm_sections_t *sections, uint32_t index,
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_WITHOUT_ONE_PROCESS:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED:
+	case SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE:
+	case SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_LENGTH:
+	case SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_CHARACTER:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN:
 		return (false);
 	case SMLM_IMAGE_QUOTA_RULE_RESTART_CLASS_UNKNOWN:
@@ -797,6 +808,50 @@ empty_name(const smlm_sections_t *sections, const smlm_app_figures_t *app)
 	return (at);
 }
 
+/*
+ * Whether the request of the need at index breaks rule, one of the three on a
+ * request; what an earlier one judged says nothing of the bytes read here.
+ */
+static bool
+request_breaks(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    uint32_t index, smlm_image_quota_rule_t rule)
+{
+	const smlm_need_t need = smlm_need_at(sections, app, index);
+	smlm_request_t request;
+
+	/* A request that ends before it starts, or past them all, has no place. */
+	if (need.request == NULL)
+		return (true);
+	if (need.request_bytes == 0)
+		return (false);
+	if (!smlm_request_of(&need, &request))
+		return (true);
+	if (rule == SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_LENGTH)
+		return (request.asked_bytes == 0 ||
+		    request.asked_bytes > SMLM_IMAGE_GREATEST_DEVICE_NAME);
+#ifndef SMLM_ADMISSION_SEED_REQUEST_NAME_ANY_BYTE
+	/* Seeded fault: without this, a name holds any byte. */
+	if (rule == SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_CHARACTER)
+		for (uint32_t i = 0; i < request.asked_bytes; i++)
+			if (request.asked[i] < SMLM_IMAGE_LEAST_NAME_BYTE ||
+			    request.asked[i] > SMLM_IMAGE_GREATEST_NAME_BYTE)
+				return (true);
+#endif
+	return (false);
+}
+
+/* The least need whose request breaks rule, or app->need_count for none. */
+static uint32_t
+bad_request(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    smlm_image_quota_rule_t rule)
+{
+	uint32_t at = 0;
+
+	while (at < app->need_count && !request_breaks(sections, app, at, rule))
+		at++;
+	return (at);
+}
+
 /* The kind that the need at index states, or NULL for one that is not known. */
 static const smlm_kind_t *
 need_kind(const smlm_sections_t *sections, const smlm_app_figures_t *app,
@@ -832,6 +887,12 @@ smlm_needs_stated(const smlm_sections_t *sections,
 	if (index == app->need_count) {
 		rule = SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED;
 		index = repeated_name(sections, app);
+	}
+	for (smlm_image_quota_rule_t r = SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE;
+	    index == app->need_count &&
+	    r <= SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_CHARACTER; r++) {
+		rule = r;
+		index = bad_request(sections, app, r);
 	}
 	if (index == app->need_count) {
 		rule = SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN;
@@ -909,21 +970,61 @@ name_end(const smlm_sections_t *sections, const smlm_app_figures_t *app,
 	    SMLM_IMAGE_PROCESS_NEED_NAME_END_OFFSET, SMLM_IMAGE_WORD_BYTES));
 }
 
+/* Where the request of the need at index ends, as its entry states it. */
+static uint32_t
+request_end(const smlm_sections_t *sections, const smlm_app_figures_t *app,
+    uint32_t index)
+{
+	return (smlm_load_le(need_entry(sections, app, index) +
+	    SMLM_IMAGE_PROCESS_NEED_REQUEST_END_OFFSET, SMLM_IMAGE_WORD_BYTES));
+}
+
 smlm_need_t
 smlm_need_at(const smlm_sections_t *sections, const smlm_app_figures_t *app,
     uint32_t index)
 {
 	uint32_t end = name_end(sections, app, index);
 	uint32_t start = index == 0 ? 0 : name_end(sections, app, index - 1);
+	uint32_t to = request_end(sections, app, index);
+	uint32_t from = index == 0 ? 0 : request_end(sections, app, index - 1);
+	const uint8_t *names = need_entry(sections, app, app->need_count);
+	const uint8_t *request = names + app->names_bytes;
 
 	/* A name that ends before it starts, or past the names, has no byte. */
 	if (end > app->names_bytes || start > end)
 		start = end = 0;
+	if (to > app->requests_bytes || from > to) {
+		request = NULL;
+		from = to = 0;
+	}
 	return ((smlm_need_t){
 	    .kind = need_entry(sections, app, index) +
 	    SMLM_IMAGE_PROCESS_NEED_KIND_OFFSET,
-	    .name = need_entry(sections, app, app->need_count) + start,
-	    .name_bytes = end - start });
+	    .name = names + start,
+	    .name_bytes = end - start,
+	    .request = request == NULL ? NULL : request + from,
+	    .request_bytes = to - from });
+}
+
+bool
+smlm_request_of(const smlm_need_t *need, smlm_request_t *out)
+{
+	const uint8_t *at = need->request;
+
+	if (need->request_bytes < SMLM_IMAGE_DEVICE_REQUEST_SIZE)
+		return (false);
+	*out = (smlm_request_t){
+	    .values = at + SMLM_IMAGE_DEVICE_REQUEST_SIZE,
+	    .value_count = smlm_load_le(at +
+	    SMLM_IMAGE_DEVICE_REQUEST_VALUE_COUNT_OFFSET,
+	    SMLM_IMAGE_DEVICE_REQUEST_VALUE_COUNT_SIZE),
+	    .end_policy = at[SMLM_IMAGE_DEVICE_REQUEST_END_POLICY_OFFSET],
+	    .asked_bytes = at[SMLM_IMAGE_DEVICE_REQUEST_NAME_BYTES_OFFSET] };
+	out->asked = out->values +
+	    (size_t)out->value_count * SMLM_IMAGE_REQUEST_VALUE_SIZE;
+	/* A count below 2^16 and a name below 2^8 bytes: no sum wraps. */
+	return (need->request_bytes == SMLM_IMAGE_DEVICE_REQUEST_SIZE +
+	    out->value_count * SMLM_IMAGE_REQUEST_VALUE_SIZE + out->asked_bytes);
 }
 
 smlm_restart_t

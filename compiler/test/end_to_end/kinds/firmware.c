@@ -30,7 +30,7 @@ static_assert(SMLM_KINDS_OPERATION_Bus_device_drain == 0 &&
     SMLM_KINDS_OPERATION_Bus_device_some == 4 &&
     SMLM_KINDS_ERROR_Bus_device_read_Busy == 1 &&
     SMLM_KINDS_ERROR_Bus_device_read_Late == 2 &&
-    SMLM_KINDS_END_Bus_device_low == 1 &&
+    SMLM_KINDS_END_Bus_device_low == 2 &&
     SMLM_KINDS_PARAMETER_Bus_device_on__edge == 2 &&
     SMLM_KINDS_WORD_Bus_device_pull_up == 2);
 
@@ -64,7 +64,7 @@ keep(void *ctx, const smlm_fake_event_t *event)
 static int
 test_table(void)
 {
-	static const uint8_t first_end[] = { 0 };
+	static const uint8_t first_end[] = { 1 };
 	static const smlm_unit_t unit;
 	/* No kind here has more parameters than the bus. */
 	smlm_range_t admits[SMLM_KINDS_COUNT][SMLM_KINDS_PARAMETERS_Bus_device];

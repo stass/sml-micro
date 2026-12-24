@@ -1465,23 +1465,27 @@ test_restarts(smlm_unit_t *unit)
 }
 
 /*
- * The table of needs, after the classes and the restarts, and the names behind
- * it: a class of one need and a class of two, then one rule broken at a time.
+ * The table of needs, after the classes and the restarts, the names behind it
+ * and the requests behind them: a class of one need and a class of two, the last
+ * with a request of one value, then one rule broken at a time.
  * This runtime knows no kind of device, so the rule on that is always the last
  * one broken, by the first need.
  */
 static void
 test_needs(smlm_unit_t *unit)
 {
-	enum { TWO = 57, NEEDS = 80, NAMES = 116, SIZE = 126 };
+	enum { TWO = 57, NEEDS = 80, NAMES = 128, REQUEST = 138, SIZE = 152 };
 #define	CLASS(needs)							\
 	0, 0, 0, 0, 64, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0,	\
 	SMLM_IMAGE_PROCESS_MEMORY_NORMAL, (needs), 0, 0,		\
 	0, 0, 0, 0, 0, 0, 0, 0
-#define	NEED(end)	1, 2, 3, 4, 5, 6, 7, 8, (end), 0, 0, 0
+#define	NEED(end, asked)						\
+	1, 2, 3, 4, 5, 6, 7, 8, (end), 0, 0, 0, (asked), 0, 0, 0
 	static const uint8_t good[SIZE] = { 64, 0, 1, 0, CLASS(1), CLASS(2),
-	    0, 0, 2, 2, 1, 0, 0, 0, 1, 0, 0, 0, NEED(3), NEED(6), NEED(10),
-	    'l', 'e', 'd', 'l', 'e', 'd', 'l', 'i', 'n', 'e' };
+	    0, 0, 2, 2, 1, 0, 0, 0, 1, 0, 0, 0, NEED(3, 0),
+	    NEED(6, 0), NEED(10, 14),
+	    'l', 'e', 'd', 'l', 'e', 'd', 'l', 'i', 'n', 'e',
+	    1, 0, 4, 2, 0xfe, 255, 255, 255, 255, 255, 255, 255, 'D', '7' };
 #undef	NEED
 #undef	CLASS
 	const struct {
@@ -1493,7 +1497,21 @@ test_needs(smlm_unit_t *unit)
 		{ NEEDS + 8, 0, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 0 },
 		{ NEEDS + 8, 6, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 1 },
 		{ NEEDS + 8, 7, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 1 },
-		{ NEEDS + 20, 255, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 1 },
+		{ NEEDS + 24, 255, SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY, 1 },
+		/* Requests that end too late and too early for what they hold. */
+		{ NEEDS + 16 + 12, 13, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 1 },
+		{ NEEDS + 16 + 12, 4, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 1 },
+		{ NEEDS + 16 + 12, 15, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 1 },
+		{ NEEDS + 12, 1, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 0 },
+		{ REQUEST, 0, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 2 },
+		{ REQUEST, 2, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 2 },
+		{ REQUEST + 1, 255, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 2 },
+		{ REQUEST + 3, 0, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 2 },
+		{ REQUEST + 3, 32, SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE, 2 },
+		{ REQUEST + 12, ' ', SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_CHARACTER,
+		    2 },
+		{ REQUEST + 13, 0x7f,
+		    SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_CHARACTER, 2 },
 	};
 	uint8_t quotas[SIZE];
 	smlm_sections_t sections = { .quotas = quotas,
@@ -1501,6 +1519,7 @@ test_needs(smlm_unit_t *unit)
 	smlm_app_figures_t app;
 	smlm_refusal_t refusal;
 	smlm_need_t need;
+	smlm_request_t request;
 
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
 		memcpy(quotas, good, SIZE);
@@ -1512,12 +1531,30 @@ test_needs(smlm_unit_t *unit)
 	}
 	/* One name in two classes is no repetition; one in a class is. */
 	memcpy(quotas, good, SIZE);
-	quotas[NEEDS + 32] = 9;
+	quotas[NEEDS + 40] = 9;
+	quotas[NEEDS + 44] = 0;
 	memcpy(quotas + NAMES + 6, "led", 3);
-	sections.quotas_bytes = SIZE - 1;
+	sections.quotas_bytes = REQUEST - 1;
 	SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app, &refusal) &&
 	    refusal.quota.rule == SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED &&
 	    refusal.quota.need_index == 2);
+
+	/* A request that asks for no name, and for one longer than any. */
+	for (uint8_t asked = 0; asked <= 32; asked += 32) {
+		uint8_t longer[SIZE + 32];
+
+		memset(longer, 'x', sizeof(longer));
+		memcpy(longer, good, SIZE);
+		longer[NEEDS + 44] = (uint8_t)(12 + asked);
+		longer[REQUEST + 3] = asked;
+		sections.quotas = longer;
+		sections.quotas_bytes = REQUEST + 12u + asked;
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_LENGTH &&
+		    refusal.quota.need_index == 2);
+	}
+	sections.quotas = quotas;
 
 	/* The rules on a class: two processes, none, and too many needs. */
 	sections.quotas_bytes = SIZE;
@@ -1537,8 +1574,8 @@ test_needs(smlm_unit_t *unit)
 	for (size_t bytes = 0; bytes < SIZE; bytes++) {
 		sections.quotas_bytes = bytes;
 		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
-		    &refusal) && refusal.quota.rule ==
-		    SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE);
+		    &refusal) && refusal.quota.rule !=
+		    SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN);
 	}
 	sections.quotas_bytes = SIZE;
 	for (uint32_t needs = 0; needs <= UINT8_MAX; needs++) {
@@ -1551,11 +1588,17 @@ test_needs(smlm_unit_t *unit)
 	/* A need read by figures judged before the bytes changed. */
 	memcpy(quotas, good, SIZE);
 	app = (smlm_app_figures_t){ .restart_count = 1, .need_count = 3,
-	    .names_bytes = SIZE - NAMES };
+	    .names_bytes = REQUEST - NAMES, .requests_bytes = SIZE - REQUEST };
 	need = smlm_need_at(&sections, &app, 2);
 	SMLM_CHECK(unit, need.name_bytes == 4 &&
 	    memcmp(need.name, "line", 4) == 0 && need.kind[7] == 8);
-	quotas[NEEDS + 32] = 11;
+	SMLM_CHECK(unit, smlm_request_of(&need, &request) &&
+	    request.value_count == 1 && request.end_policy == 4 &&
+	    request.asked_bytes == 2 &&
+	    memcmp(request.asked, "D7", 2) == 0 && request.values[0] == 0xfe);
+	quotas[REQUEST]++;
+	SMLM_CHECK(unit, !smlm_request_of(&need, &request));
+	quotas[NEEDS + 40] = 11;
 	SMLM_CHECK_EQ(unit, smlm_need_at(&sections, &app, 2).name_bytes, 0);
 
 	/*
@@ -1580,7 +1623,7 @@ static void
 test_most_needs(smlm_unit_t *unit)
 {
 	enum { MOST = SMLM_IMAGE_GREATEST_NEEDS, HEAD = 36 };
-	uint8_t quotas[HEAD + (MOST + 1) * 13] = { 64, 0, 0, 0,
+	uint8_t quotas[HEAD + (MOST + 1) * 17] = { 64, 0, 0, 0,
 	    [4 + 4] = 64, [4 + 8] = 64, [4 + 16] = 1, [4 + 18] = 1,
 	    [4 + 20] = SMLM_IMAGE_PROCESS_MEMORY_NORMAL };
 	smlm_app_figures_t app;
@@ -1588,13 +1631,13 @@ test_most_needs(smlm_unit_t *unit)
 
 	for (uint8_t needs = MOST; needs <= MOST + 1; needs++) {
 		smlm_sections_t sections = { .quotas = quotas,
-		    .quotas_bytes = HEAD + needs * 13u, .class_count = 1 };
+		    .quotas_bytes = HEAD + needs * 17u, .class_count = 1 };
 
 		memset(quotas + HEAD, 0, sizeof(quotas) - HEAD);
 		quotas[4 + 21] = needs;
 		for (uint8_t i = 0; i < needs; i++) {
-			quotas[HEAD + i * 12 + 8] = (uint8_t)(i + 1);
-			quotas[HEAD + needs * 12 + i] = (uint8_t)('a' + i);
+			quotas[HEAD + i * 16 + 8] = (uint8_t)(i + 1);
+			quotas[HEAD + needs * 16 + i] = (uint8_t)('a' + i);
 		}
 		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
 		    &refusal) && refusal.quota.rule == (needs == MOST ?

@@ -13,7 +13,8 @@
  * to its end policy when its holder has ended, under each policy, from the level
  * that the policy changes and, for the one that keeps a level, from both.
  * Before them, a pin that other code left in any state must be configured to be
- * driven by nothing, and then follow the driver.
+ * driven by nothing, and then follow the driver.  After them, the program written
+ * in SM whose image asks for the pin.
  *
  * Seeds: SMLM_BLINK_SEED_HELD binds the pin under a policy that leaves it as it
  * is, and SMLM_BLINK_SEED_UNNAMED gives it a driver of this file's, whose
@@ -28,6 +29,7 @@
 #include "engine.h"
 #include "pins.h"
 #include "port_test.h"
+#include "refusal_text.h"
 #include "smlm_isa.h"
 
 enum {
@@ -40,6 +42,13 @@ enum {
 	CHANGES = 8,
 	/* How often the board's table is checked for its time. */
 	CHECKS = 64,
+	/*
+	 * The changes seen of the program written in SM: of its five sets, the
+	 * last and the release at its end are one run.
+	 */
+	ASKED_CHANGES = 4,
+	/* More than a line of a refusal has. */
+	LINE = 1024,
 };
 
 typedef struct {
@@ -136,21 +145,13 @@ look(const case_t *c, seen_t *seen)
 	return (true);
 }
 
+/* Starts what engine has loaded, and looks at the pin until nothing is left. */
 static bool
-blink(const case_t *c, smlm_engine_t *engine, seen_t *seen)
+runs(const case_t *c, smlm_engine_t *engine, seen_t *seen)
 {
-	const smlm_binding_t binding = { .field = BLINK_FIELD,
-	    .end = c->end, .device = blinking };
-	const smlm_policy_t policy = { .bindings = &binding,
-	    .binding_count = 1 };
-	const smlm_image_t image = { .bytes = c->image->image,
-	    .size = c->image->bytes };
-	smlm_err err = smlm_load(engine, &image, &policy, NULL);
+	const smlm_err err = smlm_start(engine);
 	smlm_result_t run;
 
-	if (err != SMLM_OK)
-		return (smlm_port_test_fail(c->name, "load", err));
-	err = smlm_start(engine);
 	if (err != SMLM_OK)
 		return (smlm_port_test_fail(c->name, "start", err));
 	if (smlm_port_test_pin_driven(pin()))
@@ -163,6 +164,21 @@ blink(const case_t *c, smlm_engine_t *engine, seen_t *seen)
 	    (run.reason == SMLM_RUN_IDLE && run.wake != SMLM_NEVER));
 	return (run.reason == SMLM_RUN_IDLE ||
 	    smlm_port_test_fail(c->name, "run stopped", run.reason));
+}
+
+static bool
+blink(const case_t *c, smlm_engine_t *engine, seen_t *seen)
+{
+	const smlm_binding_t binding = { .field = BLINK_FIELD,
+	    .end = c->end, .device = blinking };
+	const smlm_policy_t policy = { .bindings = &binding,
+	    .binding_count = 1 };
+	const smlm_image_t image = { .bytes = c->image->image,
+	    .size = c->image->bytes };
+	const smlm_err err = smlm_load(engine, &image, &policy, NULL);
+
+	return (err == SMLM_OK ? runs(c, engine, seen) :
+	    smlm_port_test_fail(c->name, "load", err));
 }
 
 /* Whether the process ended by the fault that its image makes. */
@@ -269,6 +285,85 @@ test_pin(const case_t *c)
 	return (smlm_port_test_report(c->name, in_time(c, &seen)));
 }
 
+/*
+ * The refusal of a second app that asks for the pin of the first, on the
+ * console, and as a check that it names that app and its field.
+ */
+static bool
+refused_beside(smlm_engine_t *engine, const smlm_image_t *image,
+    const smlm_policy_t *policy)
+{
+	static const char *const nouns[SMLM_KINDS_COUNT] = {
+		[SMLM_KINDS_KIND_Pin_output] = "output pin" };
+	static char line[LINE];
+	const smlm_refusal_words_t words = { .kinds = smlm_kinds_table,
+	    .board = &smlm_board, .nouns = nouns, .app = "lamp",
+	    .holder = "blink" };
+	smlm_health_report_t report;
+
+	if (smlm_load(engine, image, policy, NULL) != SMLM_ERR_CATALOG)
+		return (smlm_port_test_fail("asked", "not refused", 0));
+	smlm_health(engine, &report);
+	smlm_refusal_put(&report.refusal, &words, line, sizeof(line));
+	smlm_port_test_say(line);
+	return ((report.refusal.rule == SMLM_RULE_REQUESTED_PLACES_TAKEN &&
+	    report.refusal.holder == SMLM_HOLDER_APP) ||
+	    smlm_port_test_fail("asked", "rule", report.refusal.rule));
+}
+
+/*
+ * A program written in SM whose image asks for the pin by its printed name,
+ * under a policy that lets it: its load, timed, drives nothing; a second one is
+ * refused; and the pin changes at each set, and is released.
+ */
+static bool
+test_asked(const smlm_asked_image_t *asked)
+{
+	const case_t c = { .name = "asked" };
+	const smlm_policy_t policy = { .entry_count = SMLM_EVERY_ENTRY };
+	const smlm_image_t image = { .bytes = asked->image,
+	    .size = asked->bytes };
+	const smlm_config_t config = { .apps = 2, .normal_bytes = 2 * APP_BYTES,
+	    .kinds = smlm_kinds_table, .kind_count = SMLM_KINDS_COUNT,
+	    .board = &smlm_board };
+	smlm_engine_t *engine = smlm_port_test_engine(&config);
+	seen_t seen = { .high = false };
+	uint64_t from;
+	uint32_t took;
+	smlm_err err;
+
+	if (engine == NULL)
+		return (false);
+	from = smlm_port_test_now();
+	err = smlm_load(engine, &image, &policy, NULL);
+	took = (uint32_t)(smlm_port_test_now() - from);
+	if (err != SMLM_OK)
+		return (smlm_port_test_fail(c.name, "load", err));
+	smlm_port_test_value(c.name, "bytes of the image",
+	    (uint32_t)asked->bytes);
+	smlm_port_test_value(c.name, "ticks of the load", took);
+	if (!refused_beside(engine, &image, &policy) ||
+	    !runs(&c, engine, &seen))
+		return (false);
+	smlm_port_test_value(c.name, "changes of the pin", seen.changes);
+	if (smlm_port_test_pin_driven(pin()))
+		return (smlm_port_test_fail(c.name, "driven at the end", 0));
+	smlm_port_test_quiesce();
+	return (smlm_port_test_report(c.name,
+	    seen.changes == ASKED_CHANGES));
+}
+
+/* The images that ask for this board's pin: one, or none of any. */
+static bool
+test_asked_images(void)
+{
+	for (size_t i = 0; i < smlm_blink_asked_count; i++)
+		if (same(smlm_blink_asked[i].pin, smlm_port_test_pin_name))
+			return (test_asked(&smlm_blink_asked[i]));
+	return (smlm_blink_asked_count == 0 ||
+	    smlm_port_test_fail("asked", "no image for the pin", 0));
+}
+
 /* No device interrupts here. */
 void
 smlm_port_test_device_irq(void)
@@ -302,6 +397,8 @@ smlm_port_test_run(void)
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
 		if (!test_pin(&cases[i]))
 			return (false);
+	if (!test_asked_images())
+		return (false);
 	/* Left as a reset of the board leaves it. */
 	smlm_pin_release(pin());
 	return (true);

@@ -10,11 +10,13 @@
  * admission and the verifier's checks at build and by nothing else, so an
  * image it admits is one a load on the device admits:
  *
- *	smlm-verify ROLE IMAGE
+ *	smlm-verify [--kinds KINDS] ROLE IMAGE
  *
  * ROLE is a role of spec/isa (app, or test for the hand-assembled code of
  * the tests, which alone may hold HALT); IMAGE is a file holding an image
- * (container version 1).  The container reader (container.h) judges its
+ * (container version 1).  KINDS is the table of kinds that smlmc kinds writes
+ * (kinds_file.h), without which an image that needs a device is refused.  The
+ * container reader (container.h) judges its
  * header and directory; admission then judges its quota section, function
  * table, code section, shape section, constant section, schema section and
  * root-map table; the
@@ -48,6 +50,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "kinds_file.h"
 #include "section_file.h"
 #include "smlm_isa.h"
 #include "verdict.h"
@@ -64,6 +67,7 @@ enum {
 
 static bool		 role_named(const char *word, smlm_isa_role_t *role);
 static void		 usage(void);
+static bool		 kinds_named(const char *path, kinds_table_t *kinds);
 
 static bool
 role_named(const char *word, smlm_isa_role_t *role)
@@ -81,11 +85,32 @@ role_named(const char *word, smlm_isa_role_t *role)
 static void
 usage(void)
 {
-	fputs("usage: smlm-verify ROLE IMAGE\nROLE is one of:", stderr);
+	fputs("usage: smlm-verify [--kinds KINDS] ROLE IMAGE\n"
+	    "ROLE is one of:", stderr);
 #define	ROLE_WORD(enumerator, name)	fputs(" " #name, stderr);
 	SMLM_ISA_ROLE_LIST(ROLE_WORD)
 #undef	ROLE_WORD
 	fputc('\n', stderr);
+}
+
+/* The table in the file at path, or false with a diagnostic. */
+static bool
+kinds_named(const char *path, kinds_table_t *kinds)
+{
+	section_file_t file = { .bytes = NULL };
+	const char *why;
+
+	if (!section_read(TOOL, (untrusted_text_t){ path }, KINDS_FILE_MAX, &file))
+		return (false);
+	why = file.size == KINDS_FILE_MAX ? "the file is too large" :
+	    kinds_read(file.bytes, file.size, kinds);
+	free(file.bytes);
+	if (why == NULL)
+		return (true);
+	fputs("smlm-verify: ", stderr);
+	put_untrusted(stderr, (untrusted_text_t){ path });
+	fprintf(stderr, ": %s\n", why);
+	return (false);
 }
 
 int
@@ -94,9 +119,16 @@ main(int argc, char *argv[])
 	section_file_t file = { .bytes = NULL };
 	image_verdict_t verdict;
 	smlm_isa_role_t role;
+	const char *kinds_path = NULL;
+	kinds_table_t kinds = { .kinds = NULL };
 	size_t cap;
 	int status;
 
+	if (argc > 2 && strcmp(argv[1], "--kinds") == 0) {
+		kinds_path = argv[2];
+		argc -= 2;
+		argv += 2;
+	}
 	if (argc != 3) {
 		usage();
 		return (VERDICT_NONE);
@@ -125,8 +157,14 @@ main(int argc, char *argv[])
 		return (VERDICT_NONE);
 	}
 
-	verdict = image_judge(role, file.bytes, file.size);
+	if (kinds_path != NULL && !kinds_named(kinds_path, &kinds)) {
+		free(file.bytes);
+		return (VERDICT_NONE);
+	}
+	verdict = image_judge(role, kinds.kinds, kinds.count, file.bytes,
+	    file.size);
 	free(file.bytes);
+	kinds_free(&kinds);
 	switch (verdict.kind) {
 	case IMAGE_ADMITTED:
 		status = VERDICT_ADMITTED;

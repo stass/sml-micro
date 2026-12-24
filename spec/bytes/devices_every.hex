@@ -3,8 +3,8 @@
 # is complete. Little-endian; the bytes alone state the values.
 
 # The header.
-53 4D 4C 4D 01 18 20 00 04 01 00 00 00 00 00 00
-20 00 00 00 07 00 03 00 02 00 01 00 C2 CA 0B B2
+53 4D 4C 4D 01 19 20 00 24 01 00 00 00 00 00 00
+20 00 00 00 07 00 03 00 02 00 01 00 1F D8 A4 84
 
 # The directory, a record a line.
 01 00 00 00 74 00 00 00 12 00 00 00
@@ -12,8 +12,8 @@
 03 00 00 00 90 00 00 00 00 00 00 00
 04 00 00 00 90 00 00 00 00 00 00 00
 05 00 00 00 90 00 00 00 00 00 00 00
-06 00 00 00 90 00 00 00 72 00 00 00
-07 00 00 00 04 01 00 00 00 00 00 00
+06 00 00 00 90 00 00 00 94 00 00 00
+07 00 00 00 24 01 00 00 00 00 00 00
 
 # The code: DEVICE r2,r0,n0,0; DEVICE r2,r1,n1,1; RET; and the other
 # function's RET.
@@ -37,13 +37,21 @@
 01 00 00 00 00 04 00 00 00 01 00 00 00 00 00 00
 01 00 01 00 02 01 00 00 00 00 00 00 00 00 00 00
 
-# The needs, each the identification of its kind and where its name ends.
-00 11 22 33 44 55 66 77 03 00 00 00
-88 99 AA BB CC DD EE FF 07 00 00 00
-00 11 22 33 44 55 66 77 0A 00 00 00
+# The needs, each the identification of its kind, where its name ends and where
+# its request does: the first has none.
+00 11 22 33 44 55 66 77 03 00 00 00 00 00 00 00
+88 99 AA BB CC DD EE FF 07 00 00 00 10 00 00 00
+00 11 22 33 44 55 66 77 0A 00 00 00 16 00 00 00
 
 # The names: led, line, led.
 6C 65 64
 6C 69 6E 65
 6C 65 64
-00 00                    # to a multiple of four bytes
+
+# The requests: I2C0 with the values -2 and the first end policy, and D7 with
+# no value and the fourth.
+01 00 01 04
+FE FF FF FF FF FF FF FF
+49 32 43 30
+00 00 04 02
+44 37

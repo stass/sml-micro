@@ -9,6 +9,8 @@ item(id: :budget_spec_lags_devices, title: "spec/budget lags design 13 and 16: t
     ceiling of pool_blocks, which bounds nothing and which spec/trace and the generators read. The
     mandatory figure of design 11 counts the reset starts of each slot's devices for every end that
     slot can have in a period, and nothing for marks; B counts one flag read for each device. Of a
-    request the spec has the name and the identity, not the other parameters or the end policy.
+    request the spec has the name and the identity; the rules on its other values and its end policy
+    are named and ranked, and no case gives them. The runtime's rule on a binding that its entry
+    does not admit (SMLM_RULE_BINDING_REFUSED) has no counterpart in the spec.
     """).
 }

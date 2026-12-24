@@ -28,6 +28,7 @@ val beside : executable:string -> string
     outside printable ASCII, is [No_verdict]. *)
 val judge : Spawn.finished -> verdict
 
-(** [run ~verifier ~image] runs the tool at [verifier] on the file
-    [image], bounded in output and time, and judges it. *)
-val run : verifier:string -> image:string -> verdict
+(** [run ~verifier ~kinds ~image] runs the tool at [verifier] on the file
+    [image], with the file [kinds] as its table of kinds if there is one, bounded
+    in output and time, and judges it. *)
+val run : verifier:string -> kinds:string option -> image:string -> verdict

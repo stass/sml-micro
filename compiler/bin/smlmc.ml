@@ -258,12 +258,19 @@ let verifier () =
   in
   Verifier.beside ~executable
 
-(* The verifier judges the image's partial file; every output is kept
-   only if it admits it. *)
-let verdict_applied ~(image : Cli.file) pending =
-  match Verifier.run ~verifier:(verifier ()) ~image:(partial_path image) with
+(* The verifier judges the image's partial file, by the table of kinds in
+   another where the image needs one; every output is kept only if it admits
+   it, and the table never. *)
+let verdict_applied ~(image : Cli.file) ~(kinds : Cli.file option) pending =
+  let is_table { file; _ } = Option.is_some kinds && file.Cli.role = Cli.Kinds_table in
+  let tables, outputs = List.partition is_table pending in
+  match
+    Verifier.run ~verifier:(verifier ()) ~kinds:(Option.map partial_path kinds)
+      ~image:(partial_path image)
+  with
   | Admitted ->
-    publish pending;
+    remove_pending tables;
+    publish outputs;
     Written
   | Refused refusal ->
     remove_pending pending;
@@ -289,10 +296,10 @@ let with_partials ~sources ~overlap files apply =
       Replaced overlap
     | Some pending -> apply pending
 
-let verified_image ~sources ~image ~listing =
+let verified_image ~sources ~image ~kinds ~listing =
   with_partials ~sources ~overlap:Cli.outputs_overlap
-    (image :: Option.to_list listing)
-    (verdict_applied ~image)
+    ((image :: Option.to_list kinds) @ Option.to_list listing)
+    (verdict_applied ~image ~kinds)
 
 (* Files that no verifier judges: all appear, or none. *)
 let all_files ~sources files =
@@ -306,7 +313,7 @@ let write_output (output : Cli.output) =
   | File file ->
     write_file file;
     Written
-  | Image { sources; image; listing } -> verified_image ~sources ~image ~listing
+  | Image { sources; image; kinds; listing } -> verified_image ~sources ~image ~kinds ~listing
   | Files { sources; files } -> all_files ~sources files
 
 (* A partial file that exists already is named by its output's role, and

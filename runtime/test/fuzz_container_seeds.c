@@ -15,9 +15,11 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+#include "assembly.h"
 #include "container_samples.h"
 #include "exchange_samples.h"
 #include "fixture_hex.h"
+#include "sample_devices.h"
 #include "smlm_admission_vectors.h"
 
 /* Writes the size bytes at image to the new file name under dir. */
@@ -50,6 +52,24 @@ write_seed(const char *dir, const char *name, const uint8_t *image,
 		return (false);
 	}
 	return (true);
+}
+
+/* An app whose requests the target's board admits, or not for another pin. */
+static size_t
+asking_app(const char *pin, uint8_t image[SMLM_SAMPLE_MAX])
+{
+	const smlm_sample_need_t needs[] = {
+		{ .kind = PIN_BYTES, .field = "led", .asked = pin, .end = 4 },
+		{ .kind = BUS_BYTES, .field = "bus", .asked = "I2C0", .end = 1,
+		    .values = bus_values, .value_count = 2 } };
+	const smlm_class_t class = { .stack_bytes = 64, .heap_space_bytes = 64,
+	    SMLM_STARTS(1), .needs = 2 };
+	const uint8_t table[] = { 0, 0, 0, 15 };
+	smlm_asm_t code = { .size = 0 };
+
+	smlm_op_ret(&code, 0, 0);
+	return (smlm_sample_devices_app(code.bytes, smlm_asm_finish(&code),
+	    table, sizeof(table), &class, 1, needs, image));
 }
 
 int
@@ -98,6 +118,12 @@ main(int argc, char *argv[])
 	}
 	size = smlm_fixture_hex(SMLM_DEVICES_EVERY_HEX, image, sizeof(image));
 	if (size == 0 || !write_seed(argv[1], "devices_every", image, size))
+		return (1);
+	size = asking_app("D7", image);
+	if (size == 0 || !write_seed(argv[1], "asks", image, size))
+		return (1);
+	size = asking_app("D9", image);
+	if (size == 0 || !write_seed(argv[1], "asks_none", image, size))
 		return (1);
 	return (0);
 }

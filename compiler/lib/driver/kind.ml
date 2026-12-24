@@ -70,6 +70,9 @@ let max_name_bytes = 32
 (* The most names of one list, which numbers of one byte tell apart. *)
 let max_names = Isa.operand_values
 
+(* An end policy is numbered from 1 in one byte of a request. *)
+let max_ends = 255
+
 let is_word name =
   let letter = function 'a' .. 'z' | 'A' .. 'Z' -> true | _ -> false in
   let later = function '0' .. '9' | '_' -> true | c -> letter c in
@@ -300,6 +303,8 @@ let kind_keys =
 
 let ends_of table =
   let ends = listed table "ends" in
+  if List.length ends > max_ends then
+    refuse_key table "ends" " has more than %d names" max_ends;
   if ends = [] then
     refuse_key table "ends" " is empty, and every device has an end policy";
   let default = text table "default_end" in

@@ -1354,7 +1354,7 @@ each test's comment names its seed).
   `test/app_differential.ml` builds each app (`Driver.app`), runs its image on
   `runtime/test/app_runner_{switch,goto,tail,collects}` (`runs`: grants, single
   steps), reads the acts back as `App_run.event`s + wants `App_run.compare` =
-  `Agrees`; the apps of `runtime/test/apps/` + `runtime/test/device_apps/` (take a device; not in the boards' firmware) (`NAME.sml` + `.toml`; run on a still
+  `Agrees`; the apps of `runtime/test/apps/` + `runtime/test/device_apps/` (take a device; the app test has no board's table, so the boards run `blink` in the blink test alone, `probe` on hosts) (`NAME.sml` + `.toml`; run on a still
   clock too, so none may look at the clock until a time comes; also the
   ports' app test, QEMU + boards, through `arm-m/app_images.rb`, and the runtime's
   profile) are among them: each process returns the unit, `wrong` faults, so a new
@@ -3788,9 +3788,28 @@ Run from repo root.
   `rp2040_pins_pico` built only.
   A driver's functions -> `stack_targets.txt` (`call_device`, `reset_tranche`,
   `configure_devices`, `smlm_reset_devices`); seed `*_seed_stack_driver_unnamed`.
-  Traps: a device's state is `void *`, so not const (-Wcast-qual); a zeroed
-  `smlm_binding_t` states end policy 0, for a pin `high`; a direct
+  Traps: a device's state is `void *`, so not const (-Wcast-qual); end policies
+  count from 1 (`SMLM_KINDS_END_*`): a zeroed `smlm_binding_t` or request states
+  none = refused; an entry of several places needs `place_bytes`, or its places
+  share one state; a direct
   `device->reset` in a firmware is one more indirect call for the bound.
+* **Needs bound at load** (`runtime/src/bound.c` = the record of rows, one for
+  each place of the table, + the judgment; `loader.c` `bind_needs` asks need by
+  need; `smlm_bound_drop` takes a refused app's back): policy's binding, else
+  the image's request where `smlm_policy_t.entries` lets it (`SMLM_EVERY_ENTRY`
+  = the ready-made firmware's). Refusal = `smlm_health`'s `refusal`; its line =
+  `smlm_refusal_put` (`refusal_text.c`, the one escape of an image's names).
+  Tests `runtime/test/test_requests.c`. A request written for a test: C
+  `smlm_sample_need_t.asked`; SM `Driver.app ?requests`, as a file
+  `compiler/test/asked_image.ml MANIFEST SOURCE FIELD PIN END OUT` (`make
+  app-images` builds `device_apps/blink.sml` with it for each pin of
+  `BLINK_PINS`, run by `test_blink.c` on the boards; host builds of that test
+  have none). A new `blink` board: its pin in `BLINK_PINS`.
+* **smlm-verify and kinds**: `--kinds FILE`, FILE = `smlm_kinds.table` that
+  `smlmc kinds DIR` writes (layout in spec/image, reader
+  `tools/smlm-verify/kinds_file.c`); `smlmc build` writes it beside the partial
+  image, hands it over and removes it. Without it an image with a need =
+  `need_kind_unknown`.
 * **C of the kinds** (`make kinds-c` -> `BUILD/kinds-c/smlm_kinds.{h,c}`,
   `smlm_kind_*.h`): a prerequisite of every make target that configures the
   runtime; by hand pass `-DSMLM_KINDS=DIR` (`smlmc kinds DIR`), else

@@ -19,7 +19,15 @@ type file = { name : string; contents : string }
       parameter, and the type of the table that a driver fills;
     - [smlm_kinds.h] and [smlm_kinds.c], the table of kinds;
     - [smlm_kinds_fake.h] and [smlm_kinds_fake.c], such a table for each kind,
-      whose functions are those of the fake driver.
+      whose functions are those of the fake driver;
+    - [smlm_kinds.table], [verifier_table] of the kinds.
 
     It is the same whatever the order of [structures]. *)
 val files : Kind.structure list -> file list
+
+(** The kinds of [structures], in the order of their names. *)
+val by_name : Kind.structure list -> Kind.t list
+
+(** The table of the kinds for the program that verifies an image, in the layout
+    of the image format's specification. *)
+val verifier_table : Kind.t list -> string

@@ -118,7 +118,7 @@ let judgements =
 
 let run_reads_the_refusal () =
   Alcotest.(check string) "verdict" "refused branch_target, function 0, pc 2"
-    (verdict_text (Verifier.run ~verifier:stub ~image:"i"))
+    (verdict_text (Verifier.run ~verifier:stub ~kinds:None ~image:"i"))
 
 let () =
   Alcotest.run "host"

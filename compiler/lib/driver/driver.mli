@@ -188,8 +188,12 @@ val build : options -> prepared -> (t, refusal) result
     compiled once, and, in its image, those process classes in the
     manifest's order; refused too when the stack of a class cannot hold its
     entry's frame, a refusal of a build, so the program is built again as
-    [program] says. *)
+    [program] says.  [requests] are what the image asks for a need, by the name
+    of its field, in every class that has one; a field without one asks for
+    nothing.  Raises [Invalid_argument] for a request of a field that no class
+    has. *)
 val app :
+  ?requests:(string * Container.request) list ->
   options ->
   kinds:Device_kind.structure list ->
   manifest:Manifest.t ->
@@ -197,8 +201,9 @@ val app :
   string ->
   (t, refusal) result
 
-(** Whether a process of [t] is handed a device. *)
-val takes_devices : t -> bool
+(** The kinds of the devices that the processes of [t] are handed, among
+    [kinds], in the order of their names. *)
+val device_kinds : kinds:Device_kind.structure list -> t -> Device_kind.t list
 
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t

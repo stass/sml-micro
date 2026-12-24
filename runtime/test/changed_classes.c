@@ -63,6 +63,24 @@ meddling_admit(smlm_isa_role_t role, const smlm_sections_t *sections,
 	return (outcome);
 }
 
+/* Whether the image changes once its quotas are judged, before its needs bind. */
+static bool change_quotas;
+
+bool	meddling_quotas_stated(const smlm_sections_t *sections,
+	    smlm_app_figures_t *app, smlm_refusal_t *refusal);
+
+bool
+meddling_quotas_stated(const smlm_sections_t *sections,
+    smlm_app_figures_t *app, smlm_refusal_t *refusal)
+{
+	const bool stated = smlm_quotas_stated(sections, app, refusal);
+
+	if (change_quotas)
+		memcpy(loaded, changed, sizeof(loaded));
+	change_quotas = false;
+	return (stated);
+}
+
 static uint64_t
 now(void *ctx SMLM_UNUSED)
 {
@@ -383,7 +401,7 @@ image_with_pins(const smlm_class_t classes[2], const char *const names[3],
 	smlm_asm_t p = { .size = 0 };
 
 	for (uint32_t i = 0; i < 3; i++)
-		needs[i] = (smlm_sample_need_t){ PIN_BYTES, names[i] };
+		needs[i] = (smlm_sample_need_t){ .kind = PIN_BYTES, .field = names[i] };
 	smlm_op_ret(&p, 0, 1);
 	return (smlm_sample_devices_app(p.bytes, smlm_asm_finish(&p), table,
 	    sizeof(table), classes, 2, needs, out));
@@ -401,9 +419,12 @@ engine_with_pins(smlm_unit_t *unit, smlm_arena_t *arena, smlm_engine_t **e)
 {
 	static smlm_device_call_t *const calls[] = { drive };
 	static const smlm_device_t devices[] = {
-	    { SAMPLE_DEVICE(PIN, "D0", calls, configure, quiet, NULL, 4) },
-	    { SAMPLE_DEVICE(PIN, "D1", calls, configure, quiet, NULL, 4) },
-	    { SAMPLE_DEVICE(PIN, "D2", calls, configure, quiet, NULL, 4) } };
+	    { SAMPLE_DEVICE(PIN, "D0", calls, configure, quiet, NULL, 4),
+		.places = 1 },
+	    { SAMPLE_DEVICE(PIN, "D1", calls, configure, quiet, NULL, 4),
+		.places = 1 },
+	    { SAMPLE_DEVICE(PIN, "D2", calls, configure, quiet, NULL, 4),
+		.places = 1 } };
 	static const smlm_unit_t unit_of_all;
 	static const smlm_board_t board = { .devices = devices,
 	    .units = &unit_of_all, .device_count = 3, .unit_count = 1 };
@@ -421,10 +442,9 @@ engine_with_pins(smlm_unit_t *unit, smlm_arena_t *arena, smlm_engine_t **e)
 
 /*
  * Needs that change once they were judged: a class that counts more or fewer,
- * the others of the app making up for it or not, and two needs of a class that
- * come to have one name.  A smaller stack leaves room for what is added.  No
- * process is handed a device that was not bound to it alone, and the image that
- * keeps its needs is then loaded.
+ * the others of the app making up for it or not.  A smaller stack leaves room for
+ * what is added.  No process is handed a device that was not bound to it alone,
+ * and the image that keeps its needs is then loaded.
  */
 static void
 test_changed_needs(smlm_unit_t *unit)
@@ -432,18 +452,16 @@ test_changed_needs(smlm_unit_t *unit)
 	static const smlm_binding_t bindings[] = { BIND("led", 0, 0),
 	    BIND("aux", 0, 1), BIND("led", 1, 2) };
 	static const char *const names[] = { "led", "aux", "led" };
-	static const char *const alike[] = { "led", "led", "led" };
 	const struct {
 		uint32_t	first, last;
 		const char *const *names;
 		smlm_err	err;
 	} changes[] = {
-		{ 1, 2, names, SMLM_ERR_CATALOG },
-		{ 1, 1, names, SMLM_ERR_CATALOG },
+		{ 1, 2, names, SMLM_ERR_IMAGE },
+		{ 1, 1, names, SMLM_ERR_IMAGE },
 		{ 2, 0, names, SMLM_ERR_IMAGE },
 		{ 1, 0, names, SMLM_ERR_IMAGE },
 		{ 2, 2, names, SMLM_ERR_IMAGE },
-		{ 2, 1, alike, SMLM_ERR_CATALOG },
 		{ 2, 1, names, SMLM_OK },
 	};
 	const smlm_class_t before[] = { class_with_pins(2, 1, 1024),
@@ -469,6 +487,40 @@ test_changed_needs(smlm_unit_t *unit)
 		SMLM_CHECK_EQ(unit, smlm_load(e, &image, &policy, NULL),
 		    changes[i].err);
 	}
+	free(arena.base);
+}
+
+/*
+ * Two needs of a class that come to have one name once their quotas are judged:
+ * one binding serves one of them.
+ */
+static void
+test_needs_alike(smlm_unit_t *unit)
+{
+	static const smlm_binding_t bindings[] = { BIND("led", 0, 0),
+	    BIND("led", 1, 2) };
+	static const char *const names[] = { "led", "aux", "led" };
+	static const char *const alike[] = { "led", "led", "led" };
+	const smlm_class_t classes[] = { class_with_pins(2, 1, 64),
+	    class_with_pins(1, 1, 64) };
+	const smlm_policy_t policy = { .bindings = bindings,
+	    .binding_count = 2 };
+	smlm_image_t image = { .bytes = loaded };
+	smlm_health_report_t report;
+	smlm_arena_t arena;
+	smlm_engine_t *e;
+
+	engine_with_pins(unit, &arena, &e);
+	image.size = image_with_pins(classes, names, loaded);
+	SMLM_CHECK(unit, image.size != 0);
+	SMLM_CHECK(unit, image_with_pins(classes, alike, changed) ==
+	    image.size);
+	change_quotas = true;
+	SMLM_CHECK_EQ(unit, smlm_load(e, &image, &policy, NULL),
+	    SMLM_ERR_CATALOG);
+	smlm_health(e, &report);
+	SMLM_CHECK(unit, report.refusal.rule == SMLM_RULE_BINDING_WITHOUT_NEED &&
+	    report.refusal.need == 1);
 	free(arena.base);
 }
 
@@ -515,6 +567,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grown_limit),
 	SMLM_UNIT_CASE(test_grown_timers),
 	SMLM_UNIT_CASE(test_changed_needs),
+	SMLM_UNIT_CASE(test_needs_alike),
 	SMLM_UNIT_CASE(test_changed_holders),
 };
 

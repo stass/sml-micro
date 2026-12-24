@@ -243,7 +243,8 @@ class TestBytes < Minitest::Test
 
   # The needs of an image and the calls that name them, read by a decoder that
   # knows the layouts alone: the entries of each class follow the restarts, a
-  # name ends where its entry says, and the section ends with the last name.
+  # name ends where its entry says, and so does a request behind the names, with
+  # which the section ends. A request is its header, its values and its name.
   # The calls are judged by spec/isa under a table of the two kinds.
   def test_devices_every
     model = image_model
@@ -265,12 +266,26 @@ class TestBytes < Minitest::Test
     at = size[:app_quota] + (2 * size[:process_class])
     needs = Array.new(3) { decode(model, :process_need, quotas, at + (_1 * size[:process_need])) }
     names = quotas[(at + (3 * size[:process_need]))..]
-    assert_equal names.size, needs.last.fetch(:name_end)
+    requests = names[needs.last.fetch(:name_end)..]
+    assert_equal requests.size, needs.last.fetch(:request_end)
+    asked = [0, *needs.map { _1.fetch(:request_end) }].each_cons(2).map { |from, to| request_of(model, requests[from...to]) }
+    assert_equal [nil, { end_policy: 1, values: [-2], name: "I2C0" }, { end_policy: 4, values: [], name: "D7" }], asked
     pin, bus = ["0011223344556677", "8899aabbccddeeff"].map { [_1].pack("H*") }
     assert_equal [pin, bus, pin], needs.map { _1.fetch(:kind) }
     starts = [0, *needs.map { _1.fetch(:name_end) }]
     assert_equal %w[led line led], starts.each_cons(2).map { |from, to| names[from...to].pack("C*") }
     check_device_calls(section.call("Code"))
+  end
+
+  def request_of(model, bytes)
+    return if bytes.empty?
+
+    head, value = %i[device_request request_value].map { |name| model.rows(:layout).find { _1.name == name }.bytes }
+    stated = decode(model, :device_request, bytes, 0)
+    values = Array.new(stated.fetch(:value_count)) { bytes[head + (_1 * value), value].pack("C*").unpack1("q<") }
+    name = bytes[(head + (values.size * value))..]
+    assert_equal stated.fetch(:name_bytes), name.size
+    { end_policy: stated.fetch(:end_policy), values:, name: name.pack("C*") }
   end
 
   def check_device_calls(bytes)

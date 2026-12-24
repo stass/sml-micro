@@ -221,13 +221,15 @@ verified(const smlm_code_t *admitted)
 }
 
 image_verdict_t
-image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
+image_judge(smlm_isa_role_t role, const smlm_kind_t kinds[], uint32_t count,
+    const uint8_t *bytes, size_t size)
 {
 	image_verdict_t v = { .kind = IMAGE_REFUSED };
 	smlm_container_t image;
 	smlm_code_storage_t storage;
 	const smlm_code_t *admitted;
 	smlm_sections_t sections;
+	const smlm_kind_t **needs;
 	size_t scratch_bytes;
 	uint32_t *starts;
 	void *scratch;
@@ -245,7 +247,16 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	scratch = malloc(scratch_bytes + 1);
 	starts = calloc(sections.start_words + 1, sizeof(*starts));
 	sections.starts = starts;
-	if (scratch == NULL || starts == NULL) {
+	sections.kinds = kinds;
+	sections.kind_count = count;
+	/* A need takes more bytes of the section than its kind's address here. */
+	needs = calloc(sections.quotas_bytes / SMLM_IMAGE_PROCESS_NEED_SIZE + 1,
+	    sizeof(*needs));
+	sections.needs = needs;
+	sections.need_room = (uint32_t)(sections.quotas_bytes /
+	    SMLM_IMAGE_PROCESS_NEED_SIZE);
+	if (scratch == NULL || starts == NULL || needs == NULL) {
+		free(needs);
 		free(scratch);
 		free(starts);
 		return ((image_verdict_t){ .kind = IMAGE_UNJUDGED,
@@ -259,6 +270,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		if (v.kind == IMAGE_ADMITTED)
 			v.sections = smlm_image_sections(&image);
 		free(starts);
+		free(needs);
 		return (v);
 	case SMLM_REFUSED:
 		switch (v.refusal.kind) {
@@ -291,6 +303,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	}
 	free(scratch);
 	free(starts);
+	free(needs);
 	return (v);
 }
 

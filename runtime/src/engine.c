@@ -62,6 +62,7 @@
 #include <stdint.h>
 
 #include "defs.h"
+#include "bound.h"
 #include "devices.h"
 #include "engine.h"
 #include "interp.h"
@@ -128,13 +129,13 @@ typedef struct {
 
 /*
  * The mandatory queue's work: the resets that the process that ended last owes,
- * one for each of the devices of holding from started on, which is NULL once
- * all are started; the process was app's.  One process is enough, since a
+ * one for each of the devices from held on, of which started are done, and which
+ * is NULL once all are; the process was app's.  One process is enough, since a
  * process ends only by a unit of its own, and no unit but these runs while a
  * reset is owed.
  */
 typedef struct {
-	const smlm_holding_t	*holding;
+	const smlm_held_t	*held;
 	uint32_t		 started;
 	uint32_t		 app;
 } resets_t;
@@ -166,6 +167,10 @@ struct smlm_engine {
 	smlm_sched_service_t	 service;
 	/* The due times that the source of timers serves. */
 	smlm_timers_t		 timers;
+	/* The devices that the loaded apps hold. */
+	smlm_bound_t		 bound;
+	/* Of the last load that was refused, for smlm_health(). */
+	smlm_device_refusal_t	 refusal;
 	/* The resets still to start, kept across returns. */
 	resets_t		 resets;
 	/* The largest clock reading so far, at most SMLM_CLOCK_END. */
@@ -247,7 +252,8 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 	uint64_t apps_at, books, books_at, dma, fast, normal, normal_and_fast;
 	uint64_t firsts, firsts_at, ring_bytes, rings, rings_at, sources_at;
 	uint64_t table, tables_end, timers, timers_at;
-	uint32_t sources;
+	uint64_t rows_at, values_at;
+	uint32_t rows, sources, values;
 
 	apps_at = 0;
 	fast = 0;
@@ -280,6 +286,15 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 	firsts_at = tables_end;
 	if (!grow(&tables_end, firsts, limit))
 		return (false);
+	/* A count of 32 bits times the size of a row is below 2^64. */
+	if (!smlm_bound_room(cfg->board, &rows, &values))
+		return (false);
+	rows_at = tables_end;
+	if (!grow(&tables_end, (uint64_t)rows * sizeof(smlm_held_t), limit))
+		return (false);
+	values_at = tables_end;
+	if (!grow(&tables_end, (uint64_t)values * sizeof(int64_t), limit))
+		return (false);
 	ring_bytes = 0;
 	if (cfg->queues != 0)
 		ring_bytes = smlm_ring_bytes(cfg->queue_records);
@@ -302,6 +317,8 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 		.sources_at = (size_t)sources_at,
 		.timers_at = (size_t)timers_at,
 		.firsts_at = (size_t)firsts_at,
+		.rows_at = (size_t)rows_at,
+		.values_at = (size_t)values_at,
 		.rings_at = (size_t)rings_at,
 		.ring_bytes = (size_t)ring_bytes,
 		.tables_end = (size_t)tables_end,
@@ -318,7 +335,8 @@ smlm_required(const smlm_config_t *cfg, smlm_memory_class cls)
 {
 	smlm_layout_t layout;
 
-	if (cfg == NULL || !smlm_engine_layout(cfg, SIZE_MAX, &layout))
+	if (cfg == NULL || !smlm_device_tables_whole(cfg) ||
+	    !smlm_engine_layout(cfg, SIZE_MAX, &layout))
 		return (SIZE_MAX);
 	switch (cls) {
 	case SMLM_MEMORY_FAST:
@@ -498,7 +516,8 @@ device_in_an_arena(const smlm_arena_t *by_class[CLASSES],
 	return (in_an_arena(by_class, device, sizeof(*device)) ||
 	    in_an_arena(by_class, (const void *)device->calls,
 	    kind->operation_count * sizeof(device->calls[0])) ||
-	    in_an_arena(by_class, device->state, 1) ||
+	    in_an_arena(by_class, device->state, device->place_bytes == 0 ? 1 :
+	    (size_t)device->places * device->place_bytes) ||
 	    in_an_arena(by_class, device->name,
 	    smlm_name_bytes(device->name) + 1) ||
 	    in_an_arena(by_class, device->admits,
@@ -674,7 +693,11 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	e->room[SMLM_MEMORY_NORMAL - 1] = config.normal_bytes;
 	e->room[SMLM_MEMORY_DMA - 1] = config.dma_bytes;
 	e->apps = (void *)(base + layout.apps_at);
-	/* Zeroed with the tables above, so every ring is empty. */
+	/* Zeroed with the tables above, so no app holds a device. */
+	e->bound = (smlm_bound_t){ .board = config.board,
+	    .rows = (void *)(base + layout.rows_at),
+	    .values = (void *)(base + layout.values_at) };
+	/* Zeroed as well, so every ring is empty. */
 	e->rings = base + layout.rings_at;
 	e->ring_bytes = layout.ring_bytes;
 	e->period = smlm_period_first(config.period);
@@ -779,6 +802,26 @@ take(smlm_space_t *space, size_t bytes)
 	return (at);
 }
 
+/* The first slot without an app, or the count of the slots. */
+static size_t
+free_slot(const smlm_engine_t *e)
+{
+	size_t slot = 0;
+
+	while (slot < e->config.apps && e->apps[slot].code != NULL)
+		slot++;
+	return (slot);
+}
+
+smlm_err
+smlm_engine_takes_app(const smlm_engine_t *e)
+{
+	/* An app added to a started engine is later work. */
+	if (e->started)
+		return (SMLM_ERR_UNSUPPORTED);
+	return (free_slot(e) == e->config.apps ? SMLM_ERR_APPS : SMLM_OK);
+}
+
 smlm_err
 smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
     smlm_fill_t *fill, void *ctx)
@@ -790,15 +833,11 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	smlm_grant_t grant;
 	smlm_err err;
 
-	/* An app added to a started engine is later work. */
-	if (e->started)
-		return (SMLM_ERR_UNSUPPORTED);
+	err = smlm_engine_takes_app(e);
+	if (err != SMLM_OK)
+		return (err);
 	/* The whole demand is checked before anything is taken. */
-	slot = 0;
-	while (slot < e->config.apps && e->apps[slot].code != NULL)
-		slot++;
-	if (slot == e->config.apps)
-		return (SMLM_ERR_APPS);
+	slot = free_slot(e);
 	fast = 0;
 	kept = 0;
 	scratch = 0;
@@ -855,6 +894,8 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 		admitted.peers->timer_source = timer_source(e);
 	}
 	e->timers.entries[slot] = admitted.timers;
+	if (admitted.held != NULL)
+		smlm_bound_commit(admitted.held, (uint32_t)slot);
 	/* The slot was empty, so its books have no process slot yet. */
 	if (!smlm_sched_give_slots(&e->sched, (uint32_t)slot, admitted.count,
 	    admitted.ready))
@@ -884,117 +925,54 @@ smlm_engine_kinds(const smlm_engine_t *e, uint32_t *count)
 	return (e->config.kinds);
 }
 
-/* Whether a process of the app of peers, NULL for none, holds device. */
-static bool
-holds_device(const smlm_peers_t *peers, const smlm_device_t *device)
+smlm_bound_t *
+smlm_engine_bound(smlm_engine_t *e)
 {
-	const smlm_holding_t *holding;
-
-	for (uint32_t s = 0; peers != NULL && s < peers->slot_count; s++) {
-		holding = peers->slots[s].holding;
-		for (uint32_t i = 0; holding != NULL && i < holding->count; i++)
-			if (holding->devices[i] == device)
-				return (true);
-	}
-	return (false);
+	return (&e->bound);
 }
 
-static bool
-share_pin(const smlm_unit_t *a, const smlm_unit_t *b)
+void
+smlm_engine_refused(smlm_engine_t *e, const smlm_device_refusal_t *refusal)
 {
-	for (uint32_t i = 0; i < a->pin_count; i++)
-		for (uint32_t j = 0; j < b->pin_count; j++)
-			if (a->pins[i] == b->pins[j])
-				return (true);
-	return (false);
+	e->refusal = *refusal;
 }
 
-/* Whether unit is the firmware's own or has a pin of one that is. */
-static bool
-firmware_uses(const smlm_board_t *board, const smlm_unit_t *unit)
+void
+smlm_health(const smlm_engine_t *e, smlm_health_report_t *out)
 {
-	if (unit->firmware != 0)
-		return (true);
-	for (uint32_t i = 0; i < board->unit_count; i++)
-		if (board->units[i].firmware != 0 &&
-		    share_pin(&board->units[i], unit))
-			return (true);
-	return (false);
-}
-
-const smlm_device_t *
-smlm_engine_free_device(const smlm_engine_t *e, uint32_t device)
-{
-	const smlm_board_t *board = e->config.board;
-	const smlm_device_t *entry;
-
-	if (board == NULL || device >= board->device_count)
-		return (NULL);
-	entry = &board->devices[device];
-#ifndef SMLM_ENGINE_SEED_DEVICE_OF_FIRMWARE
-	/* Seeded fault: without this, an app holds what the firmware uses. */
-	if (firmware_uses(board, &board->units[entry->unit]))
-		return (NULL);
-#else
-	(void)firmware_uses;
-#endif
-#ifndef SMLM_ENGINE_SEED_DEVICE_OF_TWO_APPS
-	/* Seeded fault: without this, two apps hold one device. */
-	for (uint32_t i = 0; i < e->config.apps; i++)
-		if (holds_device(e->apps[i].peers, entry))
-			return (NULL);
-#else
-	(void)holds_device;
-#endif
-	return (entry);
+	*out = (smlm_health_report_t){ .refusal = e->refusal };
 }
 
 /* Hands the driver of each device that a loaded app holds its binding's values. */
 static void
 configure_devices(const smlm_engine_t *e)
 {
-	const smlm_configuration_t *configuration;
-	const smlm_holding_t *holding;
-	const smlm_peers_t *peers;
+	const smlm_held_t *held;
 
-	for (uint32_t i = 0; i < e->config.apps; i++) {
-		peers = e->apps[i].peers;
-		for (uint32_t s = 0; peers != NULL && s < peers->slot_count;
-		    s++) {
-			holding = peers->slots[s].holding;
-			for (uint32_t d = 0; holding != NULL &&
-			    d < holding->count; d++) {
-				configuration = &holding->configurations[d];
-				holding->devices[d]->configure(
-				    holding->devices[d]->state,
-				    configuration->parameters,
-				    configuration->end);
-			}
-		}
+	for (uint32_t i = 0; i < e->bound.count; i++) {
+		held = &e->bound.rows[i];
+		held->entry->configure(held->state, held->parameters, held->end);
 	}
 }
 
 void
 smlm_reset_devices(const smlm_engine_t *e)
 {
-	const smlm_board_t *board = e->config.board;
-	const smlm_device_t *device;
-	bool held;
+	const smlm_held_t *held;
 
 	/* Before the start no device is configured, so none has a reset due. */
-	if (!e->started || board == NULL)
+	if (!e->started)
 		return;
-	for (uint32_t d = 0; d < board->device_count; d++) {
-		device = &board->devices[d];
-		held = false;
-		for (uint32_t i = 0; i < e->config.apps; i++)
-			held = held || holds_device(e->apps[i].peers, device);
 #ifdef SMLM_ENGINE_SEED_RESET_OF_EVERY_ENTRY
-		/* Seeded fault: an entry that nothing holds is reset too. */
-		held = true;
+	/* Seeded fault: an entry that nothing holds is reset too. */
+	for (uint32_t d = 0; d < e->config.board->device_count; d++)
+		e->config.board->devices[d].reset(
+		    e->config.board->devices[d].state);
+	return;
 #endif
-		if (held)
-			device->reset(device->state);
+	for (uint32_t i = 0; i < e->bound.count; i++) {
+		held = &e->bound.rows[i];
+		held->entry->reset(held->state);
 	}
 }
 
@@ -1241,7 +1219,7 @@ mandatory(void *ctx)
 {
 	const run_t *run = ctx;
 
-	return (run->e->resets.holding != NULL);
+	return (run->e->resets.held != NULL);
 }
 
 /*
@@ -1333,21 +1311,21 @@ serve_timers(run_t *run, smlm_fuel_t quantum)
 }
 
 /*
- * Owes the reset of each device of holding, whose holder, a process of app, has
- * just ended.
+ * Owes the reset of each of the devices from held on, whose holder, a process of
+ * app, has just ended.
  */
 static void
-owe_resets(smlm_engine_t *e, uint32_t app, const smlm_holding_t *holding)
+owe_resets(smlm_engine_t *e, uint32_t app, const smlm_held_t *held)
 {
 #ifdef SMLM_ENGINE_SEED_RESET_OF_FIRST_HOLDER
 	/* Seeded fault: a device is reset for the first holder alone. */
 	if (e->apps[app].mandatory >=
-	    (uint64_t)holding->count * SMLM_SCHED_RESET_TRANCHE)
+	    (uint64_t)held->devices * SMLM_SCHED_RESET_TRANCHE)
 		return;
 #endif
-	if (e->resets.holding != NULL)
+	if (e->resets.held != NULL)
 		__builtin_trap();
-	e->resets = (resets_t){ .holding = holding, .app = app };
+	e->resets = (resets_t){ .held = held, .app = app };
 }
 
 /*
@@ -1363,14 +1341,14 @@ reset_tranche(run_t *run)
 	smlm_engine_t *e = run->e;
 	resets_t *r = &e->resets;
 	smlm_app_slot_t *app = &e->apps[r->app];
-	const smlm_device_t *device = r->holding->devices[r->started++];
+	const smlm_held_t *device = &r->held[r->started++];
 	uint64_t *account = &app->mandatory;
 
-	if (r->started == r->holding->count)
-		r->holding = NULL;
+	if (r->started == r->held->devices)
+		r->held = NULL;
 #ifdef SMLM_ENGINE_SEED_ONE_RESET
 	/* Seeded fault: a holder's end resets the first of its devices. */
-	r->holding = NULL;
+	r->held = NULL;
 #endif
 #ifdef SMLM_ENGINE_SEED_RESET_ACCOUNT
 	/* Seeded fault: the tranche is counted as ordinary work. */
@@ -1383,8 +1361,9 @@ reset_tranche(run_t *run)
 	    &(smlm_trace_tranche_fields_t){
 	    .kind = SMLM_TRACE_TRANCHE_KIND_RESET, .account = r->app,
 	    .cost = SMLM_SCHED_RESET_TRANCHE,
-	    .subject = (uint32_t)(device - e->config.board->devices) });
-	device->reset(device->state);
+	    .subject = (uint32_t)(device->entry -
+	    e->config.board->devices) });
+	device->entry->reset(device->state);
 }
 
 /*
@@ -1541,8 +1520,8 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		slot->process = NULL;
 		e->apps[worker.app].peers->slots->end = c;
 #endif
-		if (slot->holding != NULL)
-			owe_resets(e, worker.app, slot->holding);
+		if (slot->held != NULL)
+			owe_resets(e, worker.app, slot->held);
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
 		    .spent = smlm_fuel(spent) });
 	}
@@ -1668,7 +1647,7 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 
 #ifdef SMLM_ENGINE_SEED_RESETS_DROPPED
 	/* Seeded fault: what a return left owed is forgotten. */
-	e->resets.holding = NULL;
+	e->resets.held = NULL;
 #endif
 	e->poll_point.spent = 0;
 	SMLM_TRACE_WRITE(&e->trace, run, e->fuel, &(smlm_trace_run_fields_t){

@@ -264,7 +264,9 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/mailbox.c
 		${PROJECT_SOURCE_DIR}/src/message_decode.c
 		${PROJECT_SOURCE_DIR}/src/object.c
+		${PROJECT_SOURCE_DIR}/src/bound.c
 		${PROJECT_SOURCE_DIR}/src/devices.c
+		${PROJECT_SOURCE_DIR}/src/refusal_text.c
 		${PROJECT_SOURCE_DIR}/src/peers.c
 		${PROJECT_SOURCE_DIR}/src/process_block.c
 		${PROJECT_SOURCE_DIR}/src/registrations.c
@@ -347,7 +349,8 @@ if(NOT CMAKE_CROSSCOMPILING)
 
 	# The verdict on an image and its words (verdict.h), which smlm-verify
 	# prints and smlm refuses by.
-	add_library(smlm_verdict STATIC ${smlm_root}/tools/smlm-verify/verdict.c)
+	add_library(smlm_verdict STATIC ${smlm_root}/tools/smlm-verify/verdict.c
+	    ${smlm_root}/tools/smlm-verify/kinds_file.c)
 	target_include_directories(smlm_verdict PUBLIC
 	    ${smlm_root}/tools/smlm-verify src)
 	target_link_libraries(smlm_verdict PUBLIC smlmicro smlm_tables)

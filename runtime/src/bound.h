@@ -1,0 +1,135 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * What is bound: the engine's one record of the devices that its apps hold, and
+ * the decision which device a need gets.
+ *
+ * A need is bound by policy's binding of it or else by the request in the image,
+ * if policy lets the app ask for the entry.  Whatever a load is about to bind is
+ * compared with the record: the units that the firmware uses itself, the rows of
+ * the apps loaded before, every binding of the policy at hand, and what the
+ * requests of this load have taken so far.  A pin has one unit, an entry no more
+ * holders than places, and no two devices of one unit agree on their identity.
+ *
+ * A load writes the rows of its needs behind those that count, in the order of
+ * the needs.  They count from smlm_bound_commit() on, so a load that is refused
+ * has taken nothing, and nothing takes a row back later: a slot's devices stay
+ * its own for the engine's life.
+ */
+
+#ifndef SMLM_BOUND_H
+#define SMLM_BOUND_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "smlmicro.h"
+
+/*
+ * A device that a process slot holds: a place of an entry, with the state of
+ * that place, the parameters and the end policy that it is configured with, and
+ * the name of the field that holds it, whose bytes are the image's; a
+ * field_bytes past SMLM_NAME_BYTES_MAX says that the name is longer than that.
+ * The rows of a process stand together in the order of the words that name them,
+ * and devices is how many of them there are from this one on.  binding is one
+ * more than the place of the policy's binding that bound it, or 0 for a request.
+ */
+typedef struct smlm_held {
+	const smlm_device_t	*entry;
+	void			*state;
+	const int64_t		*parameters;
+	const uint8_t		*field;
+	uint32_t		 app;
+	uint32_t		 place;
+	uint32_t		 binding;
+	uint8_t			 end;
+	uint8_t			 devices;
+	uint8_t			 field_bytes;
+} smlm_held_t;
+
+/*
+ * The record: count rows and the value_count parameters that they name, in
+ * storage with room for a row at each place of the board's table, and for the
+ * parameters of these and of one device more, while it is judged.  A row is
+ * written for a place that is free, or for a binding that no row has yet and
+ * that was judged to have a place, so neither is ever short.
+ */
+typedef struct smlm_bound {
+	const smlm_board_t	*board;		/* null without one */
+	smlm_held_t		*rows;
+	int64_t			*values;
+	uint32_t		 count;
+	uint32_t		 value_count;
+} smlm_bound_t;
+
+/*
+ * A load's part of the record: the rows and the values that its needs have
+ * taken behind those that count, and the policy that it is decided by.
+ */
+typedef struct smlm_binding_load {
+	smlm_bound_t		*bound;
+	const smlm_policy_t	*policy;
+	uint32_t		 rows;
+	uint32_t		 values;
+} smlm_binding_load_t;
+
+/*
+ * A need as the decision takes it: the kind that it states, its class and its
+ * field, and its request, if has_request: the end policy, value_count values of
+ * SMLM_IMAGE_REQUEST_VALUE_SIZE bytes each and the name.  The bytes are the
+ * image's, and each is read once.
+ */
+typedef struct smlm_ask {
+	const smlm_kind_t	*kind;
+	const uint8_t		*field;
+	const uint8_t		*values;
+	const uint8_t		*name;
+	uint32_t		 class_index;
+	uint32_t		 field_bytes;
+	uint32_t		 value_count;
+	uint32_t		 name_bytes;
+	uint32_t		 end;
+	bool			 has_request;
+} smlm_ask_t;
+
+/*
+ * The rows and the values that a record of board needs, a table that is whole or
+ * null; false for more than a count of 32 bits holds.
+ */
+bool	smlm_bound_room(const smlm_board_t *board, uint32_t *rows,
+	    uint32_t *values);
+
+/*
+ * Whether the bindings of the load's policy stand by themselves, beside what is
+ * bound: each names an entry that admits its values and its end policy, and none
+ * takes what the firmware, a loaded app or a binding before it has.  False with
+ * *refusal the first that does not, its need being the binding's place.
+ */
+bool	smlm_policy_stands(const smlm_binding_load_t *load,
+	    smlm_device_refusal_t *refusal);
+
+/*
+ * Decides the load's next need and gives it the next row, or returns false with
+ * *refusal saying why.
+ */
+bool	smlm_need_binds(smlm_binding_load_t *load, const smlm_ask_t *ask,
+	    smlm_device_refusal_t *refusal);
+
+/* Whether binding is of the need that ask states. */
+bool	smlm_binding_names(const smlm_binding_t *binding, const smlm_ask_t *ask);
+
+/* Says in *refusal that a binding of the policy, by its place, breaks rule. */
+void	smlm_binding_refused(const smlm_binding_load_t *load, uint32_t binding,
+	    uint32_t rule, smlm_device_refusal_t *refusal);
+
+/* Makes the rows that the load took count, as those of the app in slot app. */
+void	smlm_bound_commit(const smlm_binding_load_t *load, uint32_t app);
+
+/* Clears what a refused load wrote behind the rows that count. */
+void	smlm_bound_drop(const smlm_binding_load_t *load);
+
+#endif /* !SMLM_BOUND_H */

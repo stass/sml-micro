@@ -14,4 +14,5 @@ item(id: :verifier_tool_table_of_kinds, title: "How smlm-verify, a released C to
     reads and admission on a device ignores, which design 13 rules out for admission (an image's
     operations are judged by the firmware's own table).
     """).
+  closed(as: :done, note: "smlmc kinds writes smlm_kinds.table in a layout of spec/image; smlmc build hands it to smlm-verify --kinds.").
 }

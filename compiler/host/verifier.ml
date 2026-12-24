@@ -78,9 +78,10 @@ let judge ({ ending; output; truncated } : Spawn.finished) =
       (Printf.sprintf "the verifier wrote more than %d bytes" output_limit)
   else answer ending output
 
-let run ~verifier ~image =
+let run ~verifier ~kinds ~image =
   match
-    Spawn.run ~program:verifier ~arguments:[ "app"; image ]
+    let table = match kinds with None -> [] | Some file -> [ "--kinds"; file ] in
+    Spawn.run ~program:verifier ~arguments:(table @ [ "app"; image ])
       ~environment:[] ~output_limit ~seconds
   with
   | Ok finished -> judge finished

@@ -41,7 +41,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "devices.h"
+#include "bound.h"
 #include "interp.h"
 #include "mailbox.h"
 #include "object.h"
@@ -73,7 +73,8 @@ struct smlm_inbox {
  * serials are spent the slot opens no further target.  timers_end is one
  * past the number of its last timer entry in the app, which with a mailbox is
  * the deadline of its receive; those of its registrations come before it.
- * holding is the devices of whichever process the slot has, or NULL.
+ * held is the devices of whichever process the slot has, the first of their rows
+ * in the engine's record, or NULL.
  */
 typedef struct smlm_process_slot smlm_process_slot_t;
 
@@ -81,7 +82,7 @@ struct smlm_process_slot {
 	smlm_process_t	*process;
 	const uint32_t	*stack;
 	smlm_inbox_t	*inbox;
-	const smlm_holding_t	*holding;
+	const smlm_held_t	*held;
 	uint64_t	 serial;
 	uint32_t	 generation;
 	uint32_t	 timers_end;
@@ -139,22 +140,22 @@ smlm_peer_at(const smlm_peers_t *peers, uint32_t slot, uint32_t generation)
  * The device that word names to the process in slot slot, or NULL for a word
  * past its devices and for a process that is alone, whose peers are NULL.
  */
-static inline const smlm_device_t *
+static inline const smlm_held_t *
 smlm_peer_device(const smlm_peers_t *peers, uint32_t slot, uint32_t word)
 {
-	const smlm_holding_t *holding;
+	const smlm_held_t *held;
 
 	if (peers == NULL)
 		return (NULL);
-	holding = peers->slots[slot].holding;
+	held = peers->slots[slot].held;
 #ifdef SMLM_PEERS_SEED_ANY_DEVICE
 	/* Seeded fault: a word past the devices names one of them. */
-	if (holding != NULL)
-		word %= holding->count;
+	if (held != NULL)
+		word %= held->devices;
 #endif
-	if (holding == NULL || word >= holding->count)
+	if (held == NULL || word >= held->devices)
 		return (NULL);
-	return (holding->devices[word]);
+	return (&held[word]);
 }
 
 /* The slot of the live process of the service, or NULL. */

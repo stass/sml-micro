@@ -9,7 +9,7 @@ type input =
 
 (** Which output a file is, named by [role_word] in a message in place of
     its path. *)
-type role = Image | Code | Listing | Generated of string
+type role = Image | Code | Listing | Kinds_table | Generated of string
 
 (** [role_word role] is the usage's word for [role], IMAGE, CODE or LISTING, or
     the name that smlmc gave a file it generated, no part of its path. *)
@@ -31,6 +31,9 @@ type output =
   | Image of {
       sources : string list;
       image : file;
+      kinds : file option;
+          (** the table of kinds that the verifier is handed, of an image with a
+              device: written beside the image's partial file and never kept *)
       listing : file option;
     }
   | Files of { sources : string list; files : file list }

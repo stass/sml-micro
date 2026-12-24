@@ -41,7 +41,9 @@
 #include <unistd.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "container_samples.h"
+#include "sample_devices.h"
 #include "section_file.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_image.h"
@@ -682,7 +684,8 @@ test_usage(smlm_unit_t *unit)
 	SMLM_CHECK(unit, run_tool(&w, too_few, true, &run));
 	SMLM_CHECK_EQ(unit, run.status, 2);
 	SMLM_CHECK(unit, strcmp(run.out, "") == 0);
-	SMLM_CHECK(unit, strstr(run.err, "usage: smlm-verify ROLE IMAGE\n") !=
+	SMLM_CHECK(unit, strstr(run.err, "usage: smlm-verify [--kinds KINDS] "
+	    "ROLE IMAGE\n") !=
 	    NULL);
 
 	SMLM_CHECK(unit, run_tool(&w, too_many, true, &run));
@@ -727,12 +730,84 @@ test_escaped_path(smlm_unit_t *unit)
 	remove_workdir(&w);
 }
 
+/*
+ * An image that needs a device is judged by the kinds of a file, and by none of
+ * a file that is cut, or states what no table may.
+ */
+static void
+test_kinds(smlm_unit_t *unit)
+{
+	/* The magic, one kind, and its one operation of one argument. */
+	static const uint8_t table[] = { 'S', 'M', 'K', 'T', 1, 0, 0, 0,
+	    'p', 'i', 'n', 0, 1, 2, 3, 4, 1, 0, 0, 0, 1, 0, 0, 1 };
+	static const struct {
+		size_t	at;
+		uint8_t	value;
+	} broken[] = {
+		{ 0, 0 }, { 4, 0 }, { 4, 2 }, { 7, 0xff }, { 16, 0 }, { 16, 2 },
+		{ 19, 0xff }, { 20, 0xff }, { 21, 0xff }, { 22, 0xff },
+		{ 23, 0xff },
+	};
+	const smlm_sample_need_t need = { .kind = PIN_BYTES, .field = "led",
+	    .asked = "D7", .end = 4 };
+	const smlm_class_t class = { .stack_bytes = 64, .heap_space_bytes = 64,
+	    SMLM_STARTS(1), .needs = 1 };
+	static const uint8_t function[] = { 0, 0, 0, 15 };
+	uint8_t image[SMLM_SAMPLE_MAX], bytes[sizeof(table) + 1] = { 0 };
+	smlm_asm_t code = { .size = 0 };
+	const char *without[3] = { "app" };
+	const char *with[5] = { "--kinds" };
+	char kinds[640];
+	workdir_t w;
+	size_t size;
+	run_t run;
+
+	SMLM_CHECK(unit, make_workdir(&w));
+	snprintf(kinds, sizeof(kinds), "%s/kinds", w.dir);
+	without[1] = with[3] = w.image;
+	with[1] = kinds;
+	with[2] = "app";
+	smlm_op_ret(&code, 0, 0);
+	size = smlm_sample_devices_app(code.bytes, smlm_asm_finish(&code),
+	    function, sizeof(function), &class, 1, &need, image);
+	SMLM_CHECK(unit, write_file(w.image, image, size));
+	SMLM_CHECK(unit, run_tool(&w, without, true, &run));
+	CHECK_VERDICT(unit, run, 1, "refused: need_kind_unknown, need 0\n");
+	SMLM_CHECK(unit, write_file(kinds, table, sizeof(table)));
+	SMLM_CHECK(unit, run_tool(&w, with, true, &run));
+	CHECK_VERDICT(unit, run, 0, "admitted\n");
+
+	/* Every shorter file, and a longer one. */
+	memcpy(bytes, table, sizeof(table));
+	for (size_t n = 0; n <= sizeof(bytes); n++) {
+		if (n == sizeof(table))
+			continue;
+		SMLM_CHECK(unit, write_file(kinds, bytes, n));
+		SMLM_CHECK(unit, run_tool(&w, with, true, &run));
+		SMLM_CHECK(unit, run.status == 2 && run.out[0] == '\0' &&
+		    strncmp(run.err, "smlm-verify: ", 13) == 0);
+	}
+	for (size_t i = 0; i < sizeof(broken) / sizeof(broken[0]); i++) {
+		memcpy(bytes, table, sizeof(table));
+		bytes[broken[i].at] = broken[i].value;
+		SMLM_CHECK(unit, write_file(kinds, bytes, sizeof(table)));
+		SMLM_CHECK(unit, run_tool(&w, with, true, &run));
+		SMLM_CHECK(unit, run.status == 2 && run.out[0] == '\0' &&
+		    strncmp(run.err, "smlm-verify: ", 13) == 0);
+	}
+	(void)unlink(kinds);
+	SMLM_CHECK(unit, run_tool(&w, with, true, &run));
+	SMLM_CHECK_EQ(unit, run.status, 2);
+	remove_workdir(&w);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_truncated),
 	SMLM_UNIT_CASE(test_container),
 	SMLM_UNIT_CASE(test_bounds),
 	SMLM_UNIT_CASE(test_files),
+	SMLM_UNIT_CASE(test_kinds),
 	SMLM_UNIT_CASE(test_closed_output),
 	SMLM_UNIT_CASE(test_usage),
 	SMLM_UNIT_CASE(test_escaped_path),

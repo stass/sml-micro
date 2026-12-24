@@ -232,6 +232,17 @@ module Apps
             "returned\n" * 6, "")
     end
 
+    # An app that takes a device: the verifier that smlmc runs is told its kind,
+    # nothing is left of that table, and by itself the verifier knows none.
+    def device_app_built
+      apps = File.expand_path("../../../runtime/test/device_apps", __dir__)
+      image = built(File.join(apps, "blink.toml"), File.join(apps, "blink.sml"), "blink") or return
+      left = Dir.glob("#{image}.*")
+      fail("a device: #{left} left beside the image") unless left.empty?
+      check("a device: smlm-verify without kinds", Apps.run(tool("smlm-verify"), "app", image), 1,
+            /refused: need_kind_unknown/, "")
+    end
+
     # A string that is no UTF-8, which only a changed image holds, ends the
     # process that sends it and never enters a mailbox.
     def text_sent_unchecked
@@ -283,6 +294,7 @@ module Apps
       bytes = File.binread(good)
       several_entries
       mailboxes_unused
+      device_app_built
       text_sent_unchecked
       several_classes
       table = Apps.class_table_at(bytes)

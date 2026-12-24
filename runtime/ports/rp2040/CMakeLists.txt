@@ -378,6 +378,9 @@ if(SMLM_APP_IMAGES)
 	set(seed rp2040_seed_stack_driver_unnamed)
 	smlm_rp2040_port_test(seed_stack_driver_unnamed "${blink}" engine
 	    SMLM_BLINK_SEED_UNNAMED)
+	# Room for two apps of 16 KiB, beside the code of a refusal's text.
+	set_target_properties(rp2040_blink rp2040_blink_seed_held ${seed}
+	    PROPERTIES SMLM_ARENA_BYTES 98304)
 	set_target_properties(${seed} ${seed}_stack PROPERTIES
 	    EXCLUDE_FROM_ALL ON)
 	set_tests_properties(firmware_check_${seed} PROPERTIES DISABLED ON)

@@ -9,6 +9,7 @@
  */
 
 #include <stdbool.h>
+#include <stdckdint.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -25,6 +26,12 @@ static_assert(SMLM_ISA_DEVICE_ARGUMENT_SLOTS == 3 &&
     SMLM_ISA_DEVICE_RESULT_SLOTS == 2,
     "a driver's function takes every argument and answers every result");
 
+static_assert(SMLM_FORM_CALL == (int)SMLM_IMAGE_DEVICE_FORM_CALL &&
+    SMLM_FORM_TAKE == (int)SMLM_IMAGE_DEVICE_FORM_TAKE &&
+    SMLM_FORM_TAKE_PREFIX == (int)SMLM_IMAGE_DEVICE_FORM_TAKE_PREFIX &&
+    SMLM_FORM_FILL == (int)SMLM_IMAGE_DEVICE_FORM_FILL,
+    "the table of a host tool and a firmware's number the forms alike");
+
 static bool	board_whole(const smlm_config_t *cfg,
     const smlm_board_t *board);
 static bool	device_whole(const smlm_config_t *cfg,
@@ -33,6 +40,7 @@ static bool	kind_whole(const smlm_kind_t *kind);
 static bool	name_whole(const char *name);
 static bool	offer_whole(const smlm_device_t *device);
 static bool	parameters_whole(const smlm_kind_t *kind);
+static bool	places_whole(const smlm_device_t *device);
 static bool	same_name(const char *a, const char *b);
 static bool	unit_whole(const smlm_board_t *board, const smlm_unit_t *unit);
 
@@ -65,7 +73,7 @@ kind_whole(const smlm_kind_t *kind)
 			return (false);
 	}
 	return (parameters_whole(kind) && kind->end_count > 0 &&
-	    kind->end_count <= SMLM_ISA_OPERAND_VALUES);
+	    kind->end_count <= UINT8_MAX);
 }
 
 /* No kind has more names in one list than operations. */
@@ -95,8 +103,19 @@ device_whole(const smlm_config_t *cfg, const smlm_device_t *device)
 	for (uint32_t i = 0; i < device->kind->operation_count; i++)
 		if (device->calls[i] == NULL)
 			return (false);
-	return (device->places != 0 && name_whole(device->name) &&
+	return (places_whole(device) && name_whole(device->name) &&
 	    offer_whole(device));
+}
+
+/* Whether the states of device's places are a range that an address reaches. */
+static bool
+places_whole(const smlm_device_t *device)
+{
+	size_t bytes;
+
+	return (device->places != 0 && (device->place_bytes == 0 ||
+	    device->state != NULL) &&
+	    !ckd_mul(&bytes, device->places, device->place_bytes));
 }
 
 uint32_t
@@ -134,11 +153,11 @@ offer_whole(const smlm_device_t *device)
 	const smlm_range_t *range;
 
 	if (device->ends == NULL || device->end_count == 0 ||
-	    device->end_count > SMLM_ISA_OPERAND_VALUES ||
+	    device->end_count > UINT8_MAX ||
 	    (device->admits == NULL && kind->parameter_count != 0))
 		return (false);
 	for (uint32_t i = 0; i < device->end_count; i++)
-		if (device->ends[i] >= kind->end_count)
+		if (device->ends[i] == 0 || device->ends[i] > kind->end_count)
 			return (false);
 	for (uint32_t i = 0; i < kind->parameter_count; i++) {
 		range = &device->admits[i];
@@ -202,25 +221,28 @@ board_whole(const smlm_config_t *cfg, const smlm_board_t *board)
 	return (true);
 }
 
-bool
-smlm_device_admits(const smlm_device_t *device, const smlm_binding_t *binding)
+uint32_t
+smlm_device_value_refused(const smlm_device_t *device, const int64_t values[])
 {
-	uint32_t end = 0;
+	for (uint32_t i = 0; i < device->kind->parameter_count; i++)
+		if (values[i] < device->admits[i].least ||
+		    values[i] > device->admits[i].greatest)
+			return (i);
+	return (SMLM_NONE);
+}
 
-	if (binding->parameter_count != device->kind->parameter_count ||
-	    (binding->parameters == NULL && binding->parameter_count != 0))
-		return (false);
-	for (uint32_t i = 0; i < binding->parameter_count; i++)
-		if (binding->parameters[i] < device->admits[i].least ||
-		    binding->parameters[i] > device->admits[i].greatest)
-			return (false);
+bool
+smlm_device_ends(const smlm_device_t *device, uint32_t end)
+{
+	uint32_t i = 0;
+
 #ifdef SMLM_DEVICES_SEED_END_OF_KIND
 	/* Seeded fault: any end policy of the kind passes for the entry's. */
-	return (binding->end < device->kind->end_count);
+	return (end > 0 && end <= device->kind->end_count);
 #endif
-	while (end < device->end_count && device->ends[end] != binding->end)
-		end++;
-	return (end < device->end_count);
+	while (i < device->end_count && device->ends[i] != end)
+		i++;
+	return (i < device->end_count);
 }
 
 bool
