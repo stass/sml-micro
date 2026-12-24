@@ -34,6 +34,7 @@ type form =
   | New_zeroed_array_in
   | Freeze
   | Same_leaves
+  | Same_place
   | View_length of Core_ir.view_type
   | View_read of { view : Core_ir.view_type; into : Types.integer }
   | View_slice of Core_ir.view_type
@@ -182,6 +183,7 @@ let form : Primitive.t -> form = function
   | Named Vector_tabulate_in -> Body "vectorTabulateIn"
   | Named Vector_from_list_in -> Body "vectorFromListIn"
   | Named (String_to_bytes | String_of_bytes | Strings_to_bytes | Bytes_to_bits) -> Same_leaves
+  | Named String_same_place -> Same_place
   | Named Bytes_length -> View_length Bytes_view
   | Named (Bytes_read into) -> View_read { view = Bytes_view; into }
   | Named Bytes_slice -> View_slice Bytes_view

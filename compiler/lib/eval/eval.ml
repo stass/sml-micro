@@ -728,7 +728,7 @@ let at_build_time : Primitive.t -> build_time = function
       | Integer_to_float _ | Float_to_integer _ | Vector_from_list
       | Vector_from_list_in | Vector_tabulate | Vector_tabulate_in | Vector_concat | Vector_sub
       | Vector_length | String_to_bytes | String_of_bytes | Strings_to_bytes
-      | Bytes_length | Bytes_read _ | Bytes_slice | Bytes_to_bits | Bits_length | Bits_sub
+      | String_same_place | Bytes_length | Bytes_read _ | Bytes_slice | Bytes_to_bits | Bits_length | Bits_sub
       | Bits_read _ | Bits_slice | String_append
       | Bytes_limit | Object_too_large_fault
       | Bytes_concat | Bytes_concat_in | Bytes_concat_with
@@ -1187,6 +1187,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
         Bit_string { bits; home }
       in
       list_value run (List.map bytes (list_elements span arg))
+  | String_same_place -> bool false
   | Bytes_length ->
       Integer (Exact.of_int (byte_length (fst (bit_string_of span arg))))
   | Bits_length -> Integer (Exact.of_int (Bit_string.length (fst (bit_string_of span arg))))

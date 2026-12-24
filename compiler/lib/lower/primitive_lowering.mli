@@ -82,6 +82,9 @@ type form =
   | Same_leaves
       (** a conversion between [string], [bytes] and [bits], or between
           lists of them: no computation, the leaves of the operand *)
+  | Same_place
+      (** whether two views have one owner and start at one place in it: a
+          comparison of the owners and, where they are one, of the starts *)
   | View_length of Core_ir.view_type
       (** the elements of a view, bytes or bits, from its length in bits *)
   | View_read of { view : Core_ir.view_type; into : Types.integer }

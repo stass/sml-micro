@@ -81,6 +81,19 @@ let faulting =
 
 let written_programs =
   [
+    program "texts of one owner: the same place, places of equal and of other characters, two sizes"
+      {|fun pairs (l : string list, h : int) =
+  case l of
+    [] => h
+  | s :: rest => List.foldl (fn (t, h) => (h * 67 + operators (s, t)) mod 1000003) (pairs (rest, h)) l
+fun main () =
+  let
+    val t = implode [#"a", #"b", #"a", #"b", #"a", #"b", #"c", #"a", #"b", #"a", #"b", #"a"]
+    fun from (n, i) = if i + n > size t then [] else substring (t, i, n) :: from (n, i + 1)
+  in
+    pairs ("" :: t :: t :: from (0, 0) @ from (1, 0) @ from (4, 0) @ from (5, 0), 1)
+  end
+|};
     program "the operators on two texts"
       "fun main () = combine ([operators (\"\", \"\"), operators (\"\", \"a\"), operators (\"a\", \"\"),\n\
       \  operators (\"abcd\", \"abcd\"), operators (\"abcde\", \"abcdf\"), operators (\"abc\", \"abd\"),\n\

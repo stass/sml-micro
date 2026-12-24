@@ -253,6 +253,8 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | String_to_bytes -> Types.monomorphic (marked (string, local) (bytes, local))
   | String_of_bytes -> Types.monomorphic (marked (bytes, local) (string, local))
   | Strings_to_bytes -> Types.monomorphic (marked (list string, local) (list bytes, local))
+  | String_same_place ->
+      Types.monomorphic (marked_tuple [ (string, local); (string, local) ] (bool, plain))
   | Bytes_length -> Types.monomorphic (marked (bytes, local) (int, plain))
   | Bytes_read into ->
       Types.monomorphic

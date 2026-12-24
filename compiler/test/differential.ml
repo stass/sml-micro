@@ -5018,8 +5018,15 @@ let string_counts_hold runner =
       "val a = %S\nval b = %S\nfun main () = if a = b then 1 else if a <> b then 2 else 3\n" a b
   in
   expect "the equality of texts of two sizes" ~loads:0 ~steps:36 (equal (long 'x') (long 'x' ^ "x"));
-  expect "the equality of 32 equal bytes" ~loads:16 ~steps:261
+  expect "the equality of one text of 32 bytes" ~loads:0 ~steps:19
     (equal (String.make 32 'q') (String.make 32 'q'));
+  (* The cut loads the bytes at its two ends. *)
+  expect "the equality of 32 equal bytes at two places" ~loads:(2 + 16) ~steps:159
+    (Printf.sprintf
+       "val a = %S\nval b = %S\n\
+        fun main () = let val b = substring (b, 0, 32) in if a = b then 1 else 2 end\n"
+       (String.make 32 'q')
+       (String.make 32 'q' ^ "-"));
   let against_literal name condition =
     expect name ~loads:1 ~steps:11
       (Printf.sprintf
@@ -5649,6 +5656,31 @@ let size_counts_hold runner =
     Printf.eprintf "differential: ten turns of a size's match count [%s]; expected [%s]\n"
       (shown turns) (shown expected);
     exit 1)
+
+(* The counting test of `=` on two texts of 16 characters.  One text
+   compared with itself loads none of its bytes; an equal copy loads every
+   word of both; texts that differ in the first word load that word of
+   each, and two sizes load nothing. *)
+let text_equality_counts_hold runner =
+  let expect what other loads answer =
+    let text =
+      Printf.sprintf
+        "fun main () =\n\
+        \  let val a = Array.fromList [\"abcdefghijklmnop\", %s]\n\
+        \  in if Array.sub (a, 0) = Array.sub (a, 1) then 1 else 0 end\n"
+        other
+    in
+    let _, _, work, returned = counted_run runner Driver.chosen ~what text in
+    if work.window_loads <> loads || returned <> [ answer ] then (
+      Printf.eprintf "differential: %s loaded %d windows and gave %s; expected %d\n" what
+        work.window_loads (words_text returned) loads;
+      exit 1)
+  in
+  expect "a text and itself" "\"abcdefghijklmnop\"" 0 1;
+  (* Two loads are the cut's own, of the bytes at its two ends. *)
+  expect "a text and an equal one elsewhere" "substring (\"abcdefghijklmnop-\", 0, 16)" (8 + 2) 1;
+  expect "texts that differ at once" "\"xbcdefghijklmnop\"" 2 0;
+  expect "texts of two sizes" "\"abcdefghijklmnopq\"" 0 0
 
 (* The counting tests of window loads.  Each program matches one subject
    once, and its run's window loads, owner resolutions and range tests,
@@ -6495,6 +6527,7 @@ let jobs (inputs : inputs) =
       ("stops", fun () -> stops_hold runner);
       ("code-and-copies", fun () -> code_and_copies runner);
       ("copies-and-later-passes", fun () -> copies_meet_later_passes runner);
+      ("text-equality-counts", fun () -> text_equality_counts_hold runner);
       ("window-counts", fun () -> window_counts_hold runner);
       ("shared-counts", fun () -> shared_counts_hold runner);
       ("parse-counts", fun () -> parse_counts_hold runner);

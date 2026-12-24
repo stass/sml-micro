@@ -1874,6 +1874,22 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Own_address, [] -> compute builder (Core_ir.own_address cx.state.authority)
   | Service_address, [ service ] ->
       compute builder (Core_ir.service_address cx.state.authority ~service)
+  | Same_place, [ owner; offset; _; other_owner; other_offset; _ ] ->
+      let equal at left right : Core_ir.computation =
+        Operation { operation = Equality Equal_to; at; left; right }
+      in
+      let one_owner = define cx builder name exp.span [ Bool ] (equal Owner owner other_owner) in
+      compute builder
+        (Match
+           {
+             subjects = one_owner;
+             rules =
+               bool_rules
+                 ~on_true:(fun builder ->
+                   define cx builder name exp.span [ Bool ]
+                     (equal (Integer I32) offset other_offset))
+                 ~on_false:(fun _ -> [ Constant (Bool false) ]);
+           })
   | View_length view, [ _; _; length ] -> [ element_count cx builder exp.span view length ]
   | View_read { view; into }, [ owner; offset; length; index ] ->
       let width = (Types.integer_form into).bits in
@@ -1968,7 +1984,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Convert_option _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read
       | Element_write | Object_length | New_zeroed_array | New_zeroed_array_in | Freeze
-      | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
+      | Same_place | View_length _ | View_read _ | View_slice _ | Bit_read | Append_views
       | Bytes_limit | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _
       | Bytes_seal | Bytes_seal_in
       | Receive { form = Waiting | Into_region | Until_instant; origin = _ }

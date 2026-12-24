@@ -501,8 +501,8 @@ let operation_result ~nullary (operation : Infix.operation)
   | Arithmetic (Add | Subtract | Multiply | Float_divide), Float _ -> Some at
   | Ordering _, (Integer _ | Float _ | Char) -> Some Bool
   | Equality _, (Integer _ | Char | Bool) -> Some Bool
-  | Equality Equal_to, Float _ -> Some Bool
-  | Equality Not_equal_to, Float _ -> None
+  | Equality Equal_to, (Float _ | Owner) -> Some Bool
+  | Equality Not_equal_to, (Float _ | Owner) -> None
   | Equality _, Datatype datatype ->
       if nullary datatype then Some Bool else None
   | Arithmetic Float_divide, (Integer _ | Bool | Char | Datatype _)
@@ -510,8 +510,9 @@ let operation_result ~nullary (operation : Infix.operation)
   | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
       (Bool | Char | Datatype _) )
   | Ordering _, (Bool | Datatype _)
+  | (Arithmetic _ | Ordering _), Owner
   | ( (Arithmetic _ | Ordering _ | Equality _),
-      (Ref _ | Array _ | Vector _ | Owner | Writer | Function _) ) ->
+      (Ref _ | Array _ | Vector _ | Writer | Function _) ) ->
       None
 
 (* Decisions *)

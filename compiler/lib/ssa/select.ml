@@ -311,9 +311,10 @@ let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left 
       Internal_error.unlocated "selection met arithmetic on no integer"
   | _, Function _ ->
       Internal_error.unlocated "selection met an operation on a function value, which typing refuses"
-  | _, (Owner | Writer) ->
+  | (Arithmetic _ | Ordering _), Owner | _, Writer ->
       Internal_error.unlocated
-        "selection met an operation on a view's owner or a writer, which typing refuses"
+        "selection met arithmetic or an ordering of a view's owner, or an operation on a \
+         writer, which typing refuses"
   | Equality equality, _ -> (
       let equal = match equality with Equal_to -> true | Not_equal_to -> false in
       let after = if equal then no_after else negation in

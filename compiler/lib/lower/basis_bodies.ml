@@ -87,7 +87,7 @@ let resolve basis =
       | Convert_option _ | Fault _ | Float_sign _ | Deref | Assign | New_array
       | New_array_in | Try_new_array_in | Element_read | Element_write | Object_length | New_zeroed_array
       | New_zeroed_array_in
-      | Freeze | Same_leaves | View_length _ | View_read _ | View_slice _ | Bit_read
+      | Freeze | Same_leaves | Same_place | View_length _ | View_read _ | View_slice _ | Bit_read
       | Append_views | Bytes_limit
       | Bytes_reserve | Bytes_reserve_in | Bytes_copy | Bytes_put _ | Bytes_seal | Bytes_seal_in
       | Send | Receive _ | Instant_after | Timer _

@@ -128,6 +128,12 @@ type named =
   | Strings_to_bytes
       (** [string list -> bytes list]: the same list, whose texts are the
           views of their bytes, which no instruction makes *)
+  | String_same_place
+      (** [string * string -> bool]: true only where the two texts are one
+          text at one place in memory, so of the same characters where they
+          have the same size.  False says nothing: which texts share their
+          place is the compiler's and the runtime's to choose, so a use must
+          come to the same answer either way.  The evaluator's is false. *)
   | Bytes_length  (** [bytes -> int]: the number of bytes *)
   | Bytes_read of Types.integer
       (** [bytes * int -> t]: the unsigned integer of the [U8] or [U32]

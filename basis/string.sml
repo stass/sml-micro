@@ -197,9 +197,11 @@ end
 
 local
   (* The bodies of the operators at `string`.  Texts of two sizes are told
-     apart unread. *)
+     apart unread, and a text is known to equal itself by its place.  The
+     place is asked after the size, so only texts of one size pay for it. *)
   fun stringEqual (s, t) =
-    String.size s = String.size t andalso String.compare (s, t) = EQUAL
+    String.size s = String.size t
+    andalso (Primitive.stringSamePlace (s, t) orelse String.compare (s, t) = EQUAL)
   fun stringUnequal (s, t) = not (stringEqual (s, t))
   fun stringLess (s, t) = String.compare (s, t) = LESS
   fun stringAtMost (s, t) = String.compare (s, t) <> GREATER

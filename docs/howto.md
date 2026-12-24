@@ -1705,7 +1705,8 @@ each test's comment names its seed).
   `Bit_string` as `bytes`; `Bit_string.of_text`/`to_text`. Operators at
   `string` = overloads w/ a body (`Primitive.text_comparisons` ->
   `Primitive_lowering.form` -> `stringEqual` ... in basis/string.sml, found
-  by `Basis_bodies`); `=` / `<>` w/ a short literal operand = a match on it
+  by `Basis_bodies`); `stringEqual` asks `stringSamePlace` first (one owner + one start = one text;
+  may be false for equal ones, the evaluator's always is: a use must come to one answer either way); `=` / `<>` w/ a short literal operand = a match on it
   (`Write_back.match_on_literal`). `^` = `String.append` = primitive
   `String_append` -> `Append_views`, one build (no body: SML/NJ loads the
   Basis file, reads no builder). `String.concat` = `Bytes.concatHeap` of
@@ -2205,7 +2206,8 @@ each test's comment names its seed).
   `Components.of_successors` (Tarjan, callee first), one walk: `finish` gives a function's
   sites their copies (`Core_ir.map_bodies` skips a match's guards), then `judge` sizes its group.
   Runs twice: before `Match_compile`, and on its output, where each copy of a guard is a
-  `Core_tree.Tree_block` and its calls are sites (`report.in_guards` = what the first run left).
+  `Core_tree.Tree_block` and its calls are sites (`report.in_guards` = what the first run left);
+  uncopied, the callee stays a function (`One_continuation`: root edge but for `given_to_call`).
   Size = `own_nodes` summed over `group`. Output cut again, `Core_check` +
   `Call_limits.over_limits` = []; a failure = Internal_error. Shapes: recomputed for the build
   w/ copies (a cut closure code has no function ID).

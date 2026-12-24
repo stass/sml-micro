@@ -508,6 +508,7 @@ let primitive_value (named : Primitive.named) =
   | String_to_bytes -> "NJ.Byte.stringToBytes"
   | String_of_bytes -> "NJ.Byte.bytesToString"
   | Strings_to_bytes -> "NJ.List.map NJ.Byte.stringToBytes"
+  | String_same_place -> "(fn (_ : string * string) => false)"
   | Bytes_length -> "NJ.Word8Vector.length"
   | Bytes_read into -> "Shim.bytesRead " ^ integer into
   | Bytes_slice -> "Shim.bytesSlice"
