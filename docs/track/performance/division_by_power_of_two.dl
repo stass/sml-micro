@@ -1,4 +1,4 @@
-item(id: :division_by_power_of_two, title: "div and mod by a constant power of two run as a division", severity: :low) {
+item(id: :division_by_power_of_two, title: "div and mod by a constant power of two run as a division", severity: :medium) {
   body(text: """
     `sum div 65536` and `sum mod 65536` at int load the constant in two steps and run DIV and MOD,
     where an arithmetic shift right by 16 and an and with 0xFFFF give the same floored quotient
@@ -9,4 +9,5 @@ item(id: :division_by_power_of_two, title: "div and mod by a constant power of t
   idea(name: :shift_for_constant_division,
     claim: "Replacing div and mod by a constant power of two with a shift and an and takes cycles off the programs of the tuning group that divide so on a board without a divider; settled by the count of such divisions over the group and their cycles on the RP2040",
     verdict: :untested, evidence: "").
+  idea(name: :scaling_by_a_power_of_two, claim: "Fixed-point code gains where a multiplication or division by a constant power of two is a shift, the high word is taken by narrowing, and the overflow test goes where the type's range allows; settled by the rewrite in the selector, steps over the tuning programs, and control-loop, charger and three more on the Alif", verdict: :untested, evidence: "By hand in control-loop, four steps that take 29.7%, 3.9%, 17.7% and 7.7% of the modeled cycles, each of what the one before left; no other program was tried: records:measurements/2026-12-23-floor-by-hand.md@6acfefe").
 }

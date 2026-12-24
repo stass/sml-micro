@@ -9,4 +9,5 @@ item(id: :length_read_once, title: "A loop reads the length of its array on ever
     """).
   idea(name: :read_before_the_loop, claim: "A length that value numbering keeps as a fact and that moves before its loop takes about 0.46% of the steps of the tuning programs", verdict: :confirmed,
        evidence: "a trial over 38 tuning programs: -0.46% of steps and +0.03% of bytes on the mean, oscillator -5.8%, bounce and sensor-filter -2.9%, frame-decoder -2.2%, no program slower; the fact without the move -0.06%; records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06ef57a86846a6a2b224d685c385bc8bb87e:50. Not built in the tree").
+  idea(name: :constant_length_folded, claim: "The length of a constant vector, and of an array whose making is in sight, is put in place of its read; settled by step counts with the fold in known ranges or at selection", verdict: :untested, evidence: "By hand in math-cordic: -10.6% of its steps; such reads are 0.09% of all steps over 38 programs, 3.5% in math-cordic and 0.1% in rows: records:reviews/2026-12-23-optimizers-art-r8.md@a1caa5b, section 2").
 }

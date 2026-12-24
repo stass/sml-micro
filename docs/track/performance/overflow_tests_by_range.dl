@@ -5,6 +5,8 @@ item(id: :overflow_tests_by_range, title: "A checked addition, subtraction or pr
     ethernet-udp 29 of 75, life none of 19). They stay ADDO, SUBO and MULO: ADD, SUB and MUL take as
     many steps and as many bytes, so only the test in the handler would go. The ADDOI form has no
     unchecked twin. A loop's counter counts as unknown (loop_counter_ranges).
+    All overflow tests together are 0.33% of the Alif's cycles on the mean of 38 programs by a model
+    (records:measurements/2026-12-23-limit-study.md@524845f), the bound of this item.
   """).
   idea(name: :unchecked_where_in_range,
     claim: "Selecting ADD, SUB and MUL where the range shows no overflow takes at least 1% off the host instructions and device cycles of navier-stokes and crypto; settled by both before and after",

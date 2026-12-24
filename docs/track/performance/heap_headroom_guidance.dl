@@ -12,6 +12,9 @@ item(id: :heap_headroom_guidance, title: "No guidance on heap headroom, and no r
     run each allocation-heavy program at a stated multiple of its least heap, never at the least
     heap: one run there can spend most of its fuel in the collector and make the runtime look
     several times slower in a comparison.
+    At a heap of 96 KiB the collector takes 30% of all fuel in rows, 21% in grid, 7% in feed, 4% in
+    todo and under 1.5% in fasta, knuth-bendix, life and twenty-four
+    (records:reviews/2026-12-23-optimizers-flambda-ghc-mlkit.md@1874daf, The four questions).
     """).
   idea(name: :headroom_curve, claim: "binary-trees and Splay at 1.0, 1.1, 1.25, 1.5, 2 and 4 times their least heap (found by bisection) show collector fuel at 1.5 times the least heap within 1.5 times the fuel at 4 times, and steep growth below 1.25 times; the curve from those runs, recorded and cited in design 16, settles the recommended multiples", verdict: :untested, evidence: "").
   idea(name: :bench_states_heap_multiple, claim: "Every bench/ result of an allocating program states its heap as a multiple of that program's least heap, and the harness refuses a run at 1.0 times; settled by the harness's report format and a seeded run at the least heap that it refuses", verdict: :untested, evidence: "").

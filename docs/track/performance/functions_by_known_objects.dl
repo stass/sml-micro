@@ -1,0 +1,12 @@
+item(id: :functions_by_known_objects, title: "A function is not specialized to the few objects that can reach it", severity: :medium) {
+  body(text: """
+    Four task records of richards and the three piles of towers are known when the program is
+    built, yet every function takes any of them. Specialized to each, with the branches threaded
+    after it, by hand: towers -43.2% with its array of three as slots, richards -11.6% and -5.0%,
+    todo -1.4%. Constants through calls are another matter and earn nothing: built, +0.02%
+    (records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06e); by site, -0.06%. Hand
+    figures are of one or a few of five programs, their cycles by a model of the Alif, each against
+    the form before it: records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    """).
+  idea(name: :sets_of_allocation_sites, claim: "An analysis of which allocation sites reach each parameter, with a cap on growth, takes at least 10% off richards and 1% off the mean; settled by the analysis alone on richards, then by how many of the other programs have a parameter with at most four sites", verdict: :untested, evidence: "").
+}

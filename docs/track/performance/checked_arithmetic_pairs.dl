@@ -1,0 +1,12 @@
+item(id: :checked_arithmetic_pairs, title: "Fixed-point code takes a step for each half of a multiply and add", severity: :low) {
+  body(text: """
+    Rows made by hand for control-loop: a widening multiplication (-21.2%), a shift and an addition
+    (-6.2%), a multiplication and an addition (-1.5%); for crc32 five combined rows (-14.3%
+    together). The widening multiplication had no other user; the multiplication and addition has
+    25,922 candidate starts in 14 other programs. division_by_power_of_two comes first and changes
+    the counts. Hand figures are of one or a few of five programs, their cycles by a model of the
+    Alif, each against the form before it:
+    records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    """).
+  idea(name: :pairs_after_the_shifts, claim: "After division and scaling by shifts, a pair of this kind starts at 0.5% of the steps or more on the mean of the tuning programs; settled by the pattern search's report then", verdict: :untested, evidence: "").
+}

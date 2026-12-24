@@ -1,0 +1,9 @@
+item(id: :modeled_cycles_without_a_cache, title: "The model of cycles from instruction counts misjudges the nRF54L15 when the loop grows", severity: :low) {
+  body(text: """
+    Cycles fitted to instruction counts are off by up to 4.0% for a changed interpreter on the Alif
+    and by 3.6 to 18.9% on the nRF54L15, always too low there
+    (records:measurements/2026-12-23-floor-by-hand.md@6acfefe). That its cache is the cause is
+    inferred.
+    """).
+  idea(name: :misses_explain_the_rest, claim: "A term for the cache misses, counted on the board, brings the changed interpreters within 5% on the nRF54L15; settled by the miss counter over the ten firmwares of that record", verdict: :untested, evidence: "").
+}

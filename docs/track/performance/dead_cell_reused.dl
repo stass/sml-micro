@@ -6,5 +6,5 @@ item(id: :dead_cell_reused, title: "A new cell is made while one of its shape ha
     records:measurements/2026-12-23-limit-study.md@524845f, cycles by its model of the Alif; each
     is a bound.
     """).
-  idea(name: :cell_reused_in_place, claim: "Where the compiler proves that a matched cell has no other reference, the new cell of its shape is written over it; settled first by how many of these cells a proof within one function reaches in boyer, grid and todo", verdict: :untested, evidence: "").
+  idea(name: :cell_reused_in_place, claim: "Where the compiler proves that a matched cell has no other reference, the new cell of its shape is written over it; settled first by how many of these cells a proof within one function reaches in boyer, grid and todo", verdict: :inconclusive, evidence: "By hand in todo, two steps: 1.4% and 2.7% of the steps, but +0.4% and -1.7% of the modeled Alif cycles (records:measurements/2026-12-23-floor-by-hand.md@6acfefe). One ALLOC writes every field where reuse stores each by a step that tests its object, and without counts the proof needs uniqueness in the types (records:reviews/2026-12-23-optimizers-flambda-ghc-mlkit.md@1874daf, The four questions). To judge again when list_tail_mod_cons is settled: it takes the easiest part.").
 }

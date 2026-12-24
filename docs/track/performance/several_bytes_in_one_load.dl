@@ -1,0 +1,9 @@
+item(id: :several_bytes_in_one_load, title: "A byte loop reads its array one byte a step", severity: :low) {
+  body(text: """
+    Unrolled by four with one checked load of four bytes, by hand: crc32 -18.5%; todo -1.6% with
+    the window load that strings have. An array has no such load. Hand figures are of one or a few
+    of five programs, their cycles by a model of the Alif, each against the form before it:
+    records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    """).
+  idea(name: :four_bytes_one_test, claim: "One step that reads four bytes of an array after one range test takes at least 5% off three of md5, sha1, frame-decoder and ethernet-udp; settled by a count of their byte loops with a known stride, before the row", verdict: :untested, evidence: "").
+}

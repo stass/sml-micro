@@ -1,0 +1,11 @@
+item(id: :inlining_budget_after_held_constants, title: "The inlining budget was chosen when a copied loop paid for its constants in every round", severity: :medium) {
+  body(text: """
+    Copying loops with a larger budget was refuted because oscillator took 10.07% more steps: a
+    copy that knows a real constant loaded it in every round (loops_copied_and_spread_192 of
+    optimizer_gaps_against_mlton). Constants held over loops take that reason away. A larger budget
+    is also a step of the floor by hand: todo -2.3%, towers -14.8% with one level of its recursion.
+    Hand figures are of one or a few of five programs, their cycles by a model of the Alif, each
+    against the form before it: records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    """).
+  idea(name: :larger_budget_pays_now, claim: "With constants held over loops, loops copied and spread 192 take at least 0.9% off the steps and no program more than 0.5% slower; settled by steps and bytes over the tuning programs at spread 128, 192, 256 and 512, then the best on the Alif", verdict: :untested, evidence: "Before the holds: -0.90% of the steps, +2.14% bytes").
+}

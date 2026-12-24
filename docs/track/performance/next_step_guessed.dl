@@ -1,0 +1,11 @@
+item(id: :next_step_guessed, title: "The next step is always reached through the table", severity: :low) {
+  body(text: """
+    A step whose successor is nearly always the same compares the next opcode and jumps to it
+    directly. By hand, modeled for the Alif: crc32 -2.8%, control-loop -2.1%, towers -0.6%, richards
+    +0.2%; towers lost 6.2% in the model of the nRF54L15. The code grows. On the Alif the changed
+    machines of richards, towers and crc32, which hold this among other changes, made the other
+    programs slower by 1.32%, 2.96% and 0.87%:
+    records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    """).
+  idea(name: :guess_pays_on_the_alif, claim: "Successors taken from a profile of all tuning programs take at least 1% off the Alif's mean, measured apart from the other changes; settled by one Alif run", verdict: :untested, evidence: "").
+}

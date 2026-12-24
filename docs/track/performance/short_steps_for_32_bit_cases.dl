@@ -1,0 +1,9 @@
+item(id: :short_steps_for_32_bit_cases, title: "Conversions and 64-bit shifts take the long way when 32 bits are enough", severity: :low) {
+  body(text: """
+    The steps written again with a short case, by hand: control-loop -9.1%, steps equal. The
+    compiler knows the case from the types. Hand figures are of one or a few of five programs,
+    their cycles by a model of the Alif, each against the form before it:
+    records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    """).
+  idea(name: :short_case_first, claim: "The two steps with their 32-bit case short take at least 5% off control-loop and slow no program on either board; settled by the two steps alone on both boards", verdict: :untested, evidence: "").
+}

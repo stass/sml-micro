@@ -1,0 +1,9 @@
+item(id: :loops_unrolled, title: "Short loops with a known stride are not unrolled", severity: :low) {
+  body(text: """
+    By hand up to four times: crc32 -8.7%, control-loop -3.0%, with the test at the foot 4.5% and
+    0.6% before it. A guess from backward branches bounds the counts and tests of short loops at
+    0.89% of the steps (records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06e). A
+    larger loop costs a core with a small cache.
+    """).
+  idea(name: :unrolled_by_four, claim: "The hot loops of crc32 unrolled by four take at least 5% off its cycles on the nRF54L15; settled by the image edited by hand on that board, before any pass", verdict: :untested, evidence: "").
+}

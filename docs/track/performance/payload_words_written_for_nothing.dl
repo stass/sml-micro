@@ -8,5 +8,5 @@ item(id: :payload_words_written_for_nothing, title: "A constructor without a pay
     records:measurements/2026-12-23-limit-study.md@524845f, cycles by its model of the Alif; each
     is a bound.
     """).
-  idea(name: :tag_written_alone, claim: "An assignment of a constructor without a payload to a field writes its tag alone, and the collector reads the words behind it by the tag; settled first by the cost of that in the collector on binary-trees and by towers edited by hand", verdict: :untested, evidence: "").
+  idea(name: :tag_written_alone, claim: "An assignment of a constructor without a payload to a field writes its tag alone, and the collector reads the words behind it by the tag; settled first by the cost of that in the collector on binary-trees and by towers edited by hand", verdict: :untested, evidence: "The shares of towers and of link are from before a node changed in place became an object of one word, which may have removed most of those stores; count again first.").
 }

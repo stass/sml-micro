@@ -1,0 +1,11 @@
+item(id: :constant_fields_removed, title: "A field that is the same constant at every construction is stored and loaded", severity: :low) {
+  body(text: """
+    By hand: todo -7.4% with a smaller heap, richards -4.4%. Counts differ in what they count:
+    loads of a field always one constant are 0.10% of the steps
+    (records:reviews/2026-12-23-optimizers-art-r8.md@a1caa5b), of a field with one value in a whole
+    run 0.60%, nearly all captures
+    (records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06e). Neither counts the stores
+    and the words allocated.
+    """).
+  idea(name: :field_dropped_from_its_shape, claim: "A constructor field that every construction in the program gives the same constant leaves the shape, and its loads become the constant; settled by the number of such fields, their stores, loads and words over the tuning programs", verdict: :untested, evidence: "").
+}

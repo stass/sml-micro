@@ -1,0 +1,9 @@
+item(id: :splay_builds_what_nothing_reads, title: "splay measures work whose result nobody reads", severity: :medium) {
+  body(text: """
+    1,774,080 of the 1,971,876 steps of splay build payloads that nothing reads
+    (records:reviews/2026-12-23-optimizers-flambda-ghc-mlkit.md@1874daf). An optimizer that removes
+    them, or a copy step that speeds them, moves the mean of the tuning programs and says nothing
+    about real ones.
+    """).
+  idea(name: :payload_read_once, claim: "A sum over the payloads at the end, in every port of the program, makes the work needed; settled by the dead class of make avoidable-work for splay, 42% of its steps now, falling under 5%", verdict: :untested, evidence: "").
+}

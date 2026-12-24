@@ -1,0 +1,10 @@
+item(id: :branch_on_zero_row, title: "A branch on zero reads a literal zero", severity: :low) {
+  body(text: """
+    JNZ exists and its opposite is JEQI with the literal 0, which 38 tuning programs start. A row
+    JZ reads and compares no literal. Found in the floor by hand; its logs count 4.96 million starts outside
+    richards. Hand figures are of one or a few of five programs, their cycles by a model of the
+    Alif, each against the form before it:
+    records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    """).
+  idea(name: :zero_row_pays, claim: "The row JZ takes at least 0.5% off the Alif and makes the nRF54L15 no slower under goto; settled by building it and one run on both boards", verdict: :untested, evidence: "Modeled: richards -1.0%, todo -0.7%, steps equal.").
+}

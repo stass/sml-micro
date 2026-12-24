@@ -1,0 +1,12 @@
+item(id: :arguments_nobody_reads, title: "Calls pass arguments that the callee does not read, and place them by moves", severity: :low) {
+  body(text: """
+    By hand: todo's calls -3.2% together, dead arguments alone -0.6%; towers -10.1% against the
+    form before. By count, moves of arguments never read are 0.13 to 0.21% of the steps
+    (records:reviews/2026-12-23-optimizers-otp-cp0-binaryen.md@633e06e), so most of the gain by
+    hand is in placing slots. Hand figures are of one or a few of five programs, their cycles by a
+    model of the Alif, each against the form before it:
+    records:measurements/2026-12-23-floor-by-hand.md@6acfefe.
+    """).
+  idea(name: :dead_arguments_dropped, claim: "Arguments that no path of the callee reads go from the function and its calls; settled by step counts over the programs that call", verdict: :untested, evidence: "").
+  idea(name: :arguments_placed_for_the_call, claim: "Slots chosen so that a value is made where the call wants it remove a third of the moves for arguments, 1.5% of the modeled Alif cycles in all; settled by step counts with a value allowed to move after it is placed", verdict: :untested, evidence: "").
+}
