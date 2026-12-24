@@ -4,8 +4,7 @@
 (** Why a code section has no text. *)
 type refusal =
   | Code_section_size
-      (** The image rule: the bytes are not a whole number of code units, or
-          hold more units than a code section may. *)
+      (** The image rule: more bytes than a code section may hold. *)
   | Instruction of { pc : int; reason : Isa.reason }
       (** The instruction at [pc] breaks a rule on encoding. *)
 
@@ -18,11 +17,10 @@ val operand_text : Instruction.operand -> int -> string
     separated by commas, with no newline. *)
 val line : Instruction.t -> string
 
-(** [instructions units] is each instruction of [units] with the PC it
-    starts at, in order, decoded as [disassemble] decodes them, or the first
-    refusal: at the lowest PC. *)
-val instructions :
-  Code_units.t -> ((int * Instruction.decoded) list, refusal) result
+(** [instructions code] is each instruction of [code] with the PC it starts
+    at, in order, or the first refusal: the size of [code], then the
+    instruction at the lowest PC. *)
+val instructions : string -> ((int * Instruction.t) list, refusal) result
 
 (** [disassemble bytes] is the text of the code section [bytes], each line
     ended by a newline, or the first refusal: at the lowest PC. *)

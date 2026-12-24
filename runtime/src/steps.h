@@ -26,8 +26,7 @@
  * once, there.  A step checks only what depends on data: admission has
  * established that the PC is an instruction start, that every operand slot
  * lies in the frame, that every branch lands on an instruction start of the
- * function (at the target of load.h's one calculation, which the branch steps
- * take), that every function ID names a function and that no path leaves its
+ * function (where smlm_branch_from() of load.h takes the branch steps), that every function ID names a function and that no path leaves its
  * code.  The frame invariant holds at every step boundary: the running frame
  * lies in the stack (the start and every CALL and TAILCALL check it), and
  * below a frame that is not the entry frame lies the record its CALL wrote,
@@ -143,24 +142,11 @@ typedef enum smlm_layout {
 } smlm_layout_t;
 
 /*
- * Where a step finds its operands, which a strategy passes as a constant.  In
- * one function that holds many steps the selection reads them: an entry of the
- * prefix reads them again, joined with its nibbles, and selects again, so that
- * one step serves both forms.  A step function reads them itself, since not
- * every target can hand it two more registers, and each opcode has two of them,
- * one for each form.
- */
-typedef enum smlm_operands_from {
-	SMLM_OPERANDS_SELECTED = 1,	/* read as the step was selected */
-	SMLM_OPERANDS_PLAIN,		/* to read: the word at the PC */
-	SMLM_OPERANDS_PREFIXED,		/* to read: a WIDE prefix and its word */
-} smlm_operands_from_t;
-
-/*
  * The constants of a call: the process, its object memory (the process's own,
  * or NULL; a copy of the process's pointer, so that a step reaches it with one
- * load), the function table of its code and, in the build that counts the
- * work, the caller's counts of instructions started at each PC, or NULL
+ * load), the bytes of its code, from which a PC counts, its stack from the
+ * first word to the end, the function table of the code and, in the build that
+ * counts the work, the caller's counts of instructions started at each PC, or NULL
  * (count_start(), count_resumption()).  Few steps read them but on a fault,
  * chiefly the call and object steps, so they stay where interpret() wrote
  * them, in the call's home (smlm_home_t), and the source keeps no copy of one:
@@ -174,6 +160,9 @@ typedef enum smlm_operands_from {
 typedef struct smlm_call_constants {
 	smlm_process_t		*process;
 	smlm_objects_t		*objects;
+	const uint8_t		*code;
+	uint32_t		*stack;
+	uint32_t		*stack_end;
 	smlm_function_table_t	 functions;
 #ifdef SMLM_COUNT_WORK
 	smlm_pc_counts_t	*pc_counts;
@@ -183,10 +172,12 @@ typedef struct smlm_call_constants {
 /*
  * The hot state of a call, which a dispatch keeps in locals, or under the
  * tail-call strategy in the arguments each step passes the next, and the
- * steps update: the call's constants (read in place, above) and its code
- * bytes, which every step reads and none changes, so both are const
- * members; the slot base (the stack word at the frame base, which CALL and
- * RET move), the PC, the window its steps are paid from, the price of the
+ * steps update: the call's constants (read in place, above); the slot base (the
+ * stack word at the frame base, which CALL and RET move); the place of the PC,
+ * the address of the pending instruction's first byte, from which a step reads
+ * its operands at constant distances and needs no base to add (pc_of() gives
+ * the PC that the few steps which store one want); the window its steps are
+ * paid from; the price of the
  * pending step when the window does not hold it (read only by the draw that
  * follows and, when the call ends out of fuel, as the fuel needed), and, in
  * the build that counts it, the work of the call (count_check(),
@@ -214,9 +205,8 @@ typedef struct smlm_hot smlm_hot_t;
 
 struct smlm_hot {
 	const smlm_call_constants_t	*const call;
-	const uint8_t		*const code;
 	uint32_t		*slots;
-	uint32_t		 pc;
+	const uint8_t		*at;
 	smlm_fuel_window_t	 window;
 	uint32_t		 need;
 #ifdef SMLM_COUNT_WORK
@@ -256,7 +246,7 @@ typedef struct smlm_home {
 write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
 {
 	home->hot.slots = r->slots;
-	home->hot.pc = r->pc;
+	home->hot.at = r->at;
 	home->hot.window = r->window;
 	if (next == SMLM_STEP_OUT_OF_FUEL)
 		home->hot.need = r->need;
@@ -274,7 +264,7 @@ write_back(smlm_home_t *home, const smlm_hot_t *r, smlm_step_next_t next)
 read_back(const smlm_home_t *home, smlm_hot_t *r)
 {
 	r->slots = home->hot.slots;
-	r->pc = home->hot.pc;
+	r->at = home->hot.at;
 	r->window = home->hot.window;
 #ifdef SMLM_COUNT_WORK
 	r->work = home->hot.work;
@@ -293,9 +283,8 @@ hot_of(const smlm_home_t *home)
 {
 	return ((smlm_hot_t){
 		.call = &home->constants,
-		.code = home->hot.code,
 		.slots = home->hot.slots,
-		.pc = home->hot.pc,
+		.at = home->hot.at,
 		.window = home->hot.window,
 #ifdef SMLM_COUNT_WORK
 		.work = home->hot.work,
@@ -306,7 +295,7 @@ hot_of(const smlm_home_t *home)
 /*
  * The meaning of one instruction, meaning_<mnemonic>() below: what a step of
  * it does once paid for.  *o holds the operands that take_step() read at the
- * PC, and end is the PC just past the instruction.  It answers one of four
+ * PC, and end is the place just past the instruction.  It answers one of four
  * things: SMLM_STEP_GO_ON when it commits and goes on, having moved the PC
  * itself if the step does (moves_to_next()); SMLM_STEP_YIELDED when it yields,
  * the PC moved; SMLM_STEP_WAITING when it waits, the PC at the instruction;
@@ -318,7 +307,7 @@ hot_of(const smlm_home_t *home)
  * finishes the step.
  */
 typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
-    const smlm_operands_t *o, uint32_t end);
+    const smlm_operands_t *o, const uint8_t *end);
 
 
 /*
@@ -342,9 +331,9 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 COLD_OPCODES(COLD_DECLARE)
 #undef COLD_DECLARE
 
+static inline smlm_shape_id_t named_shape(const smlm_operands_t *o);
 static inline bool pays_first(smlm_layout_t layout, smlm_isa_opcode_t op);
-static inline void read_operands(const smlm_hot_t *r,
-    smlm_operands_from_t from, const smlm_operands_t *selected,
+static inline void read_operands(const smlm_hot_t *r, smlm_isa_opcode_t op,
     smlm_operands_t *o);
 static inline smlm_step_next_t charge(smlm_layout_t layout,
     smlm_home_t *home, smlm_hot_t *r, uint32_t need);
@@ -354,9 +343,9 @@ static inline uint32_t step_price(smlm_layout_t layout, const smlm_hot_t *r,
 static inline bool runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op);
 static inline bool creates_array(smlm_isa_opcode_t op);
 static inline smlm_step_next_t step_end(smlm_isa_opcode_t op, smlm_hot_t *r,
-    const smlm_operands_t *o, smlm_step_next_t next);
+    const uint8_t *end, smlm_step_next_t next);
 static inline smlm_step_next_t cold_step_of(smlm_isa_opcode_t op,
-    smlm_hot_t *r, const smlm_operands_t *o);
+    smlm_hot_t *r);
 static inline smlm_step_next_t cold_meaning(smlm_isa_opcode_t op,
     smlm_hot_t *r, const smlm_operands_t *o);
 static inline void count_bytes_read(smlm_hot_t *r, uint64_t from,
@@ -368,7 +357,7 @@ static inline void count_range_test(smlm_hot_t *r);
 static inline void count_window_load(smlm_hot_t *r);
 static inline void count_start(const smlm_hot_t *r);
 static inline void count_resumption(const smlm_hot_t *r,
-    smlm_isa_opcode_t op, const smlm_operands_t *o);
+    smlm_isa_opcode_t op, const uint8_t *end);
 static inline smlm_function_word_t function_word(
     const smlm_call_constants_t *call, smlm_function_id_t id);
 static inline smlm_function_word_t callee(const smlm_hot_t *r,
@@ -376,65 +365,18 @@ static inline smlm_function_word_t callee(const smlm_hot_t *r,
 static inline bool closure_callee(const smlm_call_constants_t *call,
     uint32_t word, smlm_function_word_t *f);
 static inline smlm_step_next_t fault(smlm_hot_t *r, smlm_isa_fault_t f);
-static inline uint32_t index_slot(const smlm_hot_t *r,
-    const smlm_operands_t *o);
-static inline uint32_t field_index(const smlm_hot_t *r,
-    const smlm_operands_t *o);
 static inline uint32_t length(smlm_isa_opcode_t op);
 static inline void move_down(uint32_t *slots, uint32_t a, uint32_t b);
 static inline uint64_t pair_at(const uint32_t *slots, uint32_t i);
-static inline uint32_t past(smlm_isa_opcode_t op, const smlm_operands_t *o);
+static inline const uint8_t *past(smlm_isa_opcode_t op, const smlm_hot_t *r);
+static inline uint32_t pc_of(const smlm_hot_t *r, const uint8_t *place);
 static inline bool window_owner(smlm_hot_t *r, uint32_t owner,
     extent_t *extent);
 static inline uint32_t room(const smlm_hot_t *r);
-static inline uint32_t trailing(const smlm_hot_t *r,
-    const smlm_operands_t *o);
 static inline uint64_t reverse_bytes(uint64_t value, uint32_t n);
 static inline void set_pair(uint32_t *slots, uint32_t i, uint64_t v);
 static inline bool window_bits(smlm_hot_t *r, uint32_t owner, uint64_t first,
     uint32_t width, uint64_t *bits);
-
-/*
- * The opcode byte of the unit at pc: an opcode, or the WIDE prefix.  Every
- * value of the byte has an entry in each table that a strategy selects by, so
- * no unit can index past one.
- */
-static inline uint8_t
-opcode_byte(const uint8_t *code, uint32_t pc)
-{
-	return ((uint8_t)smlm_unit_field(smlm_code_unit_at(code, pc),
-	    SMLM_ISA_WORD_FIELD_OP));
-}
-
-/*
- * The selection of a strategy that reads the operands with the opcode: leaves
- * in *o the operands of the unit at the PC, as an instruction without a prefix,
- * and returns the opcode byte.  The prefix's own entry selects again by
- * select_prefixed().
- */
-[[gnu::always_inline]] static inline uint8_t
-select_plain(const smlm_hot_t *r, smlm_operands_t *o)
-{
-	smlm_operands_in(r->code, r->pc, false, o);
-	return ((uint8_t)o->op);
-}
-
-/*
- * The selection of the instruction whose WIDE prefix is at the PC: the operands
- * with the prefix's nibbles, and the opcode byte of the word after the prefix.
- * The PC stays at the prefix, the start of the instruction, so a prefixed and
- * an unprefixed form run as one step.  A second prefix names no step; admission
- * lets none through, and only a broken loan (interp.c) reaches the trap, which
- * keeps a prefix entry from selecting itself forever.
- */
-[[gnu::always_inline]] static inline uint8_t
-select_prefixed(const smlm_hot_t *r, smlm_operands_t *o)
-{
-	smlm_operands_in(r->code, r->pc, true, o);
-	if (o->op == SMLM_ISA_WIDE_PREFIX)
-		__builtin_trap();
-	return ((uint8_t)o->op);
-}
 
 /*
  * The end of a window: the step at the PC costs r->need, which the window
@@ -520,17 +462,18 @@ in_loop(smlm_isa_opcode_t op)
 }
 
 /*
- * The end of a step of op whose meaning, or cold leg, answered next.  This is
+ * The end of a step of op, an instruction that ends at end, whose meaning, or
+ * cold leg, answered next.  This is
  * the one place that moves the PC of a step that goes on to the next
  * instruction; any other has moved the PC itself (moves_to_next()).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o,
+step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const uint8_t *end,
     smlm_step_next_t next)
 {
-	count_resumption(r, op, o);
+	count_resumption(r, op, end);
 	if (next == SMLM_STEP_GO_ON && moves_to_next(op))
-		r->pc = past(op, o);
+		r->at = end;
 	return (next);
 }
 
@@ -538,8 +481,8 @@ step_end(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o,
  * Whether a step of op pays before it reads its operands, in a strategy of
  * this layout: the one place that decides the order.  A step whose price
  * depends on its operands reads them first, under every strategy.  Any other
- * can pay first, and a step function does: no register then holds the place
- * of the instruction word beside the PC across the payment.  In one function
+ * can pay first, and a step function does: no register then holds an
+ * operand across the payment.  In one function
  * that holds many steps, paying first costs cycles on a core whose code comes
  * through a cache, so there the operands come first.  With a constant op it
  * folds to a constant.
@@ -585,12 +528,11 @@ runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op)
  * every optimized build; an unoptimized build (-O0, the sanitizer build)
  * calls it out of line, with the same answers.
  *
- * from says where the operands come from (smlm_operands_from_t), and selected
- * holds them when the selection read them.  The selection and the step both use
- * the reader that admission judged the operands with (load.h), and the step tests
- * for no WIDE prefix.  A
- * step that reads them itself does so before it is charged or after it, as
- * pays_first() decides.  In either order
+ * No byte of an instruction is read before its opcode is known, because the
+ * last instruction of the code may be the opcode alone.  The step reads its
+ * operands with the reader that admission judged them with (load.h), at the
+ * places that its row fixes, before it is charged or after it, as pays_first()
+ * decides.  In either order
  * a step that the window does not hold does nothing else, unless it can draw
  * in place (charge()): it leaves the PC as it found it.  Then the meaning
  * commits, yields or ends the process (step_end()).  A meaning that leaves the
@@ -599,10 +541,10 @@ runs_apart(smlm_layout_t layout, smlm_isa_opcode_t op)
  * (cold_step()); a step that runs apart (runs_apart()) goes to its leg at once.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-take_step(smlm_layout_t layout, smlm_operands_from_t from,
-    smlm_isa_opcode_t op, smlm_meaning_t *meaning, smlm_home_t *home,
-    smlm_hot_t *r, const smlm_operands_t *selected)
+take_step(smlm_layout_t layout, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
+    smlm_home_t *home, smlm_hot_t *r)
 {
+	const uint8_t *end = past(op, r);
 	smlm_step_next_t next;
 	uint32_t need;
 	/*
@@ -618,12 +560,11 @@ take_step(smlm_layout_t layout, smlm_operands_from_t from,
 		need = row_price(r, SMLM_ISA_OPCODE_NOP);
 #endif
 #ifdef SMLM_STEPS_SEED_READS_AHEAD
-		/* The seeded fault: a unit past the word, before paying. */
-		(void)*(const volatile uint8_t *)&r->code[
-		    (size_t)(r->pc + 2) * SMLM_ISA_CODE_UNIT_BYTES];
+		/* The seeded fault: the byte after the instruction is read. */
+		(void)*(const volatile uint8_t *)end;
 #endif
 	} else {
-		read_operands(r, from, selected, &o);
+		read_operands(r, op, &o);
 		need = step_price(layout, r, op, &o);
 	}
 #ifdef SMLM_STEPS_SEED_CHUNK_UNPAID
@@ -631,66 +572,71 @@ take_step(smlm_layout_t layout, smlm_operands_from_t from,
 	if (op == SMLM_ISA_OPCODE_PUTV) {
 		smlm_step_next_t ran;
 
-		read_operands(r, from, selected, &o);
-		ran = meaning(r, &o, past(op, &o));
+		read_operands(r, op, &o);
+		ran = meaning(r, &o, end);
 		next = charge(layout, home, r, need);
 		return (next != SMLM_STEP_GO_ON ? next :
-		    step_end(op, r, &o, ran));
+		    step_end(op, r, end, ran));
 	}
 #endif
 	next = charge(layout, home, r, need);
 #ifdef SMLM_STEPS_SEED_PC_UNPAID
 	/* The seeded fault: a step that pays first moves the PC unpaid. */
 	if (pays_first(layout, op) && next != SMLM_STEP_GO_ON)
-		r->pc++;
+		r->at++;
 #endif
 	if (next != SMLM_STEP_GO_ON)
 		return (next);
 	if (pays_first(layout, op))
-		read_operands(r, from, selected, &o);
+		read_operands(r, op, &o);
 	count_start(r);
 	next = runs_apart(layout, op) ? SMLM_STEP_COLD :
-	    meaning(r, &o, past(op, &o));
+	    meaning(r, &o, end);
 	if (next == SMLM_STEP_COLD) {
 		if (layout == SMLM_STEP_FUNCTIONS)
 			return (next);
 		next = cold_meaning(op, r, &o);
 	}
-	return (step_end(op, r, &o, next));
+	return (step_end(op, r, end, next));
 }
 
 /*
- * Leaves in *o the operands of the step at the PC, from *selected or from the
- * code.  A step has a copy of its own of what the selection read: a rare call
- * that is handed the operands then puts the copy in memory, and the selection's
- * stay in registers for every step.
+ * Leaves in *o the operands of the instruction of op at the PC: one load for
+ * each byte that its row names, at a constant distance.
  */
 [[gnu::always_inline]] static inline void
-read_operands(const smlm_hot_t *r, smlm_operands_from_t from,
-    const smlm_operands_t *selected, smlm_operands_t *o)
+read_operands(const smlm_hot_t *r, smlm_isa_opcode_t op, smlm_operands_t *o)
 {
-	if (from == SMLM_OPERANDS_SELECTED)
-		*o = *selected;
-	else
-		smlm_operands_in(r->code, r->pc, from == SMLM_OPERANDS_PREFIXED,
-		    o);
+	smlm_isa_opcode_info_t row = { .length = 0 };
+
+	/* op names an opcode, so it has a row. */
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &row);
+	smlm_operands_at(r->at, &row, o);
+#ifdef SMLM_STEPS_SEED_OPERANDS_TWICE
+	/* The seeded fault: the two bytes after the opcode are read again. */
+	if (row.length > 2) {
+		(void)*(const volatile uint8_t *)(r->at + 1);
+		(void)*(const volatile uint8_t *)(r->at + 2);
+	}
+#endif
 }
 
 /*
  * The cold leg of the step of op at the PC, whose take_step() answered
  * SMLM_STEP_COLD, and where control goes after it: what the tail-call
  * strategy runs in the step function it passes control to on that answer.
- * The step was charged and started and did nothing else.  op and *o are the
- * opcode and the operands that function selects again at the PC; op is not a constant, so each opcode of COLD_OPCODES has a case of its
- * own here, in which it is one: its row of the opcode table folds away.  Any
+ * The step was charged and started and did nothing else.  op is the opcode that
+ * function reads again at the PC and not a constant, so each opcode of
+ * COLD_OPCODES has a case of its own here, in which it is one: its row of the
+ * opcode table folds away, and the case reads the operands.  Any
  * other opcode traps, and no step reaches that.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_step(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
+cold_step(smlm_isa_opcode_t op, smlm_hot_t *r)
 {
 #define	COLD_CASE(opcode, name)						\
 	if (op == (opcode))						\
-		return (cold_step_of((opcode), r, o));
+		return (cold_step_of((opcode), r));
 	COLD_OPCODES(COLD_CASE)
 #undef COLD_CASE
 	__builtin_trap();
@@ -698,22 +644,31 @@ cold_step(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
 
 /* cold_step() of a constant op. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_step_of(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
+cold_step_of(smlm_isa_opcode_t op, smlm_hot_t *r)
 {
-	return (step_end(op, r, o, cold_meaning(op, r, o)));
+	const uint8_t *end = past(op, r);
+	smlm_operands_t o;
+
+	read_operands(r, op, &o);
+	return (step_end(op, r, end, cold_meaning(op, r, &o)));
 }
 
 /*
  * The cold meaning of op, whose meaning answered SMLM_STEP_COLD or which runs
  * wholly apart (runs_apart()), run with its operands *o: the cold_<mnemonic>()
  * of op.  Any other opcode has no cold leg and traps, and no step reaches that.
+ * The seeded fault SMLM_STEPS_SEED_COLD_PAYS has the leg pay the row's cost
+ * again.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_meaning(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
 {
+#ifdef SMLM_STEPS_SEED_COLD_PAYS
+	(void)smlm_fuel_window_pay(&r->window, smlm_row_cost(op));
+#endif
 #define	COLD_CASE(opcode, name)						\
 	if (op == (opcode))						\
-		return (cold_##name(r, o, past(op, o)));
+		return (cold_##name(r, o, past(op, r)));
 	COLD_OPCODES(COLD_CASE)
 #undef COLD_CASE
 	__builtin_trap();
@@ -727,21 +682,23 @@ cold_meaning(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
 
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_nop(smlm_hot_t *r SMLM_UNUSED, const smlm_operands_t *o SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (SMLM_STEP_GO_ON);
 }
 
 /* LI A,k: A becomes k, zero-extended. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_li(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_li(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
-	r->slots[o->a] = trailing(r, o);
+	r->slots[o->a] = smlm_trailing_unit(o);
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_mov(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_mov(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = r->slots[o->b];
 	return (SMLM_STEP_GO_ON);
@@ -749,38 +706,47 @@ meaning_mov(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* ADD, SUB, AND, OR: A becomes A op B, modulo 2^32. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_add(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_add(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] += r->slots[o->b];
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sub(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_sub(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] -= r->slots[o->b];
 	return (SMLM_STEP_GO_ON);
 }
 
-/* JNZ A,s: to s past the instruction if A is not zero, else past it. */
+/* JNZ A,s: to s from its own first byte if A is not zero, else past it. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_jnz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_jnz(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
-	r->pc = r->slots[o->a] != 0 ? smlm_branch_target(end, trailing(r, o)) :
-	    end;
+	r->at = r->slots[o->a] != 0 ?
+	    smlm_branch_from(r->at, smlm_trailing_unit(o)) : end;
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_jmp(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_jmp(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
-	r->pc = smlm_branch_target(end, trailing(r, o));
+#ifdef SMLM_STEPS_SEED_DELTA_FROM_END
+	/* The seeded fault: the delta counts from the jump's end. */
+	r->at = end;
+#endif
+	r->at = smlm_branch_from(r->at, smlm_trailing_unit(o));
 	return (SMLM_STEP_GO_ON);
 }
 
 /* HALT A: the process ends with the value of A. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_halt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_halt(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->call->process->status = SMLM_ISA_STATUS_HALTED;
 	r->call->process->value = r->slots[o->a];
@@ -795,36 +761,38 @@ meaning_halt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * exactly those numbers, so n names a fault.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fault(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fault(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
-	return (fault(r, (smlm_isa_fault_t)o->b));
+	return (fault(r, (smlm_isa_fault_t)o->a));
 }
 
 /* YIELD: past it, and the call returns. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_yield(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED, uint32_t end)
+meaning_yield(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
+    const uint8_t *end)
 {
-	r->pc = end;
+	r->at = end;
 	return (SMLM_STEP_YIELDED);
 }
 
 /*
  * The frame record that a CALL writes: the continuation PC in its low
  * SMLM_ISA_RECORD_PC_BITS bits and
- * the record slot A above them.  A PC is below SMLM_IMAGE_MAX_CODE_UNITS
- * and A below SMLM_ISA_A_VALUES, so both fit and the packing is exact.
+ * the record slot A above them.  A PC is below SMLM_IMAGE_MAX_CODE_BYTES
+ * and A below SMLM_ISA_OPERAND_VALUES, so both fit and the packing is exact.
  * The specs require both (spec/isa record_slot_does_not_fit; one PC width
- * gives record_pc_bits and spec/image's max_code_units); the assertion
+ * gives record_pc_bits and spec/image's max_code_bytes); the assertion
  * checks the two generated headers against each other.
  */
-static_assert(SMLM_IMAGE_MAX_CODE_UNITS <=
+static_assert(SMLM_IMAGE_MAX_CODE_BYTES <=
     (UINT64_C(1) << SMLM_ISA_RECORD_PC_BITS) &&
-    SMLM_ISA_A_VALUES <=
+    SMLM_ISA_OPERAND_VALUES <=
     (UINT64_C(1) << (SMLM_ISA_SLOT_BITS - SMLM_ISA_RECORD_PC_BITS)),
     "a continuation PC or a record slot does not fit the frame record");
 
 /* The end of a callee frame, A + 2 + last_slot, in meaning_call. */
-static_assert((uint64_t)SMLM_ISA_A_VALUES + SMLM_IMAGE_MAX_FRAME_SLOTS <=
+static_assert((uint64_t)SMLM_ISA_OPERAND_VALUES + SMLM_IMAGE_MAX_FRAME_SLOTS <=
     UINT32_MAX, "a callee frame's end does not fit a uint32_t");
 
 /*
@@ -832,20 +800,24 @@ static_assert((uint64_t)SMLM_ISA_A_VALUES + SMLM_IMAGE_MAX_FRAME_SLOTS <=
  * inside the stack, or the step faults with StackLimit and writes
  * nothing.  Otherwise it writes the frame record into slot A, moves the
  * slot base to slot A + 1 and continues at the entry of k.  A is below
- * SMLM_ISA_A_VALUES and last_slot below SMLM_IMAGE_MAX_FRAME_SLOTS, so
+ * SMLM_ISA_OPERAND_VALUES and last_slot below SMLM_IMAGE_MAX_FRAME_SLOTS, so
  * A + 2 + last_slot is at most their sum and the comparison does not wrap.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_call(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_call(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
+	/* Read once: the record's store could otherwise change it. */
+	const uint8_t *code = r->call->code;
 	smlm_function_word_t f;
 
 	f = callee(r, o);
 	if (o->a + 2 + f.last_slot.raw > room(r))
 		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
-	r->slots[o->a] = ((uint32_t)o->a << SMLM_ISA_RECORD_PC_BITS) | end;
+	r->slots[o->a] = ((uint32_t)o->a << SMLM_ISA_RECORD_PC_BITS) |
+	    (uint32_t)(end - code);
 	r->slots += o->a + 1;
-	r->pc = f.entry.raw;
+	r->at = code + f.entry.raw;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -859,7 +831,7 @@ meaning_call(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_tailcall(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_function_word_t f;
 
@@ -867,7 +839,7 @@ meaning_tailcall(smlm_hot_t *r, const smlm_operands_t *o,
 	if (f.last_slot.raw + 1 > room(r))
 		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
 	move_down(r->slots, o->a, o->b);
-	r->pc = f.entry.raw;
+	r->at = r->call->code + f.entry.raw;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -880,17 +852,21 @@ meaning_tailcall(smlm_hot_t *r, const smlm_operands_t *o,
  * sum A + 2 + last_slot does not wrap for the reason meaning_call states.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_callc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_callc(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
+	/* Read once: the record's store could otherwise change it. */
+	const uint8_t *code = r->call->code;
 	smlm_function_word_t f;
 
 	if (!closure_callee(r->call, r->slots[o->a + 1], &f))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	if (o->a + 2 + f.last_slot.raw > room(r))
 		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
-	r->slots[o->a] = ((uint32_t)o->a << SMLM_ISA_RECORD_PC_BITS) | end;
+	r->slots[o->a] = ((uint32_t)o->a << SMLM_ISA_RECORD_PC_BITS) |
+	    (uint32_t)(end - code);
 	r->slots += o->a + 1;
-	r->pc = f.entry.raw;
+	r->at = code + f.entry.raw;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -903,7 +879,7 @@ meaning_callc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_tailcallc(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_function_word_t f;
 
@@ -912,7 +888,7 @@ meaning_tailcallc(smlm_hot_t *r, const smlm_operands_t *o,
 	if (f.last_slot.raw + 1 > room(r))
 		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
 	move_down(r->slots, o->a, o->b);
-	r->pc = f.entry.raw;
+	r->at = r->call->code + f.entry.raw;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -928,18 +904,19 @@ meaning_tailcallc(smlm_hot_t *r, const smlm_operands_t *o,
  * and B at most MAXSTEP less RET's cost.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ret(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_frame_record_t record;
 
 	move_down(r->slots, o->a, o->b);
-	if (r->slots == r->call->process->stack) {
+	if (r->slots == r->call->stack) {
 		r->call->process->status = SMLM_ISA_STATUS_RETURNED;
 		r->call->process->value = o->b;
 		return (SMLM_STEP_ENDED);
 	}
 	record = smlm_frame_record_read(r->slots[-1]);
-	r->pc = record.pc;
+	r->at = r->call->code + record.pc;
 	r->slots -= 1 + record.slot;
 	return (SMLM_STEP_GO_ON);
 }
@@ -972,7 +949,8 @@ region_moved(smlm_hot_t *r, smlm_region_outcome_t outcome)
  * RegionLimit when every mark is in use, Bounds while a build is open.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_enter(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (region_moved(r, smlm_region_enter(r->call->process->regions,
 	    r->slots[o->a])));
@@ -987,7 +965,7 @@ meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_leave(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (region_moved(r, smlm_region_leave(r->call->process->regions)));
 }
@@ -1004,9 +982,10 @@ meaning_leave(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
  * position computed in 64 bits, so no base wraps onto the owner's bytes.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
-	uint32_t unit = trailing(r, o);
+	uint32_t unit = smlm_trailing_unit(o);
 	uint32_t width = smlm_window_width(unit);
 	uint64_t bits, first;
 
@@ -1037,7 +1016,8 @@ meaning_ldw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * memory, answer SMLM_STEP_COLD for cold_tag().
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_tag(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 
@@ -1056,7 +1036,8 @@ meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* The cold leg of TAG, as cold_ldf() is of LDF. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+cold_tag(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 	uint32_t tag;
@@ -1074,14 +1055,15 @@ cold_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * a process with no object memory, answer SMLM_STEP_COLD for cold_ldf().
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL)
 		return (SMLM_STEP_COLD);
 	switch (near_load_field(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), field_index(r, o),
+	    named_shape(o), smlm_trailing_byte(o),
 	    &r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
@@ -1098,12 +1080,13 @@ meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * memory, which has no object, or of a word outside the near spaces.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+cold_ldf(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_load_field_far(objects,
-	    r->slots[o->b], smlm_shape_id(trailing(r, o)), field_index(r, o),
+	    r->slots[o->b], named_shape(o), smlm_trailing_byte(o),
 	    &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
@@ -1115,14 +1098,15 @@ cold_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * memory, answer SMLM_STEP_COLD for cold_stf().
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_stf(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL)
 		return (SMLM_STEP_COLD);
 	switch (heap_store_field(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), field_index(r, o), r->slots[o->a])) {
+	    named_shape(o), smlm_trailing_byte(o), r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
 	case NEAR_REFUSED:
@@ -1135,12 +1119,13 @@ meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* The cold leg of STF, as cold_ldf() is of LDF. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+cold_stf(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_store_field_far(objects,
-	    r->slots[o->b], smlm_shape_id(trailing(r, o)), field_index(r, o),
+	    r->slots[o->b], named_shape(o), smlm_trailing_byte(o),
 	    r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
@@ -1151,13 +1136,14 @@ cold_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * exactly shape s that B names.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_len(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 	uint32_t count;
 
 	if (objects == NULL || !smlm_object_length(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), &count))
+	    named_shape(o), &count))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	r->slots[o->a] = count;
 	return (SMLM_STEP_GO_ON);
@@ -1175,7 +1161,7 @@ load_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
 	if (objects == NULL)
 		return (SMLM_STEP_COLD);
 	switch (near_load_element(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), form, r->slots[index_slot(r, o)],
+	    named_shape(o), form, r->slots[smlm_trailing_byte(o)],
 	    &r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
@@ -1198,7 +1184,8 @@ load_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
  * for cold_lde(), which some strategies run for every word (runs_apart()).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_lde(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (load_near(r, o, o->element));
 }
@@ -1208,19 +1195,21 @@ meaning_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * as admission has judged the shape, so the step reads no table.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ldew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ldew(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (load_near(r, o, word_element));
 }
 
 /* The cold leg of LDE, as cold_ldf() is of LDF, for any word. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+cold_lde(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	const smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_object_element_load(objects,
-	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[index_slot(r, o)],
+	    r->slots[o->b], named_shape(o), r->slots[smlm_trailing_byte(o)],
 	    &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
@@ -1228,7 +1217,8 @@ cold_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* The cold leg of LDEW, for any word. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_ldew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+cold_ldew(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	return (cold_lde(r, o, end));
 }
@@ -1242,7 +1232,7 @@ store_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
 	if (objects == NULL)
 		return (SMLM_STEP_COLD);
 	switch (heap_store_element(objects, r->slots[o->b],
-	    smlm_shape_id(trailing(r, o)), form, r->slots[index_slot(r, o)],
+	    named_shape(o), form, r->slots[smlm_trailing_byte(o)],
 	    &r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
@@ -1261,7 +1251,8 @@ store_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
  * with no object memory, answer SMLM_STEP_COLD for cold_ste().
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ste(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (store_near(r, o, o->element));
 }
@@ -1271,19 +1262,21 @@ meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * as admission has judged the shape, so the step reads no table.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_stew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_stew(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (store_near(r, o, word_element));
 }
 
 /* The cold leg of STE, as cold_lde() is of LDE. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+cold_ste(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_object_element_store(objects,
-	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[index_slot(r, o)],
+	    r->slots[o->b], named_shape(o), r->slots[smlm_trailing_byte(o)],
 	    &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
@@ -1291,7 +1284,8 @@ cold_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* The cold leg of STEW, for any word. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_stew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+cold_stew(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	return (cold_ste(r, o, end));
 }
@@ -1305,18 +1299,18 @@ cold_stew(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_freeze(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_objects_t *objects = r->call->objects;
 
 	if (objects == NULL || !smlm_freeze(objects, r->slots[o->a],
-	    smlm_shape_id(trailing(r, o))))
+	    named_shape(o)))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
 }
 
 /*
- * What a step of the collection point at r->pc left: its room there, a
+ * What a step of the collection point at r->at left: its room there, a
  * collection still pending, or the fault of the process (HeapLimit or Bounds).
  */
 typedef enum point_outcome {
@@ -1326,21 +1320,20 @@ typedef enum point_outcome {
 } point_outcome_t;
 
 /*
- * The hot state of the step at pc with the slot base slots, for a function out
+ * The hot state of the step at at with the slot base slots, for a function out
  * of line that a step hands these values: it holds no window and pays nothing.
  */
 [[gnu::always_inline]] static inline smlm_hot_t
-apart(const smlm_call_constants_t *call, uint32_t *slots, uint32_t pc)
+apart(const smlm_call_constants_t *call, uint32_t *slots, const uint8_t *at)
 {
 	return ((smlm_hot_t){
 		.call = call,
-		.code = smlm_code_bytes(call->process->code),
 		.slots = slots,
-		.pc = pc,
+		.at = at,
 	});
 }
 
-/* The frames of the process stopped at its collection point r->pc. */
+/* The frames of the process stopped at its collection point pc_of(r, r->at). */
 [[gnu::always_inline]] static inline smlm_frames_t
 point_frames(const smlm_hot_t *r)
 {
@@ -1348,12 +1341,12 @@ point_frames(const smlm_hot_t *r)
 		.stack = r->call->process->stack,
 		.words = r->call->process->stack_words.raw,
 		.base = (uint32_t)(r->slots - r->call->process->stack),
-		.pc = r->pc,
+		.pc = pc_of(r, r->at),
 	});
 }
 
 /*
- * A step of the collection point r->pc of a process with object memory
+ * A step of the collection point r->at of a process with object memory
  * that asks for words words of the heap.  With no operation pending, the
  * step at the instruction's entry: POINT_THERE where the words are free
  * beyond the frontier and the object memory does not collect at every
@@ -1372,11 +1365,12 @@ point_frames(const smlm_hot_t *r)
  */
 [[gnu::noinline]] static point_outcome_t
 collection_point(const smlm_call_constants_t *call, uint32_t *slots,
-    uint32_t pc, uint32_t words)
+    const uint8_t *at, uint32_t words)
 {
 	smlm_objects_t *objects = call->objects;
-	smlm_owner_t owner = { .kind = SMLM_PENDING_COLLECTION, .pc = pc };
-	smlm_hot_t r = apart(call, slots, pc);
+	smlm_hot_t r = apart(call, slots, at);
+	smlm_owner_t owner = { .kind = SMLM_PENDING_COLLECTION,
+	    .pc = pc_of(&r, at) };
 	smlm_frames_t frames = point_frames(&r);
 	smlm_room_outcome_t outcome;
 	uint32_t used;
@@ -1417,38 +1411,41 @@ collection_point(const smlm_call_constants_t *call, uint32_t *slots,
  * SMLM_STEP_COLD for cold_reserve(), which is the whole of it.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	const smlm_objects_t *objects = r->call->objects;
 
-	if (objects == NULL || !reserved_at_once(objects, trailing(r, o)))
+	if (objects == NULL ||
+	    !reserved_at_once(objects, smlm_trailing_unit(o)))
 		return (SMLM_STEP_COLD);
-	r->pc = end;
+	r->at = end;
 	return (SMLM_STEP_GO_ON);
 }
 
 /* RESERVE whole, for a step that meaning_reserve() leaves. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-cold_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+cold_reserve(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
-	uint32_t words = trailing(r, o);
+	uint32_t words = smlm_trailing_unit(o);
 
 	if (r->call->objects == NULL) {
 		if (words != 0)
 			return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
 	} else
-		switch (collection_point(r->call, r->slots, r->pc, words)) {
+		switch (collection_point(r->call, r->slots, r->at, words)) {
 		case POINT_THERE:
 			break;
 		case POINT_COLLECTING:
 #ifdef SMLM_STEPS_SEED_PC_EARLY
-			r->pc = end;
+			r->at = end;
 #endif
 			return (SMLM_STEP_GO_ON);
 		case POINT_FAULT:
 			return (SMLM_STEP_ENDED);
 		}
-	r->pc = end;
+	r->at = end;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -1472,7 +1469,7 @@ signed_word(uint32_t w)
  * ObjectTooLarge; every other outcome with Bounds.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-not_begun(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
+not_begun(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end,
     smlm_isa_fault_t limit, bool checked, smlm_create_outcome_t outcome)
 {
 	switch (outcome) {
@@ -1482,7 +1479,7 @@ not_begun(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 		if (!checked)
 			return (fault(r, limit));
 		r->slots[o->a] = 0;
-		r->pc = end;
+		r->at = end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_CREATE_TOO_LARGE:
 		return (fault(r, SMLM_ISA_FAULT_OBJECT_TOO_LARGE));
@@ -1496,7 +1493,7 @@ not_begun(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 }
 
 /*
- * One step of a creation owned by the instruction at r->pc, in the heap
+ * One step of a creation owned by the instruction at r->at, in the heap
  * (ALLOC's and ALLOCN's) or the scratch (ALLOCR's, ALLOCRN's and
  * TRYALLOCRN's): of shape id (the
  * trailing unit), of count elements for an array, its source source_words
@@ -1534,18 +1531,19 @@ not_begun(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
  * Bounds and too large an object with ObjectTooLarge in every process.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
+create_in(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end,
     smlm_space_kind_t space, bool collects, bool checked, int32_t count,
     uint32_t source_words, const uint32_t *source)
 {
 	smlm_objects_t *objects = r->call->objects;
 	smlm_object_t object;
-	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION, .pc = r->pc };
+	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION,
+	    .pc = pc_of(r, r->at) };
 	smlm_isa_fault_t limit = space == SMLM_SPACE_HEAP ?
 	    SMLM_ISA_FAULT_HEAP_LIMIT : SMLM_ISA_FAULT_REGION_LIMIT;
 	smlm_create_outcome_t begun;
 	smlm_frames_t frames = point_frames(r);
-	smlm_shape_id_t shape = smlm_shape_id(trailing(r, o));
+	smlm_shape_id_t shape = named_shape(o);
 
 	if (objects == NULL)
 		return (not_begun(r, o, end, limit, checked,
@@ -1556,7 +1554,7 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 	 * creation over as it ends: its first chunk is the step after.
 	 */
 	if (collection_pending(objects))
-		switch (collection_point(r->call, r->slots, r->pc, 0)) {
+		switch (collection_point(r->call, r->slots, r->at, 0)) {
 		case POINT_THERE:
 		case POINT_COLLECTING:
 			return (SMLM_STEP_GO_ON);
@@ -1580,7 +1578,7 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 		return (SMLM_STEP_GO_ON);
 	case SMLM_CREATE_DONE:
 		r->slots[o->a] = smlm_object_word(&object);
-		r->pc = end;
+		r->at = end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_CREATE_IDLE:
 	case SMLM_CREATE_NOT_OWNER:
@@ -1590,33 +1588,33 @@ create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
 }
 
 /*
- * The step of op, the creation row at pc, with the slot base slots: the array
+ * The step of op, the creation row at at, with the slot base slots: the array
  * or the region's object that one step makes whole, and any other step of a
  * creation, those too that ALLOC leaves (create_in()).  Every creation row
  * shares this one function out of line, which takes values and reads the
  * instruction again, so what a creation needs takes no register from the steps
  * of a loop.  The op keeps the rows' code apart, which the check of the
- * payments counts by row.  Answers the PC that the step leaves; one that ends
- * the process has recorded the fault there.
+ * payments counts by row.  Answers the place that the step leaves the
+ * PC at; one that ends the process has recorded the fault there.
  */
-[[gnu::noinline]] static uint32_t
-create_at(const smlm_call_constants_t *call, uint32_t *slots, uint32_t pc,
-    smlm_isa_opcode_t op)
+[[gnu::noinline]] static const uint8_t *
+create_at(const smlm_call_constants_t *call, uint32_t *slots,
+    const uint8_t *at, smlm_isa_opcode_t op)
 {
-	smlm_hot_t r = apart(call, slots, pc);
+	smlm_hot_t r = apart(call, slots, at);
 	smlm_shape_t shape = { .slots = 0 };
 	smlm_operands_t o;
 	smlm_shape_id_t id;
 	const uint32_t *source;
-	uint32_t count, end;
+	const uint8_t *end;
+	uint32_t count;
 	bool array, heap;
 
-	if (select_plain(&r, &o) == SMLM_ISA_WIDE_PREFIX)
-		(void)select_prefixed(&r, &o);
 	/* Of a constant op, so that nothing searches the table at run time. */
 #define	CREATION_ROW(opcode)						\
 	if (op == (opcode)) {						\
-		end = past((opcode), &o);				\
+		read_operands(&r, (opcode), &o);			\
+		end = past((opcode), &r);				\
 		array = creates_array(opcode);				\
 	} else
 	CREATION_ROW(SMLM_ISA_OPCODE_ALLOC)
@@ -1626,7 +1624,7 @@ create_at(const smlm_call_constants_t *call, uint32_t *slots, uint32_t pc,
 	CREATION_ROW(SMLM_ISA_OPCODE_TRYALLOCRN)
 		__builtin_trap();
 #undef CREATION_ROW
-	id = smlm_shape_id(trailing(&r, &o));
+	id = named_shape(&o);
 	heap = op == SMLM_ISA_OPCODE_ALLOC || op == SMLM_ISA_OPCODE_ALLOCN;
 	count = array ? slots[o.b] : 0;
 	source = &slots[o.b + (array ? 1 : 0)];
@@ -1642,14 +1640,14 @@ create_at(const smlm_call_constants_t *call, uint32_t *slots, uint32_t pc,
 	    heap ? SMLM_SPACE_HEAP : SMLM_SPACE_SCRATCH, array && heap,
 	    op == SMLM_ISA_OPCODE_TRYALLOCRN, signed_word(count),
 	    array ? smlm_element_slots(&shape) : shape.slots, source);
-	return (r.pc);
+	return (r.at);
 }
 
 /* The step of the creation row at r's PC, by create_at(). */
 [[gnu::always_inline]] static inline smlm_step_next_t
 create(smlm_hot_t *r, smlm_isa_opcode_t op)
 {
-	r->pc = create_at(r->call, r->slots, r->pc, op);
+	r->at = create_at(r->call, r->slots, r->at, op);
 	return (r->call->process->status == SMLM_ISA_STATUS_READY ?
 	    SMLM_STEP_GO_ON : SMLM_STEP_ENDED);
 }
@@ -1662,19 +1660,20 @@ create(smlm_hot_t *r, smlm_isa_opcode_t op)
  * it.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	if (r->call->objects == NULL || !create_whole(r->call->objects,
-	    smlm_shape_id(trailing(r, o)), &r->slots[o->b], &r->slots[o->a]))
+	    named_shape(o), &r->slots[o->b], &r->slots[o->a]))
 		return (SMLM_STEP_COLD);
-	r->pc = end;
+	r->at = end;
 	return (SMLM_STEP_GO_ON);
 }
 
 /* ALLOC whole, for a step that meaning_alloc() leaves. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_alloc(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (create(r, SMLM_ISA_OPCODE_ALLOC));
 }
@@ -1688,7 +1687,7 @@ cold_alloc(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocr(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (create(r, SMLM_ISA_OPCODE_ALLOCR));
 }
@@ -1713,20 +1712,21 @@ meaning_allocr(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
  * (runs_apart()).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	if (r->call->objects == NULL || !create_array_whole(r->call->objects,
-	    smlm_shape_id(trailing(r, o)), r->slots[o->b],
+	    named_shape(o), r->slots[o->b],
 	    &r->slots[o->b + 1], &r->slots[o->a]))
 		return (SMLM_STEP_COLD);
-	r->pc = end;
+	r->at = end;
 	return (SMLM_STEP_GO_ON);
 }
 
 /* ALLOCN whole, for a step that meaning_allocn() leaves. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 cold_allocn(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (create(r, SMLM_ISA_OPCODE_ALLOCN));
 }
@@ -1742,7 +1742,7 @@ cold_allocn(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (create(r, SMLM_ISA_OPCODE_ALLOCRN));
 }
@@ -1755,7 +1755,7 @@ meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_tryallocrn(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (create(r, SMLM_ISA_OPCODE_TRYALLOCRN));
 }
@@ -1794,14 +1794,15 @@ begin_build(smlm_hot_t *r, const smlm_operands_t *o, smlm_space_kind_t space)
  * the PC past it.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_build(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_build(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	smlm_create_outcome_t begun;
 
 	if (collection_pending(r->call->objects))
-		switch (collection_point(r->call, r->slots, r->pc, 0)) {
+		switch (collection_point(r->call, r->slots, r->at, 0)) {
 		case POINT_THERE:
-			r->pc = end;
+			r->at = end;
 			return (SMLM_STEP_GO_ON);
 		case POINT_COLLECTING:
 			return (SMLM_STEP_GO_ON);
@@ -1812,7 +1813,7 @@ meaning_build(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 	if (begun != SMLM_CREATE_STARTED)
 		return (not_begun(r, o, end, SMLM_ISA_FAULT_HEAP_LIMIT, false,
 		    begun));
-	r->pc = end;
+	r->at = end;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -1821,7 +1822,8 @@ meaning_build(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  * whole value would pass its ceiling.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_buildr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_buildr(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	smlm_create_outcome_t begun = begin_build(r, o, SMLM_SPACE_SCRATCH);
 
@@ -1843,7 +1845,8 @@ put_integer(smlm_hot_t *r, uint64_t value, uint32_t width)
 
 /* PUT A,n: the build's next bits are the low n + 1 bits of A. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_put(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_put(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (put_integer(r, r->slots[o->a], o->b + 1));
 }
@@ -1851,7 +1854,7 @@ meaning_put(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 /* PUT64 A,n: the build's next bits are the low n + 1 bits of the pair A. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_put64(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (put_integer(r, pair_at(r->slots, o->a), o->b + 1));
 }
@@ -1863,13 +1866,13 @@ meaning_put64(smlm_hot_t *r, const smlm_operands_t *o,
  * refused, having written nothing.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-bulk_step(smlm_hot_t *r, uint32_t end, smlm_bulk_t did)
+bulk_step(smlm_hot_t *r, const uint8_t *end, smlm_bulk_t did)
 {
 	switch (did) {
 	case SMLM_BULK_MORE:
 		return (SMLM_STEP_GO_ON);
 	case SMLM_BULK_DONE:
-		r->pc = end;
+		r->at = end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_BULK_REFUSED:
 		break;
@@ -1881,7 +1884,8 @@ bulk_step(smlm_hot_t *r, uint32_t end, smlm_bulk_t did)
 [[gnu::always_inline]] static inline smlm_owner_t
 bulk_owner(const smlm_hot_t *r)
 {
-	return ((smlm_owner_t){ .kind = SMLM_PENDING_BULK_WRITE, .pc = r->pc });
+	return ((smlm_owner_t){ .kind = SMLM_PENDING_BULK_WRITE,
+	    .pc = pc_of(r, r->at) });
 }
 
 /*
@@ -1905,7 +1909,8 @@ copy_source(smlm_hot_t *r, uint32_t owner)
  * SMLM_STEPS_SEED_RESOLVE_TWICE resolves it a second time.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_putv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_putv(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	const uint32_t *view = &r->slots[o->a];
 	smlm_bit_source_t source = { .bytes = NULL, .extent = 0 };
@@ -1924,7 +1929,8 @@ meaning_putv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 
 /* PUTZ A: the build's next bits are as many zeros as A counts, a chunk a step. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_putz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_putz(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	if (r->call->objects == NULL)
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
@@ -1935,10 +1941,11 @@ meaning_putz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 /*
  * BUILDW A,B,s: opens a build behind the count of the writer in the pair B, of
  * the bits that slot A counts, or writes to A why it has no room for them and
- * goes on at s past the instruction with no build open.
+ * goes on at s from its own first byte with no build open.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_buildw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_buildw(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	smlm_isa_append_outcome_t refusal;
 
@@ -1947,7 +1954,7 @@ meaning_buildw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 	switch (smlm_append_begin(r->call->objects, pair_at(r->slots, o->b),
 	    signed_word(r->slots[o->a]))) {
 	case SMLM_APPEND_STARTED:
-		r->pc = end;
+		r->at = end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_APPEND_TOO_LARGE:
 		refusal = SMLM_ISA_APPEND_OUTCOME_TOO_LARGE;
@@ -1960,7 +1967,7 @@ meaning_buildw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	}
 	r->slots[o->a] = refusal;
-	r->pc = smlm_branch_target(end, trailing(r, o));
+	r->at = smlm_branch_from(r->at, smlm_trailing_unit(o));
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -1970,7 +1977,7 @@ meaning_buildw(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_truncw(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	if (r->call->objects == NULL ||
 	    !smlm_writer_truncate(r->call->objects, pair_at(r->slots, o->b),
@@ -1986,7 +1993,8 @@ meaning_truncw(smlm_hot_t *r, const smlm_operands_t *o,
  * success.  Bounds, publishing nothing, where bits are missing.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_seal(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_seal(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_object_t object;
 	uint32_t bits;
@@ -2009,14 +2017,16 @@ meaning_seal(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* EQ A,B: A becomes 1 if A equals B, otherwise 0. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_eq(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_eq(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = r->slots[o->a] == r->slots[o->b] ? 1 : 0;
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_and(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_and(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] &= r->slots[o->b];
 	return (SMLM_STEP_GO_ON);
@@ -2024,14 +2034,16 @@ meaning_and(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* SHR A,n: admission keeps the immediate n in its range, 0 to 31. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_shr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_shr(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] >>= o->b;
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_or(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_or(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] |= r->slots[o->b];
 	return (SMLM_STEP_GO_ON);
@@ -2062,7 +2074,8 @@ shift_arithmetic(uint32_t w, uint32_t n)
 
 /* MUL A,B: A becomes A times B, modulo 2^32. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_mul(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_mul(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] *= r->slots[o->b];
 	return (SMLM_STEP_GO_ON);
@@ -2073,7 +2086,8 @@ meaning_mul(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * when it lies outside the signed range.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_addo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_addo(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int32_t result;
 
@@ -2090,19 +2104,20 @@ meaning_addo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_addoi(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	int32_t result;
 
 	if (ckd_add(&result, signed_word(r->slots[o->b]),
-	    smlm_signed_unit(trailing(r, o))))
+	    smlm_signed_unit(smlm_trailing_unit(o))))
 		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
 	r->slots[o->a] = (uint32_t)result;
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_subo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_subo(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int32_t result;
 
@@ -2114,7 +2129,8 @@ meaning_subo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_mulo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_mulo(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int32_t result;
 
@@ -2131,7 +2147,8 @@ meaning_mulo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * quotient is the maximum plus 1.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_quot(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_quot(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int32_t s, t;
 
@@ -2151,7 +2168,8 @@ meaning_quot(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * undefined for the minimum, so it is not computed.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_rem(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_rem(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int32_t s, t;
 
@@ -2169,7 +2187,8 @@ meaning_rem(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * is not 0 and its sign is not B's.  Faults as QUOT does.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_div(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_div(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int32_t s, t, q;
 
@@ -2192,7 +2211,8 @@ meaning_div(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * DivideByZero when B is 0; the remainder by -1 is 0, as for REM.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_mod(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_mod(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int32_t s, t, m;
 
@@ -2212,7 +2232,8 @@ meaning_mod(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * DivideByZero when B is 0.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_divu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_divu(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	if (r->slots[o->b] == 0)
 		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
@@ -2221,7 +2242,8 @@ meaning_divu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_remu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_remu(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	if (r->slots[o->b] == 0)
 		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
@@ -2231,7 +2253,8 @@ meaning_remu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* XOR A,B: bitwise exclusive or into A. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_xor(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_xor(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] ^= r->slots[o->b];
 	return (SMLM_STEP_GO_ON);
@@ -2239,14 +2262,16 @@ meaning_xor(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* SHL, SAR A,n: admission keeps the immediate n in its range, 0 to 31. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_shl(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_shl(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] <<= o->b;
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sar(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_sar(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = shift_arithmetic(r->slots[o->a], o->b);
 	return (SMLM_STEP_GO_ON);
@@ -2258,7 +2283,8 @@ meaning_sar(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * is the arithmetic shift by 31.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_shlv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_shlv(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint32_t n;
 
@@ -2268,7 +2294,8 @@ meaning_shlv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_shrv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_shrv(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint32_t n;
 
@@ -2278,7 +2305,8 @@ meaning_shrv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sarv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_sarv(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint32_t n;
 
@@ -2292,7 +2320,8 @@ meaning_sarv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * otherwise 0.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_lt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_lt(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = signed_word(r->slots[o->a]) <
 	    signed_word(r->slots[o->b]) ? 1 : 0;
@@ -2300,46 +2329,51 @@ meaning_lt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ltu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ltu(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = r->slots[o->a] < r->slots[o->b] ? 1 : 0;
 	return (SMLM_STEP_GO_ON);
 }
 
 /*
- * JEQ, JLT A,B,s and JEQI, JLTI A,n,s: to s past the instruction if the word
+ * JEQ, JLT A,B,s and JEQI, JLTI A,n,s: to s from its own first byte if the word
  * in A equals the word in B or the number n, or is below it, both read
  * signed; else past it.  n is 0 to 255, so it reads the same either way.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_jeq(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_jeq(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
-	r->pc = r->slots[o->a] == r->slots[o->b] ?
-	    smlm_branch_target(end, trailing(r, o)) : end;
+	r->at = r->slots[o->a] == r->slots[o->b] ?
+	    smlm_branch_from(r->at, smlm_trailing_unit(o)) : end;
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_jlt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_jlt(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
-	r->pc = signed_word(r->slots[o->a]) < signed_word(r->slots[o->b]) ?
-	    smlm_branch_target(end, trailing(r, o)) : end;
+	r->at = signed_word(r->slots[o->a]) < signed_word(r->slots[o->b]) ?
+	    smlm_branch_from(r->at, smlm_trailing_unit(o)) : end;
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_jeqi(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_jeqi(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
-	r->pc = r->slots[o->a] == o->b ?
-	    smlm_branch_target(end, trailing(r, o)) : end;
+	r->at = r->slots[o->a] == o->b ?
+	    smlm_branch_from(r->at, smlm_trailing_unit(o)) : end;
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_jlti(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_jlti(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
-	r->pc = signed_word(r->slots[o->a]) < signed_word(o->b) ?
-	    smlm_branch_target(end, trailing(r, o)) : end;
+	r->at = signed_word(r->slots[o->a]) < signed_word(o->b) ?
+	    smlm_branch_from(r->at, smlm_trailing_unit(o)) : end;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -2349,7 +2383,8 @@ meaning_jlti(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  * n - 1 and subtracts it back, modulo 2^32.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sext(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_sext(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint32_t low, sign;
 
@@ -2360,7 +2395,8 @@ meaning_sext(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_zext(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_zext(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] &= (1u << o->b) - 1u;
 	return (SMLM_STEP_GO_ON);
@@ -2374,7 +2410,8 @@ meaning_zext(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * outside the range lands at 2^n or above.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fits(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fits(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint32_t half;
 
@@ -2385,7 +2422,8 @@ meaning_fits(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fitu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fitu(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	if (r->slots[o->a] >= 1u << o->b)
 		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
@@ -2394,16 +2432,17 @@ meaning_fitu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /*
  * LIH A,k: the high half of A becomes k and the low half stays.  A half
- * of a word is the width of the code unit that carries k.
+ * of a word is the width of the trailing unit that carries k.
  */
-static_assert(2 * 8 * SMLM_ISA_CODE_UNIT_BYTES == SMLM_ISA_SLOT_BITS,
-    "LIH: a code unit is half a word");
+static_assert(2 * 8 * SMLM_ISA_TRAILING_UNIT_BYTES == SMLM_ISA_SLOT_BITS,
+    "LIH: a trailing unit is half a word");
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_lih(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_lih(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
-	constexpr uint32_t bits = 8 * SMLM_ISA_CODE_UNIT_BYTES;
+	constexpr uint32_t bits = 8 * SMLM_ISA_TRAILING_UNIT_BYTES;
 
-	r->slots[o->a] = (trailing(r, o) << bits) |
+	r->slots[o->a] = (smlm_trailing_unit(o) << bits) |
 	    (r->slots[o->a] & ((1u << bits) - 1u));
 	return (SMLM_STEP_GO_ON);
 }
@@ -2460,21 +2499,24 @@ shift_arithmetic_pair(uint64_t v, uint32_t n)
 
 /* ADD64, SUB64, MUL64 A,B: A becomes A op B, modulo 2^64. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_add64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_add64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, pair_at(r->slots, o->a) + pair_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sub64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_sub64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, pair_at(r->slots, o->a) - pair_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_mul64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_mul64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, pair_at(r->slots, o->a) * pair_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
@@ -2485,7 +2527,8 @@ meaning_mul64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * Overflow when it lies outside the signed range of 64 bits.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_addo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_addo64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int64_t result;
 
@@ -2497,7 +2540,8 @@ meaning_addo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_subo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_subo64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int64_t result;
 
@@ -2509,7 +2553,8 @@ meaning_subo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_mulo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_mulo64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int64_t result;
 
@@ -2527,7 +2572,8 @@ meaning_mulo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
  * undefined, so it is not computed.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_quot64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_quot64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int64_t s, t;
 
@@ -2542,7 +2588,8 @@ meaning_quot64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_rem64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_rem64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int64_t s, t;
 
@@ -2555,7 +2602,8 @@ meaning_rem64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_div64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_div64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int64_t s, t, q;
 
@@ -2573,7 +2621,8 @@ meaning_div64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_mod64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_mod64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	int64_t s, t, m;
 
@@ -2593,7 +2642,8 @@ meaning_mod64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * unsigned; DivideByZero when B is 0.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_divu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_divu64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint64_t u, y;
 
@@ -2606,7 +2656,8 @@ meaning_divu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_remu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_remu64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint64_t u, y;
 
@@ -2620,21 +2671,24 @@ meaning_remu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 
 /* SHL64, SHR64, SAR64 A,n: admission keeps the immediate n from 0 to 63. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_shl64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_shl64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, pair_at(r->slots, o->a) << o->b);
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_shr64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_shr64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, pair_at(r->slots, o->a) >> o->b);
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sar64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_sar64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a,
 	    shift_arithmetic_pair(pair_at(r->slots, o->a), o->b));
@@ -2648,7 +2702,8 @@ meaning_sar64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * shift by 63.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_shlv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_shlv64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint64_t v;
 	uint32_t n;
@@ -2660,7 +2715,8 @@ meaning_shlv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_shrv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_shrv64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint64_t v;
 	uint32_t n;
@@ -2672,7 +2728,8 @@ meaning_shrv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sarv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_sarv64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint64_t v;
 	uint32_t n;
@@ -2689,7 +2746,8 @@ meaning_sarv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
  * slot of A stays.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_eq64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_eq64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] =
 	    pair_at(r->slots, o->a) == pair_at(r->slots, o->b) ? 1 : 0;
@@ -2697,7 +2755,8 @@ meaning_eq64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_lt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_lt64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = signed_pair(pair_at(r->slots, o->a)) <
 	    signed_pair(pair_at(r->slots, o->b)) ? 1 : 0;
@@ -2705,7 +2764,8 @@ meaning_lt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ltu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ltu64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] =
 	    pair_at(r->slots, o->a) < pair_at(r->slots, o->b) ? 1 : 0;
@@ -2717,7 +2777,8 @@ meaning_ltu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * from 0 to 63.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fits64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fits64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint64_t half;
 
@@ -2728,7 +2789,8 @@ meaning_fits64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	if (pair_at(r->slots, o->a) >= UINT64_C(1) << o->b)
 		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
@@ -2740,14 +2802,16 @@ meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
  * zeros above them; admission keeps n from 2 to the bytes of A.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_rev(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_rev(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = (uint32_t)reverse_bytes(r->slots[o->a], o->b);
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_rev64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_rev64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, reverse_bytes(pair_at(r->slots, o->a), o->b));
 	return (SMLM_STEP_GO_ON);
@@ -2860,28 +2924,32 @@ set_f64(uint32_t *slots, uint32_t i, double x)
 
 /* FADD, FSUB, FMUL, FDIV A,B: A becomes A op B, rounded once. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fadd(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fadd(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f32(r->slots, o->a, f32_at(r->slots, o->a) + f32_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fsub(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fsub(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f32(r->slots, o->a, f32_at(r->slots, o->a) - f32_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fmul(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fmul(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f32(r->slots, o->a, f32_at(r->slots, o->a) * f32_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fdiv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fdiv(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f32(r->slots, o->a, f32_at(r->slots, o->a) / f32_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
@@ -2889,7 +2957,8 @@ meaning_fdiv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* FSQRT A,B: A becomes the square root of B, rounded once. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fsqrt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fsqrt(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 #ifdef SMLM_NO_FPU
 	set_f32_bits(r->slots, o->a, smlm_soft_sqrt32(r->slots[o->b]));
@@ -2905,21 +2974,24 @@ meaning_fsqrt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * operand makes each false.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_feq(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_feq(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = f32_at(r->slots, o->a) == f32_at(r->slots, o->b);
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_flt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_flt(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = f32_at(r->slots, o->a) < f32_at(r->slots, o->b);
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fle(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fle(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = f32_at(r->slots, o->a) <= f32_at(r->slots, o->b);
 	return (SMLM_STEP_GO_ON);
@@ -2927,28 +2999,32 @@ meaning_fle(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* FADD64, FSUB64, FMUL64, FDIV64 A,B: as FADD to FDIV on reals. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fadd64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fadd64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f64(r->slots, o->a, f64_at(r->slots, o->a) + f64_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fsub64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fsub64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f64(r->slots, o->a, f64_at(r->slots, o->a) - f64_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fmul64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fmul64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f64(r->slots, o->a, f64_at(r->slots, o->a) * f64_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fdiv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fdiv64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f64(r->slots, o->a, f64_at(r->slots, o->a) / f64_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
@@ -2956,7 +3032,8 @@ meaning_fdiv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 
 /* FSQRT64 A,B: the pair A becomes the square root of the pair B. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fsqrt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fsqrt64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 #if defined(SMLM_NO_FPU) || defined(SMLM_NO_FPU_DP)
 	set_f64_bits(r->slots, o->a, smlm_soft_sqrt64(pair_at(r->slots, o->b)));
@@ -2971,21 +3048,24 @@ meaning_fsqrt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSE
  * the first slot of A and the second stays.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_feq64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_feq64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = f64_at(r->slots, o->a) == f64_at(r->slots, o->b);
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_flt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_flt64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = f64_at(r->slots, o->a) < f64_at(r->slots, o->b);
 	return (SMLM_STEP_GO_ON);
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_fle64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_fle64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = f64_at(r->slots, o->a) <= f64_at(r->slots, o->b);
 	return (SMLM_STEP_GO_ON);
@@ -3084,7 +3164,8 @@ i64_magnitude(uint64_t v)
 
 /* F2D A,B: the pair A becomes the f32 B as a real, exactly. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2d(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f64(r->slots, o->a, (double)f32_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
@@ -3092,7 +3173,8 @@ meaning_f2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* D2F A,B: A becomes the real in the pair B rounded once to f32. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2f(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_f32(r->slots, o->a, (float)f64_at(r->slots, o->b));
 	return (SMLM_STEP_GO_ON);
@@ -3100,7 +3182,8 @@ meaning_d2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* I2F, I2D A,B: A becomes the i32 B, rounded once to f32 or exact. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_i2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_i2f(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	r->slots[o->a] = ((smlm_f32_t){
 	    .value = (float)signed_word(r->slots[o->b]) }).bits;
@@ -3108,7 +3191,8 @@ meaning_i2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_i2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_i2d(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, ((smlm_f64_t){
 	    .value = (double)signed_word(r->slots[o->b]) }).bits);
@@ -3117,7 +3201,8 @@ meaning_i2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* L2F, L2D A,B: A becomes the i64 in the pair B rounded once. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_l2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_l2f(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint64_t v;
 
@@ -3127,7 +3212,8 @@ meaning_l2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_l2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_l2d(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	uint64_t v;
 
@@ -3138,7 +3224,8 @@ meaning_l2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /* UL2F, UL2D A,B: A becomes the u64 in the pair B rounded once. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ul2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ul2f(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 #if defined(SMLM_STEPS_SEED_CAST)
 	r->slots[o->a] = ((smlm_f32_t){
@@ -3150,7 +3237,8 @@ meaning_ul2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_ul2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_ul2d(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, f64_of_integer(false, pair_at(r->slots, o->b)));
 	return (SMLM_STEP_GO_ON);
@@ -3391,97 +3479,113 @@ i64_of_f64(smlm_hot_t *r, const smlm_operands_t *o, smlm_rounding_t rounding)
  * infinity (P), toward zero (Z) or to nearest with ties to even (N).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2im(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2im(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i32_of_f32(r, o, SMLM_ROUND_FLOOR));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2ip(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2ip(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i32_of_f32(r, o, SMLM_ROUND_CEILING));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2iz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2iz(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i32_of_f32(r, o, SMLM_ROUND_TRUNCATE));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2in(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i32_of_f32(r, o, SMLM_ROUND_NEAREST));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2im(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2im(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i32_of_f64(r, o, SMLM_ROUND_FLOOR));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2ip(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2ip(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i32_of_f64(r, o, SMLM_ROUND_CEILING));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2iz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2iz(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i32_of_f64(r, o, SMLM_ROUND_TRUNCATE));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2in(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i32_of_f64(r, o, SMLM_ROUND_NEAREST));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2lm(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2lm(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i64_of_f32(r, o, SMLM_ROUND_FLOOR));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2lp(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2lp(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i64_of_f32(r, o, SMLM_ROUND_CEILING));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2lz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2lz(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i64_of_f32(r, o, SMLM_ROUND_TRUNCATE));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_f2ln(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_f2ln(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i64_of_f32(r, o, SMLM_ROUND_NEAREST));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2lm(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2lm(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i64_of_f64(r, o, SMLM_ROUND_FLOOR));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2lp(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2lp(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i64_of_f64(r, o, SMLM_ROUND_CEILING));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2lz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2lz(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i64_of_f64(r, o, SMLM_ROUND_TRUNCATE));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_d2ln(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_d2ln(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (i64_of_f64(r, o, SMLM_ROUND_NEAREST));
 }
@@ -3569,49 +3673,57 @@ integral_f64(smlm_hot_t *r, const smlm_operands_t *o, smlm_rounding_t rounding)
  * (N).
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_frim(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_frim(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (integral_f32(r, o, SMLM_ROUND_FLOOR));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_frip(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_frip(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (integral_f32(r, o, SMLM_ROUND_CEILING));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_friz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_friz(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (integral_f32(r, o, SMLM_ROUND_TRUNCATE));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_frin(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_frin(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (integral_f32(r, o, SMLM_ROUND_NEAREST));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_frim64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_frim64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (integral_f64(r, o, SMLM_ROUND_FLOOR));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_frip64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_frip64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (integral_f64(r, o, SMLM_ROUND_CEILING));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_friz64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_friz64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (integral_f64(r, o, SMLM_ROUND_TRUNCATE));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_frin64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_frin64(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	return (integral_f64(r, o, SMLM_ROUND_NEAREST));
 }
@@ -3624,7 +3736,8 @@ meaning_frin64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 
 /* SELF A: the pair from A becomes the address of the process. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_self(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_self(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	const smlm_process_t *process = r->call->process;
 
@@ -3638,7 +3751,7 @@ meaning_self(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_whereis(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	smlm_peers_whereis(r->call->process->peers, r->slots[o->b],
 	    &r->slots[o->a]);
@@ -3666,12 +3779,13 @@ send_from(const smlm_process_t *process, bool service, uint32_t pc,
  * whose next step goes on with it.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-send_step(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end, bool service)
+send_step(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end,
+    bool service)
 {
-	switch (send_from(r->call->process, service, r->pc, trailing(r, o),
-	    &r->slots[o->b], &r->slots[o->a])) {
+	switch (send_from(r->call->process, service, pc_of(r, r->at),
+	    smlm_trailing_unit(o), &r->slots[o->b], &r->slots[o->a])) {
 	case SMLM_SENDING_DONE:
-		r->pc = end;
+		r->at = end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_SENDING_GOES_ON:
 		return (SMLM_STEP_GO_ON);
@@ -3683,27 +3797,31 @@ send_step(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end, bool service)
 
 /* SEND A,B,d: A becomes the outcome of a send to the address in A and A + 1. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_send(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_send(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	return (send_step(r, o, end, false));
 }
 
 /* SENDS A,B,d: A becomes the outcome of a send to the service that A names. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_sends(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_sends(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	return (send_step(r, o, end, true));
 }
 
 /*
  * What the step of a receive did, beside its answer to the dispatch: the fault,
- * with SMLM_STEP_ENDED, and the PC of the next step, at first the receive's own;
- * and end, where it is once the receive is over.
+ * with SMLM_STEP_ENDED, and the place of the next step, at first the receive's
+ * own; pc, the receive's own place as a count of bytes; and end, where the next
+ * step is once the receive is over.
  */
 typedef struct {
 	smlm_isa_fault_t	refused;
 	uint32_t		pc;
-	uint32_t		end;
+	const uint8_t		*at;
+	const uint8_t		*end;
 } receive_end_t;
 
 /*
@@ -3721,7 +3839,7 @@ received(smlm_receipt_t receipt, bool region, receive_end_t *how)
 		return (SMLM_STEP_GO_ON);
 	case SMLM_RECEIPT_TAKEN:
 	case SMLM_RECEIPT_TIMED_OUT:
-		how->pc = how->end;
+		how->at = how->end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_RECEIPT_WAITING:
 		return (SMLM_STEP_WAITING);
@@ -3768,33 +3886,36 @@ end_receive(smlm_hot_t *r, smlm_step_next_t next, const receive_end_t *how)
 {
 	if (next == SMLM_STEP_ENDED)
 		return (fault(r, how->refused));
-	r->pc = how->pc;
+	r->at = how->at;
 	return (next);
 }
 
 /* RECV and RECVR. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-receive_step(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end, bool region)
+receive_step(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end,
+    bool region)
 {
 	receive_end_t how = { .refused = SMLM_ISA_FAULT_BAD_MESSAGE,
-	    .pc = r->pc, .end = end };
+	    .pc = pc_of(r, r->at), .at = r->at, .end = end };
 	smlm_step_next_t next;
 
-	next = receive_to(r->call->process, region, trailing(r, o),
+	next = receive_to(r->call->process, region, smlm_trailing_unit(o),
 	    &r->slots[o->a], &how);
 	return (end_receive(r, next, &how));
 }
 
 /* RECV A,d: the slots from A become the next message and its origin. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_recv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_recv(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	return (receive_step(r, o, end, false));
 }
 
 /* RECVR A,d: RECV with the objects of the message in the innermost region. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_recvr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_recvr(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	return (receive_step(r, o, end, true));
 }
@@ -3816,20 +3937,22 @@ receive_by(const smlm_process_t *process, uint32_t descriptor, uint32_t *at,
  * next message and its origin, or zeros where none came before the deadline.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_recvby(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_recvby(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
 	receive_end_t how = { .refused = SMLM_ISA_FAULT_BAD_MESSAGE,
-	    .pc = r->pc, .end = end };
+	    .pc = pc_of(r, r->at), .at = r->at, .end = end };
 	smlm_step_next_t next;
 
-	next = receive_by(r->call->process, trailing(r, o), &r->slots[o->a],
-	    &how);
+	next = receive_by(r->call->process, smlm_trailing_unit(o),
+	    &r->slots[o->a], &how);
 	return (end_receive(r, next, &how));
 }
 
 /* DUE A,B: the pair A becomes the instant the duration in the pair B from now. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_due(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+meaning_due(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
 {
 	set_pair(r->slots, o->a, smlm_peers_instant(r->call->process->peers,
 	    pair_at(r->slots, o->b)));
@@ -3855,12 +3978,13 @@ enroll_timer(const smlm_process_t *process, uint32_t pc, uint32_t descriptor,
  * that goes on leaves the PC at the instruction, as a send's does.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_timer(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+meaning_timer(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
 {
-	switch (enroll_timer(r->call->process, r->pc, trailing(r, o),
-	    &r->slots[o->b], &r->slots[o->a])) {
+	switch (enroll_timer(r->call->process, pc_of(r, r->at),
+	    smlm_trailing_unit(o), &r->slots[o->b], &r->slots[o->a])) {
 	case SMLM_ENROLLED:
-		r->pc = end;
+		r->at = end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_ENROLLING_GOES_ON:
 		return (SMLM_STEP_GO_ON);
@@ -3875,7 +3999,7 @@ meaning_timer(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 /* CANCEL A: the registration that the token in A names, if any, is ended. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_cancel(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
 	const smlm_process_t *process = r->call->process;
 
@@ -3884,15 +4008,14 @@ meaning_cancel(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
- * The need and the operation that a call on a device names, its two trailing
- * units, in one word: what goes out of line takes it as one value.
+ * The need and the operation that a call on a device names, its trailing unit
+ * and the byte after it, in one word: what goes out of line takes it as one
+ * value.
  */
-static_assert(SMLM_ISA_CODE_UNIT_BYTES == 2, "two units fill a word");
-
 [[gnu::always_inline]] static inline uint32_t
-operation_named(const smlm_hot_t *r, const smlm_operands_t *o)
+operation_named(const smlm_operands_t *o)
 {
-	return (trailing(r, o) | field_index(r, o) << 16);
+	return (smlm_trailing_unit(o) | smlm_trailing_byte(o) << 16);
 }
 
 /*
@@ -3945,9 +4068,9 @@ call_device(const smlm_process_t *process, uint32_t named, uint32_t word,
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_device(smlm_hot_t *r, const smlm_operands_t *o,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t *end SMLM_UNUSED)
 {
-	if (!call_device(r->call->process, operation_named(r, o),
+	if (!call_device(r->call->process, operation_named(o),
 	    r->slots[o->b], &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
@@ -4073,10 +4196,10 @@ step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
 		return (fuel);
 	if (takes_record(op))
 		return (record_price(r->call->process, smlm_row_cost(op),
-		    trailing(r, o)));
+		    smlm_trailing_unit(o)));
 	if (smlm_pricing(op) == SMLM_ISA_PRICING_OPERATION)
 		return (operation_price(r->call->process, smlm_row_cost(op),
-		    operation_named(r, o)));
+		    operation_named(o)));
 #ifdef SMLM_STEPS_SEED_SEND_BY_CONTENT
 	if (smlm_pricing(op) == SMLM_ISA_PRICING_MESSAGE &&
 	    r->call->objects != NULL) {
@@ -4084,8 +4207,8 @@ step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
 		uint8_t record[SMLM_IMAGE_GREATEST_MESSAGE_LIMIT];
 
 		w.units = SMLM_ISA_WALK_UNITS;
-		if (smlm_message_pack_first(&w, r->call->objects, trailing(r, o),
-		    &r->slots[o->b], SMLM_IMAGE_GREATEST_MESSAGE_LIMIT,
+		if (smlm_message_pack_first(&w, r->call->objects,
+		    smlm_trailing_unit(o), &r->slots[o->b], SMLM_IMAGE_GREATEST_MESSAGE_LIMIT,
 		    record) == SMLM_PACKED)
 			return (1 + (uint32_t)(w.place.to - record) / 32);
 	}
@@ -4097,18 +4220,18 @@ step_price(smlm_layout_t layout, const smlm_hot_t *r, smlm_isa_opcode_t op,
 	if (smlm_pricing(op) == SMLM_ISA_PRICING_CREATION &&
 	    r->call->objects != NULL)
 		return (smlm_price_with(op, o, smlm_shapes_creation_words(
-		    r->call->objects->shapes, smlm_shape_id(trailing(r, o)))));
+		    r->call->objects->shapes, named_shape(o))));
 	if (smlm_pricing(op) == SMLM_ISA_PRICING_ELEMENT &&
 	    !runs_apart(layout, op) && r->call->objects != NULL) {
 #ifdef SMLM_STEPS_SEED_VECTOR_OWN_FORM
 		smlm_shape_t own = { .width = 0 };
 
 		(void)smlm_shapes_find(r->call->objects->shapes,
-		    smlm_shape_id(trailing(r, o)), &own);
+		    named_shape(o), &own);
 		o->element = smlm_element_form(&own);
 #else
 		o->element = smlm_shapes_element(r->call->objects->shapes,
-		    smlm_shape_id(trailing(r, o)));
+		    named_shape(o));
 #endif
 		return (smlm_price_with(op, o, smlm_form_slots(o->element)));
 	}
@@ -4247,7 +4370,7 @@ count_start(const smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
 	if (r->call->pc_counts != NULL && !r->call->pc_counts->resuming)
-		r->call->pc_counts->counts[r->pc]++;
+		r->call->pc_counts->counts[pc_of(r, r->at)]++;
 #else
 	(void)r;
 #endif
@@ -4266,7 +4389,7 @@ count_start(const smlm_hot_t *r)
  */
 [[gnu::always_inline]] static inline void
 count_resumption(const smlm_hot_t *r, smlm_isa_opcode_t op,
-    const smlm_operands_t *o)
+    const uint8_t *end)
 {
 #ifdef SMLM_COUNT_WORK
 	smlm_isa_opcode_info_t info = { .resumes = false };
@@ -4274,11 +4397,11 @@ count_resumption(const smlm_hot_t *r, smlm_isa_opcode_t op,
 	if (r->call->pc_counts == NULL)
 		return;
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	r->call->pc_counts->resuming = info.resumes && r->pc != past(op, o);
+	r->call->pc_counts->resuming = info.resumes && r->at != end;
 #else
 	(void)r;
 	(void)op;
-	(void)o;
+	(void)end;
 #endif
 }
 
@@ -4292,9 +4415,15 @@ move_down(uint32_t *slots, uint32_t a, uint32_t b)
 {
 	uint32_t i;
 
-	if (a != 0)
-		for (i = 0; i < b; i++)
-			slots[i] = slots[a + i];
+	if (a == 0)
+		return;
+	/*
+	 * Most returns move a word or two: the compiler's copy of four words a
+	 * turn would save registers in every step that returns.
+	 */
+#pragma clang loop vectorize(disable) unroll(disable)
+	for (i = 0; i < b; i++)
+		slots[i] = slots[a + i];
 }
 
 /*
@@ -4305,8 +4434,7 @@ move_down(uint32_t *slots, uint32_t a, uint32_t b)
 [[gnu::always_inline]] static inline uint32_t
 room(const smlm_hot_t *r)
 {
-	return (r->call->process->stack_words.raw -
-	    (uint32_t)(r->slots - r->call->process->stack));
+	return ((uint32_t)(r->call->stack_end - r->slots));
 }
 
 /*
@@ -4316,7 +4444,7 @@ room(const smlm_hot_t *r)
 [[gnu::always_inline]] static inline smlm_function_word_t
 callee(const smlm_hot_t *r, const smlm_operands_t *o)
 {
-	return (function_word(r->call, smlm_function_id(trailing(r, o))));
+	return (function_word(r->call, smlm_function_id(smlm_trailing_unit(o))));
 }
 
 /*
@@ -4358,28 +4486,11 @@ closure_callee(const smlm_call_constants_t *call, uint32_t word,
 	return (true);
 }
 
-/*
- * The trailing unit k of the step: the unit after its instruction word; for
- * a shape or a field, the shape ID.
- */
-[[gnu::always_inline]] static inline uint32_t
-trailing(const smlm_hot_t *r, const smlm_operands_t *o)
+/* The shape that the trailing unit of the instruction names. */
+[[gnu::always_inline]] static inline smlm_shape_id_t
+named_shape(const smlm_operands_t *o)
 {
-	return (smlm_code_unit_at(r->code, o->word_at + 1));
-}
-
-/* The slot of an element's index: the second unit after its instruction word. */
-[[gnu::always_inline]] static inline uint32_t
-index_slot(const smlm_hot_t *r, const smlm_operands_t *o)
-{
-	return (smlm_code_unit_at(r->code, o->word_at + 2));
-}
-
-/* The word index of a field: the second unit after its instruction word. */
-[[gnu::always_inline]] static inline uint32_t
-field_index(const smlm_hot_t *r, const smlm_operands_t *o)
-{
-	return (smlm_code_unit_at(r->code, o->word_at + 2));
+	return (smlm_shape_id(smlm_trailing_unit(o)));
 }
 
 /*
@@ -4401,23 +4512,28 @@ fault(smlm_hot_t *r, smlm_isa_fault_t f)
  * to constants of the step.
  */
 
-/* The length of an instruction of op in code units, without a prefix. */
+/* The bytes of an instruction of op. */
 static inline uint32_t
 length(smlm_isa_opcode_t op)
 {
-	smlm_isa_opcode_info_t info = { .cost = 0 };
-	smlm_isa_trailing_info_t trailing = { .unit = 0 };
+	smlm_isa_opcode_info_t info = { .length = 0 };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	(void)smlm_isa_trailing_lookup(info.trailing, &trailing);
-	return (1 + (uint32_t)trailing.unit);
+	return (info.length);
 }
 
-/* The PC just past the instruction of op whose operands are *o. */
-static inline uint32_t
-past(smlm_isa_opcode_t op, const smlm_operands_t *o)
+/* The place just past the instruction of op at the PC. */
+[[gnu::always_inline]] static inline const uint8_t *
+past(smlm_isa_opcode_t op, const smlm_hot_t *r)
 {
-	return (o->word_at + length(op));
+	return (r->at + length(op));
+}
+
+/* The PC of place, a byte of the code of the call or the end of the code. */
+[[gnu::always_inline]] static inline uint32_t
+pc_of(const smlm_hot_t *r, const uint8_t *place)
+{
+	return ((uint32_t)(place - r->call->code));
 }
 
 /* The low n bytes of value, n at most 8, in reverse order. */

@@ -25,6 +25,7 @@
 #include "assembly.h"
 #include "interp.h"
 #include "least_quotas.h"
+#include "instr.h"
 #include "load.h"
 #include "object.h"
 #include "shadow.h"
@@ -295,9 +296,9 @@ fixture_mapped(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 		.root_maps = maps, .root_maps_bytes = maps_bytes,
 	};
 	f->scratch = smlm_unit_alloc(smlm_admission_scratch_bytes(
-	    code_bytes, 0) + 1);
+	    &sections) + 1);
 	if (smlm_admit(role, &sections, f->scratch,
-	    smlm_admission_scratch_bytes(code_bytes, 0),
+	    smlm_admission_scratch_bytes(&sections),
 	    &f->code_storage, &f->code, &f->refusal) != SMLM_ADMITTED)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture not admitted"), exit(1);
 	if (deep) {
@@ -917,9 +918,7 @@ faulted_bounds(smlm_call_t call)
  * word, an interior word, a word past the heap's frontier, a pair under
  * the cell shape; null and the word past the frontier go to the cold leg of
  * the step.  A load of the pair under its shape and a store to a cell under
- * its shape pass.  Each case runs unprefixed and under a prefix, whose
- * step the tail-call strategy's cold function finds again by the byte after
- * the prefix.  The legs for the image are
+ * its shape pass.  The legs for the image are
  * test_step_constants', test_step_odd_constants' and test_step_constant_writes_fault's.
  */
 static void
@@ -956,10 +955,7 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 	    .shape = smlm_shape_id(CELL) };
 
 	for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
-		for (size_t w = 0; w < 2 * 3; w++) {
-			/* Slot A: 0 unprefixed, 16 under the prefix. */
-			const uint32_t a = w / 3 == 0 ? 0 : 16;
-			const size_t d = w % 3;
+		for (size_t d = 0; d < 3; d++) {
 			smlm_asm_t p = { .size = 0 };
 			uint32_t stack[STEP_SLOTS] = { 0 }, first, second;
 			uint64_t counts[SMLM_ASM_BYTES] = { 0 };
@@ -971,14 +967,14 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			smlm_call_t call;
 			fixture_t *f;
 
-			smlm_op_li(&p, a, 77);
+			smlm_op_li(&p, 0, 77);
 			smlm_op_li(&p, 1, cases[c].word);
 			if (cases[c].op == SMLM_ISA_OPCODE_TAG)
-				smlm_op_tag(&p, a, 1);
+				smlm_op_tag(&p, 0, 1);
 			else if (cases[c].op == SMLM_ISA_OPCODE_LDF)
-				smlm_op_ldf(&p, a, 1, cases[c].shape, 0);
+				smlm_op_ldf(&p, 0, 1, cases[c].shape, 0);
 			else
-				smlm_op_stf(&p, a, 1, cases[c].shape, 0);
+				smlm_op_stf(&p, 0, 1, cases[c].shape, 0);
 			f = step_fixture(unit, &p);
 			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair,
 			    2, &o) > 0 && smlm_object_word(&o) == FIRST_REF);
@@ -999,9 +995,9 @@ test_step_field_faults_every_dispatch(smlm_unit_t *unit)
 			    smlm_fuel(1000),
 			    &smlm_unstopped, &work, &pc_counts);
 			SMLM_CHECK(unit, cases[c].faults ? faulted_bounds(call) &&
-			    stack[a] == 77 :
+			    stack[0] == 77 :
 			    call.result == SMLM_ISA_RESULT_HALTED &&
-			    stack[a] == cases[c].value);
+			    stack[0] == cases[c].value);
 			SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF,
 			    &load, 0, &first) && first == pair[0] &&
 			    smlm_object_load(f->objects, FIRST_REF, &load, 1,
@@ -2564,8 +2560,8 @@ test_step_element_run(smlm_unit_t *unit)
 	}
 	f = step_fixture(unit, &priced);
 	for (uint32_t i = 0; i < 4; i++) {
-		smlm_operands_at(smlm_code_bytes(f->code),
-		    smlm_asm_pc(&priced, loads[i]), &o);
+		smlm_test_operands_at(f->code, smlm_asm_pc(&priced, loads[i]),
+		    &o);
 		SMLM_CHECK(unit, smlm_price(f->code, SMLM_ISA_OPCODE_LDE, &o) ==
 		    (uint32_t)lde.cost + slots[i]);
 	}
@@ -2697,7 +2693,7 @@ check_element_access(smlm_unit_t *unit, const element_case_t *c,
 	    FIRST_REF, smlm_shape_id(shape)));
 	call = interpret(start_steps(unit, f, stack),
 	    smlm_fuel(1000));
-	smlm_operands_at(smlm_code_bytes(f->code), smlm_asm_pc(&p, access), &o);
+	smlm_test_operands_at(f->code, smlm_asm_pc(&p, access), &o);
 	price = (2 + ELEMENT_MOST) * row_cost(SMLM_ISA_OPCODE_LI) +
 	    smlm_price(f->code, op, &o);
 	if (index == ELEMENT_COUNT) {
@@ -2866,7 +2862,7 @@ test_step_freeze(smlm_unit_t *unit)
 	SMLM_CHECK(unit, f->block[HEAP_AT] == header(FROZEN, 4) &&
 	    f->block[HEAP_AT + 1] == 3 && f->block[HEAP_AT + 3] == 9 &&
 	    smlm_frontier(f->objects, SMLM_SPACE_HEAP) == HEAP_AT + 5);
-	smlm_operands_at(smlm_code_bytes(f->code), smlm_asm_pc(&p, frozen), &o);
+	smlm_test_operands_at(f->code, smlm_asm_pc(&p, frozen), &o);
 	(void)smlm_isa_opcode_lookup(SMLM_ISA_OPCODE_FREEZE, &freeze);
 	SMLM_CHECK(unit, smlm_price(f->code, SMLM_ISA_OPCODE_FREEZE, &o) ==
 	    (uint32_t)freeze.cost);
@@ -3252,8 +3248,7 @@ test_step_closure_calls(smlm_unit_t *unit)
 		SMLM_CHECK(unit, tail ?
 		    call.result == SMLM_ISA_RESULT_RETURNED && stack[0] == want :
 		    call.result == SMLM_ISA_RESULT_HALTED && call.value == want);
-		smlm_operands_at(smlm_code_bytes(f->code),
-		    smlm_asm_pc(&p, at), &o);
+		smlm_test_operands_at(f->code, smlm_asm_pc(&p, at), &o);
 		SMLM_CHECK(unit, smlm_price(f->code, op, &o) ==
 		    row_cost(op) + (tail ? 2 : 0));
 		release(f);

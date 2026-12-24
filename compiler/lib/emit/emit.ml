@@ -4,9 +4,8 @@
    which Slots_check accepted, so the n-th block and instruction of one
    describe the n-th of the other.  It writes the blocks, in the order
    [block_order] gives (each followed where it can be by the block its
-   code goes on to), as a list of items: instructions the generated
-   encoder made, branches to labels, and the labels.  A label is a
-   block, an edge stub or the upper half of a switch's search: a switch
+   code goes on to), as a list of items: instructions, branches to labels,
+   and the labels.  A label is a block, an edge stub or the upper half of a switch's search: a switch
    edge that moves payload words into its target's parameters is
    written after the function's blocks, as its moves and a jump to the
    target, and the switch branches to it; a switch that compares splits
@@ -15,8 +14,7 @@
    of a switch, to the block written next is no instruction.
 
    [code] then lays the items out.  An instruction's length depends only
-   on its operands (a WIDE prefix where one is above 15, the trailing unit
-   of its opcode), never on a branch's delta, so one pass places every
+   on its opcode, never on a branch's delta, so one pass places every
    label and a second encodes each branch with its delta, which
    Instruction.make refuses out of reach.
 
@@ -26,7 +24,6 @@
 
 type reason =
   | Branch_out_of_reach
-  | Code_too_large
   | Too_many_functions
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
 type closure_site = Closure_built of { captures : int } | Closure_call | Wrapper_bounce
@@ -98,7 +95,7 @@ type item =
       (** the reference slots live on entry to the instruction that
           follows, which is a collection point ([record] [None]) or the
           continuation of a call whose frame record is in slot [record];
-          like a label it takes no code unit, and it becomes the map at
+          like a label it takes no byte of code, and it becomes the map at
           that instruction's PC *)
   | Call_named of { opcode : Isa_types.opcode; slot : int; words : int; callee : Core_name.func }
       (** a [CALL] ([slot] its record) or a [TAILCALL] ([slot] and
@@ -107,7 +104,7 @@ type item =
           functions kept *)
   | Site of site
       (** the instruction that follows is a site of this kind; like a
-          label it takes no code unit *)
+          label it takes no byte of code *)
 
 (* An edge out of a block: the moves that place what it passes, or the
    field loads that read a boxed case's payload from its subject's object
@@ -296,7 +293,7 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
     | Bit_window { width; displacement; base = _ } -> Some (width, displacement)
     | Value _ | Scratch _ | Result_word _ | Immediate _ | Value_and_constant _ | Element_at _ -> None
   in
-  (* The trailing constant unit: a signed number as its unsigned unit. *)
+  (* The constant of the trailing unit: a signed number as the unsigned one of the same bits. *)
   let constant =
     match step.second with
     | Value_and_constant { constant; var = _ } -> constant land 0xFFFF
@@ -1160,31 +1157,21 @@ let named_call ~function_id ~opcode ~slot ~words callee =
     | Word_index | Index_slot | Operation | Width | Displacement) as operand ->
         operand_not_given operand)
 
-(* [item]'s instruction with [delta], if it is a branch. *)
-let with_delta ~delta item =
+(* An item's length in bytes, which its opcode alone gives. *)
+let length item =
+  let of_opcode opcode = (Isa.opcode_info opcode).length in
   match item with
-  | Place _ | Root_map _ | Site _ | Instruction _ | Call_named _ -> None
-  | Jump _ -> Some (branch_instruction ~delta Opcode_jmp ~a:0 ~b:0)
-  | Branch { opcode; a; b; target = _ } -> Some (branch_instruction ~delta opcode ~a ~b)
+  | Place _ | Root_map _ | Site _ -> 0
+  | Instruction instruction -> Instruction.length instruction
+  | Call_named { opcode; _ } | Branch { opcode; _ } -> of_opcode opcode
+  | Jump _ -> of_opcode Opcode_jmp
 
-(* An item's length in code units, which no delta changes. *)
-let length ~function_id item =
-  match (item, with_delta ~delta:0 item) with
-  | (Place _ | Root_map _ | Site _), _ -> 0
-  | Call_named { opcode; slot; words; callee }, _ ->
-      List.length (Instruction.encode (named_call ~function_id ~opcode ~slot ~words callee))
-  | Instruction instruction, _
-  | (Jump _ | Branch _), Some (Some instruction) ->
-      List.length (Instruction.encode instruction)
-  | (Jump _ | Branch _), (None | Some None) ->
-      Internal_error.unlocated "emission met a branch that cannot reach itself"
-
-let label_pcs ~function_id items =
+let label_pcs items =
   let add (labels, pc) (_, item) =
     match item with
     | Place label -> (Label_map.add label pc labels, pc)
     | Root_map _ | Site _ | Instruction _ | Call_named _ | Jump _ | Branch _ ->
-        (labels, pc + length ~function_id item)
+        (labels, pc + length item)
   in
   fst (List.fold_left add (Label_map.empty, 0) items)
 
@@ -1195,20 +1182,20 @@ let branch_at span labels target =
       Internal_error.at span "emission branched to a label it never placed"
 
 (* [item] at [pc] as the instruction it encodes, a branch with its delta
-   from its own end to its label. *)
+   from its own first byte to its label. *)
 let resolved ~function_id span labels ~pc item =
+  let branch opcode ~a ~b target =
+    match branch_instruction ~delta:(branch_at span labels target - pc) opcode ~a ~b with
+    | Some instruction -> Some instruction
+    | None -> raise (Refused { span; reason = Branch_out_of_reach })
+  in
   match item with
   | Place _ | Root_map _ | Site _ -> None
   | Instruction instruction -> Some instruction
   | Call_named { opcode; slot; words; callee } ->
       Some (named_call ~function_id ~opcode ~slot ~words callee)
-  | Jump target | Branch { target; _ } -> (
-      let delta = branch_at span labels target - (pc + length ~function_id item) in
-      match with_delta ~delta item with
-      | Some (Some instruction) -> Some instruction
-      | Some None -> raise (Refused { span; reason = Branch_out_of_reach })
-      | None ->
-          Internal_error.at span "emission met a branch that is no branch")
+  | Jump target -> branch Opcode_jmp ~a:0 ~b:0 target
+  | Branch { opcode; a; b; target } -> branch opcode ~a ~b target
 
 (* A map found at [pc]: a collection point's ([record] [None]) or a call
    continuation's, whose frame record is in slot [record]. *)
@@ -1261,7 +1248,7 @@ let site_opcode site (opcode : Isa.opcode) =
   in
   List.mem opcode named
 
-(* The code units of [items], the origin of each instruction, the root
+(* The bytes of [items], the origin of each instruction, the root
    maps, the closure sites and the allocation sites by PC: the PC of each
    label, then each item encoded, its origin the place it was written with,
    each root map at the PC of the instruction that follows it, and each
@@ -1271,9 +1258,8 @@ let site_opcode site (opcode : Isa.opcode) =
    map is dropped once the maps at one PC are joined, since a PC with no
    map lists no slot. *)
 let code ~function_id span items =
-  let labels = label_pcs ~function_id items in
+  let labels = label_pcs items in
   let buffer = Buffer.create 256 in
-  let pc = ref 0 in
   let origins = ref [] in
   let maps = ref [] in
   let sites = ref [] in
@@ -1282,7 +1268,8 @@ let code ~function_id span items =
   let pending_allocation = ref None in
   let services = ref [] in
   let encode (at, item) =
-    match (item, resolved ~function_id span labels ~pc:!pc item) with
+    let pc = Buffer.length buffer in
+    match (item, resolved ~function_id span labels ~pc item) with
     | Site (Closure site), _ ->
         if Option.is_some !pending then
           Internal_error.at (Place.span at) "emission met two closure sites before one instruction";
@@ -1291,47 +1278,42 @@ let code ~function_id span items =
         if Option.is_some !pending_allocation then
           Internal_error.at (Place.span at) "emission met two allocation sites before one instruction";
         pending_allocation := Some site
-    | Site (Service number), _ -> services := (!pc, number) :: !services
+    | Site (Service number), _ -> services := (pc, number) :: !services
     | Root_map { slots; record }, _ ->
-        maps := add_map span { pc = !pc; slots = List.sort_uniq Int.compare slots; record } !maps
+        maps := add_map span { pc; slots = List.sort_uniq Int.compare slots; record } !maps
     | (Place _ | Instruction _ | Call_named _ | Jump _ | Branch _), None -> ()
     | (Place _ | Instruction _ | Call_named _ | Jump _ | Branch _), Some instruction ->
         Option.iter
           (fun site ->
             if not (site_opcode site instruction.Instruction.opcode) then
               Internal_error.at (Place.span at)
-                (Printf.sprintf "emission met a closure site at PC %d on an instruction of another kind" !pc);
-            sites := (!pc, site) :: !sites;
+                (Printf.sprintf "emission met a closure site at PC %d on an instruction of another kind" pc);
+            sites := (pc, site) :: !sites;
             pending := None)
           !pending;
         (match !pending_allocation with
         | Some site when allocates instruction.Instruction.opcode ->
-            allocations := (!pc, site) :: !allocations;
+            allocations := (pc, site) :: !allocations;
             pending_allocation := None
         | None when not (allocates instruction.Instruction.opcode) -> ()
         | Some _ | None ->
             Internal_error.at (Place.span at)
               (Printf.sprintf
                  "emission met an allocation site and an allocating instruction apart at PC %d"
-                 !pc));
-        let units = Instruction.encode instruction in
-        List.iter (Code_units.add buffer) units;
-        origins := (!pc, at) :: !origins;
-        pc := !pc + List.length units
+                 pc));
+        Buffer.add_string buffer (Instruction.encode instruction);
+        origins := (pc, at) :: !origins
   in
   List.iter encode items;
   if Option.is_some !pending || Option.is_some !pending_allocation then
     Internal_error.at span "emission met a site with no instruction";
-  match Code_units.of_bytes (Buffer.contents buffer) with
-  | Some units ->
-      let root_maps =
-        List.rev_map
-          (fun ({ pc; slots; _ } : found_map) -> { Code_sections.pc; slots })
-          (List.filter (fun (map : found_map) -> map.slots <> []) !maps)
-      in
-      ( units, List.rev !origins, root_maps, List.rev !sites, List.rev !allocations,
-        List.rev !services )
-  | None -> raise (Refused { span; reason = Code_too_large })
+  let root_maps =
+    List.rev_map
+      (fun ({ pc; slots; _ } : found_map) -> { Code_sections.pc; slots })
+      (List.filter (fun (map : found_map) -> map.slots <> []) !maps)
+  in
+  ( Buffer.contents buffer, List.rev !origins, root_maps, List.rev !sites, List.rev !allocations,
+    List.rev !services )
 
 (* Functions *)
 
@@ -1541,12 +1523,12 @@ let form_of ~search ~order ~layout ~shapes ~constants ~constructor_of
 
 let encoded ~function_id form =
   let span = Core_name.func_span form.ssa.name in
-  let units, origins, root_maps, closure_sites, allocation_sites, service_sites =
+  let code, origins, root_maps, closure_sites, allocation_sites, service_sites =
     code ~function_id span form.written
   in
   {
     name = form.ssa.name;
-    code = { Code_sections.code = units; last_slot = form.last_slot; root_maps };
+    code = { Code_sections.code; last_slot = form.last_slot; root_maps };
     origins;
     closure_sites;
     allocation_sites;
@@ -1555,9 +1537,11 @@ let encoded ~function_id form =
 
 (* Keys *)
 
-(* A key is text that no two different forms spell alike: every number is
-   followed by a comma, every path is preceded by its length, and every
-   item ends its line. *)
+(* No two different forms have one key: every number is followed by a comma,
+   every path is preceded by its length, and an item is its place, a tag of
+   its kind and what it holds, an instruction being its bytes, whose count
+   the first gives; a newline ends every item, and a site that adds nothing
+   is its place and that newline. *)
 let add_number buffer n =
   Buffer.add_string buffer (Int.to_string n);
   Buffer.add_char buffer ','
@@ -1609,7 +1593,7 @@ let add_item buffer ~callee (at, item) =
   (match item with
   | Instruction instruction ->
       Buffer.add_char buffer 'i';
-      List.iter (add_number buffer) (Instruction.encode instruction)
+      Buffer.add_string buffer (Instruction.encode instruction)
   | Call_named { opcode; slot; words; callee = named } ->
       Buffer.add_string buffer (Isa.opcode_info opcode).mnemonic;
       Buffer.add_char buffer ' ';
@@ -1699,7 +1683,7 @@ let callees numbers form =
           None)
     form.written
 
-let code_bytes (func : func) = Code_units.count func.code.code * Isa.code_unit_bytes
+let code_bytes (func : func) = String.length func.code.code
 
 module Int_set = Set.Make (Int)
 
@@ -1782,13 +1766,9 @@ let describe { func; span; reason } =
   | Branch_out_of_reach ->
       Printf.sprintf
         "%s: %s is too large: a branch of its code reaches past the %d to %d \
-         code units a branch spans"
+         bytes a branch spans; split the function"
         (Span.describe span) name (Instruction.range Delta).low
         (Instruction.range Delta).high
-  | Code_too_large ->
-      Printf.sprintf
-        "%s: %s is too large: its code is longer than a code section holds"
-        (Span.describe span) name
   | Too_many_functions ->
       Printf.sprintf "%s: %s is past the %d functions an image holds"
         (Span.describe span) name Image.max_functions

@@ -242,7 +242,7 @@ static_assert(sizeof(((smlm_call_work_t){}).step_checks) >
 
 /*
  * How many times each instruction of a process's code has run: counts
- * holds one count for each of the code's units, indexed by PC, and only
+ * holds one count for each of the code's bytes, indexed by PC, and only
  * the count at an instruction's start ever grows.  An instruction counts
  * once, at its first paid step; a step that resumes it, as a later step of
  * a collection or a construction it owns does, and a step too dear to run
@@ -264,7 +264,7 @@ struct smlm_pc_counts {
  * smlm_interpret, under the dispatch strategy dispatch, which also writes
  * the call's work to *work and, unless pc_counts is NULL, adds the
  * instructions the call starts to pc_counts->counts.  pc_counts->units
- * must be the length of the process's code in code units.
+ * must be the length of the process's code in bytes.
  */
 smlm_call_t	smlm_interpret_by(smlm_dispatch_t dispatch,
     smlm_process_t *process, smlm_fuel_t quantum,

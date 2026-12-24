@@ -27,6 +27,9 @@ function(smlm_measure_programs port heap process)
 		    SMLM_MEASURE_PROCESS_WORDS=${process})
 		target_sources(${port}_${name} PRIVATE ${SMLM_BENCH_PROGRAMS}
 		    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_programs.c)
+		# The object memory's block, which the host's runners share.
+		target_include_directories(${port}_${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/test)
 		add_dependencies(${port}_programs ${port}_${name}_stack)
 	endforeach()
 endfunction()

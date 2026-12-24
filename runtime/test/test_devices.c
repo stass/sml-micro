@@ -321,8 +321,14 @@ test_tables_whole(smlm_unit_t *unit)
 {
 	static smlm_device_call_t *const one_missing[] = { operation_0, NULL,
 	    operation_2 };
-	enum { SAMPLES = 15 };
+	enum { SAMPLES = 16 };
+	/* One operation more than an instruction can name, which the last
+	 * sample leaves out. */
+	static const smlm_operation_t many[SMLM_ISA_OPERAND_VALUES + 1];
+	static smlm_device_call_t *many_calls[SMLM_ISA_OPERAND_VALUES + 1];
 
+	for (uint32_t i = 0; i <= SMLM_ISA_OPERAND_VALUES; i++)
+		many_calls[i] = operation_0;
 	for (uint32_t i = 0; i <= SAMPLES; i++) {
 		smlm_config_t cfg = config();
 		smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
@@ -354,7 +360,16 @@ test_tables_whole(smlm_unit_t *unit)
 		case 12: cfg.kind_count = 2; break;
 		case 13: cfg.kind_count = 0; break;
 		case 14: table[RELAY].reset = NULL; break;
-		default: break;
+		case 15:
+			kinds[SLOW].operations = many;
+			kinds[SLOW].operation_count = SMLM_ISA_OPERAND_VALUES + 1;
+			table[HEATER].calls = many_calls;
+			break;
+		default:
+			kinds[SLOW].operations = many;
+			kinds[SLOW].operation_count = SMLM_ISA_OPERAND_VALUES;
+			table[HEATER].calls = many_calls;
+			break;
 		}
 		SMLM_CHECK_EQ(unit, smlm_size_arenas(&arena, 1, &cfg),
 		    i < SAMPLES ? SMLM_ERR_CONFIG : SMLM_OK);

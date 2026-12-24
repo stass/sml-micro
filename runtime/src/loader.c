@@ -65,6 +65,8 @@
  */
 typedef struct load {
 	smlm_sections_t		 sections;
+	/* The bytes of working memory asked of the engine for admission. */
+	size_t			 scratch;
 	size_t			 tables;
 	uint32_t		 slots;
 	uint32_t		 started;
@@ -168,21 +170,24 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	sections.needs = needs_of(load, grant);
 	sections.need_room = load->app.need_count;
 	switch (smlm_admit(SMLM_ISA_ROLE_APP, &sections, grant->scratch,
-	    smlm_admission_scratch_bytes(sections.code_bytes,
-	    sections.schemas_bytes), grant->normal,
-	    &out->code, &refusal)) {
+	    load->scratch, grant->normal, &out->code, &refusal)) {
 	case SMLM_ADMITTED:
 		return (start_processes(load, grant, out));
 	case SMLM_REFUSED:
 		return (SMLM_ERR_IMAGE);
+	/*
+	 * The working memory was sized from the function table, so only a table
+	 * that changed since asks for more.
+	 */
 	case SMLM_SCRATCH_TOO_SMALL:
+		return (SMLM_ERR_IMAGE);
 	case SMLM_STARTS_TOO_SMALL:
 	case SMLM_NEEDS_TOO_SMALL:
 		break;
 	}
 	/*
-	 * The blocks were sized by the functions admission measures them
-	 * with, so this is not reached; failing the load is still safe.
+	 * The start map was sized by the function admission measures it with,
+	 * so this is not reached; failing the load is still safe.
 	 */
 	return (SMLM_ERR_MEMORY);
 }
@@ -437,17 +442,18 @@ plan(load_t *load, smlm_demand_t *demand)
 	if (load->app.restart_count != 0)
 		return (SMLM_ERR_UNSUPPORTED);
 	/*
-	 * No size can overflow: each count is at most one for each code unit,
-	 * below 2^24, or one bit for each word of a constant section below
-	 * 2^31 bytes, and zero for a section too large to admit.
+	 * No size can overflow: the map of a function is at most 2^21 bytes,
+	 * and the start map of the constants one bit for each word of a
+	 * constant section below 2^31 bytes, and zero for a section too large
+	 * to admit.
 	 */
 	*demand = (smlm_demand_t){
 		.normal = round_up(sizeof(smlm_code_storage_t)) +
 		    smlm_admission_start_words(sections->constants_bytes) *
 		    sizeof(uint32_t),
-		.scratch = smlm_admission_scratch_bytes(sections->code_bytes,
-	    sections->schemas_bytes),
+		.scratch = smlm_admission_scratch_bytes(sections),
 	};
+	load->scratch = demand->scratch;
 	if (sections->class_count == 0)
 		return (SMLM_OK);
 	if (load->app.need_count != 0) {

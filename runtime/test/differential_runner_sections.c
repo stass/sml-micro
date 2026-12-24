@@ -113,7 +113,7 @@ program(uint32_t fuel, uint32_t more, code_t *c)
 	uint32_t rounds;
 
 	if (fuel < ends + round || cost(SMLM_ISA_OPCODE_NOP, 0) != 1 ||
-	    round > SMLM_ASM_BYTES / SMLM_ISA_CODE_UNIT_BYTES / 2)
+	    round > SMLM_ASM_BYTES / 2)
 		return (false);
 	rounds = (fuel - ends) / round;
 	if (rounds > INT16_MAX)

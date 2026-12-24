@@ -40,8 +40,8 @@ test_golden(smlm_unit_t *unit)
 	end = smlm_asm_here(&p);
 	smlm_op_halt(&p, 1);
 	SMLM_CHECK(unit, smlm_vector_is("isa/golden/golden", &p));
-	/* The sample's own numbers: ADD at 6 and HALT at 10. */
-	SMLM_CHECK(unit, smlm_asm_pc(&p, loop) == 6 && smlm_asm_pc(&p, end) == 10);
+	/* The sample's own numbers: ADD at 12 and HALT at 22. */
+	SMLM_CHECK(unit, smlm_asm_pc(&p, loop) == 12 && smlm_asm_pc(&p, end) == 22);
 }
 
 /* A branch forward, to a label placed after it, and wide operands. */
@@ -51,13 +51,14 @@ test_wide(smlm_unit_t *unit)
 	smlm_asm_t p = { .size = 0 };
 	smlm_label_t past = smlm_asm_label(&p);
 
-	smlm_op_li(&p, 0, 1);
-	smlm_op_jnz(&p, 0, past);
+	smlm_op_li(&p, 255, 5);
+	smlm_op_mov(&p, 200, 255);
+	smlm_op_add(&p, 16, 200);
+	smlm_op_jnz(&p, 16, past);
 	smlm_op_nop(&p);
 	smlm_asm_place(&p, past);
-	smlm_op_add(&p, 19, 36);
-	smlm_op_halt(&p, 0);
-	SMLM_CHECK(unit, smlm_vector_is("isa/wide_ok/wide", &p));
+	smlm_op_halt(&p, 16);
+	SMLM_CHECK(unit, smlm_vector_is("isa/wide_frame/wide_frame", &p));
 }
 
 /* The trailing kinds of a shape: alone, with a field, with an index. */
@@ -259,7 +260,7 @@ shape_by_value(smlm_asm_t *p)
 static void
 number_of_no_opcode(smlm_asm_t *p)
 {
-	smlm_op_any(p, (smlm_isa_opcode_t)SMLM_ISA_WIDE_PREFIX, 0, 0, 0, 0,
+	smlm_op_any(p, (smlm_isa_opcode_t)0xFF, 0, 0, 0, 0,
 	    (smlm_label_t){ .number = 0 });
 }
 
@@ -271,7 +272,7 @@ test_mistakes(smlm_unit_t *unit)
 		void		(*make)(smlm_asm_t *p);
 		const char	*message;
 	} mistakes[] = {
-		{ wide_slot, "MOV: B is 256, at most 255\n" },
+		{ wide_slot, "MOV: b is 256, at most 255\n" },
 		{ wide_constant, "LI: k is 65536, at most 65535\n" },
 		{ wide_index_slot, "LDE: slot is 256, at most 255\n" },
 		{ window_of_no_bit, "LDW: the width less one is" },

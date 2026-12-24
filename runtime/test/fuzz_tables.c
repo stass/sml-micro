@@ -70,6 +70,7 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 	smlm_admission_outcome_t outcome;
 	smlm_code_storage_t storage;
 	const smlm_code_t *code;
+	smlm_sections_t sections;
 	schema_fault_t fault;
 	uint32_t *starts;
 	void *scratch;
@@ -97,12 +98,7 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 	code_bytes = copy_of(halt.bytes, smlm_asm_finish(&halt));
 	starts = malloc(smlm_admission_start_words(constants_bytes) *
 	    sizeof(*starts) + 1);
-	scratch_bytes = smlm_admission_scratch_bytes(halt.size,
-	    schemas_bytes);
-	scratch = malloc(scratch_bytes);
-	require(starts != NULL && scratch != NULL, "out of memory");
-
-	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &(smlm_sections_t){
+	sections = (smlm_sections_t){
 	    .table = table, .table_bytes = sizeof(table),
 	    .code = code_bytes, .code_bytes = halt.size,
 	    .shapes = shapes, .shapes_bytes = shapes_bytes,
@@ -110,8 +106,13 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 	    .quotas = quotas, .quotas_bytes = sizeof(quotas),
 	    .schemas = schemas, .schemas_bytes = schemas_bytes,
 	    .starts = starts,
-	    .start_words = smlm_admission_start_words(constants_bytes) },
-	    scratch, scratch_bytes, &storage, &code, refusal);
+	    .start_words = smlm_admission_start_words(constants_bytes) };
+	scratch_bytes = smlm_admission_scratch_bytes(&sections);
+	scratch = malloc(scratch_bytes);
+	require(starts != NULL && scratch != NULL, "out of memory");
+
+	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
+	    scratch_bytes, &storage, &code, refusal);
 	require(outcome == SMLM_ADMITTED || (outcome == SMLM_REFUSED &&
 	    (refusal->kind == SMLM_REFUSAL_SHAPE ||
 	    refusal->kind == SMLM_REFUSAL_CONSTANT ||

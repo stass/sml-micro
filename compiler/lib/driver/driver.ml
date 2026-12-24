@@ -357,15 +357,10 @@ let emitted options layout shapes constants assigned =
   | Error refusal -> refuse (Emit.describe refusal)
 
 let sections (functions : Emit.func list) =
-  match
-    Code_sections.write
-      (List.map (fun (func : Emit.func) -> func.code) functions)
-  with
+  let codes = List.map (fun (func : Emit.func) -> func.code) functions in
+  match Code_sections.write codes with
   | Ok sections -> sections
-  | Error rule ->
-      refuse
-        ((Image.form_rule_info rule).name
-        ^ ": the program's code does not fit an image")
+  | Error rule -> refuse (Code_sections.describe codes rule)
 
 (* Every field of Layout's shapes fits once the count does, so an argument
    error of the writer is the compiler's. *)
@@ -775,19 +770,14 @@ let closure_sites t = by_section_pc t (fun func -> func.closure_sites)
 
 let stop t ~pc ~continuations =
   let origins = by_section_pc t (fun func -> func.origins) in
-  let units =
-    match Code_units.of_bytes t.sections.code_section with
-    | Some units -> units
-    | None -> Internal_error.unlocated "Driver: the code section is not code units"
-  in
   (* Each call that returns, by the PC after it. *)
   let calls =
     List.filter_map
       (fun (at, place) ->
-        match Instruction.decode units ~pc:at with
-        | Ok { instruction; length }
+        match Instruction.decode t.sections.code_section ~pc:at with
+        | Ok instruction
           when List.mem instruction.opcode Isa_types.[ Opcode_call; Opcode_callc ] ->
-            Some (at + length, place)
+            Some (at + Instruction.length instruction, place)
         | Ok _ | Error _ -> None)
       origins
   in

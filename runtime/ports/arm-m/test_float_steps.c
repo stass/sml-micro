@@ -55,8 +55,7 @@ admit(const smlm_float_step_program_t *program)
 	const smlm_code_t *code;
 	smlm_refusal_t refusal;
 
-	if (smlm_admission_scratch_bytes(program->code_bytes, 0) >
-	    sizeof(scratch) ||
+	if (smlm_admission_scratch_bytes(&sections) > sizeof(scratch) ||
 	    smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch, sizeof(scratch),
 	    &code_storage, &code, &refusal) != SMLM_ADMITTED)
 		return (NULL);

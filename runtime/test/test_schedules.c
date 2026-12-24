@@ -94,16 +94,16 @@
 
 /*
  * The bounds of the random tests, each independent of the others: the
- * code units of a random program, the size of a quantum, the count of
+ * bytes of a random program, the size of a quantum, the count of
  * calls, and the fuel of a run.  Fuel spent does not bound the calls, since
  * a call can spend nothing.  SEEDS is the count of seeds each random test
  * runs, from 1.
  */
-#define	MAX_UNITS	64
+#define	MAX_BYTES	128
 #define	MAX_QUANTUM	(4 * SMLM_ISA_POLL)
 #define	MAX_CALLS	256
 #define	MAX_FUEL	4096
-#define	FUNDED_CALLS	(MAX_UNITS + MAX_FUEL / SMLM_ISA_MAXSTEP)
+#define	FUNDED_CALLS	(MAX_BYTES + MAX_FUEL / SMLM_ISA_MAXSTEP)
 #define	SEEDS		2000
 
 /* The largest frame. */
@@ -401,8 +401,7 @@ open_process(smlm_dispatch_t strategy, smlm_isa_role_t role,
 	p->polls = (smlm_polls_t){ .count = 0 };
 	p->unobserved = false;
 	p->watch = (smlm_watch_t){ .strategy = strategy, .polls = &p->polls };
-	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes,
-	    sections->schemas_bytes);
+	map_bytes = smlm_admission_scratch_bytes(sections);
 	map = smlm_unit_alloc(map_bytes);
 	/* Every bit set: admission must clear the map it is lent. */
 	memset(map, 0xFF, map_bytes);
@@ -952,31 +951,29 @@ test_single_step_seeded_failures(smlm_unit_t *unit)
 
 /*
  * The bytes of p's code that a step that is not paid has no business with:
- * all that follow the instruction word at the PC, and none where the price of
- * the step is read through its operands.
+ * all that follow the opcode and the operand bytes at the PC, and none where
+ * the price of the step is read through its operands.
  */
 static size_t
 unread_code(const process_t *p, const uint8_t **from)
 {
 	smlm_isa_opcode_info_t opcode;
 	smlm_operands_t o;
-	uint32_t end;
+	const uint8_t *end;
 
-	smlm_operands_at(smlm_code_bytes(p->code),
-	    smlm_process_pc(p->process).raw, &o);
+	smlm_test_operands_at(p->code, smlm_process_pc(p->process).raw, &o);
 	opcode = opcode_of(o.op);
-	end = smlm_code_length(p->code).raw;
-	*from = smlm_code_bytes(p->code) +
-	    (size_t)(o.word_at + 1) * SMLM_ISA_CODE_UNIT_BYTES;
+	end = smlm_code_bytes(p->code) + smlm_code_length(p->code).raw;
+	*from = o.trailing;
 	return (opcode.pricing != SMLM_ISA_PRICING_TABLE ? 0 :
-	    (size_t)(end - o.word_at - 1) * SMLM_ISA_CODE_UNIT_BYTES);
+	    (size_t)(end - o.trailing));
 }
 
 /*
  * Walks a process of spec/isa under the single-step schedule and, at every
  * point, makes a call of every quantum below the pending step's cost
  * (below_cost).  Under AddressSanitizer those calls run as if the code ended
- * at the instruction word of the step, so one that reads further before it is
+ * at the operands of the step, so one that reads further before it is
  * paid is reported.  Returns NULL, or the promise broken, with the fuel spent
  * in *spent.
  */
@@ -1198,7 +1195,7 @@ test_step_changes_nothing(smlm_unit_t *unit)
 	uint32_t pc;
 
 	SMLM_CHECK(unit, jumps_in_place(1, &pc) == NULL);
-	SMLM_CHECK_EQ(unit, pc, 2);
+	SMLM_CHECK_EQ(unit, pc, opcode_of(SMLM_ISA_OPCODE_JMP).length);
 	SMLM_CHECK(unit, jumps_in_place(0, &pc) == NULL);
 	SMLM_CHECK_EQ(unit, pc, 0);
 }
@@ -1270,7 +1267,7 @@ mostly_ends(uint32_t op)
  * An opcode of the table: among those a straight-line program may hold,
  * which are no branch and no call (a random program has one function, so
  * its tail calls loop and its calls recurse, each level costing its prefix
- * of the function, until the stack runs out, which MAX_UNITS quanta of
+ * of the function, until the stack runs out, which MAX_BYTES quanta of
  * MAXSTEP need not reach), or with loops among every one; with last, one
  * that does not fall through.
  */
@@ -1282,8 +1279,7 @@ draw_opcode(rng_t *r, bool loops, bool last)
 
 	for (;;) {
 		n = draw(r, 256);
-		if (n == SMLM_ISA_WIDE_PREFIX ||
-		    !smlm_isa_opcode_lookup((uint8_t)n, &info))
+		if (!smlm_isa_opcode_lookup((uint8_t)n, &info))
 			continue;
 		/* A random program has no shapes, messages or needs to name. */
 		if (info.accepts != 0 ||
@@ -1371,9 +1367,9 @@ emit_draft(smlm_asm_t *p, const draft_t *d, smlm_label_t target)
 	    d->displacement, target);
 }
 
-/* The code units of the instruction d. */
+/* The bytes of the instruction d. */
 static uint32_t
-draft_units(const draft_t *d)
+draft_bytes(const draft_t *d)
 {
 	smlm_asm_t alone = { .size = 0 };
 
@@ -1381,14 +1377,26 @@ draft_units(const draft_t *d)
 	return (smlm_asm_next_pc(&alone));
 }
 
+/* The bytes of the longest instruction of the table. */
+static uint32_t
+longest_bytes(void)
+{
+	uint32_t bytes = 0, op;
+
+	for (op = 0; op <= UINT8_MAX; op++)
+		if (opcode_of(op).length > bytes)
+			bytes = opcode_of(op).length;
+	return (bytes);
+}
+
 /*
- * A random program of at most MAX_UNITS units, from the rows of the
+ * A random program of at most MAX_BYTES bytes, from the rows of the
  * generated opcode table, which admission must admit in the test role.  A
  * straight-line program has no branch and no call, and ends with an
  * instruction that does not fall through and is no branch: HALT.  A loop
  * program has branches to any instruction, forward or back, and ends with any
  * instruction that does not fall through.  Its frame is 3 to 32 slots, or
- * sometimes 256, so that operands past 15 take a WIDE prefix.  Half the
+ * sometimes 256, so that an operand can name any slot of a byte.  Half the
  * window loads that fit are led by LI and LIH, which put the reference word
  * OWNER in the first base slot, and LI of a bit offset of 0 to 31, and name a
  * window of 1 to 64 bits at a displacement of 0 to 31, so that some window
@@ -1397,19 +1405,20 @@ draft_units(const draft_t *d)
 static void
 random_program(rng_t *r, bool loops, program_t *out)
 {
-	draft_t drafts[MAX_UNITS], d;
-	smlm_label_t at[MAX_UNITS] = { { .number = 0 } };
+	draft_t drafts[MAX_BYTES], d;
+	smlm_label_t at[MAX_BYTES] = { { .number = 0 } };
+	const uint32_t longest = longest_bytes();
 	uint32_t base[3], budget, count, i, last_slot, used;
 
 	last_slot = draw(r, 8) == 0 ? MAX_FRAME - 1 : 2 + draw(r, 30);
-	budget = 4 + draw(r, MAX_UNITS - 3);
+	budget = longest + draw(r, MAX_BYTES - longest + 1);
 	count = 0;
 	used = 0;
-	/* Every instruction is at most three units: a prefix, a word, k. */
-	while (used + 3 + 3 <= budget) {
+	/* Room for the instruction drawn and for the last one. */
+	while (used + 2 * longest <= budget) {
 		d = draw_operands(r, draw_opcode(r, loops, false), last_slot);
 		if (d.op == SMLM_ISA_OPCODE_LDW && draw(r, 2) == 0 &&
-		    used + 4 * 3 + 3 <= budget) {
+		    used + 5 * longest <= budget) {
 			/* LI and LIH of OWNER, LI of the offset. */
 			base[0] = OWNER & 0xFFFF;
 			base[1] = OWNER >> 16;
@@ -1425,12 +1434,12 @@ random_program(rng_t *r, bool loops, program_t *out)
 					.a = d.b + (i == 2),
 					.k = base[i],
 				};
-				used += draft_units(&drafts[count]);
+				used += draft_bytes(&drafts[count]);
 				count++;
 			}
 		}
 		drafts[count] = d;
-		used += draft_units(&d);
+		used += draft_bytes(&d);
 		count++;
 	}
 	drafts[count] = draw_operands(r, draw_opcode(r, loops, true),
@@ -1881,7 +1890,7 @@ run_against_reference(interp_t *in, const char *what, uint64_t seed,
  * call is stopped by its first poll at or past a random fuel.  Four seeds of
  * every eight run with a collection at every collection point: without it a
  * collection waits for a loop that fills the heap, which hardly any seed
- * draws.  A straight-line program has at most MAX_UNITS instructions and each
+ * draws.  A straight-line program has at most MAX_BYTES instructions and each
  * call that can pay for a step runs one, so after its random quanta it must
  * end within FUNDED_CALLS more quanta of MAXSTEP (progress under a schedule
  * that funds the pending step): one for each instruction, and as many for
@@ -2934,19 +2943,17 @@ test_compare_and_branch(smlm_unit_t *unit)
 }
 
 /*
- * Prefixed steps: a frame of 256 slots, so that every operand naming slot 200
- * takes a WIDE prefix, and a loop of three rounds.  LI r200,3 (prefixed) and
- * LI r1,1; then NOP, SUB r200,r1 (prefixed) and JNZ r200 back to the NOP
- * (prefixed); then HALT r200 (prefixed): twelve steps of price 1.  Under every
+ * The steps of a high slot: a frame of 256 slots and a loop of three rounds
+ * that counts in slot 200.  LI r200,3 and LI r1,1; then NOP, SUB r200,r1 and
+ * JNZ r200 back to the NOP; then HALT r200: twelve steps of price 1.  Under every
  * first quantum from 0 to 13, the price plus one, so that the last first call
  * ends the program, then quanta of MAXSTEP, every call under every strategy
  * of a lineup agrees with the single-step reference by the fuel left and by
- * the fuel work, which shows a prefix charged as a step of its own under one
- * strategy.  A call of twelve then halts with nothing left, which shows one
- * charged so under all of them.
+ * the fuel work.  A call of twelve then halts with nothing left, so an operand
+ * costs the same whatever slot it names.
  */
 static void
-test_prefixed_steps(smlm_unit_t *unit)
+test_high_slot_steps(smlm_unit_t *unit)
 {
 	interp_t in = { .run = honest };
 	smlm_sections_t sections;
@@ -2970,12 +2977,12 @@ test_prefixed_steps(smlm_unit_t *unit)
 		quanta[0] = q;
 		for (i = 1; i < COUNT(quanta); i++)
 			quanta[i] = SMLM_ISA_MAXSTEP;
-		v = run_against_reference(&in, "prefixed steps", 0,
+		v = run_against_reference(&in, "high slot", 0,
 		    &sections, 0, quanta, COUNT(quanta));
 		if (v.breach.promise == NULL && !v.ended)
 			v.breach = breach(NULL, NULL, "the program did not end");
 		if (v.breach.promise != NULL) {
-			fprintf(stderr, "test_schedules: prefixed steps, first "
+			fprintf(stderr, "test_schedules: high slot, first "
 			    "quantum %u, call %u, %s: %s\n", q, v.calls,
 			    v.breach.culprit, v.breach.promise);
 			SMLM_CHECK(unit, false);
@@ -3156,6 +3163,167 @@ test_no_poll_for_a_step_too_dear(smlm_unit_t *unit)
 	}
 }
 
+/* The step of a boundary: a RET of two words, or a TAG of no object. */
+static void
+boundary_ret(smlm_asm_t *p)
+{
+	smlm_op_ret(p, 0, 2);
+}
+
+static void
+boundary_tag(smlm_asm_t *p)
+{
+	smlm_op_tag(p, 0, 1);
+}
+
+/*
+ * The boundaries of a charge: a step of price 5 that commits, and one of price
+ * 2 that is paid, passes its work to other code and faults there, each pending
+ * when the window holds one fuel less than its price.  A call that holds that
+ * and no more is out of fuel, needing the price, and polls nothing.  With one
+ * fuel more it draws: a flag set stops it with nothing paid and the step
+ * pending, and a flag clear lets it pay the step once, from the new window.
+ * more leaves a full window beyond the price, for which a step function draws
+ * in place where nothing observes its polls.
+ */
+static void
+test_boundaries_of_a_charge(smlm_unit_t *unit)
+{
+	static const struct {
+		void			(*emit)(smlm_asm_t *p);
+		uint32_t		price;
+		smlm_isa_result_t	result;
+	} steps[] = {
+		{ boundary_ret, 5, SMLM_ISA_RESULT_RETURNED },
+		{ boundary_tag, 2, SMLM_ISA_RESULT_FAULTED },
+	};
+	interp_t in = { .run = honest };
+	program_t program;
+	smlm_call_t got;
+	process_t p;
+	uint32_t i, more, price, run, s;
+
+	for (s = 0; s < COUNT(steps); s++) {
+		price = steps[s].price;
+		/* The steps of price 1 before it. */
+		run = SMLM_ISA_POLL - (price - 1);
+		begin(&program, 1);
+		for (i = 0; i < run; i++)
+			smlm_op_nop(&program.code);
+		steps[s].emit(&program.code);
+		smlm_op_halt(&program.code, 0);
+
+		SMLM_CHECK(unit, open_program(&program, &p));
+		got = call(&in, &p, SMLM_ISA_POLL);
+		SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_OUT_OF_FUEL);
+		SMLM_CHECK_EQ(unit, got.needed.raw, price);
+		SMLM_CHECK_EQ(unit, got.left.raw, price - 1);
+		SMLM_CHECK_EQ(unit, (intmax_t)p.work.polls, 0);
+		SMLM_CHECK_EQ(unit, smlm_process_pc(p.process).raw, run);
+		close_process(&p);
+
+		for (more = 0; more <= SMLM_ISA_POLL; more += SMLM_ISA_POLL) {
+			SMLM_CHECK(unit, open_program(&program, &p));
+			p.polls.stops = true;
+			got = call(&in, &p, run + price + more);
+			SMLM_CHECK_EQ(unit, got.result,
+			    SMLM_ISA_RESULT_STOPPED);
+			SMLM_CHECK_EQ(unit, got.left.raw, price + more);
+			SMLM_CHECK_EQ(unit, smlm_process_pc(p.process).raw,
+			    run);
+			close_process(&p);
+
+			for (i = 0; i < 2; i++) {
+				SMLM_CHECK(unit, open_program(&program, &p));
+				p.unobserved = i == 1;
+				got = call(&in, &p, run + price + more);
+				SMLM_CHECK_EQ(unit, got.result,
+				    steps[s].result);
+				SMLM_CHECK_EQ(unit, got.left.raw, more);
+				SMLM_CHECK_EQ(unit, (intmax_t)p.work.polls, 1);
+				SMLM_CHECK_EQ(unit,
+				    smlm_process_pc(p.process).raw, run);
+				close_process(&p);
+			}
+		}
+	}
+}
+
+/*
+ * A jump whose delta is its own length lands on the instruction after it.  That
+ * one is as long as the jump, so a delta counted from the jump's end would land
+ * on an instruction start too, one further, and skip the addition.
+ */
+static void
+test_jump_of_its_own_length(smlm_unit_t *unit)
+{
+	interp_t in = { .run = honest };
+	program_t program;
+	smlm_label_t next;
+	smlm_call_t got;
+	process_t p;
+	uint32_t jump;
+
+	begin(&program, 1);
+	next = smlm_asm_label(&program.code);
+	smlm_op_li(&program.code, 0, 2);
+	smlm_op_li(&program.code, 1, 3);
+	jump = smlm_asm_next_pc(&program.code);
+	smlm_op_jmp(&program.code, next);
+	smlm_asm_place(&program.code, next);
+	jump = smlm_asm_next_pc(&program.code) - jump;
+	smlm_op_add(&program.code, 0, 1);
+	SMLM_CHECK_EQ(unit, smlm_asm_next_pc(&program.code),
+	    smlm_asm_pc(&program.code, next) + jump);
+	smlm_op_halt(&program.code, 0);
+	SMLM_CHECK(unit, open_program(&program, &p));
+	got = call(&in, &p, 100);
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
+	SMLM_CHECK_EQ(unit, got.value, 5);
+	SMLM_CHECK_EQ(unit, got.left.raw, 95);
+	close_process(&p);
+}
+
+/*
+ * A jump at each end of the range of a delta: a JMP of 32,767 from byte 0 to
+ * an LI, and after the LI a JMP of -32,768 to an ADDOI at byte 3 and a HALT.
+ * NOPs fill the rest, so the first jump landing a byte early costs fuel.
+ */
+static void
+test_jumps_at_the_ends_of_the_range(smlm_unit_t *unit)
+{
+	enum { FAR = 32767, BACK = 3 };
+	static const uint8_t up[] = { SMLM_ISA_OPCODE_JMP, 0xFF, 0x7F };
+	static const uint8_t near[] = { SMLM_ISA_OPCODE_ADDOI, 0, 0, 2, 0,
+	    SMLM_ISA_OPCODE_HALT, 0 };
+	static const uint8_t far[] = { SMLM_ISA_OPCODE_LI, 0, 3, 0,
+	    SMLM_ISA_OPCODE_JMP, 0x00, 0x80 };
+	static uint8_t code[FAR + sizeof(far)];
+	interp_t in = { .run = honest };
+	smlm_sections_t sections;
+	program_t program;
+	smlm_call_t got;
+	process_t p;
+
+	static_assert(sizeof(up) == BACK);
+	static_assert(FAR + 4 - 32768 == BACK);
+	memset(code, SMLM_ISA_OPCODE_NOP, sizeof(code));
+	memcpy(code, up, sizeof(up));
+	memcpy(code + BACK, near, sizeof(near));
+	memcpy(code + FAR, far, sizeof(far));
+	begin(&program, 0);
+	sections = sections_of(&program);
+	sections.code = code;
+	sections.code_bytes = sizeof(code);
+	SMLM_CHECK(unit, open_process(smlm_strategy(), SMLM_ISA_ROLE_TEST,
+	    &sections, 0, 0, 0, false, &p));
+	got = call(&in, &p, 100);
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
+	SMLM_CHECK_EQ(unit, got.value, 5);
+	SMLM_CHECK_EQ(unit, got.left.raw, 95);
+	close_process(&p);
+}
+
 /*
  * More steps than a window holds: LI and LIH load the largest int into slot
  * 1; then LONG_RUN steps ADDOI of price 1, each of which can fault, and a
@@ -3308,6 +3476,9 @@ static const smlm_unit_case_t each_strategy[] = {
 	SMLM_UNIT_CASE(test_compare_and_branch),
 	SMLM_UNIT_CASE(test_steps_to_the_window_end),
 	SMLM_UNIT_CASE(test_no_poll_for_a_step_too_dear),
+	SMLM_UNIT_CASE(test_boundaries_of_a_charge),
+	SMLM_UNIT_CASE(test_jump_of_its_own_length),
+	SMLM_UNIT_CASE(test_jumps_at_the_ends_of_the_range),
 	SMLM_UNIT_CASE(test_steps_past_a_window),
 	SMLM_UNIT_CASE(test_stop_at_every_fuel),
 };
@@ -3323,7 +3494,7 @@ static const smlm_unit_case_t once[] = {
 	SMLM_UNIT_CASE(test_exact_work_seeded_failure),
 	SMLM_UNIT_CASE(test_hostile_owner),
 	SMLM_UNIT_CASE(test_fault_at_each_step),
-	SMLM_UNIT_CASE(test_prefixed_steps),
+	SMLM_UNIT_CASE(test_high_slot_steps),
 	SMLM_UNIT_CASE(test_collection_steps),
 	SMLM_UNIT_CASE(test_polls_of_a_loop),
 };

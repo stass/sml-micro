@@ -58,4 +58,11 @@ bool	smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
 bool	smlm_test_operands_fit(const smlm_test_instr_t *instr,
     uint32_t last_slot);
 
+/*
+ * The operands of the instruction that starts at pc, a start that admission
+ * found, as a step reads them: by the row of its opcode.
+ */
+void	smlm_test_operands_at(const smlm_code_t *code, uint32_t pc,
+    smlm_operands_t *o);
+
 #endif /* !SMLM_INSTR_H */

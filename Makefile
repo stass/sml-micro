@@ -182,7 +182,8 @@ check-isa-search:
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
 	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
-	    --target bench_counter bench_counter_seed_prefix bench_runner_images
+	    --target bench_counter bench_counter_seed_operand \
+	    bench_runner_images
 	RUNTIME_TESTS='$(abspath $(BUILD))/runtime/plain/test' $(RUBY) tools/isa-search/test_isa_search.rb
 
 # The result of every benchmark program, both groups, at its smallest count:

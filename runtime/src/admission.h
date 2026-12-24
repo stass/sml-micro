@@ -176,15 +176,16 @@ typedef enum smlm_admission_outcome {
 	/*
 	 * The scratch memory is smaller than smlm_admission_scratch_bytes asks
 	 * for, or not aligned as it says.  This is an error of the call, not a
-	 * verdict on the code: no byte of the sections was read.  The need is
-	 * bounded: a code section too large for any map is refused by its size
-	 * alone.
+	 * verdict on the code: of the sections only the function table was
+	 * read, and *refusal is not written.  So is a function table that
+	 * changed during the call, when a function read again is none of those
+	 * that the scratch was measured for; more was read and written then.
 	 */
 	SMLM_SCRATCH_TOO_SMALL,
 	/*
 	 * The storage lent for the start map has fewer words than
 	 * smlm_admission_start_words asks for, or words but no address; as
-	 * above, nothing was read or written.
+	 * above, only the function table was read, and nothing was written.
 	 */
 	SMLM_STARTS_TOO_SMALL,
 	/*
@@ -208,8 +209,8 @@ typedef enum smlm_admission_outcome {
  * where it concerns one; and a class rule
  * always names one; an instruction rule names the
  * function and the PC of the
- * instruction, which is its prefix when it has one, counted from the start
- * of the code section.
+ * instruction, the place of its opcode, counted from the start of the code
+ * section.
  */
 typedef enum smlm_refusal_kind {
 	SMLM_REFUSAL_FORM = 1,
@@ -410,13 +411,14 @@ struct smlm_function {
 };
 
 /*
- * The bytes of scratch memory that admission needs, by the sizes of the code
- * section and the schema section alone: one bit for each whole code unit, and
- * none for a code section of more units than any may hold; and at least a
- * fixed amount, aligned for a pointer, where the schema section has bytes.
+ * The bytes of scratch memory that admission of the sections needs: one bit for
+ * each byte of the longest function, at most 2 MiB, which the function table
+ * gives; and at least a fixed amount, aligned for a pointer, where the schema
+ * section has bytes.  Sections whose code or function table admission refuses
+ * by its form need none for their functions.  Reads the function table, and no
+ * other byte of the sections.
  */
-size_t		smlm_admission_scratch_bytes(size_t code_bytes,
-    size_t schemas_bytes);
+size_t		smlm_admission_scratch_bytes(const smlm_sections_t *sections);
 
 /*
  * The words of the start map that admission of a constant section of
@@ -462,9 +464,9 @@ smlm_isa_role_t smlm_code_role(const smlm_code_t *code);
 smlm_code_units_t smlm_code_length(const smlm_code_t *code);
 
 /*
- * The bytes of the code section, for the interpreter, which reads a code
- * unit from them with smlm_code_unit_at (load.h) only where admission
- * found an instruction, and the trailing unit within it.
+ * The bytes of the code section, for the interpreter, which reads an
+ * instruction from them with the readers of load.h only where admission
+ * found one.
  */
 const uint8_t	*smlm_code_bytes(const smlm_code_t *code);
 

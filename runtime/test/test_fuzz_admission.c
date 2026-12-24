@@ -91,8 +91,10 @@ test_corpus_is_the_vectors(smlm_unit_t *unit)
 			smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
 		}
 	}
+	/* No seed holds more code than a section may. */
 	for (i = 1; i <= SMLM_IMAGE_FORM_RULE_COUNT; i++)
-		SMLM_CHECK(unit, form[i]);
+		SMLM_CHECK(unit, form[i] !=
+		    (i == SMLM_IMAGE_FORM_RULE_CODE_SECTION_SIZE));
 	/*
 	 * No image of the target has a descriptor, nor a row that names one.
 	 */

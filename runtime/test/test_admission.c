@@ -70,6 +70,20 @@ copy_at(const uint8_t *bytes, size_t n, size_t offset)
 static bool	refusal_is(const smlm_refusal_t *got,
     const smlm_refusal_t *want);
 
+/*
+ * The scratch memory that admission of the program of v needs, beside a schema
+ * section of schemas_bytes bytes.
+ */
+static size_t
+vector_scratch(const smlm_vector_t *v, size_t schemas_bytes)
+{
+	const smlm_sections_t sections = { .table = v->table,
+	    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
+	    .schemas_bytes = schemas_bytes };
+
+	return (smlm_admission_scratch_bytes(&sections));
+}
+
 /* Whether every one of the size bytes at storage holds the pattern. */
 static bool
 untouched(const void *storage, size_t size)
@@ -99,14 +113,6 @@ admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
 	table_copy = copy_at(table, table_bytes, offset);
 	code_copy = copy_at(code, code_bytes, offset);
 	shapes_copy = copy_at(shapes, shapes_bytes, offset);
-	scratch_bytes = smlm_admission_scratch_bytes(code_bytes, 0);
-	/*
-	 * An exact allocation: an access past the map is a sanitizer report.
-	 * Every bit set before the admission marks every unit a start, so a
-	 * map admission did not clear admits a branch into an instruction.
-	 */
-	scratch = smlm_unit_alloc(scratch_bytes);
-	memset(scratch, 0xFF, scratch_bytes);
 	sections = (smlm_sections_t){
 		.quotas = smlm_least_quotas,
 		.quotas_bytes = sizeof(smlm_least_quotas),
@@ -117,6 +123,14 @@ admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
 		.shapes = shapes_copy + offset,
 		.shapes_bytes = shapes_bytes,
 	};
+	scratch_bytes = smlm_admission_scratch_bytes(&sections);
+	/*
+	 * An exact allocation: an access past the map is a sanitizer report.
+	 * Every bit set before the admission marks every unit a start, so a
+	 * map admission did not clear admits a branch into an instruction.
+	 */
+	scratch = smlm_unit_alloc(scratch_bytes);
+	memset(scratch, 0xFF, scratch_bytes);
 	out->code = NULL;
 	out->shapes = shapes_copy;
 	out->table = table_copy;
@@ -223,7 +237,7 @@ instrs_are(const smlm_code_t *code, const smlm_vector_t *v)
 			    want->op != instr.opcode.number ||
 			    want->a != instr.a || want->b != instr.b ||
 			    want->imm != instr.imm ||
-			    want->units != instr.units)
+			    want->bytes != instr.units)
 				return (false);
 		}
 	}
@@ -242,7 +256,7 @@ verdict_holds(const smlm_vector_t *v, size_t offset)
 	case SMLM_VECTOR_ADMITTED:
 		holds = a.outcome == SMLM_ADMITTED &&
 		    smlm_code_role(a.code) == v->role &&
-		    smlm_code_length(a.code).raw * SMLM_ISA_CODE_UNIT_BYTES ==
+		    smlm_code_length(a.code).raw ==
 		    v->code_bytes && instrs_are(a.code, v);
 		break;
 	case SMLM_VECTOR_REFUSED:
@@ -306,7 +320,7 @@ test_sections_at_any_address(smlm_unit_t *unit)
 	SMLM_CHECK(unit, verdict_holds(golden, 1));
 	SMLM_CHECK(unit, verdict_holds(golden, 3));
 	SMLM_CHECK(unit, verdict_holds(
-	    smlm_vector_named("isa/sample/golden_unit_0_swapped"), 1));
+	    smlm_vector_named("isa/sample/golden_into_li"), 1));
 }
 
 /*
@@ -323,17 +337,17 @@ test_scratch_too_small(smlm_unit_t *unit)
 	smlm_code_storage_t storage;
 	smlm_sections_t sections;
 	const smlm_code_t *code = NULL;
-	uint8_t scratch[2] = { 0xFF, 0xFF };
+	uint8_t scratch[3] = { 0xFF, 0xFF, 0xFF };
 	size_t need;
 
-	need = smlm_admission_scratch_bytes(golden->code_bytes, 0);
-	SMLM_CHECK(unit, need == 2);
 	sections = (smlm_sections_t){
 		.quotas = smlm_least_quotas,
 		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = golden->table, .table_bytes = golden->table_bytes,
 		.code = golden->code, .code_bytes = golden->code_bytes,
 	};
+	need = smlm_admission_scratch_bytes(&sections);
+	SMLM_CHECK(unit, need == 3);
 	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    need - 1, &storage, &code, &untouched),
 	    SMLM_SCRATCH_TOO_SMALL);
@@ -342,7 +356,7 @@ test_scratch_too_small(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    need, &storage, &code, &untouched), SMLM_ADMITTED);
 
-	/* 0310 alone, with no scratch: the error, not runs_off_end. */
+	/* An ADD alone, with no scratch: the error, not runs_off_end. */
 	sections = (smlm_sections_t){
 		.quotas = smlm_least_quotas,
 		.quotas_bytes = sizeof(smlm_least_quotas),
@@ -354,6 +368,215 @@ test_scratch_too_small(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    1, &storage, &code, &untouched), SMLM_REFUSED);
 	SMLM_CHECK(unit, refusal_is(&untouched, &alone->refusal));
+}
+
+/* A function word of the given entry, its last slot 0. */
+static void
+write_entry(uint8_t *table, uint32_t id, uint32_t entry)
+{
+	uint32_t i;
+
+	for (i = 0; i < SMLM_IMAGE_WORD_BYTES; i++)
+		table[id * SMLM_IMAGE_WORD_BYTES + i] =
+		    (uint8_t)(entry >> 8 * i);
+}
+
+/* Bytes past the map, which admission leaves alone. */
+#ifdef SMLM_SANITIZED
+#define	BEYOND	0
+#else
+#define	BEYOND	16
+#endif
+
+/*
+ * The map holds one function at a time: three functions, whose longest, the
+ * second, gives the need.  Admitted with exactly the need, which the sanitizers
+ * hold it to, and answered too small with a byte less, no refusal written.  The
+ * first function is all starts, so a bit it leaves in the map would let the
+ * third branch into its LI; a branch from the third to the first lands on a
+ * start of another function.  Both are refused.
+ */
+static void
+test_map_of_one_function(smlm_unit_t *unit)
+{
+	uint8_t table[3 * SMLM_IMAGE_WORD_BYTES], *scratch;
+	smlm_code_storage_t storage;
+	smlm_sections_t sections;
+	const smlm_code_t *code;
+	const uint32_t need = 3;
+	uint32_t i, target;
+
+	/* The target in the third function: its start, then the two refused. */
+	for (target = 0; target < 3; target++) {
+		smlm_refusal_t refusal = { .kind = SMLM_REFUSAL_FORM };
+		smlm_asm_t p = { .size = 0 };
+		smlm_label_t first, inside, own, self;
+
+		write_entry(table, 0, smlm_asm_next_pc(&p));
+		first = smlm_asm_here(&p);
+		for (i = 0; i < 8; i++)
+			smlm_op_nop(&p);
+		smlm_op_halt(&p, 0);
+		write_entry(table, 1, smlm_asm_next_pc(&p));
+		own = smlm_asm_here(&p);
+		for (i = 0; i < 14; i++)
+			smlm_op_nop(&p);
+		smlm_op_jmp(&p, own);
+		write_entry(table, 2, smlm_asm_next_pc(&p));
+		self = smlm_asm_here(&p);
+		smlm_op_nop(&p);
+		smlm_op_nop(&p);
+		inside = smlm_asm_label(&p);
+		smlm_op_jmp(&p, target == 0 ? self :
+		    target == 1 ? inside : first);
+		/* An LI by its bytes, with a label at the second. */
+		smlm_asm_put(&p, SMLM_ISA_OPCODE_LI, 1);
+		smlm_asm_place(&p, inside);
+		smlm_asm_put(&p, 0, 3);
+		smlm_op_halt(&p, 0);
+		sections = (smlm_sections_t){
+			.quotas = smlm_least_quotas,
+			.quotas_bytes = sizeof(smlm_least_quotas),
+			.table = table, .table_bytes = sizeof(table),
+			.code = p.bytes, .code_bytes = smlm_asm_finish(&p),
+		};
+		SMLM_CHECK(unit, smlm_admission_scratch_bytes(&sections) ==
+		    need);
+		scratch = smlm_unit_alloc(need + BEYOND);
+		memset(scratch, PATTERN, need + BEYOND);
+		SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections,
+		    scratch, need - 1, &storage, &code, &refusal),
+		    SMLM_SCRATCH_TOO_SMALL);
+		SMLM_CHECK(unit, untouched(scratch, need));
+		SMLM_CHECK_EQ(unit, refusal.kind, SMLM_REFUSAL_FORM);
+		SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections,
+		    scratch, need, &storage, &code, &refusal),
+		    target == 0 ? SMLM_ADMITTED : SMLM_REFUSED);
+		SMLM_CHECK(unit, untouched(scratch + need, BEYOND));
+		free(scratch);
+		SMLM_CHECK(unit, target == 0 || (refusal.kind ==
+		    SMLM_REFUSAL_INSTRUCTION && refusal.instruction.rule ==
+		    SMLM_ISA_REASON_BRANCH_TARGET_NOT_START &&
+		    refusal.instruction.function.raw == 2));
+	}
+}
+
+/*
+ * A branch at each end of the range of a delta, in code of NOPs: a JMP at byte 0
+ * of 32,767 and one at byte 32,768 of -32,768 are admitted.  The first is
+ * refused when its target is the last byte of an LI, and admitted when an LI
+ * ends just before it.
+ */
+static void
+test_ends_of_the_range(smlm_unit_t *unit)
+{
+	enum { FAR = 32767, LAST = FAR + 1 };
+	static uint8_t code[LAST + 3];
+	static const uint8_t table[SMLM_IMAGE_WORD_BYTES];
+	static const uint8_t up[] = { 0x06, 0xFF, 0x7F };
+	static const uint8_t down[] = { 0x06, 0x00, 0x80 };
+	uint32_t li;
+	admission_t a;
+
+	for (li = 0; li < 3; li++) {
+		memset(code, SMLM_ISA_OPCODE_NOP, sizeof(code));
+		memcpy(code, up, sizeof(up));
+		memcpy(code + LAST, down, sizeof(down));
+		/* An LI of four bytes over FAR, and one that ends before it. */
+		if (li > 0)
+			code[FAR - (li == 1 ? 3 : 4)] = SMLM_ISA_OPCODE_LI;
+		admit_at(SMLM_ISA_ROLE_TEST, table, sizeof(table), code,
+		    sizeof(code), NULL, 0, 0, &a);
+		release(&a);
+		SMLM_CHECK_EQ(unit, a.outcome, li == 1 ? SMLM_REFUSED :
+		    SMLM_ADMITTED);
+		SMLM_CHECK(unit, li != 1 || (a.refusal.kind ==
+		    SMLM_REFUSAL_INSTRUCTION && a.refusal.instruction.rule ==
+		    SMLM_ISA_REASON_BRANCH_TARGET_NOT_START &&
+		    a.refusal.instruction.pc.raw == 0));
+	}
+}
+
+/*
+ * The last byte of the map is cleared too: a function of nine bytes, whose JMP
+ * lands on its last, the operand of the HALT, in scratch memory whose every bit
+ * is set.
+ */
+static void
+test_last_byte_of_the_map(smlm_unit_t *unit)
+{
+	static const uint8_t table[SMLM_IMAGE_WORD_BYTES];
+	smlm_asm_t p = { .size = 0 };
+	const smlm_label_t operand = smlm_asm_label(&p);
+	admission_t a;
+
+	smlm_op_jmp(&p, operand);
+	smlm_op_li(&p, 0, 0);
+	/* A HALT by its bytes, with a label at the second. */
+	smlm_asm_put(&p, SMLM_ISA_OPCODE_HALT, 1);
+	smlm_asm_place(&p, operand);
+	smlm_asm_put(&p, 0, 1);
+	SMLM_CHECK_EQ(unit, smlm_asm_finish(&p), 9);
+	admit_at(SMLM_ISA_ROLE_TEST, table, sizeof(table), p.bytes, p.size,
+	    NULL, 0, 0, &a);
+	release(&a);
+	SMLM_CHECK(unit, a.outcome == SMLM_REFUSED &&
+	    a.refusal.kind == SMLM_REFUSAL_INSTRUCTION &&
+	    a.refusal.instruction.rule ==
+	    SMLM_ISA_REASON_BRANCH_TARGET_NOT_START &&
+	    a.refusal.instruction.pc.raw == 0);
+}
+
+/*
+ * A function table that changes inside a call, after the working memory was
+ * measured by it, writes nothing past that memory.  The start map of the
+ * constants is lent over the second word of the table, so that admission's own
+ * write of the map moves the second entry past the end of the code.
+ */
+static void
+test_table_changed_inside(smlm_unit_t *unit)
+{
+	enum { CODE = 4 };
+	const size_t count = sizeof(smlm_constant_vectors) /
+	    sizeof(smlm_constant_vectors[0]);
+	uint8_t *code = smlm_unit_alloc(CODE), *scratch;
+	uint32_t *table = smlm_unit_alloc(2 * sizeof(*table));
+	size_t i, scratch_bytes;
+	uint32_t tried = 0;
+
+	memset(code, SMLM_ISA_OPCODE_NOP, CODE);
+	for (i = 0; i < count; i++) {
+		const smlm_vector_t *v = &smlm_constant_vectors[i];
+		smlm_code_storage_t storage;
+		smlm_refusal_t refusal;
+		const smlm_code_t *admitted;
+		smlm_sections_t sections = {
+		    .quotas = smlm_least_quotas,
+		    .quotas_bytes = sizeof(smlm_least_quotas),
+		    .table = (const uint8_t *)table,
+		    .table_bytes = 2 * sizeof(*table),
+		    .code = code, .code_bytes = CODE,
+		    .shapes = v->shapes, .shapes_bytes = v->shapes_bytes,
+		    .constants = v->constants,
+		    .constants_bytes = v->constants_bytes,
+		    .starts = &table[1], .start_words = 1 };
+
+		if (v->verdict != SMLM_VECTOR_ADMITTED ||
+		    smlm_admission_start_words(v->constants_bytes) != 1)
+			continue;
+		table[0] = 0;
+		table[1] = CODE / 2;
+		scratch_bytes = smlm_admission_scratch_bytes(&sections);
+		scratch = smlm_unit_alloc(scratch_bytes);
+		SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections,
+		    scratch, scratch_bytes, &storage, &admitted, &refusal),
+		    table[1] > CODE ? SMLM_SCRATCH_TOO_SMALL : SMLM_REFUSED);
+		tried += table[1] > CODE;
+		free(scratch);
+	}
+	SMLM_CHECK(unit, tried > 0);
+	free(table);
+	free(code);
 }
 
 /* The golden program, its JNZ to below, or its own where that is NULL. */
@@ -375,8 +598,8 @@ write_golden(smlm_asm_t *p, const smlm_label_t *below)
 }
 
 /*
- * A branch whose target lies below unit 0 is refused (load.h): the golden
- * program with its JNZ to the unit before its first, whose number the
+ * A branch whose target lies below byte 0 is refused (load.h): the golden
+ * program with its JNZ to the byte before its first, whose number the
  * target's sum modulo 2^32 wraps beyond every function's end, where the bound
  * refuses it before the map of starts is read.
  */
@@ -406,10 +629,10 @@ test_branch_below_zero(smlm_unit_t *unit)
 
 /*
  * A function table of the given entries over zeroed code of the given
- * count of units, every last slot 0, admitted in the test role.
+ * count of bytes, every last slot 0, admitted in the test role.
  */
 static void
-admit_entries(uint32_t functions, uint32_t step, size_t units,
+admit_entries(uint32_t functions, uint32_t step, size_t bytes,
     admission_t *out)
 {
 	smlm_image_word_field_info_t entry = { .width = 0 };
@@ -424,7 +647,7 @@ admit_entries(uint32_t functions, uint32_t step, size_t units,
 		exit(1);
 	}
 	table = smlm_unit_alloc((size_t)functions * word.bytes);
-	code = smlm_unit_alloc(units * SMLM_ISA_CODE_UNIT_BYTES);
+	code = smlm_unit_alloc(bytes);
 	for (f = 0; f < functions; f++) {
 		value = f * step << entry.shift;
 		for (i = 0; i < word.bytes; i++)
@@ -432,7 +655,7 @@ admit_entries(uint32_t functions, uint32_t step, size_t units,
 			    (uint8_t)(value >> 8 * i);
 	}
 	admit_at(SMLM_ISA_ROLE_TEST, table, (size_t)functions * word.bytes,
-	    code, units * SMLM_ISA_CODE_UNIT_BYTES, NULL, 0, 0, out);
+	    code, bytes, NULL, 0, 0, out);
 	release(out);
 	free(code);
 	free(table);
@@ -440,12 +663,12 @@ admit_entries(uint32_t functions, uint32_t step, size_t units,
 
 /*
  * The bounds on the two sections, which need inputs larger than any case.
- * 2^24 units of NOPs in one function: the form admits them, and the last
- * NOP falls through.  One unit more: code_section_size.  65,536 functions
+ * 2^24 bytes of NOPs in one function: the form admits them, and the last
+ * NOP falls through.  One byte more: code_section_size.  65,536 functions
  * of one NOP each: function 0 is the first refused, at PC 0.  One word
  * more, whose count does not fit 16 bits: function_table_size.
  *
- * The section of 2^24 units is admitted in the plain build alone: it takes
+ * The section of 2^24 bytes is admitted in the plain build alone: it takes
  * about a second there and about fifty under the sanitizers, which find no
  * more in it than in a small section, since they report a read past a
  * section of any length and no count admission keeps nears 2^32.
@@ -453,23 +676,32 @@ admit_entries(uint32_t functions, uint32_t step, size_t units,
 static void
 test_bounds(smlm_unit_t *unit)
 {
+	smlm_sections_t past;
 	admission_t a;
 
 #ifndef SMLM_SANITIZED
-	admit_entries(1, 0, SMLM_IMAGE_MAX_CODE_UNITS, &a);
+	admit_entries(1, 0, SMLM_IMAGE_MAX_CODE_BYTES, &a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
 	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_INSTRUCTION);
 	SMLM_CHECK_EQ(unit, a.refusal.instruction.rule,
 	    SMLM_ISA_REASON_RUNS_OFF_END);
 	SMLM_CHECK_EQ(unit, a.refusal.instruction.pc.raw,
-	    SMLM_IMAGE_MAX_CODE_UNITS - 1);
+	    SMLM_IMAGE_MAX_CODE_BYTES - 1);
 #endif
 
-	/* Refused by its size alone, it needs no scratch for its map. */
-	SMLM_CHECK(unit, smlm_admission_scratch_bytes(
-	    (SMLM_IMAGE_MAX_CODE_UNITS + 1) * SMLM_ISA_CODE_UNIT_BYTES,
-	    0) == 0);
-	admit_entries(1, 0, SMLM_IMAGE_MAX_CODE_UNITS + 1, &a);
+	/*
+	 * Refused by its size alone: before the table's rules, one of which its
+	 * table breaks, and with no scratch for a map.
+	 */
+	past = (smlm_sections_t){
+		.quotas = smlm_least_quotas,
+		.quotas_bytes = sizeof(smlm_least_quotas),
+		.table_bytes = 1,
+		.code_bytes = SMLM_IMAGE_MAX_CODE_BYTES + 1,
+	};
+	SMLM_CHECK(unit, smlm_admission_scratch_bytes(&past) == 0);
+	a.outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &past, NULL, 0,
+	    &a.storage, &a.code, &a.refusal);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
 	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_FORM);
 	SMLM_CHECK_EQ(unit, a.refusal.form.rule,
@@ -533,12 +765,12 @@ test_code_queries(smlm_unit_t *unit)
 	admit_vector(v, 0, &a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_ADMITTED);
 	SMLM_CHECK_EQ(unit, smlm_code_role(a.code), SMLM_ISA_ROLE_TEST);
-	SMLM_CHECK_EQ(unit, smlm_code_length(a.code).raw, 6);
+	SMLM_CHECK_EQ(unit, smlm_code_length(a.code).raw, 12);
 	SMLM_CHECK_EQ(unit, smlm_code_function_count(a.code), 2);
 	SMLM_CHECK(unit, smlm_code_function(a.code, smlm_function_id(1),
 	    &function));
-	SMLM_CHECK_EQ(unit, function.entry.raw, 3);
-	SMLM_CHECK_EQ(unit, function.end.raw, 6);
+	SMLM_CHECK_EQ(unit, function.entry.raw, 6);
+	SMLM_CHECK_EQ(unit, function.end.raw, 12);
 	SMLM_CHECK_EQ(unit, function.last_slot.raw, 1);
 	SMLM_CHECK(unit, !smlm_code_function(a.code, smlm_function_id(2),
 	    &function));
@@ -564,16 +796,16 @@ test_code_copy(smlm_unit_t *unit)
 	copy = smlm_code_copy(a.code, &storage);
 	memset(&a.storage, 0, sizeof(a.storage));
 	SMLM_CHECK_EQ(unit, smlm_code_role(copy), SMLM_ISA_ROLE_TEST);
-	SMLM_CHECK_EQ(unit, smlm_code_length(copy).raw, 6);
+	SMLM_CHECK_EQ(unit, smlm_code_length(copy).raw, 12);
 	SMLM_CHECK_EQ(unit, smlm_code_function_count(copy), 2);
 	SMLM_CHECK(unit, smlm_code_function(copy, smlm_function_id(1),
 	    &function));
-	SMLM_CHECK_EQ(unit, function.entry.raw, 3);
+	SMLM_CHECK_EQ(unit, function.entry.raw, 6);
 	SMLM_CHECK_EQ(unit, function.last_slot.raw, 1);
 	SMLM_CHECK(unit, smlm_code_bytes(copy) == a.code_bytes);
 
 	copy = smlm_code_copy(copy, &storage);
-	SMLM_CHECK_EQ(unit, smlm_code_length(copy).raw, 6);
+	SMLM_CHECK_EQ(unit, smlm_code_length(copy).raw, 12);
 	SMLM_CHECK_EQ(unit, smlm_code_function_count(copy), 2);
 	release(&a);
 }
@@ -660,7 +892,7 @@ constant_verdict_holds(const smlm_vector_t *v)
 	words = smlm_admission_start_words(v->constants_bytes);
 	starts = smlm_unit_alloc(words * sizeof(*starts));
 	memset(starts, PATTERN, words * sizeof(*starts));
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
+	scratch_bytes = vector_scratch(v, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	sections = (smlm_sections_t){
 	    .quotas = smlm_least_quotas,
@@ -761,7 +993,7 @@ test_root_map_vectors(smlm_unit_t *unit)
 			memcpy(root_maps, v->root_maps, v->root_maps_bytes);
 		words = smlm_admission_start_words(v->constants_bytes);
 		starts = smlm_unit_alloc(words * sizeof(*starts));
-		scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
+		scratch_bytes = vector_scratch(v, 0);
 		scratch = smlm_unit_alloc(scratch_bytes);
 		sections = (smlm_sections_t){
 		    .quotas = smlm_least_quotas,
@@ -835,7 +1067,7 @@ test_constant_section_past_bound(smlm_unit_t *unit)
 		return;
 	constants = smlm_unit_alloc(SMLM_IMAGE_WORD_BYTES);
 	memset(constants, 0, SMLM_IMAGE_WORD_BYTES);
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
+	scratch_bytes = vector_scratch(v, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	sections = (smlm_sections_t){
 	    .quotas = smlm_least_quotas,
@@ -922,7 +1154,7 @@ test_class_rules(smlm_unit_t *unit)
 	uint8_t *scratch;
 	size_t scratch_bytes;
 
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
+	scratch_bytes = vector_scratch(v, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
 		memset(quotas, 0, sizeof(quotas));
@@ -983,7 +1215,7 @@ test_message_limit(smlm_unit_t *unit)
 	uint8_t *scratch;
 	size_t scratch_bytes;
 
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
+	scratch_bytes = vector_scratch(v, 0);
 	scratch = smlm_unit_alloc(scratch_bytes);
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
 		for (int b = 0; b < SMLM_IMAGE_APP_QUOTA_SIZE; b++)
@@ -1073,8 +1305,7 @@ test_mailboxes(smlm_unit_t *unit)
 	uint8_t *scratch;
 	size_t scratch_bytes;
 
-	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes,
-	    sizeof(schemas));
+	scratch_bytes = vector_scratch(v, sizeof(schemas));
 	scratch = smlm_unit_alloc(scratch_bytes);
 	for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
 		quotas[7] = samples[i].mailbox;
@@ -1392,8 +1623,7 @@ test_message_vectors(smlm_unit_t *unit)
 	for (size_t i = 0; i < sizeof(smlm_message_vectors) /
 	    sizeof(smlm_message_vectors[0]); i++) {
 		v = &smlm_message_vectors[i];
-		scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes,
-		    v->schemas_bytes);
+		scratch_bytes = vector_scratch(v, v->schemas_bytes);
 		scratch = smlm_unit_alloc(scratch_bytes);
 		sections = (smlm_sections_t){ .table = v->table,
 		    .table_bytes = v->table_bytes, .code = v->code,
@@ -1439,6 +1669,10 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_most_needs),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
+	SMLM_UNIT_CASE(test_table_changed_inside),
+	SMLM_UNIT_CASE(test_map_of_one_function),
+	SMLM_UNIT_CASE(test_last_byte_of_the_map),
+	SMLM_UNIT_CASE(test_ends_of_the_range),
 	SMLM_UNIT_CASE(test_branch_below_zero),
 	SMLM_UNIT_CASE(test_bounds),
 	SMLM_UNIT_CASE(test_role_fails_closed),

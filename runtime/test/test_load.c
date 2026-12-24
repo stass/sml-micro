@@ -91,12 +91,11 @@ normal_kept(void)
 	return (normal_kept_with(0));
 }
 
-/* Admission's working memory for a program of units code units. */
+/* Admission's working memory for one function of units code units. */
 static size_t
 scratch(size_t units)
 {
-	return (round_up(smlm_admission_scratch_bytes(units *
-	    SMLM_ISA_CODE_UNIT_BYTES, 0)));
+	return (round_up((units + 7) / 8));
 }
 
 /* A configuration with room for exactly one load of SMALL units. */

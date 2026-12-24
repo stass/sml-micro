@@ -39,7 +39,7 @@
  *	      LI r2,1           once
  *	loop: CALL r4,leaf      3000 times
  *	      SUB r0,r2         3000 times
- *	      MOV r16,r0        3000 times, a prefix and its instruction
+ *	      MOV r16,r0        3000 times, to a slot above 15
  *	      JNZ r0,loop       3000 times, not taken by the last
  *	      JNZ r1,end        once, not taken
  *	      YIELD             once

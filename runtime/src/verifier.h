@@ -18,7 +18,7 @@
  * allocation tests its room before it writes, so code the verifier did not
  * pass faults with Bounds or HeapLimit.  The checks are a pure function of
  * the admitted code and the scratch memory lent for the one call, which
- * holds one bit per code unit: whether an edge reaches it.
+ * holds one bit per byte of code: whether an edge reaches it.
  */
 
 #ifndef SMLM_VERIFIER_H

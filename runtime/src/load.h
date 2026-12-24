@@ -5,16 +5,15 @@
  */
 
 /*
- * The one load function of the bytes of admitted code, the fields of a
- * code unit, the one reader of a function word and the one reader of an
- * instruction's operands.  Admission and the interpreter read every code
- * unit and every function word through smlm_load_le and nothing else:
- * the bytes are little-endian at any address, so they need no alignment
- * and the host's byte order does not matter.  The positions and widths of
- * the fields of a unit and of a function word are those of the generated
- * tables; called with a constant field, a lookup folds to a constant.
- * Admission and the interpreter find an instruction's operands, prefix
- * included, through smlm_operands_in and nothing else.
+ * How the runtime reads admitted code: the load of a little-endian number of
+ * any size, the one reader of a function word and the one reader of an
+ * instruction, whose trailing unit is loaded whole.  Every number lies at any
+ * address, its low byte first, so the bytes need no alignment and the host's
+ * byte order does not matter.  The positions and widths of the fields of a
+ * function word, the places of an instruction's operands and the bytes it
+ * takes are those of the generated tables; called with a constant field or a
+ * constant row, a lookup folds to a constant.  Admission and the interpreter
+ * find an instruction's operands through smlm_operands_at and nothing else.
  */
 
 #ifndef SMLM_LOAD_H
@@ -27,21 +26,6 @@
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "units.h"
-
-/*
- * The unsigned little-endian integer in count bytes, at most four, read one
- * byte at a time.
- */
-static inline uint32_t
-smlm_load_le(const uint8_t *bytes, uint32_t count)
-{
-	uint32_t i, value;
-
-	value = 0;
-	for (i = count; i > 0; i--)
-		value = value << 8 | bytes[i - 1];
-	return (value);
-}
 
 /*
  * The word whose bytes are in the order of the core, at any address.  A copy of
@@ -57,6 +41,26 @@ smlm_load_word(const uint8_t *bytes)
 }
 
 /*
+ * The unsigned little-endian integer in count bytes, at most four: a whole word
+ * in one load, any other count one byte at a time.
+ */
+static inline uint32_t
+smlm_load_le(const uint8_t *bytes, uint32_t count)
+{
+	uint32_t i, value;
+
+	if (count == sizeof(uint32_t)) {
+		value = smlm_load_word(bytes);
+		return (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ ?
+		    __builtin_bswap32(value) : value);
+	}
+	value = 0;
+	for (i = count; i > 0; i--)
+		value = value << 8 | bytes[i - 1];
+	return (value);
+}
+
+/*
  * The width bits of value from bit shift up; a field may be as wide as the
  * word, where a mask of (1 << width) - 1 would shift by 32.
  */
@@ -67,41 +71,6 @@ smlm_bits(uint32_t value, uint32_t shift, uint32_t width)
 
 	mask = width >= 32 ? UINT32_MAX : (UINT32_C(1) << width) - 1;
 	return (value >> shift & mask);
-}
-
-/*
- * The code unit at pc of the bytes of a code section.  The caller knows pc
- * is below the count of units: admission checks it, and the interpreter
- * reads only where admission found an instruction.
- */
-static inline uint32_t
-smlm_code_unit_at(const uint8_t *code, uint32_t pc)
-{
-	return (smlm_load_le(code + (size_t)pc * SMLM_ISA_CODE_UNIT_BYTES,
-	    SMLM_ISA_CODE_UNIT_BYTES));
-}
-
-/*
- * The generated lookups below are called with members of their
- * enumerations, and each member has its row, so they find it.
- */
-
-static inline uint32_t
-smlm_unit_field(uint32_t unit, smlm_isa_word_field_t field)
-{
-	smlm_isa_word_field_info_t info = { .width = 0 };
-
-	(void)smlm_isa_word_field_lookup(field, &info);
-	return (smlm_bits(unit, info.shift, info.width));
-}
-
-static inline uint32_t
-smlm_unit_field_width(smlm_isa_word_field_t field)
-{
-	smlm_isa_word_field_info_t info = { .width = 0 };
-
-	(void)smlm_isa_word_field_lookup(field, &info);
-	return (info.width);
 }
 
 /*
@@ -206,13 +175,12 @@ typedef struct smlm_element_form {
 } smlm_element_form_t;
 
 /*
- * The operands of an instruction as smlm_operands_in() reads them: the
- * opcode field of its instruction word, not yet looked up; A and B with a
- * prefix's nibbles above the word's fields; and word_at, the position of
- * the instruction word, which is the instruction's start or, after a WIDE
- * prefix, the unit after it.  smlm_instruction_end() and
- * smlm_trailing_unit() find the instruction's end and its trailing units.
- * smlm_operands_in() leaves element alone: a step that runs an element access
+ * The operands of an instruction as smlm_operands_at() reads them: its opcode;
+ * A and B, 0 where its row gives the field no role; and trailing, its first
+ * byte after them, where its trailing kind begins, which smlm_trailing_unit()
+ * and smlm_trailing_byte() read.  It is the address and no offset, so no reader
+ * can count it from another byte than the one it was found from.
+ * smlm_operands_at() leaves element alone: a step that runs an element access
  * inline sets it as it reads the price (step_price() in steps.h), and its
  * meaning reads the shape table no second time.  No other step reads it.
  */
@@ -222,139 +190,126 @@ struct smlm_operands {
 	uint32_t		op;
 	uint32_t		a;
 	uint32_t		b;
-	uint32_t		word_at;
+	const uint8_t		*trailing;
 	smlm_element_form_t	element;
 };
 
-/* Whether unit, the first of an instruction, is a WIDE prefix. */
-static inline bool
-smlm_is_prefix(uint32_t unit)
+/*
+ * The opcode of the instruction that starts at pc, which the caller knows is
+ * below the bytes of the code.
+ */
+static inline uint8_t
+smlm_opcode_at(const uint8_t *code, uint32_t pc)
 {
-	return (smlm_unit_field(unit, SMLM_ISA_WORD_FIELD_OP) ==
-	    SMLM_ISA_WIDE_PREFIX);
+	return (code[pc]);
 }
 
 /*
- * The position of the instruction word of the instruction that starts at
- * pc: pc, or pc + 1 when pc holds a WIDE prefix, since a prefix and the
- * word after it are one instruction.  Reads the unit at pc alone, so the
- * caller needs to know only that pc is below the count of units.
+ * The operand byte that field names, of the instruction whose first byte at
+ * points at.  The caller knows that the instruction's row gives field a role
+ * and that the instruction lies in the code: the byte after a shorter
+ * instruction may lie past the code.
  */
-static inline uint32_t
-smlm_word_at(const uint8_t *code, uint32_t pc)
+[[gnu::always_inline]] static inline uint32_t
+smlm_operand_at(const uint8_t *at, smlm_isa_operand_field_t field)
 {
-	return (smlm_is_prefix(smlm_code_unit_at(code, pc)) ? pc + 1 : pc);
+	smlm_isa_operand_field_info_t info = { .at = 0 };
+
+	/* Every member of the enumeration has its row. */
+	(void)smlm_isa_operand_field_lookup(field, &info);
+	return (at[info.at]);
 }
 
 /*
  * The one reader of an instruction's operands: admission judges the operands
  * it returns, and the interpreter's steps index slots with them, so the slots
  * admission keeps in the frame are the slots a step uses.  Reads the
- * instruction that starts at pc, whose instruction word the caller knows lies
- * in the code: pc and smlm_word_at(code, pc) are below the count of units.
+ * instruction whose first byte at points at and which has the given row, the
+ * row of the opcode there; all row->length bytes of it lie in the code.
  * Admission checks both before it reads; the interpreter reads only at
- * instruction starts admission found whole.
- *
- * prefixed says whether the instruction starts with a WIDE prefix, which the
- * caller found by its first unit (smlm_is_prefix(), or an opcode byte that is
- * the prefix's).  A prefix's nibbles are the high nibbles of A and B.  The word
- * after a prefix is read as an instruction word whatever it holds; that a
- * second prefix there is no opcode is the caller's to judge.
- *
- * The interpreter passes a constant: a dispatch knows the form of the
- * instruction it selected, so a step tests for no prefix.  Always inlined: a
- * step that a profile finds rare is otherwise built to call it.
+ * instruction starts admission found whole.  Reads the bytes of A and B that the row names and no other.
+ * Always inlined: with a constant row, each operand is one load at a constant
+ * distance from at.
  */
 [[gnu::always_inline]] static inline void
-smlm_operands_in(const uint8_t *code, uint32_t pc, bool prefixed,
+smlm_operands_at(const uint8_t *at, const smlm_isa_opcode_info_t *row,
     smlm_operands_t *o)
 {
-	uint32_t prefix, word;
+	smlm_isa_trailing_info_t trailing = { .bytes = 0 };
 
-	o->word_at = prefixed ? pc + 1 : pc;
-	word = smlm_code_unit_at(code, o->word_at);
-	o->op = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_OP);
-	o->a = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_A);
-	o->b = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
-	if (!prefixed)
-		return;
-	prefix = smlm_code_unit_at(code, pc);
-	o->a |= smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_A) <<
-	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A);
-	o->b |= smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_B) <<
-	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B);
+	/* Every trailing kind has its row. */
+	(void)smlm_isa_trailing_lookup(row->trailing, &trailing);
+	o->op = row->number;
+	o->a = row->a == SMLM_ISA_OPERAND_NONE ? 0 :
+	    smlm_operand_at(at, SMLM_ISA_OPERAND_FIELD_A);
+	o->b = row->b == SMLM_ISA_OPERAND_NONE ? 0 :
+	    smlm_operand_at(at, SMLM_ISA_OPERAND_FIELD_B);
+	o->trailing = at + row->length - trailing.bytes;
 }
 
-/* smlm_operands_in() of an instruction whose form its first unit says. */
-static inline void
-smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
+/*
+ * The trailing unit of the instruction whose operands are *o, which the caller
+ * knows has one: a constant, a branch delta, a function, a shape, a descriptor,
+ * a need or a window.  A copy of a constant size is one load on a core that loads an
+ * unaligned halfword, and a load for each byte on another.
+ */
+static_assert(SMLM_ISA_TRAILING_UNIT_BYTES == sizeof(uint16_t),
+    "a trailing unit is loaded as a halfword");
+
+static inline uint32_t
+smlm_trailing_unit(const smlm_operands_t *o)
 {
-	smlm_operands_in(code, pc,
-	    smlm_is_prefix(smlm_code_unit_at(code, pc)), o);
+	uint16_t unit;
+
+	__builtin_memcpy(&unit, o->trailing, sizeof(unit));
+	if (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+		unit = __builtin_bswap16(unit);
+	return (unit);
+}
+
+/*
+ * The byte after the trailing unit of the instruction whose operands are *o,
+ * which the caller knows its trailing kind has: a field's word index, the slot of
+ * an element's index or the number of an operation on a device.
+ */
+static inline uint32_t
+smlm_trailing_byte(const smlm_operands_t *o)
+{
+	return (o->trailing[SMLM_ISA_TRAILING_UNIT_BYTES]);
 }
 
 /*
  * A trailing unit read as two's complement: the delta of a branch, or the
- * constant of a signed addition.  unit is a code unit, as
- * smlm_code_unit_at() returns it: below 2^(8 * SMLM_ISA_CODE_UNIT_BYTES).
- * A unit is narrower than 32 bits, so every value fits an int32_t.
+ * constant of a signed addition.  unit is as smlm_trailing_unit() returns it,
+ * below 2^16.
  */
-static_assert(SMLM_ISA_CODE_UNIT_BYTES < 4,
-    "a signed unit must fit an int32_t");
-
 static inline int32_t
 smlm_signed_unit(uint32_t unit)
 {
-	uint32_t sign;
-
-	sign = UINT32_C(1) << (8 * SMLM_ISA_CODE_UNIT_BYTES - 1);
-	return ((int32_t)unit - (int32_t)((unit & sign) << 1));
+	return ((int16_t)unit);
 }
 
 /*
- * The one branch-target calculation.  A branch's trailing unit is a delta;
- * the branch lands at end, the PC just past it, moved by the delta, the sum
- * taken modulo 2^32.  Admission refuses a branch unless that target is an
- * instruction start of the branch's function, and the interpreter's branch
- * steps go there unchecked, so the target admission proves is the target a
- * step takes.
+ * Where a branch lands: its trailing unit is a delta that counts from its own
+ * first byte, whatever its length.  Both forms below move the place of that
+ * byte by smlm_signed_unit() and by nothing else.  smlm_branch_target() gives
+ * the target as a PC, the sum taken modulo 2^32: admission refuses a branch
+ * unless it is an instruction start of the branch's function.
+ * smlm_branch_from() gives it as an address, from that of the branch, and the
+ * interpreter's branch steps go there unchecked, so the target admission proves
+ * is the target a step takes.  A branch that is not taken goes on past its
+ * row's length.
  */
 static inline uint32_t
-smlm_branch_target(uint32_t end, uint32_t unit)
+smlm_branch_target(uint32_t pc, uint32_t unit)
 {
-	return (end + (uint32_t)smlm_signed_unit(unit));
+	return (pc + (uint32_t)smlm_signed_unit(unit));
 }
 
-/*
- * The trailing unit i, from 0, of the instruction whose operands are *o.  The
- * caller knows that its trailing kind has more than i units and that they lie
- * in the code.
- */
-static inline uint32_t
-smlm_trailing_unit(const uint8_t *code, const smlm_operands_t *o, uint32_t i)
+static inline const uint8_t *
+smlm_branch_from(const uint8_t *at, uint32_t unit)
 {
-	return (smlm_code_unit_at(code, o->word_at + 1 + i));
-}
-
-/*
- * The PC just past the instruction whose operands are *o, its trailing kind
- * having trailing units.
- */
-static inline uint32_t
-smlm_instruction_end(const smlm_operands_t *o, uint32_t trailing)
-{
-	return (o->word_at + 1 + trailing);
-}
-
-/*
- * Where the branch whose operands are *o goes: its delta is its one trailing
- * unit.
- */
-static inline uint32_t
-smlm_instruction_target(const uint8_t *code, const smlm_operands_t *o)
-{
-	return (smlm_branch_target(smlm_instruction_end(o, 1),
-	    smlm_trailing_unit(code, o, 0)));
+	return (at + smlm_signed_unit(unit));
 }
 
 #endif

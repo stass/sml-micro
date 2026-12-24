@@ -240,8 +240,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	sections = smlm_image_sections(&image);
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);
-	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes,
-	    sections.schemas_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(&sections);
 	/* malloc(0) may return NULL; one byte more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
 	starts = calloc(sections.start_words + 1, sizeof(*starts));

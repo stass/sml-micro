@@ -72,8 +72,7 @@ section_caps(const char *tool, size_t *table_cap, size_t *code_cap)
 	    word.bytes == 0 ||
 	    ckd_mul(table_cap, (size_t)SMLM_IMAGE_MAX_FUNCTIONS + 1,
 	    (size_t)word.bytes) ||
-	    ckd_mul(code_cap, (size_t)SMLM_IMAGE_MAX_CODE_UNITS + 1,
-	    (size_t)SMLM_ISA_CODE_UNIT_BYTES)) {
+	    ckd_add(code_cap, (size_t)SMLM_IMAGE_MAX_CODE_BYTES, (size_t)1)) {
 		fprintf(stderr, "%s: the generated tables give no bound on a "
 		    "section\n", tool);
 		return (false);

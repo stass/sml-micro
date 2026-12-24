@@ -14,8 +14,8 @@
  * error.  clang does not warn when the unit's struct is the only member of
  * the struct being initialized, so no struct holds a unit type alone.
  *
- * A type serves a position and a count alike: a PC and the length of an
- * instruction are both counted in code units, and comparing or adding them
+ * A type serves a position and a count alike: a PC and the length of a
+ * code section are both counted in code units, and comparing or adding them
  * is ordinary arithmetic on raw.  The values convert to and from plain
  * integers at the edges of these interfaces: in the public interface
  * (smlmicro.h), in the tables generated from the specifications and in the
@@ -24,7 +24,7 @@
  * Sizes and counts of bytes stay plain integers.  So do counts that name
  * what they count (smlm_code_function_count, smlm_process_depth), which
  * no interface passes beside a value they could be mistaken for, and the
- * operands of an instruction, whose unit depends on its opcode.  Offsets
+ * operands and the length of an instruction, which its opcode gives.  Offsets
  * into distinct spaces of bytes (heap, scratch, image) get a type for each
  * space when an interface first carries one.
  */
@@ -35,8 +35,8 @@
 #include <stdint.h>
 
 /*
- * Code units, counted from the start of a code section: a PC, the length
- * of an instruction, the units of a code section.
+ * Code units, each one byte, counted from the start of a code section: a PC,
+ * the units of a code section.
  */
 typedef struct smlm_code_units smlm_code_units_t;
 

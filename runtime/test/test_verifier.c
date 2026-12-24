@@ -84,8 +84,7 @@ verify_vector(const smlm_vector_t *v, size_t scratch_bytes,
 	    .constants_bytes = v->constants_bytes, .starts = starts,
 	    .start_words = start_words, .schemas = v->schemas,
 	    .schemas_bytes = v->schemas_bytes };
-	map_bytes = smlm_admission_scratch_bytes(v->code_bytes,
-	    v->schemas_bytes);
+	map_bytes = smlm_admission_scratch_bytes(&sections);
 	map = smlm_unit_alloc(map_bytes);
 	admitted = smlm_admit(v->role, &sections, map, map_bytes, &storage,
 	    &code, &refusal) == SMLM_ADMITTED;
@@ -159,7 +158,7 @@ test_vectors(smlm_unit_t *unit)
 	SMLM_CHECK(unit, breached >= 4);
 	SMLM_CHECK(unit, judged > breached);
 	v = smlm_vector_named("isa/allocation/reservation_loop");
-	SMLM_CHECK(unit, v != NULL && !v->verified && v->breach.instruction.pc.raw == 2);
+	SMLM_CHECK(unit, v != NULL && !v->verified && v->breach.instruction.pc.raw == 3);
 }
 
 /*
@@ -204,7 +203,7 @@ test_scratch_too_small(smlm_unit_t *unit)
 	size_t need;
 
 	SMLM_CHECK(unit, v != NULL);
-	need = (v->code_bytes / SMLM_ISA_CODE_UNIT_BYTES + 7) / 8;
+	need = (v->code_bytes + 7) / 8;
 	SMLM_CHECK(unit, need > 0);
 	SMLM_CHECK(unit, verify_vector(v, need - 1, &outcome, &breach));
 	SMLM_CHECK_EQ(unit, outcome, SMLM_VERIFIER_SCRATCH_TOO_SMALL);

@@ -21,13 +21,10 @@ let written functions =
   | Ok sections -> sections
   | Error rule -> Alcotest.failf "refused: %s" (Image.form_rule_info rule).name
 
-let units text =
+let code text =
   match Asm.assemble text with
-  | Ok bytes -> (
-    match Code_units.of_bytes bytes with
-    | Some units -> units
-    | None -> Alcotest.failf "%S: not a code section" text)
-  | Error e -> Alcotest.failf "assemble %S: %s" text (Asm.describe e)
+  | Ok code -> code
+  | Error error -> Alcotest.failf "%S: %s" text (Asm.describe error)
 
 let u16 image at = String.get_uint16_le image at
 let u32 image at = Int32.to_int (String.get_int32_le image at) land 0xFFFFFFFF
@@ -43,19 +40,19 @@ let crc_field_zero image =
   Bytes.to_string bytes
 
 let image_with_code () =
-  (* Five units of code and two words of table: the code ends off the
-     alignment, so the table after it starts past two bytes of padding. *)
+  (* Nine bytes of code and two words of table: the code ends off the
+     alignment, so the table after it starts past three bytes of padding. *)
   let sections =
     written
-      [ { code = units "LI r0,3\nNOP\n"; last_slot = 0; root_maps = [] };
-        { code = units "LI r1,1\n"; last_slot = 1; root_maps = [] } ]
+      [ { code = code "LI r0,3\nNOP\n"; last_slot = 0; root_maps = [] };
+        { code = code "LI r1,1\n"; last_slot = 1; root_maps = [] } ]
   in
   let image = Container.write sections no_shapes ~schemas:Schema_section.empty ~constants:"" ~message_limit:200 ~classes:[] in
   let code = sections.code_section and table = sections.function_table in
   let directory_end = header_bytes + (7 * record_bytes) in
   let table_at = (directory_end + String.length code + 3) / 4 * 4 in
   let table_end = table_at + String.length table in
-  Alcotest.(check int) "code bytes" 10 (String.length code);
+  Alcotest.(check int) "code bytes" 9 (String.length code);
   Alcotest.(check int) "total" (table_end + 4) (String.length image);
   Alcotest.(check string) "magic" "SMLM" (String.sub image 0 4);
   Alcotest.(check (list int))
@@ -81,18 +78,15 @@ let image_with_code () =
     (List.map
        (fun (k, f, o, b) -> ((k, f), (o, b)))
        (List.init 7 (fun i -> record (i + 1))));
-  Alcotest.(check string) "code" code (String.sub image directory_end 10);
-  Alcotest.(check string) "padding" "\000\000" (String.sub image (directory_end + 10) 2);
+  Alcotest.(check string) "code" code (String.sub image directory_end 9);
+  Alcotest.(check string) "padding" "\000\000\000" (String.sub image (directory_end + 9) 3);
   Alcotest.(check string) "table" table (String.sub image table_at 8);
   Alcotest.(check int) "message limit" 200 (u32 image table_end);
   Alcotest.(check int)
     "crc" (Container.crc32 (crc_field_zero image)) (u32 image crc_at)
 
 let largest_sections_fit () =
-  let full =
-    Code_units.of_bytes (String.make (Image.max_code_units * 2) '\000')
-    |> Option.get
-  in
+  let full = String.make Image.max_code_bytes '\000' in
   let sections = written [ { code = full; last_slot = 255; root_maps = [] } ] in
   let image = Container.write sections no_shapes ~schemas:Schema_section.empty ~constants:"" ~message_limit:200 ~classes:[] in
   Alcotest.(check int) "total" (String.length image) (u32 image 8)

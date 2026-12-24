@@ -145,7 +145,7 @@ let disassembled bytes =
   | Ok text -> answer ~status:0 ~stdout:text ~stderr:""
 
 let disassemble_file ~read ~code =
-  match read ~path:code ~limit:Code_units.max_bytes with
+  match read ~path:code ~limit:Image.max_code_bytes with
   | Contents bytes -> disassembled bytes
   | Too_large -> input_refused "dis" (Dis.describe Code_section_size)
   | Unreadable reason -> input_refused "dis" ("cannot read the code: " ^ reason)

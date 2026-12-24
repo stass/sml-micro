@@ -6,8 +6,8 @@
    starts a comment that runs to the end of the line.  Nothing else varies:
    mnemonics are written as the instruction table writes them, a number
    has no leading zero, and a delta has its sign, so each instruction has
-   one spelling up to blanks and comments.  There is no syntax for the WIDE
-   prefix: Instruction.encode writes one when an operand needs it.
+   one spelling up to blanks and comments.  A delta is a number of
+   bytes, never a label.
 
    Each line is read in three steps: [tokens] splits it into words and
    commas, ending at a stray character if there is one; [read_instruction]
@@ -17,7 +17,7 @@
    The first error stops the assembly: one exception, [Failed], raised
    where the error is found and caught once in [assemble].
 
-   Bounds: the code has at most Image.max_code_units units, the image
+   Bounds: the code has at most Image.max_code_bytes bytes, the image
    format's bound.  Work and memory are linear in the text: lines are read
    one at a time, and a line yields at most one token more than the longest
    instruction has, the one that is reported as unexpected.
@@ -29,6 +29,7 @@ type problem =
   | Expected_mnemonic
   | Expected of Instruction.operand
   | Out_of_range of Instruction.operand
+  | Slot_without_words
   | Expected_comma
   | Expected_end_of_line
   | Code_too_large
@@ -48,23 +49,15 @@ type token_kind =
 
 type token = { kind : token_kind; text : string; start : position }
 
-(* The value of each operand as written, and where; a field the opcode does
-   not use keeps 0 and the place of the mnemonic, and Instruction.make never
-   asks for it. *)
+(* The value of an operand as written, and where. *)
 type written = { value : int; place : position }
 
-type written_operands = {
-  a : written;
-  b : written;
-  imm : written;
-  index : written;
-}
-
 (* The text of a code section in the spelling of Dis takes at most this many
-   bytes per unit, newlines included; a test checks every instruction. *)
-let source_bytes_per_unit = 17
+   bytes for each byte of code, newlines included; a test checks every
+   instruction. *)
+let source_bytes_per_byte = 8
 
-let max_source_bytes = source_bytes_per_unit * Image.max_code_units
+let max_source_bytes = source_bytes_per_byte * Image.max_code_bytes
 
 (* More digits than any operand's range needs, and few enough that the
    value cannot overflow; a longer number is out of range. *)
@@ -185,20 +178,6 @@ let operand_value operand token =
   | (Comma | Stray), (Value _ | Too_long | Malformed) ->
     not_a_word token (Expected operand)
 
-let with_written found (operand : Instruction.operand) written =
-  match operand with
-  | Slot_a -> { found with a = written }
-  | Slot_b | Immediate -> { found with b = written }
-  | Constant | Delta | Function | Shape | Descriptor | Need | Width -> { found with imm = written }
-  | Word_index | Index_slot | Operation | Displacement -> { found with index = written }
-
-let written_of found (operand : Instruction.operand) =
-  match operand with
-  | Slot_a -> found.a
-  | Slot_b | Immediate -> found.b
-  | Constant | Delta | Function | Shape | Descriptor | Need | Width -> found.imm
-  | Word_index | Index_slot | Operation | Displacement -> found.index
-
 (* Before every operand but the first: a comma. *)
 let after_separator operand tokens ~end_of_line =
   match tokens with
@@ -215,12 +194,12 @@ let expect_end tokens =
   | ({ kind = Word | Comma; _ } as token) :: _ ->
     fail token.start Expected_end_of_line
 
-(* One operand from the front of [tokens], into [found]. *)
+(* One operand from the front of [tokens], added to those [found]. *)
 let read_operand operand tokens found ~end_of_line =
   match tokens with
   | [] -> fail end_of_line (Expected operand)
   | token :: rest ->
-    (with_written found operand (operand_value operand token), rest)
+    ((operand, operand_value operand token) :: found, rest)
 
 (* The operands after the first: each behind a comma. *)
 let rec read_later expected tokens found ~end_of_line =
@@ -242,14 +221,13 @@ let read_operands expected tokens found ~end_of_line =
     let found, rest = read_operand operand tokens found ~end_of_line in
     read_later later rest found ~end_of_line
 
-(* Each value is in range already; Instruction.make checks again for every
-   caller, and its answer is reported at the operand it names. *)
+(* Each value is in range already, so what Instruction.make refuses is a slot
+   of a return or a tail call that moves no words. *)
 let build opcode found =
-  let value operand = (written_of found operand).value in
-  match Instruction.make opcode value with
+  let written operand = List.assoc operand found in
+  match Instruction.make opcode (fun operand -> (written operand).value) with
   | Ok instruction -> instruction
-  | Error operand ->
-    fail (written_of found operand).place (Out_of_range operand)
+  | Error operand -> fail (written operand).place Slot_without_words
 
 (* The instruction on a line, if it holds one.  A missing operand is
    reported where the line's text ends: at its comment, if it has one. *)
@@ -264,10 +242,8 @@ let read_instruction ~line text =
   | [] -> None
   | first :: rest ->
     let opcode = opcode_of_mnemonic first in
-    let unset = { value = 0; place = first.start } in
-    let none = { a = unset; b = unset; imm = unset; index = unset } in
     let expected = Instruction.operands opcode in
-    Some (build opcode (read_operands expected rest none ~end_of_line))
+    Some (build opcode (read_operands expected rest [] ~end_of_line))
 
 (* The end of the line that begins at [start]: its newline, or the end of
    the text. *)
@@ -278,13 +254,10 @@ let line_end text start =
 
 let assemble_lines text =
   let code = Buffer.create 4096 in
-  let units = ref 0 in
   let add_instruction ~line instruction =
-    let encoded = Instruction.encode instruction in
-    units := !units + List.length encoded;
-    if !units > Image.max_code_units then
-      fail { line; column = 1 } Code_too_large;
-    List.iter (Code_units.add code) encoded
+    Buffer.add_string code (Instruction.encode instruction);
+    if Buffer.length code > Image.max_code_bytes then
+      fail { line; column = 1 } Code_too_large
   in
   let start = ref 0 in
   let line = ref 1 in
@@ -332,10 +305,11 @@ let problem_text = function
   | Expected operand -> "expected " ^ operand_description operand
   | Out_of_range operand ->
     "out of range: expected " ^ operand_description operand
+  | Slot_without_words -> "expected r0, the slot of an instruction that moves no words"
   | Expected_comma -> "expected a comma"
   | Expected_end_of_line -> "expected the end of the line"
   | Code_too_large ->
-    Printf.sprintf "the code exceeds %d code units" Image.max_code_units
+    Printf.sprintf "the code exceeds %d bytes" Image.max_code_bytes
 
 let describe { at; problem } =
   Printf.sprintf

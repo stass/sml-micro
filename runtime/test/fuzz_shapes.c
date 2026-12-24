@@ -124,7 +124,6 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	start_words = smlm_admission_start_words(constants_bytes);
 	starts = malloc(start_words * sizeof(uint32_t) + 1);
 	require(starts != NULL, "out of memory");
-	map = allocate(smlm_admission_scratch_bytes(halt.size, 0));
 	sections = (smlm_sections_t){
 	    .quotas = smlm_least_quotas,
 	    .quotas_bytes = sizeof(smlm_least_quotas),
@@ -135,9 +134,10 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	    .constants = constants, .constants_bytes = constants_bytes,
 	    .root_maps = root_maps, .root_maps_bytes = root_maps_bytes,
 	    .starts = starts, .start_words = start_words };
+	map = allocate(smlm_admission_scratch_bytes(&sections));
 
 	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &sections, map,
-	    smlm_admission_scratch_bytes(halt.size, 0), &storage, &code,
+	    smlm_admission_scratch_bytes(&sections), &storage, &code,
 	    refusal);
 	require(outcome == SMLM_ADMITTED || (outcome == SMLM_REFUSED &&
 	    (refusal->kind == SMLM_REFUSAL_SHAPE ||

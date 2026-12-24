@@ -5,11 +5,10 @@
 #
 #   RUNTIME_TESTS=DIR ruby tools/isa-search/test_isa_search.rb
 #
-# DIR holds the bench counter, its seed that lists a prefix as an instruction
-# and the writer of their test images, as make check C=isa-search builds
-# them. The other inputs are small listings whose patterns are known by hand.
-# Each check is also run with one method of the search at fault, and must
-# then fail.
+# DIR holds the bench counter and the writer of its test images, as make check
+# C=isa-search builds them. The other inputs are small listings whose patterns are known by hand.
+# Where one method of the search decides a check, the check is also run with
+# that method at fault, and must then fail.
 
 require 'minitest/autorun'
 require 'fileutils'
@@ -44,12 +43,12 @@ class TestIsaSearch < Minitest::Test
   end
 
   # The test 8 < i and its branch, whose delta is back; the slot of i is 0.
-  def loop_test(back) = "0 LI 1 0 8 0 10\n2 LT 1 0 0 0 10\n3 JNZ 1 0 #{back} 0 10\n5 RET 0 0 0 0 1\n"
+  def loop_test(back) = "0 LI 1 0 8 0 10\n4 LT 1 0 0 0 10\n7 JNZ 1 0 #{back} 0 10\n11 RET 0 0 0 0 1\n"
 
   def test_a_branch_target_opens_a_pattern
     triple = 'LI a, #; LT a, b; JNZ a'
     check = lambda do
-      assert_equal 10, starts(loop_test(-5))[triple]
+      assert_equal 10, starts(loop_test(-7))[triple]
       assert_equal({ 'LT a, b; JNZ a' => 10 }, starts(loop_test(-3)))
     end
     check.call
@@ -60,15 +59,15 @@ class TestIsaSearch < Minitest::Test
   # the last followed by an instruction that shares its slot; the return ends
   # a function.
   def test_an_instruction_after_a_transfer_is_in_no_pattern
-    listing = "0 JNZ 1 0 0 0 5\n2 MOV 2 1 0 0 5\n3 CALL 1 0 0 0 5\n5 LDF 0 1 3 0 5\n8 RET 0 1 0 0 5\n9 MOV 0 1 0 0 1\n10 JMP 0 0 -12 0 1\n"
+    listing = "0 JNZ 1 0 4 0 5\n4 MOV 2 1 0 0 5\n7 CALL 1 0 0 0 5\n11 LDF 0 1 3 0 5\n17 RET 0 1 0 0 5\n20 MOV 0 1 0 0 1\n23 JMP 0 0 -23 0 1\n"
     assert_equal({ 'MOV a, b; CALL b' => 5, 'LDF a, b; RET a, #' => 5 }, starts(listing))
   end
 
   # A field load and a copy: of the word loaded, of the object, and of a word
   # that the load does not touch.
   def test_a_pattern_tells_which_slots_are_shared
-    listing = "0 LDF 1 0 3 0 5\n3 MOV 2 1 0 0 5\n4 YIELD 0 0 0 0 5\n5 LDF 1 0 3 0 7\n8 MOV 2 0 0 0 7\n9 YIELD 0 0 0 0 7\n" \
-              "10 LDF 1 0 3 0 9\n13 MOV 2 3 0 0 9\n14 RET 0 0 0 0 1\n"
+    listing = "0 LDF 1 0 3 0 5\n6 MOV 2 1 0 0 5\n9 YIELD 0 0 0 0 5\n10 LDF 1 0 3 0 7\n16 MOV 2 0 0 0 7\n19 YIELD 0 0 0 0 7\n" \
+              "20 LDF 1 0 3 0 9\n26 MOV 2 3 0 0 9\n29 RET 0 0 0 0 1\n"
     check = -> { assert_equal({ 'LDF a, b; MOV c, a' => 5, 'LDF a, b; MOV c, b' => 7 }, starts(listing)) }
     check.call
     by_opcodes = lambda do |run, _rows|
@@ -80,15 +79,15 @@ class TestIsaSearch < Minitest::Test
 
   # An operand of several slots names each of them.
   def test_slots_of_an_operand
-    listing = "0 MOV 5 1 0 0 5\n1 LDE 3 4 2 5 5\n4 FADD64 2 4 0 0 5\n5 YIELD 0 0 0 0 5\n6 LI 1 0 7 0 5\n8 RET 0 2 0 0 5\n"
+    listing = "0 MOV 5 1 0 0 5\n3 LDE 3 4 2 5 5\n9 FADD64 2 4 0 0 5\n12 YIELD 0 0 0 0 5\n13 LI 1 0 7 0 5\n17 RET 0 2 0 0 5\n"
     assert_empty ['MOV a, b; LDE c, [d a]', 'LDE a, [b c]; FADD64 [d a], [b c]', 'LI a, #; RET [b a], #'] - starts(listing).keys
   end
 
   # One program copies a word and branches on it, one adds a constant, one
   # does neither; each other instruction shares no slot.
-  COPY = "0 MOV 1 0 0 0 %d\n1 JNZ 1 0 0 0 %d\n3 RET 0 0 0 0 %d\n"
-  ADDITION = "0 LI 1 0 %d 0 60\n2 ADDO 0 1 0 0 60\n3 RET 0 0 0 0 180\n"
-  NEITHER = "0 LI 1 0 0 0 1\n2 RET 0 0 0 0 1\n"
+  COPY = "0 MOV 1 0 0 0 %d\n3 JNZ 1 0 4 0 %d\n7 RET 0 0 0 0 %d\n"
+  ADDITION = "0 LI 1 0 %d 0 60\n4 ADDO 0 1 0 0 60\n7 RET 0 0 0 0 180\n"
+  NEITHER = "0 LI 1 0 0 0 1\n4 RET 0 0 0 0 1\n"
 
   def test_repeated_work_does_not_change_the_order
     ranked = ->(times) { rows([program('copy', format(COPY, *[10, 10, 80].map { _1 * times })), program('add', format(ADDITION, 1))]).keys }
@@ -124,19 +123,19 @@ class TestIsaSearch < Minitest::Test
   # Three loads from one object are two overlapping pairs. The pair starts
   # more often at its second place, in the program where it is rarer.
   def test_a_pattern_that_overlaps_itself
-    loads = "0 LDF 1 0 3 0 %d\n3 LDF 2 0 3 1 %d\n6 LDF 3 0 3 2 %d\n9 RET 0 0 0 0 %d\n"
-    row = rows([program('rare', format(loads, 1, 1, 1, 7)), program('often', "0 LDF 1 0 3 0 1\n3 LDF 2 0 3 1 1\n6 YIELD 0 0 0 0 1\n" \
-                                                                       "7 LDF 1 0 3 0 3\n10 LDF 2 0 3 1 3\n13 RET 0 0 0 0 1\n")]).fetch('LDF a, b; LDF c, b')
+    loads = "0 LDF 1 0 3 0 %d\n6 LDF 2 0 3 1 %d\n12 LDF 3 0 3 2 %d\n18 RET 0 0 0 0 %d\n"
+    row = rows([program('rare', format(loads, 1, 1, 1, 7)), program('often', "0 LDF 1 0 3 0 1\n6 LDF 2 0 3 1 1\n12 YIELD 0 0 0 0 1\n" \
+                                                                       "13 LDF 1 0 3 0 3\n19 LDF 2 0 3 1 3\n25 RET 0 0 0 0 1\n")]).fetch('LDF a, b; LDF c, b')
     assert_equal [(3/4r + 4/6r) / 2, (2/10r + 4/10r) / 2], [row.code_share, row.share]
-    assert_equal IsaSearch::Place.new(program: 'often', pc: 7), row.place
+    assert_equal IsaSearch::Place.new(program: 'often', pc: 13), row.place
   end
 
   # Five loads in a row from one object hold four overlapping pairs, of which
   # two could be replaced, and three overlapping triples, of which one could.
   # The pair after them overlaps none of these.
   def test_what_a_pattern_that_overlaps_itself_could_remove
-    loads = "0 LDF 1 0 3 0 1\n3 LDF 2 0 3 1 1\n6 LDF 3 0 3 2 1\n9 LDF 4 0 3 3 1\n12 LDF 5 0 3 4 1\n15 YIELD 0 0 0 0 1\n" \
-            "16 LDF 1 0 3 0 2\n19 LDF 2 0 3 1 2\n22 RET 0 0 0 0 1\n"
+    loads = "0 LDF 1 0 3 0 1\n6 LDF 2 0 3 1 1\n12 LDF 3 0 3 2 1\n18 LDF 4 0 3 3 1\n24 LDF 5 0 3 4 1\n30 YIELD 0 0 0 0 1\n" \
+            "31 LDF 1 0 3 0 2\n37 LDF 2 0 3 1 2\n43 RET 0 0 0 0 1\n"
     check = lambda do
       pair, triple = rows([program('p', loads)]).values_at('LDF a, b; LDF c, b', 'LDF a, b; LDF c, b; LDF d, b')
       assert_equal [6/11r, 4/11r, 3/11r, 2/11r], [pair.share, pair.removable, triple.share, triple.removable]
@@ -151,14 +150,14 @@ class TestIsaSearch < Minitest::Test
   def test_a_row_that_falls_out_of_a_short_report
     programs = [program('a', format(COPY, 30, 30, 40), family: 'one'), program('b', format(COPY, 30, 30, 40), family: 'one'),
                 program('c', format(COPY, 40, 40, 20), family: 'two'), program('d', format(ADDITION, 1)),
-                program('e', "0 LI 1 0 1 0 45\n2 ADDO 0 1 0 0 45\n3 RET 0 0 0 0 10\n")]
+                program('e', "0 LI 1 0 1 0 45\n4 ADDO 0 1 0 0 45\n7 RET 0 0 0 0 10\n")]
     resting = ->(limit) { rows(programs, limit:).transform_values { [_1.strongest, _1.resting] } }
     assert_equal({ 'MOV a, b; JNZ a' => ['one', true] }, resting.(1))
     assert_equal ['one', false], resting.(2).fetch('MOV a, b; JNZ a')
   end
 
   def test_the_numbers_a_pattern_loads
-    wide = "0 LI 1 0 %d 0 1\n2 LIH 1 0 %d 0 1\n4 RET 0 0 0 0 1\n"
+    wide = "0 LI 1 0 %d 0 1\n4 LIH 1 0 %d 0 1\n8 RET 0 0 0 0 1\n"
     row = rows([program('one', format(wide, 0, 1)), program('minus', format(wide, 0xfffe, 0xffff))]).fetch('LI a, #; LIH a, #')
     assert_equal [[-2, 65_536], { 'LI' => 1, 'LIH' => 1 }], [row.constants, row.placing]
   end
@@ -213,9 +212,9 @@ class TestIsaSearch < Minitest::Test
 
   def test_a_run_that_cannot_be_read
     check = lambda do
-      { /tak: a malformed line/ => tak(loop_test(-5).sub('LT', 'lt'), 31), /tak: returned 5, not/ => tak(loop_test(-5), 31, value: 5),
-        /tak: 31 starts listed, not the 32/ => tak(loop_test(-5), 32), /tak: PC 2: .* no LTX/ => tak(loop_test(-5).sub('LT', 'LTX'), 31),
-        /tak: a branch to PC 1,/ => tak(loop_test(-4), 31) }.each do |message, output|
+      { /tak: a malformed line/ => tak(loop_test(-7).sub('LT', 'lt'), 31), /tak: returned 5, not/ => tak(loop_test(-7), 31, value: 5),
+        /tak: 31 starts listed, not the 32/ => tak(loop_test(-7), 32), /tak: PC 4: .* no LTX/ => tak(loop_test(-7).sub('LT', 'LTX'), 31),
+        /tak: a branch to PC 1,/ => tak(loop_test(-6), 31) }.each do |message, output|
         search(output, 'tak') do |run, report|
           stale(report)
           assert_match message, assert_raises(BenchRun::Error, &run).message
@@ -231,7 +230,7 @@ class TestIsaSearch < Minitest::Test
   end
 
   def test_the_report
-    search(tak(loop_test(-5), 31), 'tak') do |run, report|
+    search(tak(loop_test(-7), 31), 'tak') do |run, report|
       run.call
       text = File.read(report)
       assert_match(/^Commit \h{40}/, text)
@@ -246,14 +245,18 @@ class TestIsaSearch < Minitest::Test
   end
 
   # The loop of the counter's test image: its known sequence starts 3000
-  # times, the copy into a slot that takes a prefix in the middle of it.
+  # times.  A counter that takes operand B for an instruction lists none
+  # where the loop's branches lead.
   def test_a_counted_program
-    check = lambda do |counter|
-      known = ['SUB a, b; MOV c, a', 'SUB a, b; MOV c, a; JNZ a', 'MOV a, b; JNZ b'].to_h { [_1, 3000] }
-      assert_equal known, starts(counted(counter))
-    end
-    check.call('bench_counter')
-    assert_raises(Minitest::Assertion) { check.call('bench_counter_seed_prefix') }
+    known = ['SUB a, b; MOV c, a', 'SUB a, b; MOV c, a; JNZ a', 'MOV a, b; JNZ b'].to_h { [_1, 3000] }
+    assert_equal known, starts(counted('bench_counter'))
+    assert_raises(BenchRun::Error) { starts(counted('bench_counter_seed_operand')) }
+  end
+
+  # FAULT holds its number in A, a shift its count in B, a load its constant
+  # after both.
+  def test_a_number_in_any_operand
+    assert_equal %w[FAULT LI SHL], %w[ADD FAULT LI MOV SHL].select { OPCODES.fetch(_1).immediate? }
   end
 
   def counted(counter)

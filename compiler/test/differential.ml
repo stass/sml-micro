@@ -3760,19 +3760,14 @@ let concat_root_seed_caught runner ~reserves text =
     | Error _ -> failwith "the seeded concatenation does not compile"
   in
   let sections = Driver.sections compiled in
-  let units =
-    match Code_units.of_bytes sections.code_section with
-    | Some units -> units
-    | None -> failwith "the seeded concatenation's code is not code units"
-  in
   let rec reserve pc =
-    match Instruction.decode units ~pc with
+    match Instruction.decode sections.code_section ~pc with
     | Error _ -> failwith "the seeded concatenation has no reserve of its own"
-    | Ok { instruction; length } ->
-        let next = pc + length in
+    | Ok instruction ->
+        let next = pc + Instruction.length instruction in
         let following =
-          match Instruction.decode units ~pc:next with
-          | Ok { instruction; _ } -> Some instruction.opcode
+          match Instruction.decode sections.code_section ~pc:next with
+          | Ok following -> Some following.opcode
           | Error _ -> None
         in
         if reserves instruction.opcode ~following then pc else reserve next
@@ -4335,28 +4330,20 @@ let field_seed_caught runner ~(opcode : Isa.opcode) seeded_field_text =
   in
   let sections = Driver.sections compiled in
   let code = sections.code_section in
-  let units =
-    match Code_units.of_bytes code with
-    | Some units -> units
-    | None -> failwith "the seeded field program's code is not code units"
-  in
-  (* The unit of the first [opcode]'s word index, where it is 0. *)
-  let rec index_unit pc =
-    if pc >= Code_units.count units then failwith "the seeded field program loads no word 0"
+  (* The byte of the first [opcode]'s word index, where it is 0: its
+     instruction's last. *)
+  let rec index_byte pc =
+    if pc >= String.length code then failwith "the seeded field program loads no word 0"
     else
-      match Instruction.decode units ~pc with
+      match Instruction.decode code ~pc with
       | Error _ -> failwith "the seeded field program's code does not decode"
-      | Ok { instruction; length } ->
-          let last = pc + length - 1 in
-          if instruction.opcode = opcode && Code_units.get units last = 0 then last
-          else index_unit (pc + length)
+      | Ok instruction ->
+          let next = pc + Instruction.length instruction in
+          if instruction.opcode = opcode && Instruction.value instruction Word_index = 0 then next - 1
+          else index_byte next
   in
-  let at = 2 * index_unit 0 in
-  let one = Buffer.create 2 in
-  Code_units.add one 1;
-  let seeded =
-    String.sub code 0 at ^ Buffer.contents one ^ String.sub code (at + 2) (String.length code - at - 2)
-  in
+  let at = index_byte 0 in
+  let seeded = String.mapi (fun i byte -> if i = at then '\x01' else byte) code in
   match
     compare_answers (layouts_of int) int answer
       (run_sections runner ~function_table:sections.function_table ~code:seeded
@@ -4892,15 +4879,11 @@ let row_counts_hold runner =
 (* [started_of opcodes compiled started]: how many of the instructions
    [compiled]'s run started, of [started], are of [opcodes]. *)
 let started_of (opcodes : Isa.opcode list) compiled started =
-  let units =
-    match Code_units.of_bytes (Driver.sections compiled).code_section with
-    | Some units -> units
-    | None -> fail "a counted program's code is not code units"
-  in
+  let code = (Driver.sections compiled).code_section in
   List.fold_left
     (fun total (pc, n) ->
-      match Instruction.decode units ~pc with
-      | Ok { instruction; _ } when List.mem instruction.opcode opcodes -> total + n
+      match Instruction.decode code ~pc with
+      | Ok instruction when List.mem instruction.opcode opcodes -> total + n
       | Ok _ -> total
       | Error _ -> fail "a counted program's code does not decode at %d" pc)
     0 started
@@ -5963,7 +5946,7 @@ let forged_views = literal_view :: overrun_view :: loop_views
 (* Whether the instruction after the head of [listed] is an LIH, which
    makes the head's LI the low half of a wider constant. *)
 let followed_by_lih = function
-  | _ :: (_, ({ instruction = next; _ } : Instruction.decoded)) :: _ -> next.opcode = Opcode_lih
+  | _ :: (_, next) :: _ -> next.Instruction.opcode = Opcode_lih
   | [ _ ] | [] -> false
 
 (* What the runner receives of [compiled], with the one LI that loads
@@ -5974,36 +5957,37 @@ let followed_by_lih = function
    each program to end otherwise than its well-formed run, as stated. *)
 let forged_input compiled ~program ~view_length ~claim =
   let input = runner_input compiled in
-  let code_units =
-    match Code_units.of_bytes input.code with
-    | Some code_units -> code_units
-    | None -> fail "%s: the code is not code units" program
-  in
   let rec loads_length listed =
     match listed with
     | [] -> []
-    | (pc, ({ instruction; length = width } : Instruction.decoded)) :: rest ->
+    | (pc, instruction) :: rest ->
         if
-          instruction.opcode = Opcode_li && instruction.imm = view_length
+          instruction.Instruction.opcode = Opcode_li
+          && Instruction.value instruction Constant = view_length
           && not (followed_by_lih listed)
-        then (pc, width) :: loads_length rest
+        then (pc, instruction) :: loads_length rest
         else loads_length rest
   in
-  match Dis.instructions code_units with
+  match Dis.instructions input.code with
   | Error refusal -> fail "%s: the code does not decode: %s" program (Dis.describe refusal)
   | Ok listed -> (
       match loads_length listed with
-      | [ (pc, width) ] ->
-          (* the LI's constant is its last unit *)
-          let at = 2 * (pc + width - 1) in
-          let constant = Buffer.create 2 in
-          Code_units.add constant claim;
-          let code = input.code in
+      | [ (pc, load) ] ->
+          let claimed =
+            Instruction.make Opcode_li (fun operand ->
+                if operand = Constant then claim else Instruction.value load operand)
+          in
+          let forged =
+            match claimed with
+            | Ok forged -> Instruction.encode forged
+            | Error _ -> fail "%s: no LI loads %d" program claim
+          in
+          let after = pc + String.length forged in
           {
             input with
             code =
-              String.sub code 0 at ^ Buffer.contents constant
-              ^ String.sub code (at + 2) (String.length code - at - 2);
+              String.sub input.code 0 pc ^ forged
+              ^ String.sub input.code after (String.length input.code - after);
           }
       | found -> fail "%s: %d LIs load %d, not one" program (List.length found) view_length)
 

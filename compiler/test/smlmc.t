@@ -29,7 +29,7 @@ and the files asm and build write.
   [2]
 
 The golden program of the VM's bring-up slice, with a comment and blanks,
-assembles to its 22 bytes; dis prints it back in the one spelling, on standard
+assembles to its 24 bytes; dis prints it back in the one spelling, on standard
 output.
 
   $ cat > golden.s <<'EOF'
@@ -39,11 +39,11 @@ output.
   > LI   r2, 1
   > ADD r1,r0
   > SUB r0,r2
-  > JNZ r0,-4   ; back to the ADD
+  > JNZ r0,-6   ; back to the ADD
   > HALT r1
   > EOF
   $ ../bin/smlmc.exe asm golden.s golden.bin
-  $ printf '\000\001\003\000\020\001\000\000\040\001\001\000\020\003\002\004\000\005\374\377\020\007' > expected.bin
+  $ printf '\001\000\003\000\001\001\000\000\001\002\001\000\003\001\000\004\000\002\005\000\372\377\007\001' > expected.bin
   $ cmp golden.bin expected.bin
   $ ../bin/smlmc.exe dis golden.bin 2>/dev/null
   LI r0,3
@@ -51,7 +51,7 @@ output.
   LI r2,1
   ADD r1,r0
   SUB r0,r2
-  JNZ r0,-4
+  JNZ r0,-6
   HALT r1
   $ ../bin/smlmc.exe dis golden.bin > golden.txt
   $ ../bin/smlmc.exe asm golden.txt again.bin
@@ -65,13 +65,13 @@ Refusals go to standard error with status 1, and asm then writes nothing.
   [1]
   $ test -e bad.bin
   [1]
-  $ printf '\000\377\020\003\000\007' > redundant.bin
-  $ ../bin/smlmc.exe dis redundant.bin
-  smlmc dis: redundant_prefix at PC 0
+  $ printf '\000\042\005\000' > unused.bin
+  $ ../bin/smlmc.exe dis unused.bin
+  smlmc dis: unused_field_nonzero at PC 1
   [1]
-  $ printf '\000' > half.bin
-  $ ../bin/smlmc.exe dis half.bin
-  smlmc dis: code_section_size: the input is not a whole number of 2-byte code units, or holds more than 16777216 units
+  $ head -c 16777217 /dev/zero > large.bin
+  $ ../bin/smlmc.exe dis large.bin
+  smlmc dis: code_section_size: the input holds more than 16777216 bytes
   [1]
   $ ../bin/smlmc.exe dis missing.bin
   smlmc dis: cannot read the code: No such file or directory

@@ -46,14 +46,16 @@
 #endif
 
 /*
- * An instruction of admitted code: its row, its operands, its first
- * trailing unit (0 without one) and the PC just past it.
+ * An instruction of admitted code: its trailing kind, what it does to the
+ * balance and whether it branches, from its row; its trailing unit (0 without
+ * one); and the PC just past it.
  */
 typedef struct instruction {
-	smlm_isa_opcode_info_t	 row;
-	smlm_operands_t		 o;
-	uint32_t		 unit;
-	uint32_t		 end;
+	smlm_isa_trailing_t		 trailing;
+	smlm_isa_balance_action_t	 balance_effect;
+	bool				 branches;
+	uint32_t			 unit;
+	uint32_t			 end;
 } instruction_t;
 
 static uint32_t	constant_word(const smlm_constants_t *k, uint32_t at);
@@ -198,22 +200,25 @@ constant_word(const smlm_constants_t *k, uint32_t at)
 
 /*
  * Reads the instruction that starts at pc, a start admission found whole:
- * its instruction word and its trailing units lie in the code, and its
- * opcode has a row.
+ * its opcode has a row, and all the bytes of the row's length lie in the code.
  */
 static void
 read_at(const smlm_code_t *code, uint32_t pc, instruction_t *in)
 {
-	smlm_isa_trailing_info_t trailing = { .unit = 0 };
 	const uint8_t *bytes = smlm_code_bytes(code);
+	smlm_isa_opcode_info_t row = { .length = 0 };
+	smlm_operands_t o;
 
-	smlm_operands_at(bytes, pc, &in->o);
-	in->row = (smlm_isa_opcode_info_t){ .cost = 0 };
-	(void)smlm_isa_opcode_lookup((uint8_t)in->o.op, &in->row);
-	(void)smlm_isa_trailing_lookup(in->row.trailing, &trailing);
-	in->unit = trailing.unit > 0 ?
-	    smlm_trailing_unit(bytes, &in->o, 0) : 0;
-	in->end = smlm_instruction_end(&in->o, trailing.unit);
+	(void)smlm_isa_opcode_lookup(smlm_opcode_at(bytes, pc), &row);
+	smlm_operands_at(bytes + pc, &row, &o);
+	*in = (instruction_t){
+		.trailing = row.trailing,
+		.balance_effect = row.balance_effect,
+		.branches = smlm_branches(&row),
+		.unit = row.trailing == SMLM_ISA_TRAILING_NONE ? 0 :
+		    smlm_trailing_unit(&o),
+		.end = pc + row.length,
+	};
 }
 
 /*
@@ -230,9 +235,9 @@ mark_edges(const smlm_code_t *code, uint8_t *map)
 
 	for (at = 0; at < smlm_code_length(code).raw; at = in.end) {
 		read_at(code, at, &in);
-		if (!smlm_branches(&in.row))
+		if (!in.branches)
 			continue;
-		target = smlm_branch_target(in.end, in.unit);
+		target = smlm_branch_target(at, in.unit);
 		map[target / 8] |= (uint8_t)(1u << (target % 8));
 	}
 }
@@ -250,7 +255,7 @@ figure(const smlm_code_t *code, const instruction_t *in)
 	smlm_message_figures_t message;
 	smlm_shape_t shape;
 
-	if (in->row.trailing == SMLM_ISA_TRAILING_DESCRIPTOR)
+	if (in->trailing == SMLM_ISA_TRAILING_DESCRIPTOR)
 		return (smlm_code_message(code, in->unit, &message) ?
 		    message.words : UINT32_MAX);
 	if (!smlm_code_shape(code, smlm_shape_id(in->unit), &shape))
@@ -261,7 +266,7 @@ figure(const smlm_code_t *code, const instruction_t *in)
 /*
  * The balance through one function in code order.  Returns false with *pc
  * at the first instruction whose figure exceeds its balance.  A balance is
- * at most the largest count of RESERVE, a code unit, and a figure is
+ * at most the largest count of RESERVE, a trailing unit, and a figure is
  * subtracted only where it fits, so nothing wraps.
  */
 static bool
@@ -276,7 +281,7 @@ walk_balance(const smlm_code_t *code, const smlm_function_t *function,
 		if (!SEED_SKIP_TARGET && ((map[at / 8] >> (at % 8)) & 1u))
 			balance = 0;
 		read_at(code, at, &in);
-		switch (in.row.balance_effect) {
+		switch (in.balance_effect) {
 		case SMLM_ISA_BALANCE_ACTION_SETS:
 			balance = in.unit;
 			break;

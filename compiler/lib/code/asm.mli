@@ -6,6 +6,8 @@ type problem =
   | Expected_mnemonic  (** not a mnemonic of the instruction table *)
   | Expected of Instruction.operand  (** not the spelling of that operand *)
   | Out_of_range of Instruction.operand
+  | Slot_without_words
+      (** a slot other than r0 in a return or a tail call of no words *)
   | Expected_comma
   | Expected_end_of_line
   | Code_too_large  (** this line takes the code past its bound *)

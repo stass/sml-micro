@@ -139,8 +139,7 @@ runner_admit(const char *tool, const smlm_sections_t *sections,
 	void *scratch;
 
 	*lent = (runner_lent_t){ .code = NULL };
-	scratch_bytes = smlm_admission_scratch_bytes(sections->code_bytes,
-	    sections->schemas_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(sections);
 	/* malloc(0) may return NULL; one more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
 	lent->stack = calloc(RUNNER_STACK_WORDS, sizeof(*lent->stack));

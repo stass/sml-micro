@@ -45,7 +45,9 @@ kind_whole(const smlm_kind_t *kind)
 {
 	const smlm_operation_t *operation;
 
-	if (kind->operations == NULL || kind->operation_count == 0)
+	/* An instruction names an operation in one byte. */
+	if (kind->operations == NULL || kind->operation_count == 0 ||
+	    kind->operation_count > SMLM_ISA_OPERAND_VALUES)
 		return (false);
 	for (uint32_t i = 0; i < kind->operation_count; i++) {
 		operation = &kind->operations[i];

@@ -20,10 +20,9 @@
  *	PC MNEMONIC A B IMM FIELD STARTS
  *
  * All but the mnemonic are in decimal, and an operand the opcode does not
- * have is 0.  PC, in code units, is where the instruction starts, its prefix
- * included.  IMM and FIELD are the first and the second trailing unit; a
- * branch's IMM is signed, its delta from the next instruction.  STARTS is how often the instruction
- * started, 0 where it never did: once for one that faults, and once for one
+ * have is 0.  PC, in bytes, is where the instruction starts.  IMM is the
+ * trailing unit and FIELD the byte after it; a branch's IMM is signed, its
+ * delta from its own PC.  STARTS is how often the instruction started, 0 where it never did: once for one that faults, and once for one
  * that a pause or a collection interrupts.  The starts add up to N.
  *
  *	bench_runner IMAGE
@@ -191,7 +190,7 @@ take_starts(int *argc, char ***argv)
 static void
 steps_init(size_t code_bytes)
 {
-	starts_by_unit.units = (uint32_t)(code_bytes / SMLM_ISA_CODE_UNIT_BYTES);
+	starts_by_unit.units = (uint32_t)code_bytes;
 	starts_by_unit.counts = calloc(starts_by_unit.units + 1,
 	    sizeof(*starts_by_unit.counts));
 	if (starts_by_unit.counts == NULL) {
@@ -224,13 +223,13 @@ steps_print(void)
 	printf(" steps %llu", (unsigned long long)steps);
 }
 
-/* The units from the start of instr to the start of the next instruction. */
+/* The bytes from the start of instr to the start of the next instruction. */
 static uint32_t
 units_of(const smlm_test_instr_t *instr)
 {
-#ifdef SMLM_RUNNER_SEED_PREFIX
-	/* The seeded fault: a prefix is taken for an instruction. */
-	return (1 + instr->trailing.unit);
+#ifdef SMLM_RUNNER_SEED_OPERAND
+	/* The seeded fault: operand B is taken for the next instruction. */
+	return (instr->units - (instr->opcode.b != SMLM_ISA_OPERAND_NONE));
 #else
 	return (instr->units);
 #endif

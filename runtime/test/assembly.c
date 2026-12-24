@@ -74,7 +74,7 @@ smlm_asm_malformed_place(smlm_asm_t *p, smlm_label_t label, uint32_t before)
 {
 	if (before == 0 || before > SMLM_ASM_BYTES)
 		smlm_asm_stop("a malformed place is a little before the program");
-	place_at(p, label, -(int32_t)(before * SMLM_ISA_CODE_UNIT_BYTES));
+	place_at(p, label, -(int32_t)before);
 }
 
 smlm_label_t
@@ -104,13 +104,13 @@ smlm_asm_pc(const smlm_asm_t *p, smlm_label_t label)
 
 	if (at < 0)
 		smlm_asm_stop("a malformed place has no PC");
-	return ((uint32_t)at / SMLM_ISA_CODE_UNIT_BYTES);
+	return ((uint32_t)at);
 }
 
 uint32_t
 smlm_asm_next_pc(const smlm_asm_t *p)
 {
-	return (p->size / SMLM_ISA_CODE_UNIT_BYTES);
+	return (p->size);
 }
 
 /* Stores the size low bytes of value at at, least significant first. */
@@ -153,12 +153,10 @@ smlm_asm_finish(smlm_asm_t *p)
 
 	for (uint32_t i = 0; i < p->branches; i++) {
 		const smlm_asm_branch_t *b = &p->branch[i];
-		const int32_t bytes = place_of(p, b->target) -
+		const int32_t delta = place_of(p, b->target) -
 		    (int32_t)b->from;
 
-		store(p->bytes + b->at,
-		    (uint32_t)(bytes / SMLM_ISA_CODE_UNIT_BYTES),
-		    b->delta_bytes);
+		store(p->bytes + b->at, (uint32_t)delta, b->delta_bytes);
 	}
 	p->finished = true;
 	return (p->size);

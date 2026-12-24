@@ -27,11 +27,11 @@ module IsaSearch
       spans
     end
 
-    def immediate? = b.immediate == 1 || trailing.name == :k
+    def immediate? = [a, b].any? { _1.immediate == 1 } || trailing.name == :k
     def branch? = trailing.name == :s
 
     # The PC that a branch goes to.
-    def target(branch) = layout.target(branch.pc, branch.mnemonic, branch.a, branch.b, branch.imm)
+    def target(branch) = layout.target(branch.pc, branch.imm)
   end
 
   # The opcodes by mnemonic, from the checked model of the instruction set.

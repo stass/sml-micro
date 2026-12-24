@@ -34,7 +34,6 @@ type reason =
   | Branch_out_of_reach
       (** a branch would reach farther than its trailing unit's delta
           holds, and the VM has no longer form *)
-  | Code_too_large  (** the function's code is longer than a code section *)
   | Too_many_functions
       (** the program has more functions than a function table holds:
           the first past the bound is refused *)

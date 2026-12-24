@@ -71,8 +71,7 @@ admit(const smlm_measure_program_t *program)
 	    smlm_admission_start_words(sections.constants_bytes);
 	sections.starts = starts;
 	require(sections.start_words <= START_WORDS &&
-	    smlm_admission_scratch_bytes(sections.code_bytes,
-	    sections.schemas_bytes) <= sizeof(work),
+	    smlm_admission_scratch_bytes(&sections) <= sizeof(work),
 	    "the image needs more memory than the firmware lends");
 	require(smlm_admit(SMLM_ISA_ROLE_APP, &sections, work, sizeof(work),
 	    &code_storage, &code, &refusal) == SMLM_ADMITTED,

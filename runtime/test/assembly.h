@@ -98,7 +98,10 @@ uint32_t	smlm_asm_next_pc(const smlm_asm_t *p);
  */
 uint32_t	smlm_asm_finish(smlm_asm_t *p);
 
-/* For smlm_ops.h alone. */
+/*
+ * For smlm_ops.h, and for a test that puts a label inside an instruction, whose
+ * bytes it then appends itself.
+ */
 
 /* Stops the test program with a message that names mistake. */
 _Noreturn void	smlm_asm_stop(const char *mistake);

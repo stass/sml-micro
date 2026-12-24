@@ -100,15 +100,21 @@ smlm_fuel_window_open(smlm_fuel_reserve_t *reserve, smlm_fuel_t quantum,
  * nothing if the window does not hold it.  The subtraction is its own test: it
  * wraps exactly when the price is the larger, so a payment is a subtraction
  * and a branch on its borrow, with no comparison before them.  A window that
- * does not hold a step is the rare case, laid out away from the step.
+ * does not hold a step is the rare case, laid out away from the step.  The
+ * seeded fault SMLM_FUEL_WINDOW_SEED_FAILED_PAID leaves what the failed
+ * subtraction gave in the window, for a draw to find.
  */
 [[gnu::always_inline]] static inline bool
 smlm_fuel_window_pay(smlm_fuel_window_t *window, uint32_t price)
 {
 	uint32_t left;
 
-	if (ckd_sub(&left, window->window_only, price)) [[clang::unlikely]]
+	if (ckd_sub(&left, window->window_only, price)) [[clang::unlikely]] {
+#ifdef SMLM_FUEL_WINDOW_SEED_FAILED_PAID
+		window->window_only = left;
+#endif
 		return (false);
+	}
 	window->window_only = left;
 	return (true);
 }

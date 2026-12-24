@@ -4,11 +4,11 @@
    as the comment beside it states them (a loop both ways a self tail
    call is built, a call chain, a value switch, a flat constructor and its
    switch, a switch on a null constructor, the conversion kinds) and two
-   language faults in SSA built by hand; the refusal of a branch out of reach (a code section's length and
-   a table's count of functions are not reached by any test: see
+   language faults in SSA built by hand; the refusal of a branch out
+   of reach (a table's count of functions is not reached by any test: see
    Emit.reason); and every program of the generator (Program_gen), both ways a
    self tail call is built, emitted twice the same, decoded back by the
-   generated decoder to the units it was encoded as, every branch landing
+   generated decoder to the bytes it was encoded as, every branch landing
    on an instruction start of its own function and no function's code
    running off its end. *)
 
@@ -94,9 +94,22 @@ let function_named (checked, functions) name =
   | None -> Alcotest.fail ("no function " ^ name)
 
 let text_of (func : Code_sections.func) =
-  match Dis.disassemble (Code_units.to_string func.code) with
+  match Dis.disassemble func.code with
   | Ok text -> text
   | Error refusal -> Alcotest.fail (Dis.describe refusal)
+
+(* The instruction starts of [code] and the instructions there, decoded
+   back, or the first PC that does not decode. *)
+let decoded code =
+  let rec walk pc found =
+    if pc >= String.length code then Ok (List.rev found)
+    else
+      match Instruction.decode code ~pc with
+      | Ok decoded -> walk (pc + Instruction.length decoded) ((pc, decoded) :: found)
+      | Error reason ->
+          Error (Printf.sprintf "pc %d: %s" pc (Isa.reason_info reason).name)
+  in
+  walk 0 []
 
 (* [expected] is the function's last slot, then its instructions. *)
 let check_function emitted name expected =
@@ -122,7 +135,7 @@ let loop_text =
    block order places next because the branch's code goes on to it.
    Block 2: n copied to slot 2, 1 into the scratch word 3, SUB, ADD into
    acc's slot, the jump's move of n - 1 to n's slot, and the jump to the
-   entry, 13 units back from its own end.  Block 1 comes last.  An
+   entry, 27 bytes back from its own first byte.  Block 1 comes last.  An
    iteration runs 9 instructions. *)
 let loop_listing () =
   let emitted = emitted_exn loop_text in
@@ -143,13 +156,13 @@ let loop_listing () =
       "last slot 3";
       "LI r2,0";
       "EQ r2,r0";
-      "JNZ r2,+8";
+      "JNZ r2,+23";
       "MOV r2,r0";
       "LI r3,1";
       "SUBO r2,r3";
       "ADDO r1,r0";
       "MOV r0,r2";
-      "JMP -13";
+      "JMP -27";
       "RET r1,1";
     ]
 
@@ -162,15 +175,15 @@ let loop_in_ssa_order () =
       "last slot 3";
       "LI r2,0";
       "EQ r2,r0";
-      "JNZ r2,+2";
-      "JMP +1";
+      "JNZ r2,+7";
+      "JMP +6";
       "RET r1,1";
       "MOV r2,r0";
       "LI r3,1";
       "SUBO r2,r3";
       "ADDO r1,r0";
       "MOV r0,r2";
-      "JMP -16";
+      "JMP -33";
     ]
 
 (* A loop inside its function.  Its JNZ is taken while i < n, so its test follows
@@ -188,14 +201,14 @@ let inner_loop_listing () =
       "last slot 3";
       "MOV r2,r1";
       "LI r1,0";
-      "JMP +5";
+      "JMP +16";
       "LI r3,1";
       "ADDO r3,r1";
       "ADDO r2,r1";
       "MOV r1,r3";
       "MOV r3,r1";
       "LT r3,r0";
-      "JNZ r3,-9";
+      "JNZ r3,-19";
       "RET r2,1";
     ]
 
@@ -207,13 +220,13 @@ let inner_loop_with_its_test_above () =
       "LI r1,0";
       "MOV r3,r1";
       "LT r3,r0";
-      "JNZ r3,+1";
+      "JNZ r3,+7";
       "RET r2,1";
       "LI r3,1";
       "ADDO r3,r1";
       "ADDO r2,r1";
       "MOV r1,r3";
-      "JMP -12";
+      "JMP -26";
     ]
 
 (* A branch on a negation.  [not], called once, is built as blocks of f
@@ -228,7 +241,7 @@ let negation_text condition =
     condition
 
 let folded_branch =
-  [ "last slot 2"; "MOV r2,r0"; "LT r2,r1"; "JNZ r2,+1"; "RET r0,1"; "RET r1,1" ]
+  [ "last slot 2"; "MOV r2,r0"; "LT r2,r1"; "JNZ r2,+7"; "RET r0,1"; "RET r1,1" ]
 
 let negated_branch_listing () =
   check_function (emitted_exn ~basis:true (negation_text "not (a < b)")) "f" folded_branch
@@ -252,21 +265,21 @@ let one_step_branches () =
   List.iter
     (fun (condition, code) -> check_function (listing condition) "f" ("last slot 1" :: code))
     [
-      ("a < b", [ "JLT r0,r1,+1"; b; a ]);
-      ("a >= b", [ "JLT r0,r1,+1"; a; b ]);
-      ("a > b", [ "JLT r1,r0,+1"; b; a ]);
-      ("a <= b", [ "JLT r1,r0,+1"; a; b ]);
-      ("a = b", [ "JEQ r0,r1,+1"; b; a ]);
-      ("a <> b", [ "JEQ r0,r1,+1"; a; b ]);
-      ("a < 8", [ "JLTI r0,8,+1"; b; a ]);
-      ("a > 8", [ "JLTI r0,9,+1"; a; b ]);
-      ("a <= 8", [ "JLTI r0,9,+1"; b; a ]);
-      ("a = 200", [ "JEQI r0,200,+1"; b; a ]);
-      ("not (a < b)", [ "JLT r0,r1,+1"; a; b ]);
-      ("not (a <> 8)", [ "JEQI r0,8,+1"; b; a ]);
+      ("a < b", [ "JLT r0,r1,+8"; b; a ]);
+      ("a >= b", [ "JLT r0,r1,+8"; a; b ]);
+      ("a > b", [ "JLT r1,r0,+8"; b; a ]);
+      ("a <= b", [ "JLT r1,r0,+8"; a; b ]);
+      ("a = b", [ "JEQ r0,r1,+8"; b; a ]);
+      ("a <> b", [ "JEQ r0,r1,+8"; a; b ]);
+      ("a < 8", [ "JLTI r0,8,+8"; b; a ]);
+      ("a > 8", [ "JLTI r0,9,+8"; a; b ]);
+      ("a <= 8", [ "JLTI r0,9,+8"; b; a ]);
+      ("a = 200", [ "JEQI r0,200,+8"; b; a ]);
+      ("not (a < b)", [ "JLT r0,r1,+8"; a; b ]);
+      ("not (a <> 8)", [ "JEQI r0,8,+8"; b; a ]);
     ];
   check_function (listing "a < 256") "f"
-    [ "last slot 2"; "LI r2,256"; "JLT r0,r2,+1"; b; a ]
+    [ "last slot 2"; "LI r2,256"; "JLT r0,r2,+8"; b; a ]
 
 (* The one instruction that adds a constant has the source place of the
    addition or subtraction it is, as the operation it stands for has. *)
@@ -287,7 +300,7 @@ let added_constant_origin () =
             List.filter_map
               (fun (at, origin) ->
                 match Instruction.decode func.code.code ~pc:at with
-                | Ok { instruction; length = _ } when instruction.opcode = opcode ->
+                | Ok instruction when instruction.opcode = opcode ->
                     Some (Place.describe origin)
                 | Ok _ -> None
                 | Error _ -> Alcotest.fail "an origin at no instruction")
@@ -309,12 +322,12 @@ let negations_unfolded () =
       "last slot 2";
       "MOV r2,r0";
       "LT r2,r1";
-      "JNZ r2,+5";
+      "JNZ r2,+15";
       "LI r2,1";
-      "JNZ r2,+5";
+      "JNZ r2,+14";
       "RET r1,1";
       "LI r2,0";
-      "JMP -7";
+      "JMP -11";
       "RET r0,1";
     ];
   check_function
@@ -326,7 +339,7 @@ let negations_unfolded () =
       "LI r3,1";
       "LT r2,r1";
       "XOR r2,r3";
-      "JNZ r2,+1";
+      "JNZ r2,+7";
       "RET r1,1";
       "RET r0,1";
     ]
@@ -438,7 +451,7 @@ let loop_as_tail_call () =
       "last slot 3";
       "LI r2,0";
       "EQ r2,r0";
-      "JNZ r2,+8";
+      "JNZ r2,+25";
       "MOV r2,r0";
       "LI r3,1";
       "SUBO r2,r3";
@@ -469,10 +482,10 @@ let nested_match_listing () =
   check_function (emitted_exn nested_match_text) "check"
     [
       "last slot 4";
-      "JNZ r0,+18";
+      "JNZ r0,+46";
       "LI r0,0";
       "RET r0,1";
-      "JNZ r1,+3";
+      "JNZ r1,+11";
       "LI r0,1";
       "RET r0,1";
       "MOV r4,r1";
@@ -484,7 +497,7 @@ let nested_match_listing () =
       "RET r0,1";
       "LDF r1,r0,4,0";
       "LDF r2,r0,4,1";
-      "JMP -23";
+      "JMP -47";
     ]
 
 (* The off switch keeps SSA order: block 0 jumps over blocks 1 and 2 to
@@ -495,8 +508,8 @@ let nested_match_in_ssa_order () =
   check_function (emitted_exn ~order:Ssa_order nested_match_text) "check"
     [
       "last slot 4";
-      "JNZ r0,+24";
-      "JMP +13";
+      "JNZ r0,+55";
+      "JMP +34";
       "LI r0,1";
       "RET r0,1";
       "MOV r4,r1";
@@ -508,12 +521,12 @@ let nested_match_in_ssa_order () =
       "RET r0,1";
       "LI r0,0";
       "RET r0,1";
-      "JNZ r1,+2";
-      "JMP -20";
-      "JMP -19";
+      "JNZ r1,+7";
+      "JMP -42";
+      "JMP -38";
       "LDF r1,r0,4,0";
       "LDF r2,r0,4,1";
-      "JMP -14";
+      "JMP -22";
     ]
 
 (* x is live across the call, so the record is slot 1; a = x + 1 and
@@ -556,14 +569,14 @@ let value_switch () =
       "last slot 1";
       "LI r1,1";
       "EQ r1,r0";
-      "JNZ r1,+12";
+      "JNZ r1,+29";
       "LI r1,2";
       "EQ r1,r0";
-      "JNZ r1,+10";
+      "JNZ r1,+25";
       "LI r1,3";
       "EQ r1,r0";
-      "JNZ r1,+8";
-      "JMP +9";
+      "JNZ r1,+21";
+      "JMP +24";
       "LI r0,10";
       "RET r0,1";
       "LI r0,20";
@@ -591,27 +604,27 @@ let five_signed_keys () =
       "last slot 1";
       "LI r1,0";
       "LT r1,r0";
-      "JNZ r1,+21";
+      "JNZ r1,+48";
       "LI r1,65496";
       "LIH r1,65535";
       "EQ r1,r0";
-      "JNZ r1,+29";
+      "JNZ r1,+65";
       "LI r1,65533";
       "LIH r1,65535";
       "EQ r1,r0";
-      "JNZ r1,+28";
+      "JNZ r1,+64";
       "LI r1,0";
       "EQ r1,r0";
-      "JNZ r1,+26";
-      "JMP +27";
+      "JNZ r1,+60";
+      "JMP +63";
       (* the upper run *)
       "LI r1,7";
       "EQ r1,r0";
-      "JNZ r1,+7";
+      "JNZ r1,+18";
       "LI r1,900";
       "EQ r1,r0";
-      "JNZ r1,+8";
-      "JMP +15";
+      "JNZ r1,+21";
+      "JMP +38";
       (* the cases' blocks in source order (7, ~40, 900, ~3, 0), then the
          default's *)
       "LI r0,4";
@@ -643,48 +656,48 @@ let eight_unsigned_keys () =
       "last slot 1";
       "LI r1,100";
       "LTU r1,r0";
-      "JNZ r1,+29";
+      "JNZ r1,+65";
       "LI r1,5";
       "LTU r1,r0";
-      "JNZ r1,+12";
+      "JNZ r1,+29";
       "LI r1,1";
       "EQ r1,r0";
-      "JNZ r1,+56";
+      "JNZ r1,+120";
       "LI r1,5";
       "EQ r1,r0";
-      "JNZ r1,+54";
-      "JMP +73";
+      "JNZ r1,+116";
+      "JMP +161";
       (* 9, 100 *)
       "LI r1,9";
       "EQ r1,r0";
-      "JNZ r1,+50";
+      "JNZ r1,+109";
       "LI r1,100";
       "EQ r1,r0";
-      "JNZ r1,+48";
-      "JMP +61";
+      "JNZ r1,+105";
+      "JMP +136";
       (* the upper half, split by 70000 *)
       "LI r1,4464";
       "LIH r1,1";
       "LTU r1,r0";
-      "JNZ r1,+14";
+      "JNZ r1,+33";
       "LI r1,1000";
       "EQ r1,r0";
-      "JNZ r1,+37";
+      "JNZ r1,+83";
       "LI r1,4464";
       "LIH r1,1";
       "EQ r1,r0";
-      "JNZ r1,+33";
-      "JMP +40";
+      "JNZ r1,+75";
+      "JMP +92";
       (* 0wx80000000, 0wxFFFFFFFF *)
       "LI r1,0";
       "LIH r1,32768";
       "EQ r1,r0";
-      "JNZ r1,+27";
+      "JNZ r1,+64";
       "LI r1,65535";
       "LIH r1,65535";
       "EQ r1,r0";
-      "JNZ r1,+23";
-      "JMP +24";
+      "JNZ r1,+56";
+      "JMP +59";
       "LI r0,1";
       "RET r0,1";
       "LI r0,2";
@@ -724,31 +737,34 @@ let decide_words (func : Code_sections.func) words =
     if steps > 1000 then Alcotest.fail "the decision does not end";
     match Instruction.decode func.code ~pc with
     | Error _ -> Alcotest.fail (Printf.sprintf "no instruction at %d" pc)
-    | Ok { instruction = { opcode; a; b; imm; index = _ }; length } -> (
-        let next = pc + length in
+    | Ok instruction -> (
+        let next = pc + Instruction.length instruction in
+        let value = Instruction.value instruction in
         let steps = steps + 1 in
-        match (Isa.opcode_info opcode).mnemonic with
+        match (Isa.opcode_info instruction.opcode).mnemonic with
         | "LI" ->
-            slots.(a) <- imm;
+            slots.(value Slot_a) <- value Constant;
             step next steps tests
         | "LIH" ->
-            slots.(a) <- (slots.(a) land 0xFFFF) lor (imm lsl 16);
+            slots.(value Slot_a) <- (slots.(value Slot_a) land 0xFFFF) lor (value Constant lsl 16);
             step next steps tests
         | "MOV" ->
-            slots.(a) <- slots.(b);
+            slots.(value Slot_a) <- slots.(value Slot_b);
             step next steps tests
         | "EQ" ->
-            slots.(a) <- flag (slots.(a) = slots.(b));
+            slots.(value Slot_a) <- flag (slots.(value Slot_a) = slots.(value Slot_b));
             step next steps tests
         | "LT" ->
-            slots.(a) <- flag (signed slots.(a) < signed slots.(b));
+            slots.(value Slot_a) <-
+              flag (signed slots.(value Slot_a) < signed slots.(value Slot_b));
             step next steps tests
         | "LTU" ->
-            slots.(a) <- flag (slots.(a) < slots.(b));
+            slots.(value Slot_a) <- flag (slots.(value Slot_a) < slots.(value Slot_b));
             step next steps tests
-        | "JNZ" -> step (if slots.(a) <> 0 then next + imm else next) steps (tests + 1)
-        | "JMP" -> step (next + imm) steps tests
-        | "RET" -> { result = slots.(a); steps = steps - 2; tests }
+        | "JNZ" -> 
+            step (if slots.(value Slot_a) <> 0 then pc + value Delta else next) steps (tests + 1)
+        | "JMP" -> step (pc + value Delta) steps tests
+        | "RET" -> { result = slots.(value Slot_a); steps = steps - 2; tests }
         | mnemonic -> Alcotest.fail ("the decision met " ^ mnemonic))
   in
   step 0 0 0
@@ -885,37 +901,37 @@ let five_wide_keys () =
       "LI r2,0";
       "LI r3,0";
       "LT64 r2,r0";
-      "JNZ r2,+29";
+      "JNZ r2,+64";
       (* ~4294967296: low word 0, high word all ones *)
       "LI r2,0";
       "LI r3,65535";
       "LIH r3,65535";
       "EQ64 r2,r0";
-      "JNZ r2,+40";
+      "JNZ r2,+86";
       (* ~1 *)
       "LI r2,65535";
       "LIH r2,65535";
       "LI r3,65535";
       "LIH r3,65535";
       "EQ64 r2,r0";
-      "JNZ r2,+32";
+      "JNZ r2,+70";
       "LI r2,0";
       "LI r3,0";
       "EQ64 r2,r0";
-      "JNZ r2,+28";
-      "JMP +35";
+      "JNZ r2,+62";
+      "JMP +79";
       (* the upper run: 4294967296, then 2^63 - 1 *)
       "LI r2,0";
       "LI r3,1";
       "EQ64 r2,r0";
-      "JNZ r2,+22";
+      "JNZ r2,+51";
       "LI r2,65535";
       "LIH r2,65535";
       "LI r3,65535";
       "LIH r3,32767";
       "EQ64 r2,r0";
-      "JNZ r2,+14";
-      "JMP +15";
+      "JNZ r2,+35";
+      "JMP +38";
       "LI r0,1";
       "RET r0,1";
       "LI r0,2";
@@ -958,8 +974,8 @@ let flat_constructor_and_switch () =
       "last slot 3";
       "LI r3,0";
       "EQ r3,r0";
-      "JNZ r3,+2";
-      "JMP +1";
+      "JNZ r3,+7";
+      "JMP +6";
       "RET r1,1";
       "RET r2,1";
     ]
@@ -1005,10 +1021,10 @@ let reference_used_up_after_a_call () =
    when it is not zero, to the other constructor's case.  Empty's payload
    has a leaf of z but no word, so Empty is null although it has a
    payload.  A list's N is null too, and the switch of len decides
-   without reading its object.  JNZ skips the null case's LI (two units)
-   and RET (one).  In u the null constructor Gone is the second, but the
+   without reading its object.  JNZ skips the null case's LI (four bytes)
+   and RET (three).  In u the null constructor Gone is the second, but the
    block order still places its case right after h's JNZ, which skips it
-   (three units) to Here's case.  In main each argument, Empty Z, N or Gone Z, is the
+   (seven bytes) to Here's case.  In main each argument, Empty Z, N or Gone Z, is the
    null word, a zero loaded into the call's window. *)
 let null_constructor_switch () =
   let emitted =
@@ -1026,16 +1042,16 @@ let null_constructor_switch () =
   check_function emitted "h"
     [
       "last slot 0";
-      "JNZ r0,+3";
+      "JNZ r0,+11";
       "LI r0,1";
       "RET r0,1";
       "LI r0,2";
       "RET r0,1";
     ];
   check_function emitted "g"
-    [ "last slot 0"; "JNZ r0,+3"; "LI r0,1"; "RET r0,1"; "LI r0,2"; "RET r0,1" ];
+    [ "last slot 0"; "JNZ r0,+11"; "LI r0,1"; "RET r0,1"; "LI r0,2"; "RET r0,1" ];
   check_function emitted "len"
-    [ "last slot 0"; "JNZ r0,+3"; "LI r0,0"; "RET r0,1"; "LI r0,1"; "RET r0,1" ];
+    [ "last slot 0"; "JNZ r0,+11"; "LI r0,0"; "RET r0,1"; "LI r0,1"; "RET r0,1" ];
   check_function emitted "main"
     [
       "last slot 3";
@@ -1247,23 +1263,23 @@ let alias_calls () =
   Alcotest.(check (list string))
     "f"
     [
-      "    10  3400 0003       RESERVE 3                ; test.sml:6:17 in f";
-      "    12  0140 0000       LI r4,0                  ; test.sml:6:17 in f";
-      "    14  0250            MOV r5,r0                ; test.sml:6:17 in f";
-      "    15  3544 0004       ALLOC r4,r4,4            ; test.sml:6:17 in f";
-      "    17  0120 0000       LI r2,0                  ; test.sml:9:6 in f";
-      "    19  c620 8000       LIH r2,32768             ; test.sml:9:6 in f";
-      "    21  0130 0008       LI r3,8                  ; test.sml:9:6 in f";
-      "    23  c630 8000       LIH r3,32768             ; test.sml:9:6 in f";
-      "    25  2010 0002       CALL r1,2                ; test.sml:9:6 in f";
-      "    27  0140 0004       LI r4,4                  ; test.sml:9:23 in f";
-      "    29  c640 8000       LIH r4,32768             ; test.sml:9:23 in f";
-      "    31  0250            MOV r5,r0                ; test.sml:9:23 in f";
-      "    32  2030 0003       CALL r3,3                ; test.sml:9:23 in f";
-      "    34  0150 0001       LI r5,1                  ; test.sml:9:23 in f";
-      "    36  2330            CALLC r3                 ; test.sml:9:23 in f";
-      "    37  1124            ADDO r2,r4               ; test.sml:9:6 in f";
-      "    38  2221            RET r2,1                 ; test.sml:9:6 in f";
+      "    22  34 03 00           RESERVE 3                ; test.sml:6:17 in f";
+      "    25  01 04 00 00        LI r4,0                  ; test.sml:6:17 in f";
+      "    29  02 05 00           MOV r5,r0                ; test.sml:6:17 in f";
+      "    32  35 04 04 04 00     ALLOC r4,r4,4            ; test.sml:6:17 in f";
+      "    37  01 02 00 00        LI r2,0                  ; test.sml:9:6 in f";
+      "    41  c6 02 00 80        LIH r2,32768             ; test.sml:9:6 in f";
+      "    45  01 03 08 00        LI r3,8                  ; test.sml:9:6 in f";
+      "    49  c6 03 00 80        LIH r3,32768             ; test.sml:9:6 in f";
+      "    53  20 01 02 00        CALL r1,2                ; test.sml:9:6 in f";
+      "    57  01 04 04 00        LI r4,4                  ; test.sml:9:23 in f";
+      "    61  c6 04 00 80        LIH r4,32768             ; test.sml:9:23 in f";
+      "    65  02 05 00           MOV r5,r0                ; test.sml:9:23 in f";
+      "    68  20 03 03 00        CALL r3,3                ; test.sml:9:23 in f";
+      "    72  01 05 01 00        LI r5,1                  ; test.sml:9:23 in f";
+      "    76  23 03              CALLC r3                 ; test.sml:9:23 in f";
+      "    78  11 02 04           ADDO r2,r4               ; test.sml:9:6 in f";
+      "    81  22 02 01           RET r2,1                 ; test.sml:9:6 in f";
     ]
     (alias_code_of_f alias_options)
 
@@ -1474,7 +1490,6 @@ let bit_data () =
 let reason_name (reason : Emit.reason) =
   match reason with
   | Branch_out_of_reach -> "a branch out of reach"
-  | Code_too_large -> "code too large"
   | Too_many_functions -> "too many functions"
 
 (* [layout, checked] refused for [expected], with the diagnostic
@@ -1487,25 +1502,42 @@ let check_refused expected diagnostic (layout, shapes, checked) =
       Alcotest.(check string) "diagnostic" diagnostic (Emit.describe refusal)
   | Ok _ -> Alcotest.fail (reason_name expected ^ " was emitted")
 
-(* A loop whose body is 12,000 additions of a constant, at least three
-   code units each (the load of 1 and the addition): the jump back to the
-   entry spans more than 32,768 units.  main calls f twice, so f is a
-   function of its own, which the diagnostic names. *)
-let branch_out_of_reach () =
-  let additions = 12_000 in
+(* A loop of [additions] additions of a constant, seven bytes each (the load
+   of 1 and the addition), whose jump goes back to the entry.  main calls f
+   twice, so f is a function of its own, which the diagnostic names. *)
+let long_loop additions =
   let binding index = Printf.sprintf "val a%d = a%d + 1" (index + 1) index in
-  let text =
-    Printf.sprintf
-      "fun f (n : int, a0 : int) =\n\
-      \  if n = 0 then a0 else let %s in f (n - 1, a%d) end\n\
-       fun main () = f (3, 0) + f (4, 0)\n"
-      (String.concat "\n" (List.init additions binding))
-      additions
+  Printf.sprintf
+    "fun f (n : int, a0 : int) =\n\
+    \  if n = 0 then a0 else let %s in f (n - 1, a%d) end\n\
+     fun main () = f (3, 0) + f (4, 0)\n"
+    (String.concat "\n" (List.init additions binding))
+    additions
+
+(* The longest such loop that a branch spans, and the same with one addition
+   more: the first jumps back by less than seven bytes under the reach. *)
+let branch_out_of_reach () =
+  let code = (function_named (emitted_exn (long_loop 4_679)) "f").code in
+  let reach = (Instruction.range Delta).low in
+  let back =
+    match decoded code with
+    | Error message -> Alcotest.fail message
+    | Ok instructions ->
+        List.fold_left
+          (fun least (_, instruction) ->
+            match Instruction.value instruction Delta with
+            | delta -> min least delta
+            | exception Invalid_argument _ -> least)
+          0 instructions
   in
+  Alcotest.(check bool)
+    (Printf.sprintf "a jump of %d is within seven bytes of the reach" back)
+    true
+    (reach <= back && back < reach + 7);
   check_refused Branch_out_of_reach
     "test.sml:1:5: f.1 is too large: a branch of its code reaches past the \
-     -32768 to 32767 code units a branch spans"
-    (assigned_exn text)
+     -32768 to 32767 bytes a branch spans; split the function"
+    (assigned_exn (long_loop 4_680))
 
 (* Sharing bit tests *)
 
@@ -1607,7 +1639,7 @@ type near_reach = { kept : int; given_up : int; refused : int }
    grow by sharing, so a program of many can be past the reach with the tests
    shared alone: it is then the program that no choice gives. *)
 let sharing_refuses_nothing () =
-  let reach = 2 * (Instruction.range Delta).high in
+  let reach = (Instruction.range Delta).high in
   let code_of rules ~bytes copies =
     let text = matches_in_a_branch ~bytes ~copies rules in
     ( code_or_refusal no_choice text,
@@ -1657,7 +1689,7 @@ let every_choice_given_up () =
     | Error (Internal text) -> Alcotest.fail text
   in
   let size copies = String.length (Driver.sections (accepted (compiled no_choice copies))).code_section in
-  let reach = 2 * (Instruction.range Delta).high in
+  let reach = (Instruction.range Delta).high in
   let copies = reach * 97 / 100 / (size 2 - size 1) in
   let last = accepted (compiled Driver.chosen copies) in
   let image t = accepted (Driver.image t) in
@@ -1707,41 +1739,27 @@ let first_refusal_is_reported () =
 
 let functions_emitted = ref 0
 
-(* The instruction starts of [code] and the instructions there, decoded
-   back, or the first PC that does not decode. *)
-let decoded code =
-  let count = Code_units.count code in
-  let rec walk pc found =
-    if pc >= count then Ok (List.rev found)
-    else
-      match Instruction.decode code ~pc with
-      | Ok decoded -> walk (pc + decoded.length) ((pc, decoded) :: found)
-      | Error reason ->
-          Error (Printf.sprintf "pc %d: %s" pc (Isa.reason_info reason).name)
-  in
-  walk 0 []
-
 (* What admission's branch and end rules check of one function, and that
-   each instruction encodes back to the units it was read from. *)
+   each instruction encodes back to the bytes it was read from. *)
 let well_formed ~functions (func : Code_sections.func) =
   match decoded func.code with
   | Error message -> Some message
   | Ok instructions ->
       let starts = List.map fst instructions in
-      let problem (pc, ({ instruction; length } : Instruction.decoded)) =
-        let info = Isa.opcode_info instruction.opcode in
-        let units =
-          List.init length (fun offset ->
-              Code_units.get func.code (pc + offset))
-        in
-        if Instruction.encode instruction <> units then
+      let problem (pc, instruction) =
+        let info = Isa.opcode_info instruction.Instruction.opcode in
+        let value = Instruction.value instruction in
+        if
+          Instruction.encode instruction
+          <> String.sub func.code pc (Instruction.length instruction)
+        then
           Some (Printf.sprintf "pc %d encodes otherwise" pc)
         else
           match info.trailing with
           | Trailing_s
-            when not (List.mem (pc + length + instruction.imm) starts) ->
+            when not (List.mem (pc + value Delta) starts) ->
               Some (Printf.sprintf "pc %d branches to no instruction start" pc)
-          | Trailing_fn when instruction.imm >= functions ->
+          | Trailing_fn when value Function >= functions ->
               Some (Printf.sprintf "pc %d names no function" pc)
           | Trailing_s | Trailing_fn | Trailing_k | Trailing_shape
           | Trailing_descriptor | Trailing_field | Trailing_indexed | Trailing_window
@@ -1750,8 +1768,8 @@ let well_formed ~functions (func : Code_sections.func) =
       in
       let last_falls_through =
         match List.rev instructions with
-        | (_, { instruction; _ }) :: _ -> (
-            match (Isa.opcode_info instruction.opcode).flow with
+        | (_, instruction) :: _ -> (
+            match (Isa.opcode_info instruction.Instruction.opcode).flow with
             | Flow_jump | Flow_end | Flow_return | Flow_tail -> false
             | Flow_seq | Flow_cond | Flow_refusal | Flow_pause | Flow_call -> true)
         | [] -> true
@@ -1770,8 +1788,10 @@ let map_points (func : Code_sections.func) =
   | Ok instructions ->
       let opcodes where =
         List.filter_map
-          (fun (start, (decoded : Instruction.decoded)) ->
-            if where start decoded.length then Some decoded.instruction.opcode else None)
+          (fun (start, instruction) ->
+            if where start (Instruction.length instruction) then
+              Some instruction.Instruction.opcode
+            else None)
           instructions
       in
       let point (map : Code_sections.root_map) =
@@ -1812,7 +1832,7 @@ let emits_and_decodes self (generated : Program_gen.t) =
           let bytes functions =
             List.map
               (fun (func : Code_sections.func) ->
-                (Code_units.to_string func.code, func.last_slot, func.root_maps))
+                (func.code, func.last_slot, func.root_maps))
               (codes functions)
           in
           if bytes functions <> bytes again then
@@ -1889,7 +1909,7 @@ let vector_from_list_counts () =
         match decoded func.code with
         | Ok instructions ->
             List.map
-              (fun (_, (decoded : Instruction.decoded)) -> decoded.instruction.opcode)
+              (fun (_, instruction) -> instruction.Instruction.opcode)
               instructions
         | Error problem -> Alcotest.fail problem)
       functions
@@ -1912,7 +1932,7 @@ let opcode_counts text opcodes =
         match decoded func.code with
         | Ok instructions ->
             List.map
-              (fun (_, (decoded : Instruction.decoded)) -> decoded.instruction.opcode)
+              (fun (_, instruction) -> instruction.Instruction.opcode)
               instructions
         | Error problem -> Alcotest.fail problem)
       functions
@@ -1980,9 +2000,9 @@ let reserve_counts emitted name =
   match decoded (function_named emitted name : Code_sections.func).code with
   | Ok instructions ->
       List.filter_map
-        (fun (_, (decoded : Instruction.decoded)) ->
-          if decoded.instruction.opcode = Isa_types.Opcode_reserve then
-            Some decoded.instruction.imm
+        (fun (_, instruction) ->
+          if instruction.Instruction.opcode = Isa_types.Opcode_reserve then
+            Some (Instruction.value instruction Constant)
           else None)
         instructions
   | Error problem -> Alcotest.fail problem
@@ -2179,7 +2199,7 @@ let instructions_of functions =
     (fun (func : Code_sections.func) ->
       match decoded func.code with
       | Ok found ->
-          List.map (fun (_, (d : Instruction.decoded)) -> d.instruction) found
+          List.map snd found
       | Error problem -> Alcotest.fail problem)
     functions
 
@@ -2222,7 +2242,7 @@ let closure_operands () =
         let loads_of code =
           List.filter
             (fun (i : Instruction.t) ->
-              i.opcode = Isa_types.Opcode_ldf && i.imm = shape)
+              i.opcode = Isa_types.Opcode_ldf && Instruction.value i Shape = shape)
             code
         in
         List.iteri
@@ -2231,11 +2251,11 @@ let closure_operands () =
             if id = function_id then begin
               Alcotest.(check (list int))
                 (name ^ ": word indices") (List.init slots Fun.id)
-                (List.map (fun (i : Instruction.t) -> i.index) loads);
+                (List.map (fun i -> Instruction.value i Word_index) loads);
               Alcotest.(check (list int))
                 (name ^ ": loaded from slot 0") (List.map (fun _ -> 0) loads)
-                (List.map (fun (i : Instruction.t) -> i.b) loads);
-              let targets = List.map (fun (i : Instruction.t) -> i.a) loads in
+                (List.map (fun i -> Instruction.value i Slot_b) loads);
+              let targets = List.map (fun i -> Instruction.value i Slot_a) loads in
               Alcotest.(check int)
                 (name ^ ": each word to its own slot, none to slot 0") slots
                 (List.length
@@ -2296,7 +2316,8 @@ let closure_allocations () =
       List.length
         (List.filter
            (fun (i : Instruction.t) ->
-             i.opcode = Isa_types.Opcode_alloc && List.mem i.imm closure_shapes)
+             i.opcode = Isa_types.Opcode_alloc
+             && List.mem (Instruction.value i Shape) closure_shapes)
            (List.concat (instructions_of functions)))
     in
     (checked, functions, allocs)
@@ -2349,7 +2370,7 @@ let instance_bytes (emitted : Emit.program) name =
   List.filter_map
     (fun (func : Emit.func) ->
       if Core_name.func_name func.name = name then
-        Some (Code_units.count func.code.code * Isa.code_unit_bytes)
+        Some (String.length func.code.code)
       else None)
     emitted.functions
 

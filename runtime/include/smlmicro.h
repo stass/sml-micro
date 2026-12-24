@@ -156,7 +156,7 @@ struct smlm_operation {
  */
 struct smlm_kind {
 	const smlm_operation_t	*operations;
-	uint32_t		 operation_count;	/* at least 1 */
+	uint32_t		 operation_count;	/* 1 to 256 */
 	uint8_t			 identification[SMLM_KIND_IDENTIFICATION];
 };
 

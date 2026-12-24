@@ -48,7 +48,7 @@ runs(const smlm_process_vector_t *p)
 		.constants = v->constants,
 		.constants_bytes = v->constants_bytes,
 	};
-	size_t scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes, 0);
+	size_t scratch_bytes = smlm_admission_scratch_bytes(&sections);
 	uint8_t *scratch = smlm_unit_alloc(scratch_bytes);
 	uint32_t *stack = smlm_unit_alloc(p->stack_words * sizeof(*stack));
 	smlm_memory_t *memory = smlm_unit_alloc(sizeof(*memory));

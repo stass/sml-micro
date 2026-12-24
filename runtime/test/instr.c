@@ -19,36 +19,33 @@ smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
 	smlm_test_instr_t got = { .units = 0 };
 	const uint8_t *bytes;
 	smlm_operands_t o;
-	uint32_t trailing, units;
+	uint32_t units;
 
 	*instr = got;
 	bytes = smlm_code_bytes(code);
 	units = smlm_code_length(code).raw;
-	/* smlm_operands_at reads the units at pc and at the word. */
-	if (pc >= units || smlm_word_at(bytes, pc) >= units)
+	/* smlm_operands_at reads bytes of the row's length alone. */
+	if (pc >= units ||
+	    !smlm_isa_opcode_lookup(smlm_opcode_at(bytes, pc), &got.opcode) ||
+	    !smlm_isa_trailing_lookup(got.opcode.trailing, &got.trailing) ||
+	    got.opcode.length > units - pc)
 		return (false);
-	smlm_operands_at(bytes, pc, &o);
-	if (o.op > UINT8_MAX ||
-	    !smlm_isa_opcode_lookup((uint8_t)o.op, &got.opcode) ||
-	    !smlm_isa_trailing_lookup(got.opcode.trailing, &got.trailing))
-		return (false);
+	smlm_operands_at(bytes + pc, &got.opcode, &o);
 	got.a = o.a;
 	got.b = o.b;
-	got.units = smlm_instruction_end(&o, got.trailing.unit) - pc;
-	if (got.units > units - pc)
-		return (false);
+	got.units = got.opcode.length;
 	/*
-	 * The first trailing unit is the immediate, a branch's its delta, and
-	 * the second a field's word index.
+	 * The trailing unit is the immediate, a branch's its delta, and the
+	 * byte after it a field's word index, the slot of an index or
+	 * an operation.
 	 */
-	trailing = got.trailing.unit == 0 ? 0 :
-	    smlm_trailing_unit(bytes, &o, 0);
-	got.field = got.trailing.unit < 2 ? 0 :
-	    smlm_trailing_unit(bytes, &o, 1);
-	got.imm = (int32_t)trailing;
+	if (got.trailing.bytes >= SMLM_ISA_TRAILING_UNIT_BYTES)
+		got.imm = (int32_t)smlm_trailing_unit(&o);
+	if (got.trailing.bytes > SMLM_ISA_TRAILING_UNIT_BYTES)
+		got.field = smlm_trailing_byte(&o);
 	if (got.opcode.trailing == SMLM_ISA_TRAILING_S) {
-		got.imm = smlm_signed_unit(trailing);
-		got.target = smlm_instruction_target(bytes, &o);
+		got.imm = smlm_signed_unit((uint32_t)got.imm);
+		got.target = smlm_branch_target(pc, (uint32_t)got.imm);
 	}
 	*instr = got;
 	return (true);
@@ -85,4 +82,15 @@ smlm_test_operands_fit(const smlm_test_instr_t *instr, uint32_t last_slot)
 	return (field_fits(&instr->opcode, instr->opcode.a, instr->a,
 	    instr->b, last_slot) && field_fits(&instr->opcode,
 	    instr->opcode.b, instr->b, instr->b, last_slot));
+}
+
+void
+smlm_test_operands_at(const smlm_code_t *code, uint32_t pc,
+    smlm_operands_t *o)
+{
+	const uint8_t *bytes = smlm_code_bytes(code);
+	smlm_isa_opcode_info_t row = { .length = 0 };
+
+	(void)smlm_isa_opcode_lookup(smlm_opcode_at(bytes, pc), &row);
+	smlm_operands_at(bytes + pc, &row, o);
 }

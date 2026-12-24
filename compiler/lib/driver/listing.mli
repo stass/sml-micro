@@ -1,6 +1,6 @@
 (** The readable listing of a build: the
     program with its slots, each function's instructions with their PCs,
-    code units and source chains, the placement report (each allocation
+    bytes and source chains, the placement report (each allocation
     site's destination and size, each closure site's kind, by PC), the
     message descriptors, where there are any, the
     size report, where calls may be given copies of their callees, what that

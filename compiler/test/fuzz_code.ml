@@ -6,38 +6,38 @@
    disassemble assemble back to the same bytes, and text that assembles
    disassembles to text that assembles to the same bytes.  Inputs are
    random bytes and random text over the characters instruction text uses,
-   and, so that the generators reach past the first refusal, code units
-   whose opcode byte is mostly one of the table, and lines built from the
+   and, so that the generators reach past the first refusal, bytes
+   of instructions whose opcode is mostly one of the table, and lines built from the
    table's mnemonics with random operand words.  The random state has a
    fixed seed; the counts bound the time a gate run spends. *)
 
-let units_bytes units =
-  let bytes = Buffer.create 16 in
-  List.iter (Buffer.add_uint16_le bytes) units;
-  Buffer.contents bytes
-
 let opcode_numbers =
-  Isa.wide_prefix
-  :: List.map (fun opcode -> (Isa.opcode_info opcode).number) Isa.opcode_list
+  List.map (fun opcode -> (Isa.opcode_info opcode).number) Isa.opcode_list
 
 let mnemonics =
   List.map (fun opcode -> (Isa.opcode_info opcode).mnemonic) Isa.opcode_list
 
 module Gen = QCheck2.Gen
 
-(* A unit whose high byte is usually an opcode or the prefix. *)
-let unit_gen =
-  Gen.oneof
-    [ Gen.int_range 0 0xFFFF;
-      Gen.map2
-        (fun op low -> (op lsl 8) lor low)
-        (Gen.oneof_list opcode_numbers)
-        (Gen.oneof [ Gen.int_range 0 0xFF; Gen.return 0 ]) ]
+(* A byte that is usually an opcode, then as many bytes as that opcode's
+   instruction has, or a few. *)
+let instruction_gen =
+  let length_of number =
+    match Isa.opcode_of_number number with
+    | Some opcode -> (Isa.opcode_info opcode).length
+    | None -> 1
+  in
+  let from number =
+    Gen.map
+      (fun operands -> String.make 1 (Char.chr number) ^ operands)
+      (Gen.string_size (Gen.return (length_of number - 1)))
+  in
+  Gen.bind (Gen.oneof [ Gen.oneof_list opcode_numbers; Gen.int_range 0 0xFF ]) from
 
 let bytes_gen =
   Gen.oneof
     [ Gen.string_size (Gen.int_range 0 64);
-      Gen.map units_bytes (Gen.list_size (Gen.int_range 0 32) unit_gen) ]
+      Gen.map (String.concat "") (Gen.list_size (Gen.int_range 0 32) instruction_gen) ]
 
 let word_chars = [ 'r'; '+'; '-'; '0'; '1'; '5'; '9' ]
 

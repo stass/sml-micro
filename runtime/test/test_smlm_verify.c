@@ -445,9 +445,9 @@ test_vectors(smlm_unit_t *unit)
 }
 
 /*
- * A section cut short by one byte is refused by the rule on its size, as
- * admission refuses it: the tool judges the section the image holds and no
- * more.
+ * A section cut short by one byte is refused as admission refuses it, code
+ * for its last instruction, the HALT at 22, and a table for its size: the tool
+ * judges the section the image holds and no more.
  */
 static void
 test_truncated(smlm_unit_t *unit)
@@ -464,7 +464,8 @@ test_truncated(smlm_unit_t *unit)
 	SMLM_CHECK(unit, write_image(w.image, v->code, v->code_bytes - 1,
 	    v->table, v->table_bytes));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
-	CHECK_VERDICT(unit, run, 1, "refused: code_section_size\n");
+	CHECK_VERDICT(unit, run, 1,
+	    "refused: truncated_instruction, function 0, pc 22\n");
 
 	SMLM_CHECK(unit, write_image(w.image, v->code, v->code_bytes,
 	    v->table, v->table_bytes - 1));
@@ -536,8 +537,7 @@ static void
 test_bounds(smlm_unit_t *unit)
 {
 	smlm_image_word_info_t word = { .bytes = 0 };
-	const size_t code_bound = (size_t)SMLM_IMAGE_MAX_CODE_UNITS *
-	    SMLM_ISA_CODE_UNIT_BYTES;
+	const size_t code_bound = (size_t)SMLM_IMAGE_MAX_CODE_BYTES;
 	const size_t far = (size_t)1 << 24;
 	size_t table_bound, cap;
 	uint8_t *zeros;
@@ -553,7 +553,7 @@ test_bounds(smlm_unit_t *unit)
 	SMLM_CHECK(unit, cap % SMLM_IMAGE_ALIGNMENT != 0 &&
 	    cap < UINT32_MAX - far - SMLM_SAMPLE_MAX);
 	/* Zeros for the largest section below. */
-	zeros = calloc(code_bound + SMLM_ISA_CODE_UNIT_BYTES, 1);
+	zeros = calloc(code_bound + 1, 1);
 	SMLM_CHECK(unit, zeros != NULL);
 	SMLM_CHECK(unit, make_workdir(&w));
 
@@ -561,14 +561,14 @@ test_bounds(smlm_unit_t *unit)
 	SMLM_CHECK(unit, write_image(w.image, zeros, code_bound, NULL, 0));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: functions_do_not_tile\n");
-	SMLM_CHECK(unit, write_image(w.image, zeros, code_bound +
-	    SMLM_ISA_CODE_UNIT_BYTES, NULL, 0));
+	SMLM_CHECK(unit, write_image(w.image, zeros, code_bound + 1,
+	    NULL, 0));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: code_section_size\n");
 
 	/* Both too large: the code section's rule ranks first. */
-	SMLM_CHECK(unit, write_image(w.image, zeros, code_bound +
-	    SMLM_ISA_CODE_UNIT_BYTES, zeros, table_bound + word.bytes));
+	SMLM_CHECK(unit, write_image(w.image, zeros, code_bound + 1,
+	    zeros, table_bound + word.bytes));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: code_section_size\n");
 

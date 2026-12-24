@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "frame.h"
+#include "instr.h"
 #include "load.h"
 #include "shadow.h"
 #include "unstopped.h"
@@ -158,7 +159,6 @@ static uint8_t
 written_kind(const smlm_shadow_run_t *run, const smlm_operands_t *o,
     const smlm_isa_opcode_info_t *info, uint32_t base, uint32_t j)
 {
-	const uint8_t *bytes = smlm_code_bytes(run->code);
 	smlm_description_t d;
 	uint32_t shape, index;
 
@@ -176,8 +176,8 @@ written_kind(const smlm_shadow_run_t *run, const smlm_operands_t *o,
 	    info->number == SMLM_ISA_OPCODE_LIH)
 		return (SMLM_SHADOW_CONSTANT);
 	if (info->trailing == SMLM_ISA_TRAILING_FIELD) {
-		shape = smlm_trailing_unit(bytes, o, 0);
-		index = smlm_trailing_unit(bytes, o, 1) + j;
+		shape = smlm_trailing_unit(o);
+		index = smlm_trailing_byte(o) + j;
 		return ((smlm_code_shape_bitmap(run->code,
 		    smlm_shape_id(shape), index / 32) >> index % 32 & 1) != 0 ?
 		    SMLM_SHADOW_REFERENCE : SMLM_SHADOW_SCALAR);
@@ -186,7 +186,7 @@ written_kind(const smlm_shadow_run_t *run, const smlm_operands_t *o,
 		return (j == 0 ? SMLM_SHADOW_REFERENCE : SMLM_SHADOW_SCALAR);
 	if (info->a == SMLM_ISA_OPERAND_ELEMENT_OUT ||
 	    smlm_takes_word_element(info)) {
-		shape = smlm_trailing_unit(bytes, o, 0);
+		shape = smlm_trailing_unit(o);
 		if (!smlm_code_describe(run->code, smlm_shape_id(shape), &d) ||
 		    d.element_bits != 0)
 			return (SMLM_SHADOW_SCALAR);
@@ -213,7 +213,7 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 	smlm_shadow_word_t *w;
 	uint32_t values[2], first, count, elements, f;
 
-	smlm_operands_at(smlm_code_bytes(run->code), at.pc, &o);
+	smlm_test_operands_at(run->code, at.pc, &o);
 	if (!smlm_isa_opcode_lookup((uint8_t)o.op, &info))
 		return (true);
 	role[0] = info.a;
@@ -241,8 +241,7 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 			return (false);
 	}
 	if (info.trailing == SMLM_ISA_TRAILING_INDEXED &&
-	    !read_span(run, at, smlm_trailing_unit(smlm_code_bytes(run->code),
-	    &o, 1), 1, report))
+	    !read_span(run, at, smlm_trailing_byte(&o), 1, report))
 		return (false);
 	if (!committed)
 		return (true);
@@ -256,8 +255,7 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 	if (info.a == SMLM_ISA_OPERAND_ELEMENT_OUT)
 		count = elements;
 	else if (info.a == SMLM_ISA_OPERAND_WINDOW_OUT)
-		count = smlm_window_slots(smlm_trailing_unit(
-		    smlm_code_bytes(run->code), &o, 0));
+		count = smlm_window_slots(smlm_trailing_unit(&o));
 	for (uint32_t j = 0; j < count; j++) {
 		if (at.base + o.a + j >= run->stack_words)
 			break;

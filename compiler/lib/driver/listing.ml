@@ -4,8 +4,8 @@
    - [slots]: the program with its slots (Slots_print), its frames, moves,
      scratch words and root maps;
    - [code]: for each function, a line with its ID, name, entry, count of
-     units and last slot, then each of its instructions as the image holds
-     it: the PC in the code section, the code units in hexadecimal, the
+     bytes and last slot, then each of its instructions as the image holds
+     it: the PC in the code section, its bytes in hexadecimal, the
      instruction in the one spelling the assembler reads (Dis), and after
      [;] its source chain (Place.chain): the construct it computes and the
      calls the copy that holds it was entered by, each with the function
@@ -19,9 +19,11 @@
      the heap otherwise; the object's bytes, header included, or that its
      length is computed; the closure site's kind; and after [;] the
      instruction's source chain, as in [code];
-   - [size]: the code units of each function, the duplicate function
-     bytes (Emit.program), then the units and bytes of the code section, the words and bytes of the function table, and the
-     bytes of both, measured on the sections written.
+   - [size]: the code bytes of each function, the duplicate function
+     bytes (Emit.program), then the bytes of the code section, the words
+     and bytes of the function table, the entries and bytes of the root-map
+     table, and the bytes of all three, measured on the sections written;
+     and the working memory that admission of this code needs.
 
    - [inlining], where the pass that copies functions for calls ran: the
      functions it made, and a line for each callee it judged with its size,
@@ -31,7 +33,7 @@
    - where the build these two describe was refused, and this one is of the
      program as written with every call kept, the diagnostics of that refusal.
 
-   The code is decoded from the emitted units, not from what emission
+   The code is decoded from the emitted bytes, not from what emission
    meant to write, so the listing shows the image's bytes.  Emission
    records one origin for each instruction it encodes; the listing checks
    that the decoder finds those instructions at those PCs, and refuses as
@@ -43,10 +45,8 @@
 
 let chain origin = String.concat " inlined at " (List.map Place.describe (Place.chain origin))
 
-let units_text code ~pc ~length =
-  String.concat " "
-    (List.init length (fun i ->
-         Printf.sprintf "%04x" (Code_units.get code (pc + i))))
+let hexadecimal code ~pc ~length =
+  String.concat " " (List.init length (fun i -> Printf.sprintf "%02x" (Char.code code.[pc + i])))
 
 (* The lines of one function's instructions, each paired with the origin
    emission gave its PC. *)
@@ -69,12 +69,12 @@ let instruction_lines buffer ~entry ~name ~services (func : Emit.func) =
   let rec lines decoded origins =
     match (decoded, origins) with
     | [], [] -> ()
-    | (pc, (one : Instruction.decoded)) :: decoded, (at, origin) :: origins
+    | (pc, instruction) :: decoded, (at, origin) :: origins
       when pc = at ->
         Buffer.add_string buffer
-          (Printf.sprintf "%6d  %-14s  %-24s ; %s%s\n" (entry + pc)
-             (units_text code ~pc ~length:one.length)
-             (Dis.line one.instruction) (chain origin) (service_at pc));
+          (Printf.sprintf "%6d  %-17s  %-24s ; %s%s\n" (entry + pc)
+             (hexadecimal code ~pc ~length:(Instruction.length instruction))
+             (Dis.line instruction) (chain origin) (service_at pc));
         lines decoded origins
     | (pc, _) :: _, (at, _) :: _ ->
         Internal_error.unlocated
@@ -99,12 +99,22 @@ let code_part buffer ~services functions entries =
     (fun id (entry, (func : Emit.func)) ->
       let name = Core_name.func_text func.name in
       Buffer.add_string buffer
-        (Printf.sprintf "function %d %s: entry %d, %d units, last slot %d\n"
+        (Printf.sprintf "function %d %s: entry %d, %d bytes, last slot %d\n"
            id name entry
-           (Code_units.count func.code.code)
+           (String.length func.code.code)
            func.code.last_slot);
       instruction_lines buffer ~entry ~name ~services func)
     (List.combine entries functions)
+
+(* The working memory that admission needs: the map of the instruction
+   starts of one function at a time, a bit for each byte of the largest. *)
+let admission_bytes functions =
+  let largest =
+    List.fold_left
+      (fun most (func : Emit.func) -> max most (String.length func.code.code))
+      0 functions
+  in
+  (largest + 7) / 8
 
 (* The section sizes are the lengths of the sections written, not counts
    times a width, so the report cannot drift from the image. *)
@@ -113,17 +123,16 @@ let size_part buffer (emitted : Emit.program) (sections : Code_sections.t) =
   List.iteri
     (fun id (func : Emit.func) ->
       Buffer.add_string buffer
-        (Printf.sprintf "function %d %s: %d code units\n" id
+        (Printf.sprintf "function %d %s: %d bytes\n" id
            (Core_name.func_text func.name)
-           (Code_units.count func.code.code)))
+           (String.length func.code.code)))
     emitted.functions;
   Buffer.add_string buffer
     (Printf.sprintf "duplicate function bytes: %d\n" emitted.duplicate_bytes);
   let code_bytes = String.length sections.code_section in
   let table_bytes = String.length sections.function_table in
   Buffer.add_string buffer
-    (Printf.sprintf "code section: %d code units, %d bytes\n"
-       (code_bytes / Isa.code_unit_bytes) code_bytes);
+    (Printf.sprintf "code section: %d bytes\n" code_bytes);
   Buffer.add_string buffer
     (Printf.sprintf "function table: %d words, %d bytes\n"
        (table_bytes / (Image.word_info Image_types.Word_function).bytes)
@@ -133,7 +142,10 @@ let size_part buffer (emitted : Emit.program) (sections : Code_sections.t) =
     (Printf.sprintf "root-map table: %d entries, %d bytes\n"
        (map_bytes / Image.root_map_entry_bytes) map_bytes);
   Buffer.add_string buffer
-    (Printf.sprintf "all three: %d bytes\n" (code_bytes + table_bytes + map_bytes))
+    (Printf.sprintf "all three: %d bytes\n" (code_bytes + table_bytes + map_bytes));
+  Buffer.add_string buffer
+    (Printf.sprintf "admission's working memory: %d bytes\n"
+       (admission_bytes emitted.functions))
 
 (* Where the object of the instruction at [origin] goes, and why.  A
    region is described by where it is bound, said from the instruction,

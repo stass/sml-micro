@@ -217,8 +217,7 @@ admit(smlm_unit_t *unit, fixture_t *f, bool heap)
 		.constants_bytes = CONSTANT_WORDS * 4,
 		.starts = f->starts, .start_words = 1,
 	};
-	scratch_bytes = smlm_admission_scratch_bytes(sections.code_bytes,
-	    sections.schemas_bytes);
+	scratch_bytes = smlm_admission_scratch_bytes(&sections);
 	f->scratch = smlm_unit_alloc(scratch_bytes);
 	if (smlm_admit(SMLM_ISA_ROLE_TEST, &sections, f->scratch,
 	    scratch_bytes, &f->code_storage, &f->code, &f->refusal) !=

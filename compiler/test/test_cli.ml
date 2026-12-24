@@ -578,14 +578,14 @@ let wide_text =
        (List.mapi (fun index name -> Printf.sprintf "  val %s = x - %d" name index) names))
     (String.concat " + " names)
 
-(* A loop whose jump back spans more than 32,768 code units, two for each
+(* A loop whose jump back spans more than 32,768 bytes, five for each
    of its additions, called twice so that the diagnostic names f. *)
 let far_branch_text =
   let binding index = Printf.sprintf "val a%d = a%d + 1" (index + 1) index in
   Printf.sprintf
-    "fun f (n : int, a0 : int) =\n  if n = 0 then a0 else let %s in f (n - 1, a17000) end\n\
+    "fun f (n : int, a0 : int) =\n  if n = 0 then a0 else let %s in f (n - 1, a7000) end\n\
      fun main () = f (3, 0) + f (4, 0)\n"
-    (String.concat "\n" (List.init 17_000 binding))
+    (String.concat "\n" (List.init 7_000 binding))
 
 let refusals =
   [ ("parse", "fun main () = (\n",
@@ -648,7 +648,7 @@ let refusals =
     ("frame limit", wide_text, "f.1 needs more than the 256 slots a frame holds");
     ("branch limit", far_branch_text,
      "p.sml:1:5: f.1 is too large: a branch of its code reaches past the \
-      -32768 to 32767 code units a branch spans") ]
+      -32768 to 32767 bytes a branch spans; split the function") ]
 
 let build_refuses_inputs () =
   let input_refused args stderr =
@@ -682,11 +682,11 @@ let build_refuses_inputs () =
 
 (* The listing of [sum_loop].  Its size report
    checked by hand against the code part: main.0 is four LIs and two
-   CALLs of two units each, an ADDO and a RET of one, 14 units; sum.1 is
-   9 units (JEQI 2, then the recursive arm the test falls into, ADDOI 2,
-   ADDO 1, MOV 1, JMP 2, then the return, RET 1); the code section has
-   23 units of 2 bytes, 46 bytes; the function table 2 words of 4 bytes, 8
-   bytes; both 54.  Every instruction
+   CALLs of four bytes each, an ADDO and a RET of three, 30 bytes; sum.1 is
+   22 bytes (JEQI 5, then the recursive arm the test falls into, ADDOI 5,
+   ADDO 3, MOV 3, JMP 3, then the return, RET 3); the code section has
+   52 bytes; the function table 2 words of 4 bytes, 8 bytes; both 60; and
+   admission maps the 30 bytes of the larger function in 4.  Every instruction
    has its source chain, one location until an inliner exists. *)
 let sum_loop_listing =
   "slots\n\
@@ -711,32 +711,33 @@ let sum_loop_listing =
   \    move 0 <- 2\n\
   \    jump 0\n\
    code\n\
-   function 0 main.0: entry 0, 14 units, last slot 4\n\
-  \     0  0110 0003       LI r1,3                  ; p.sml:2:15 in main\n\
-  \     2  0120 0000       LI r2,0                  ; p.sml:2:15 in main\n\
-  \     4  2000 0001       CALL r0,1                ; p.sml:2:15 in main\n\
-  \     6  0130 0004       LI r3,4                  ; p.sml:2:28 in main\n\
-  \     8  0140 0000       LI r4,0                  ; p.sml:2:28 in main\n\
-  \    10  2020 0001       CALL r2,1                ; p.sml:2:28 in main\n\
-  \    12  1113            ADDO r1,r3               ; p.sml:2:15 in main\n\
-  \    13  2211            RET r1,1                 ; p.sml:2:15 in main\n\
-   function 1 sum.1: entry 14, 9 units, last slot 2\n\
-  \    14  b200 0006       JEQI r0,0,+6             ; p.sml:1:35 in sum\n\
-  \    16  b420 ffff       ADDOI r2,r0,65535        ; p.sml:1:60 in sum\n\
-  \    18  1110            ADDO r1,r0               ; p.sml:1:67 in sum\n\
-  \    19  0202            MOV r0,r2                ; p.sml:1:55 in sum\n\
-  \    20  0600 fff8       JMP -8                   ; p.sml:1:55 in sum\n\
-  \    22  2211            RET r1,1                 ; p.sml:1:32 in sum\n\
+   function 0 main.0: entry 0, 30 bytes, last slot 4\n\
+  \     0  01 01 03 00        LI r1,3                  ; p.sml:2:15 in main\n\
+  \     4  01 02 00 00        LI r2,0                  ; p.sml:2:15 in main\n\
+  \     8  20 00 01 00        CALL r0,1                ; p.sml:2:15 in main\n\
+  \    12  01 03 04 00        LI r3,4                  ; p.sml:2:28 in main\n\
+  \    16  01 04 00 00        LI r4,0                  ; p.sml:2:28 in main\n\
+  \    20  20 02 01 00        CALL r2,1                ; p.sml:2:28 in main\n\
+  \    24  11 01 03           ADDO r1,r3               ; p.sml:2:15 in main\n\
+  \    27  22 01 01           RET r1,1                 ; p.sml:2:15 in main\n\
+   function 1 sum.1: entry 30, 22 bytes, last slot 2\n\
+  \    30  b2 00 00 13 00     JEQI r0,0,+19            ; p.sml:1:35 in sum\n\
+  \    35  b4 02 00 ff ff     ADDOI r2,r0,65535        ; p.sml:1:60 in sum\n\
+  \    40  11 01 00           ADDO r1,r0               ; p.sml:1:67 in sum\n\
+  \    43  02 00 02           MOV r0,r2                ; p.sml:1:55 in sum\n\
+  \    46  06 f0 ff           JMP -16                  ; p.sml:1:55 in sum\n\
+  \    49  22 01 01           RET r1,1                 ; p.sml:1:32 in sum\n\
    placement\n\
    message limit 64 bytes\n\
    size\n\
-   function 0 main.0: 14 code units\n\
-   function 1 sum.1: 9 code units\n\
+   function 0 main.0: 30 bytes\n\
+   function 1 sum.1: 22 bytes\n\
    duplicate function bytes: 0\n\
-   code section: 23 code units, 46 bytes\n\
+   code section: 52 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 54 bytes\n\
+   all three: 60 bytes\n\
+   admission's working memory: 4 bytes\n\
    inlining\n\
    functions made as copies: 0\n\
    functions as code\n\
@@ -813,14 +814,14 @@ let placement_part ~path text =
 let placement_report () =
   let part = placement_part ~path:"p.sml" placements in
   Alcotest.(check string) "placement report"
-    "     4  the heap: no region named, 8 bytes ; p.sml:4:15 in f\n\
-    \    13  the region of the block at 5:5: named by the program, 12 bytes ; p.sml:6:19 in f\n\
-    \    22  the region of the block at 7:9: named by the program, length computed \
+    "     7  the heap: no region named, 8 bytes ; p.sml:4:15 in f\n\
+    \    26  the region of the block at 5:5: named by the program, 12 bytes ; p.sml:6:19 in f\n\
+    \    45  the region of the block at 7:9: named by the program, length computed \
      ; p.sml:8:23 in f\n\
-    \    28  the region of the block at 7:9: named by the program, checked, length computed \
+    \    58  the region of the block at 7:9: named by the program, checked, length computed \
      ; p.sml:9:18 in f\n\
-    \    53  closure call ; p.sml:2:39 in apply\n\
-    \    70  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:33 in f"
+    \   110  closure call ; p.sml:2:39 in apply\n\
+    \   146  the heap: no region named, 8 bytes, closure of 1 capture ; p.sml:15:33 in f"
     part;
   Alcotest.(check string) "the same twice" part
     (placement_part ~path:"p.sml" placements)
@@ -870,17 +871,17 @@ let more_placements =
    one capture one, and a constructor of two fields two. *)
 let placement_report_names_no_invented_region () =
   Alcotest.(check string) "placement report"
-    "     4  the heap: no region named, length computed ; p.sml:5:15 in f\n\
-    \     8  the heap: no region named, length computed ; p.sml:6:15 in f\n\
-    \    16  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:24 in f\n\
-    \    24  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:51 in f\n\
-    \    32  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:23 in f\n\
-    \    40  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:53 in f\n\
-    \    57  the heap: no region named, 8 bytes ; p.sml:12:19 in f\n\
-    \    61  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
+    "     8  the heap: no region named, length computed ; p.sml:5:15 in f\n\
+    \    17  the heap: no region named, length computed ; p.sml:6:15 in f\n\
+    \    33  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:24 in f\n\
+    \    49  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:7:51 in f\n\
+    \    65  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:23 in f\n\
+    \    81  the heap: no region named, 12 bytes ; p.sml:3:24 in mk inlined at p.sml:8:53 in f\n\
+    \   115  the heap: no region named, 8 bytes ; p.sml:12:19 in f\n\
+    \   124  the region of the block at 10:5: named by the program, 8 bytes, closure of 1 capture \
      ; p.sml:13:20 in f\n\
-    \    67  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
-    \   138  the region passed to the function at 2:5: named by the program, 12 bytes \
+    \   136  the region of the block at 10:5: named by the program, 8 bytes ; p.sml:15:26 in f\n\
+    \   288  the region passed to the function at 2:5: named by the program, 12 bytes \
      ; p.sml:2:37 in build"
     (placement_part ~path:"p.sml" more_placements)
 
@@ -905,8 +906,8 @@ let switch_stub =
    fun main () = let val (a, _) = f (A 2) val (b, _) = f (B 3) in a + b end\n"
 
 (* The listing of [switch_stub].  The edge to A's case copies its payload
-   word into n, since x lives on, so the JEQI at 14 lands on a stub of its
-   own, after the blocks: the MOV and JMP at 33, which carry the switch's
+   word into n, since x lives on, so the JEQI at 30 lands on a stub of its
+   own, after the blocks: the MOV and JMP at 75, which carry the switch's
    span (2:17), not that of the block written before them (2:54).  f calls
    itself, so its calls in main are kept and it is emitted. *)
 let switch_stub_listing =
@@ -941,41 +942,42 @@ let switch_stub_listing =
   \    move 1 <- 2\n\
   \    jump 0\n\
    code\n\
-   function 0 main.0: entry 0, 14 units, last slot 5\n\
-  \     0  0110 0000       LI r1,0                  ; p.sml:3:35 in main\n\
-  \     2  0120 0002       LI r2,2                  ; p.sml:3:35 in main\n\
-  \     4  2000 0001       CALL r0,1                ; p.sml:3:32 in main\n\
-  \     6  0130 0001       LI r3,1                  ; p.sml:3:56 in main\n\
-  \     8  0140 0003       LI r4,3                  ; p.sml:3:56 in main\n\
-  \    10  2020 0001       CALL r2,1                ; p.sml:3:53 in main\n\
-  \    12  1113            ADDO r1,r3               ; p.sml:3:64 in main\n\
-  \    13  2211            RET r1,1                 ; p.sml:3:64 in main\n\
-   function 1 f.1: entry 14, 22 units, last slot 4\n\
-  \    14  b200 0011       JEQI r0,0,+17            ; p.sml:2:17 in f\n\
-  \    16  0600 0005       JMP +5                   ; p.sml:2:17 in f\n\
-  \    18  b422 0001       ADDOI r2,r2,1            ; p.sml:2:35 in f\n\
-  \    20  0230            MOV r3,r0                ; p.sml:2:35 in f\n\
-  \    21  0241            MOV r4,r1                ; p.sml:2:35 in f\n\
-  \    22  2223            RET r2,3                 ; p.sml:2:35 in f\n\
-  \    23  0100 0002       LI r0,2                  ; p.sml:2:60 in f\n\
-  \    25  1301            MULO r0,r1               ; p.sml:2:60 in f\n\
-  \    26  0110 0000       LI r1,0                  ; p.sml:2:57 in f\n\
-  \    28  0220            MOV r2,r0                ; p.sml:2:57 in f\n\
-  \    29  0201            MOV r0,r1                ; p.sml:2:54 in f\n\
-  \    30  0212            MOV r1,r2                ; p.sml:2:54 in f\n\
-  \    31  0600 ffed       JMP -19                  ; p.sml:2:54 in f\n\
-  \    33  0221            MOV r2,r1                ; p.sml:2:17 in f\n\
-  \    34  0600 ffee       JMP -18                  ; p.sml:2:17 in f\n\
+   function 0 main.0: entry 0, 30 bytes, last slot 5\n\
+  \     0  01 01 00 00        LI r1,0                  ; p.sml:3:35 in main\n\
+  \     4  01 02 02 00        LI r2,2                  ; p.sml:3:35 in main\n\
+  \     8  20 00 01 00        CALL r0,1                ; p.sml:3:32 in main\n\
+  \    12  01 03 01 00        LI r3,1                  ; p.sml:3:56 in main\n\
+  \    16  01 04 03 00        LI r4,3                  ; p.sml:3:56 in main\n\
+  \    20  20 02 01 00        CALL r2,1                ; p.sml:3:53 in main\n\
+  \    24  11 01 03           ADDO r1,r3               ; p.sml:3:64 in main\n\
+  \    27  22 01 01           RET r1,1                 ; p.sml:3:64 in main\n\
+   function 1 f.1: entry 30, 51 bytes, last slot 4\n\
+  \    30  b2 00 00 2d 00     JEQI r0,0,+45            ; p.sml:2:17 in f\n\
+  \    35  06 11 00           JMP +17                  ; p.sml:2:17 in f\n\
+  \    38  b4 02 02 01 00     ADDOI r2,r2,1            ; p.sml:2:35 in f\n\
+  \    43  02 03 00           MOV r3,r0                ; p.sml:2:35 in f\n\
+  \    46  02 04 01           MOV r4,r1                ; p.sml:2:35 in f\n\
+  \    49  22 02 03           RET r2,3                 ; p.sml:2:35 in f\n\
+  \    52  01 00 02 00        LI r0,2                  ; p.sml:2:60 in f\n\
+  \    56  13 00 01           MULO r0,r1               ; p.sml:2:60 in f\n\
+  \    59  01 01 00 00        LI r1,0                  ; p.sml:2:57 in f\n\
+  \    63  02 02 00           MOV r2,r0                ; p.sml:2:57 in f\n\
+  \    66  02 00 01           MOV r0,r1                ; p.sml:2:54 in f\n\
+  \    69  02 01 02           MOV r1,r2                ; p.sml:2:54 in f\n\
+  \    72  06 d6 ff           JMP -42                  ; p.sml:2:54 in f\n\
+  \    75  02 02 01           MOV r2,r1                ; p.sml:2:17 in f\n\
+  \    78  06 d8 ff           JMP -40                  ; p.sml:2:17 in f\n\
    placement\n\
    message limit 64 bytes\n\
    size\n\
-   function 0 main.0: 14 code units\n\
-   function 1 f.1: 22 code units\n\
+   function 0 main.0: 30 bytes\n\
+   function 1 f.1: 51 bytes\n\
    duplicate function bytes: 0\n\
-   code section: 36 code units, 72 bytes\n\
+   code section: 81 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 80 bytes\n\
+   all three: 89 bytes\n\
+   admission's working memory: 7 bytes\n\
    inlining\n\
    functions made as copies: 0\n\
    functions as code\n\
@@ -1050,10 +1052,10 @@ let verifier_answers () =
   check_outcome ~status:2 ~stdout:"" ~stderr:"smlmc build: no answer\n"
     (Cli.no_verdict "no answer")
 
-(* LI r0,3 and HALT r0: units 0100 0003 0700, little-endian. *)
+(* LI r0,3 and HALT r0. *)
 let small_text = "LI r0,3\nHALT r0\n"
 
-let small_code = "\x00\x01\x03\x00\x00\x07"
+let small_code = "\x01\x00\x03\x00\x07\x00"
 
 let asm_writes_the_code () =
   let read, last_limit = reader [ ("p.s", small_text) ] in
@@ -1109,15 +1111,15 @@ let dis_prints_the_text () =
   check_no_write outcome;
   Alcotest.(check (option int))
     "read limit"
-    (Some Code_units.max_bytes)
+    (Some Image.max_code_bytes)
     !last_limit
 
 let dis_refuses_bad_code () =
-  let outcome = run [ ("p.bin", "\x00\xFF\x00\x07") ] [ "dis"; "p.bin" ] in
+  let outcome = run [ ("p.bin", "\x22\x05\x00") ] [ "dis"; "p.bin" ] in
   check_outcome
     ~status:1
     ~stdout:""
-    ~stderr:"smlmc dis: redundant_prefix at PC 0\n"
+    ~stderr:"smlmc dis: unused_field_nonzero at PC 0\n"
     outcome
 
 let dis_refuses_code_too_large () =

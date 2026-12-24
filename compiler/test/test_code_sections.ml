@@ -3,8 +3,8 @@
 
    Expected bytes are written here in hex, as spec/image states the
    function word (entry in bits 0 to 23, last slot in bits 24 to 31) and
-   spec/isa the code units, and packed little-endian with
-   Buffer.add_int32_le and add_uint16_le, independently of the writer.
+   spec/isa the bytes of code, the words packed little-endian with
+   Buffer.add_int32_le, independently of the writer.
 
    - One function and several: the codes follow each other in the code
      section and the function table gives each the PC where its code
@@ -15,19 +15,13 @@
    - Root maps: their entries at the functions' entries plus their PCs, by
      window, and what emission never makes refused as argument errors. *)
 
-let units text =
+let code text =
   match Asm.assemble text with
-  | Ok bytes -> (
-      match Code_units.of_bytes bytes with
-      | Some units -> units
-      | None -> Alcotest.failf "%S: not a code section" text)
+  | Ok code -> code
   | Error e -> Alcotest.failf "assemble %S: %s" text (Asm.describe e)
 
-(* [n] units of NOP. *)
-let nops n =
-  match Code_units.of_bytes (String.make (n * Isa.code_unit_bytes) '\000') with
-  | Some units -> units
-  | None -> Alcotest.failf "%d units of NOP: not a code section" n
+(* [n] NOPs, a byte each. *)
+let nops n = String.make n '\000'
 
 let written functions =
   match Code_sections.write functions with
@@ -40,27 +34,27 @@ let packed add values =
   Buffer.contents buffer
 
 let words = packed (fun b w -> Buffer.add_int32_le b (Int32.of_int w))
-let code_units = packed Buffer.add_uint16_le
+let bytes = packed Buffer.add_uint8
 let bytes_t = Alcotest.testable (fun ppf s -> Fmt.pf ppf "%S" s) String.equal
 
-let expect name ~functions ~code (sections : Code_sections.t) =
+let expect name ~functions ~code:expected (sections : Code_sections.t) =
   Alcotest.check bytes_t (name ^ ": function table") (words functions)
     sections.function_table;
-  Alcotest.check bytes_t (name ^ ": code") (code_units code) sections.code_section
+  Alcotest.check bytes_t (name ^ ": code") (bytes expected) sections.code_section
 
 let one_function () =
-  expect "one function" ~functions:[ 0x0200_0000 ] ~code:[ 0x2200 ]
-    (written [ { code = units "RET r0,0\n"; last_slot = 2; root_maps = [] } ])
+  expect "one function" ~functions:[ 0x0200_0000 ] ~code:[ 0x22; 0; 0 ]
+    (written [ { code = code "RET r0,0\n"; last_slot = 2; root_maps = [] } ])
 
 let several_functions () =
   let functions =
     List.mapi
-      (fun i text -> Code_sections.{ code = units text; last_slot = i * 100; root_maps = [] })
+      (fun i text -> Code_sections.{ code = code text; last_slot = i * 100; root_maps = [] })
       [ "RET r0,0\n"; "NOP\nNOP\nRET r1,3\n"; "RET r16,13\n" ]
   in
   expect "several"
-    ~functions:[ 0x0000_0000; 0x6400_0001; 0xC800_0004 ]
-    ~code:[ 0x2200; 0x0000; 0x0000; 0x2213; 0xFF10; 0x220D ]
+    ~functions:[ 0x0000_0000; 0x6400_0003; 0xC800_0008 ]
+    ~code:[ 0x22; 0; 0; 0; 0; 0x22; 1; 3; 0x22; 16; 13 ]
     (written functions)
 
 let no_function () = expect "none" ~functions:[] ~code:[] (written [])
@@ -82,9 +76,14 @@ let refusals () =
   ignore (written (ones Image.max_functions));
   refused Function_table_size (ones (Image.max_functions + 1));
   refused Function_table_size (none :: ones Image.max_functions);
-  let full = Code_sections.{ code = nops Image.max_code_units; last_slot = 255; root_maps = [] } in
+  let full = Code_sections.{ code = nops Image.max_code_bytes; last_slot = 255; root_maps = [] } in
   ignore (written [ full ]);
   refused Code_section_size [ full; one ];
+  Alcotest.(check string)
+    "the diagnostic of code past a section"
+    "code_section_size: the program's code is 16777217 bytes, and a code section holds at \
+     most 16777216"
+    (Code_sections.describe [ full; one ] Code_section_size);
   refused Code_section_size (full :: none :: ones Image.max_functions);
   Alcotest.check_raises "last slot 256"
     (Invalid_argument
@@ -93,7 +92,7 @@ let refusals () =
 
 (* Root maps: each map at its function's entry plus its PC, one entry for
    each window that holds a slot, a key (window in bits 0 to 2, PC above)
-   then a bitmap word.  Function 0 has three units, so function 1's PC 1
+   then a bitmap word.  Function 0 has three bytes, so function 1's PC 1
    is 4; slot 33 is bit 1 of window 1; an empty map writes nothing. *)
 let root_maps () =
   let sections =

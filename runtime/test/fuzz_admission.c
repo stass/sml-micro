@@ -212,7 +212,7 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 		sections.needs = needs;
 		sections.need_room = SAMPLE_KINDS;
 	}
-	scratch_bytes = smlm_admission_scratch_bytes(code_bytes, 0);
+	scratch_bytes = smlm_admission_scratch_bytes(&sections);
 	/* Every bit set: admission must clear its map. */
 	scratch = allocate(scratch_bytes);
 	memset(scratch, 0xFF, scratch_bytes);
@@ -355,6 +355,24 @@ walk_admitted(const smlm_code_t *code, bool *starts)
 	return (ok);
 }
 
+/*
+ * Whether the operation that instr names is one of its need's kind, with its
+ * arguments and its results in the frame that ends at slot last.
+ */
+static bool
+operation_fits(const smlm_test_instr_t *instr, uint32_t last)
+{
+	const smlm_operation_t *operation;
+	const uint32_t need = (uint32_t)instr->imm;
+
+	if (need >= SAMPLE_KINDS ||
+	    instr->field >= sample_kinds[need].operation_count)
+		return (false);
+	operation = &sample_kinds[need].operations[instr->field];
+	return (instr->a + operation->arguments <= last + 1 &&
+	    instr->a + operation->results <= last + 1);
+}
+
 /* Every instruction of the function, marking its start in starts. */
 static bool
 instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
@@ -391,6 +409,10 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		/* The slot of an element's index lies in the frame. */
 		if (instr.opcode.trailing == SMLM_ISA_TRAILING_INDEXED &&
 		    instr.field > last)
+			return (false);
+		/* A call on a device names an operation of the target's needs. */
+		if (instr.opcode.trailing == SMLM_ISA_TRAILING_OPERATION &&
+		    !operation_fits(&instr, last))
 			return (false);
 		/* LDEW and STEW take an element of one word, not packed. */
 		if ((instr.opcode.number == SMLM_ISA_OPCODE_LDEW ||

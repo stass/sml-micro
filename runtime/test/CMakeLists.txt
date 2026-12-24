@@ -96,7 +96,7 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
     "steps_outside_interpreter|interpreter's own header"
     "step_writes_call_constants|with const-qualified type"
     "step_rebinds_call_constants|member 'call' with const-qualified type"
-    "step_writes_code|member 'code' with const-qualified type"
+    "step_writes_code|member 'call' with const-qualified type"
     "window_debited_outside|invalid operands to binary expression"
     "strategy_writes_call_constants|member 'constants' with const-qualified type"
     "objects_outside_access|object memory's own header"
@@ -650,8 +650,9 @@ add_test(NAME registration_replay COMMAND ${SMLM_RUBY}
 # only if the named case fails on the program or check that the rule
 # decides: admission that ignores a row's accepted kinds admits a field
 # store into a constructor, admission without the field rule admits a load
-# past its shape's payload, admission summing a field's extent in 16 bits
-# admits index 0xFFFF, admission without the payload's span admits an
+# past its shape's payload, admission summing a field's extent in 8 bits
+# admits index 255, admission that counts its map from the start of the code
+# section marks a later function's starts past the memory it was lent, admission without the payload's span admits an
 # allocation whose payload runs past the frame, admission that leaves the
 # length slot out of an allocation of computed length's span admits one
 # whose element ends one slot past the frame, admission without the
@@ -687,12 +688,13 @@ foreach(seed_case IN ITEMS
     "admission|extent_one_past|test_admission|test_constant_vectors|incomplete"
     "admission|any_kind|test_admission|test_vectors|fields_store_constructor"
     "admission|no_field_rule|test_admission|test_vectors|fields_load_past_payload"
-    "admission|narrow_sum|test_admission|test_vectors|fields_load_index_ffff"
+    "admission|narrow_sum|test_admission|test_vectors|fields_load_index_255"
     "admission|no_payload_rule|test_admission|test_vectors|allocation_payload_past_frame"
     "admission|no_length_slot|test_admission|test_vectors|computed_allocation_past_frame"
     "admission|no_element_rule|test_admission|test_vectors|elements_value_past_frame"
     "admission|no_index_rule|test_admission|test_vectors|elements_index_past_frame"
     "admission|any_word_element|test_admission|test_vectors|word_elements_packed"
+    "admission|section_map|test_admission|test_map_of_one_function|test_admission\.c:[0-9]+"
     "admission|row_price|test_object|test_step_alloc_price|test_object\.c:[0-9]+"
     "object|any_owner|test_object|test_step_alloc_other_owner|test_object\.c:[0-9]+"
     "object|no_load_bound|test_object|test_load_past_size|test_object\.c:[0-9]+"
@@ -775,6 +777,11 @@ foreach(seed_case IN ITEMS
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 endforeach()
+if(SMLM_SANITIZE)
+	# The test lends exactly the need, so ASan reports the first mark past it.
+	set_tests_properties(test_admission_seed_section_map PROPERTIES
+	    PASS_REGULAR_EXPRESSION "heap-buffer-overflow")
+endif()
 
 # The 32-bit x86 build and the x87.  steps.h refuses a build whose arithmetic
 # is the x87's, all of it
@@ -1094,20 +1101,20 @@ endforeach()
 # instructions a run starts, for a board's measurement of cycles per step
 # and for the listing of a benchmark's code with each instruction's starts.
 # Its test lists starts.img, whose starts are known by hand.
-# Each seed's test expects the listing its seeded fault gives: an instruction
-# with a prefix listed twice, and the starts of the last call alone.
+# Each seed's test expects the listing its seeded fault gives: operand B listed
+# as an instruction, and the starts of the last call alone.
 set(starts_ended "faulted divide_by_zero fuel 27007 heap_bytes 4194304 collections 0 objects_allocated uncounted")
 string(CONCAT starts_listed
     "^${starts_ended} steps 15006\n"
-    "0 LI 0 0 3000 0 1\n2 LI 1 0 0 0 1\n4 LI 2 0 1 0 1\n"
-    "6 CALL 4 0 1 0 3000\n8 SUB 0 2 0 0 3000\n9 MOV 16 0 0 0 3000\n"
-    "11 JNZ 0 0 -7 0 3000\n13 JNZ 1 0 2 0 1\n15 YIELD 0 0 0 0 1\n"
-    "16 DIVU 2 1 0 0 1\n17 RET 0 1 0 0 0\n18 RET 0 0 0 0 3000\n$")
-set(starts_listed_seed_prefix
-    "\n9 MOV 16 0 0 0 3000\n10 MOV 0 0 0 0 0\n11 JNZ ")
+    "0 LI 0 0 3000 0 1\n4 LI 1 0 0 0 1\n8 LI 2 0 1 0 1\n"
+    "12 CALL 4 0 1 0 3000\n16 SUB 0 2 0 0 3000\n19 MOV 16 0 0 0 3000\n"
+    "22 JNZ 0 0 -10 0 3000\n26 JNZ 1 0 8 0 1\n30 YIELD 0 0 0 0 1\n"
+    "31 DIVU 2 1 0 0 1\n34 RET 0 1 0 0 0\n37 RET 0 0 0 0 3000\n$")
+set(starts_listed_seed_operand
+    "\n16 SUB 0 2 0 0 3000\n18 MOV 2 16 0 0 0\n")
 set(starts_listed_seed_last_call
-    " steps 1\n0 LI 0 0 3000 0 0\n.*\n16 DIVU 2 1 0 0 1\n")
-foreach(seed IN ITEMS "" _seed_prefix _seed_last_call)
+    " steps 1\n0 LI 0 0 3000 0 0\n.*\n31 DIVU 2 1 0 0 1\n")
+foreach(seed IN ITEMS "" _seed_operand _seed_last_call)
 	set(name bench_counter${seed})
 	add_executable(${name} bench_runner.c instr.c runner_start.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -1506,7 +1513,10 @@ endforeach()
 # falls where its caller's next one does; a draw that drops what the window had
 # left loses fuel, and one that pays the step pays it twice, a step of a
 # collection or a construction too; a stop answered after the payment has fuel
-# paid ahead; and a price checked twice is fuel work done twice.  The rest are
+# paid ahead; a draw handed the window after the payment that failed loses the
+# price; a cold leg that pays again costs its step twice; a jump whose delta
+# counts from its end skips an instruction; and a price checked
+# twice is fuel work done twice.  The rest are
 # faults of a step that pays before it reads its operands, so only the tail-call
 # strategy has them: one that is not paid moves the PC, one is priced by another
 # row, and one pays first though its price includes a count.  The faults of an
@@ -1528,6 +1538,9 @@ foreach(seed_case IN ITEMS
     "fuel_window|draw_pays|test_schedules|test_steps_past_a_window"
     "fuel_window|draw_pays|test_object|test_step_windows_in_operations"
     "fuel_window|stop_paid|test_schedules|test_stop_at_every_fuel"
+    "fuel_window|failed_paid|test_schedules|test_boundaries_of_a_charge"
+    "steps|cold_pays|test_schedules|test_boundaries_of_a_charge"
+    "steps|delta_from_end|test_schedules|test_jump_of_its_own_length"
     "steps|checked_twice|test_schedules|test_fuel_work"
     "steps|pc_unpaid|test_schedules|test_below_cost"
     "steps|other_row|test_schedules|test_below_cost"
