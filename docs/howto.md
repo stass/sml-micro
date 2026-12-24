@@ -1596,13 +1596,20 @@ each test's comment names its seed).
   puts a load inside a region or past a call; tests `test_sinking`,
   differential `Sinking_programs`;
   `Ssa_pipeline.compiled` defaults to `Keep_places`, the driver to `Sink`),
-  `Loops` (natural loops from `Dominators`: header + `holds`, a loop inside another in both; test `test_loops`),
+  `Loops` (natural loops from `Dominators`: header + `holds` + `each_pass`, a loop inside another in both; test `test_loops`),
   `Held_bounds` (after `Branch_fusion`, before `Slots`: a loop that goes on while
   `x >= c` / `x > c` holds `c - 1` / `c` in a last header parameter (listing name `bound`), test
   `bound < x`, so `Tests_last` applies; a header that is block 0 goes behind a new entry; not
   where the constant takes two loads, a non-jump enters, or the loop calls; off switch
   `Keep_tests` = `Driver.options.loop_tests`; counting test `held_bound_counts_hold`; the
   parameter is trivial: never run `Trivial_parameters` after it),
+  `Loop_constants` (last before `Slots`: a constant every pass of a loop reads = a header
+  parameter named `held`, loaded once; tried by `Slots.func` + `Static_steps.func`, kept where the weighted
+  steps are fewer; at most 4 load steps a loop, 32 tries a function; not in the fields of a build
+  or message, not in a loop whose call may come back, `Recursion`; off switch `Load_at_uses` = `Driver.options.loop_constants`; counting test
+  `held_constant_counts_hold`, programs `Held_constant_programs`; trap: a counting test of
+  another pass in a loop w/ constants needs it off), `Loop_entry` (constant into a loop, a new entry block),
+  `Static_steps` (steps of a function's text, before + after slots),
   `Liveness` (shared by `Slots` + `Sinking`; `Slots_check` has its own),
   `Ssa_operands` (reads of a terminator, substitution of operands). Tests:
   `test/test_ssa.ml` (hand-built

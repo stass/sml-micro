@@ -1397,6 +1397,11 @@ let assign coalescing branches additions elements layout ~constructor_of func =
   | exception Refused Frame_full when coalescing = Coalesce ->
       assign_function Keep_moves branches additions elements layout ~constructor_of func
 
+let func coalescing branches additions elements layout ~constructor_of func =
+  match assign coalescing branches additions elements layout ~constructor_of func with
+  | slots -> Some slots
+  | exception Refused Frame_full -> None
+
 let program coalescing branches additions elements layout checked =
   let ssa = Ssa_check.program checked in
   let constructor_of = Select.object_constructor ssa.objects in

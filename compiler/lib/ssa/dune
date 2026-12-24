@@ -13,8 +13,11 @@
 ; the places that code may write (Written_places) and the values used again
 ; where none is written between (Value_numbering), what nothing reads left
 ; out (Dead_values), the objects of constants alone held in the image
-; (Constant_objects), the sinking of work (Sinking), and a test and its branch
-; made one terminator (Branch_fusion).
+; (Constant_objects), the sinking of work (Sinking), a test and its branch
+; made one terminator (Branch_fusion), and the constants held over a loop
+; (Held_bounds and Loop_constants, over the values a loop is entered with in
+; Loop_entry, the count of a function's steps in Static_steps and the calls
+; that may come back to their caller in Recursion).
 ; Pure: no I/O.
 
 (library

@@ -899,6 +899,7 @@ let off_switches : (string * Driver.options) list =
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
     ("with every ref an object", { Driver.chosen with refs = Keep_refs });
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
+    ("with every constant loaded where it is read", { Driver.chosen with loop_constants = Load_at_uses });
     ("with no range of an integer used", { Driver.chosen with ranges = Ignore_ranges });
     ("with every first test in the callee", { Driver.chosen with first_tests = Test_in_callee });
   ]
@@ -966,7 +967,8 @@ let addition_rows =
     { without_rows with
       additions = Add_constant; elements = Copy_operands; coalescing = Keep_moves;
       constructions = Build_each;
-      sinking = Keep_places } )
+      sinking = Keep_places;
+      loop_constants = Load_at_uses } )
 
 let every_off_switch =
   ( "with every off switch",
@@ -983,6 +985,7 @@ let every_off_switch =
       ranges = Ignore_ranges;
       repeats = Compute_again;
       loop_tests = Keep_tests;
+      loop_constants = Load_at_uses;
       constructions = Build_each;
       sinking = Keep_places;
       coalescing = Keep_moves;
@@ -3844,6 +3847,7 @@ let build_programs_hold runner ~vectors =
     Build_programs.written_programs @ Build_programs.run_programs @ Range_programs.programs
     @ Repeat_programs.programs
     @ Sinking_programs.programs
+    @ Held_constant_programs.programs
     @ Ref_programs.programs
     @ Ref_programs.linked
     @ Loop_programs.programs
@@ -4557,6 +4561,10 @@ type closure_counts = {
 (* [text] compiled under [options] and run once, with the instructions
    the run started at each PC and the run's work, as the runner counts
    them, and the words it returned. *)
+(* The compiler's choices with every constant loaded where it is read, for the
+   counts of a loop's own work. *)
+let constants_at_uses = { Driver.chosen with loop_constants = Load_at_uses }
+
 let counted_run runner options ~what text =
   let compiled =
     match Driver.program options ~path:"counted.sml" text with
@@ -4700,7 +4708,11 @@ let held_bound_counts_hold runner =
   in
   let holds (what, text, fewer) =
     let executed loop_tests =
-      let _, started, _, _ = counted_run runner { Driver.chosen with loop_tests } ~what text in
+      let _, started, _, _ =
+        counted_run runner
+          { Driver.chosen with loop_tests; loop_constants = Load_at_uses }
+          ~what text
+      in
       List.fold_left (fun total (_, n) -> total + n) 0 started
     in
     let turned = executed Hold_bounds and kept = executed Keep_tests in
@@ -4716,6 +4728,92 @@ let held_bound_counts_hold runner =
     :: List.map
          (fun test -> (test, above test, 98))
          [ "n > 3"; "n >= 4"; "3 < n"; "4 <= n"; "not (n < 4)"; "not (n <= 3)" ])
+
+(* What a loop runs less for a constant it holds: the loads of each pass but
+   the first, less those of the call that makes no pass.  A constant that a
+   step names in an operand is left there, and so is one that only some passes
+   read, one past the four load steps a loop may hold, and each in a loop whose
+   call comes back to its function. *)
+let held_constant_counts_hold runner =
+  let holds (what, text, fewer) =
+    let executed loop_constants =
+      let _, started, _, _ =
+        counted_run runner
+          { Driver.chosen with loop_constants; calls = Keep_calls; first_tests = Test_in_callee }
+          ~what text
+      in
+      List.fold_left (fun total (_, n) -> total + n) 0 started
+    in
+    let held = executed Load_before_loops and loaded = executed Load_at_uses in
+    if loaded - held <> fewer then (
+      Printf.eprintf
+        "differential: the loop with %s ran %d instructions with its constants held and %d \
+         without; expected %d fewer\n"
+        what held loaded fewer;
+      exit 1)
+  in
+  let ints =
+    "fun go (n : int, a : int) = if n = 0 then a else go (n - 1, a + 3)\n\
+     fun main () = if go (100, go (0, 1)) = 5 then 1 else 0\n"
+  in
+  let words step =
+    Printf.sprintf
+      "fun go (n : int, a : u32) = if n = 0 then a else go (n - 1, %s)\n\
+       fun main () = if go (100, go (0, 0w1)) = 0w5 then 1 else 0\n"
+      step
+  in
+  List.iter holds
+    [
+      ("constants of two loads and of one", words "U32.xorb (a * 0w3, 0wxedb88320)", 294);
+      ("a constant an operand holds", ints, 0);
+      ( "a constant that some passes read",
+        words "if n = 50 then U32.xorb (a, 0wxedb88320) else a",
+        0 );
+      ("three constants of two loads, of which two fit",
+        words "U32.xorb (U32.xorb (U32.xorb (a, 0wx10001), 0wx20003) * 0w5, 0wx70007)", 392);
+      ( "a constant as a field of an object",
+        "fun go (n : int, l) = if n = 0 then l else go (n - 1, 70001 :: l)\n\
+         fun main () = List.length (go (100, nil))\n",
+        98 );
+      ( "a constant of a loop inside",
+        "fun f (n : int, a : u32) =\n\
+        \  let fun inner (i : int, a : u32) = if i = 0 then a else inner (i - 1, U32.xorb (a, 0wx10001))\n\
+        \      fun outer (n : int, a) = if n = 0 then a else outer (n - 1, inner (5, a) + a)\n\
+        \  in outer (n, a) end\n\
+         fun main () = if f (10, 0w1) = 0w5 then 1 else 0\n",
+        98 );
+      ( "a constant beside a call",
+        "fun g (n : int, a : u32) = if n = 0 then a else g (n - 1, a + a) + 0w1\n\
+         fun go (n : int, a : u32) = if n = 0 then a else go (n - 1, U32.xorb (g (3, a), 0wx10001))\n\
+         fun main () = if go (100, 0w1) = 0w5 then 1 else 0\n",
+        98 );
+      ( "a constant beside a call that comes back at once",
+        "fun g (d : int, a : u32) : u32 =\n\
+        \  if d = 0 then a\n\
+        \  else\n\
+        \    let fun go (i : int, t : u32) = if i = 0 then t else go (i - 1, U32.xorb (g (d - 1, t), 0wx10001))\n\
+        \    in go (3, a) end\n\
+         fun main () = if g (4, 0w1) = 0w5 then 1 else 0\n",
+        0 );
+      ( "a constant beside a call that comes back through another function",
+        "fun g (d : int, a : u32) : u32 =\n\
+        \  if d = 0 then a else let fun go (i : int, t : u32) = if i = 0 then t else go (i - 1, U32.xorb (h (d - 1, t), 0wx10001)) in go (3, a) end\n\
+         and h (d, a) = g (d, a * 0w3) + 0w1\n\
+         fun main () = if g (4, 0w1) + h (3, 0w2) = 0w5 then 1 else 0\n",
+        0 );
+      ( "a constant beside a call that comes back through a tail call",
+        "fun g (d : int, a : u32) : u32 =\n\
+        \  if d = 0 then a else let fun go (i : int, t : u32) = if i = 0 then t else go (i - 1, U32.xorb (h (d - 1, t), 0wx10001)) in go (3, a) end\n\
+         and h (d, a) = if a = 0w9 then a else g (d, a)\n\
+         fun main () = if g (4, 0w1) + h (3, 0w2) = 0w5 then 1 else 0\n",
+        0 );
+      ( "a constant beside a call that comes back through a function value",
+        "datatype f = F of f * int * u32 -> u32\n\
+         fun g (F h, d : int, a : u32) : u32 =\n\
+        \  if d = 0 then a else let fun go (i : int, t : u32) = if i = 0 then t else go (i - 1, U32.xorb (h (F h, d - 1, t), 0wx10001)) in go (3, a) end\n\
+         fun main () = if g (F g, 4, 0w1) = 0w5 then 1 else 0\n",
+        0 );
+    ]
 
 (* The programs of the two families, each under neither and under each
    alone, and with functions copied: every one compiles and agrees.  With
@@ -5033,7 +5131,8 @@ let row_counts_hold runner =
   in
   let executed branches additions =
     let _, started, _, _ =
-      counted_run runner { Driver.chosen with branches; additions } ~what:"loop of rows" text
+      counted_run runner { Driver.chosen with branches; additions; loop_constants = Load_at_uses }
+        ~what:"loop of rows" text
     in
     List.fold_left (fun total (_, n) -> total + n) 0 started
   in
@@ -5254,7 +5353,7 @@ let run_build_counts_hold runner =
         \  end\n"
         turns
     in
-    let compiled, started, _, _ = counted_run runner Driver.chosen ~what:"build of runs" text in
+    let compiled, started, _, _ = counted_run runner constants_at_uses ~what:"build of runs" text in
     let of_opcodes opcodes = started_of opcodes compiled started in
     [
       of_opcodes [ Opcode_buildr ]; of_opcodes [ Opcode_put ]; of_opcodes [ Opcode_putv ];
@@ -5295,7 +5394,7 @@ let concat_counts_hold runner =
     in
     let run ~times ~parts ~bytes =
       let compiled, started, work, _ =
-        counted_run runner Driver.chosen ~what:"concatenation"
+        counted_run runner constants_at_uses ~what:"concatenation"
           (Build_programs.concatenation destination ~times ~parts ~bytes)
       in
       let of_opcodes opcodes = started_of opcodes compiled started in
@@ -6693,6 +6792,7 @@ let jobs (inputs : inputs) =
       ("block-order-counts", fun () -> block_order_counts_hold runner);
       ("loop-test-counts", fun () -> loop_test_counts_hold runner);
       ("held-bound-counts", fun () -> held_bound_counts_hold runner);
+      ("held-constant-counts", fun () -> held_constant_counts_hold runner);
       ("chain-start-counts", fun () -> chain_start_counts_hold runner);
       ( "full-and-crowded-frames",
         fun () ->

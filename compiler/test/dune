@@ -606,6 +606,7 @@
  (name differential)
  (modules differential writer_gen row_programs float_programs bit_programs build_programs
   bytes_programs string_programs text_programs range_programs repeat_programs sinking_programs
+  held_constant_programs
   ref_programs
   loop_programs vector_programs)
  (libraries

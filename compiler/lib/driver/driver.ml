@@ -77,6 +77,7 @@ type options = {
   constructions : Constant_objects.switch;
   sinking : Sinking.switch;
   loop_tests : Held_bounds.switch;
+  loop_constants : Loop_constants.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
   closures : Mono.switch;
@@ -103,6 +104,7 @@ let chosen =
     constructions = Hold_in_image;
     sinking = Sink;
     loop_tests = Hold_bounds;
+    loop_constants = Load_before_loops;
     coalescing = Coalesce;
     bit_tests = Shared;
     closures = Give_code Mono.chosen_figures;
@@ -336,8 +338,9 @@ let validated_slots layout checked slots =
       internal ("Slots_check: " ^ Slots_check.invariant_name failure.invariant)
 
 (* The slots of [built], its tests made at their branches first where
-   [options.branches] says so, and its loops then turned where
-   [options.loop_tests] does. *)
+   [options.branches] says so, its loops then turned where
+   [options.loop_tests] does, and the constants a loop loads each pass
+   loaded before it where [options.loop_constants] does. *)
 let assigned options names layout built =
   let fused =
     validated_ssa "after branch fusion: " (Branch_fusion.program options.branches layout built)
@@ -345,6 +348,12 @@ let assigned options names layout built =
   let checked =
     validated_ssa "after held bounds: "
       (Held_bounds.program options.loop_tests layout names fused)
+  in
+  let checked =
+    validated_ssa "after loop constants: "
+      (Loop_constants.program options.loop_constants
+         (Slots.func options.coalescing options.branches options.additions options.elements)
+         options.additions layout names checked)
   in
   match Slots.program options.coalescing options.branches options.additions options.elements layout checked with
   | Ok slots -> validated_slots layout checked slots
@@ -519,6 +528,7 @@ let unturned build =
   {
     (with_objects (with_loads_alone build)) with
     loop_tests = Held_bounds.Keep_tests;
+    loop_constants = Loop_constants.Load_at_uses;
     repeats = Value_numbering.Compute_again;
   }
 

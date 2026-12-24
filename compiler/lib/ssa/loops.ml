@@ -1,6 +1,6 @@
 (* Loops: the natural loops of a function's blocks, from the dominators. *)
 
-type loop = { header : Ssa_ir.label; holds : bool array }
+type loop = { header : Ssa_ir.label; holds : bool array; each_pass : bool array }
 
 let of_blocks (blocks : Ssa_ir.block array) =
   let successors =
@@ -28,6 +28,9 @@ let of_blocks (blocks : Ssa_ir.block array) =
           end
         in
         List.iter enter jumps_back;
-        Some { header; holds }
+        let each_pass =
+          Array.mapi (fun block held -> held && List.for_all (dominates block) jumps_back) holds
+        in
+        Some { header; holds; each_pass }
   in
   List.filter_map loop (List.init (Array.length blocks) Fun.id)

@@ -898,12 +898,12 @@ let placement_report_escapes_paths () =
 
 let switch_stub =
   "datatype t = A of int | B of int\n\
-   fun f (x : t) = case x of A n => (n + 1, x) | B m => f (A (m * 2))\n\
+   fun f (x : t) = case x of A n => (n + 1, x) | B m => f (A (m + m))\n\
    fun main () = let val (a, _) = f (A 2) val (b, _) = f (B 3) in a + b end\n"
 
 (* The listing of [switch_stub].  The edge to A's case copies its payload
    word into n, since x lives on, so the JEQI at 30 lands on a stub of its
-   own, after the blocks: the MOV and JMP at 75, which carry the switch's
+   own, after the blocks: the MOV and JMP at 71, which carry the switch's
    span (2:17), not that of the block written before them (2:54).  f calls
    itself, so its calls in main are kept and it is emitted. *)
 let switch_stub_listing =
@@ -929,13 +929,12 @@ let switch_stub_listing =
   \    move 4 <- 1\n\
   \    return 2 x3\n\
   \  block 2 (m.12@1):\n\
-  \    move 0 <- 2:int.0\n\
-  \    let t.13@0 = mul@int m.12 2:int\n\
-  \    move 1 <- 0:u32.0\n\
-  \    move 2 <- 0\n\
-  \    let t.14@1 = A (t.13)\n\
-  \    move 0 <- 1\n\
-  \    move 1 <- 2\n\
+  \    let t.13@1 = add@int m.12 m.12\n\
+  \    move 2 <- 0:u32.0\n\
+  \    move 3 <- 1\n\
+  \    let t.14@2 = A (t.13)\n\
+  \    move 0 <- 2\n\
+  \    move 1 <- 3\n\
   \    jump 0\n\
    code\n\
    function 0 main.0: entry 0, 30 bytes, last slot 5\n\
@@ -947,33 +946,32 @@ let switch_stub_listing =
   \    20  20 02 01 00        CALL r2,1                ; p.sml:3:53 in main\n\
   \    24  11 01 03           ADDO r1,r3               ; p.sml:3:64 in main\n\
   \    27  22 01 01           RET r1,1                 ; p.sml:3:64 in main\n\
-   function 1 f.1: entry 30, 51 bytes, last slot 4\n\
-  \    30  b2 00 00 2d 00     JEQI r0,0,+45            ; p.sml:2:17 in f\n\
+   function 1 f.1: entry 30, 47 bytes, last slot 4\n\
+  \    30  b2 00 00 29 00     JEQI r0,0,+41            ; p.sml:2:17 in f\n\
   \    35  06 11 00           JMP +17                  ; p.sml:2:17 in f\n\
   \    38  b4 02 02 01 00     ADDOI r2,r2,1            ; p.sml:2:35 in f\n\
   \    43  02 03 00           MOV r3,r0                ; p.sml:2:35 in f\n\
   \    46  02 04 01           MOV r4,r1                ; p.sml:2:35 in f\n\
   \    49  22 02 03           RET r2,3                 ; p.sml:2:35 in f\n\
-  \    52  01 00 02 00        LI r0,2                  ; p.sml:2:60 in f\n\
-  \    56  13 00 01           MULO r0,r1               ; p.sml:2:60 in f\n\
-  \    59  01 01 00 00        LI r1,0                  ; p.sml:2:57 in f\n\
-  \    63  02 02 00           MOV r2,r0                ; p.sml:2:57 in f\n\
-  \    66  02 00 01           MOV r0,r1                ; p.sml:2:54 in f\n\
-  \    69  02 01 02           MOV r1,r2                ; p.sml:2:54 in f\n\
-  \    72  06 d6 ff           JMP -42                  ; p.sml:2:54 in f\n\
-  \    75  02 02 01           MOV r2,r1                ; p.sml:2:17 in f\n\
-  \    78  06 d8 ff           JMP -40                  ; p.sml:2:17 in f\n\
+  \    52  11 01 01           ADDO r1,r1               ; p.sml:2:60 in f\n\
+  \    55  01 02 00 00        LI r2,0                  ; p.sml:2:57 in f\n\
+  \    59  02 03 01           MOV r3,r1                ; p.sml:2:57 in f\n\
+  \    62  02 00 02           MOV r0,r2                ; p.sml:2:54 in f\n\
+  \    65  02 01 03           MOV r1,r3                ; p.sml:2:54 in f\n\
+  \    68  06 da ff           JMP -38                  ; p.sml:2:54 in f\n\
+  \    71  02 02 01           MOV r2,r1                ; p.sml:2:17 in f\n\
+  \    74  06 dc ff           JMP -36                  ; p.sml:2:17 in f\n\
    placement\n\
    message limit 64 bytes\n\
    size\n\
    function 0 main.0: 30 bytes\n\
-   function 1 f.1: 51 bytes\n\
+   function 1 f.1: 47 bytes\n\
    duplicate function bytes: 0\n\
-   code section: 81 bytes\n\
+   code section: 77 bytes\n\
    function table: 2 words, 8 bytes\n\
    root-map table: 0 entries, 0 bytes\n\
-   all three: 89 bytes\n\
-   admission's working memory: 7 bytes\n\
+   all three: 85 bytes\n\
+   admission's working memory: 6 bytes\n\
    inlining\n\
    functions made as copies: 0\n\
    functions as code\n\

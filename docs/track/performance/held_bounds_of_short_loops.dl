@@ -15,6 +15,8 @@ item(id: :held_bounds_of_short_loops, title: "A loop that holds its constant los
     programs that have a loop and run hold one that makes fewer than one pass a call, in 13
     programs; 14 functions take more steps than with neither change, the most crypto's function 17,
     +13.2% for 1,029 calls, and no program does. records:measurements/2026-12-22-ranges-and-loops.md@f66a337
+    A loop that holds constants it reads (Loop_constants) loses alike where it makes no pass: their
+    loads, four steps at the most. No tuning program takes more steps for it.
   """).
   idea(name: :first_test_before_the_entry, claim: "Copying the first test into the new entry, so that the constant is loaded and the jump runs only where a pass follows, ends the loss of a loop with no pass for one compare and branch of code; settled by the step counts and image sizes of the tuning programs", verdict: :untested, evidence: "").
 }

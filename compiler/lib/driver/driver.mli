@@ -57,6 +57,9 @@ type t
     [loop_tests] whether a loop that goes on while a value is above a
     constant holds it, so that its test can be written last ([Hold_bounds],
     or its off switch [Keep_tests]),
+    [loop_constants] whether a constant that every pass of a loop would load
+    is loaded before it and held ([Load_before_loops], see Loop_constants, or
+    its off switch [Load_at_uses]),
     [constructions] whether an object built of constants alone is one of the
     image ([Hold_in_image], see Constant_objects, or its off switch
     [Build_each]),
@@ -105,6 +108,7 @@ type options = {
   constructions : Constant_objects.switch;
   sinking : Sinking.switch;
   loop_tests : Held_bounds.switch;
+  loop_constants : Loop_constants.switch;
   coalescing : Slots.coalescing;
   bit_tests : Match_compile.bit_tests;
   closures : Mono.switch;
@@ -116,9 +120,9 @@ type options = {
 }
 
 (** The compiler's choice of each option: [Search_tree], [Tests_last],
-    [Jump_past_jumps], [Merge_equal], [Fields_together], [Raise], [All], [Hold_values], [Fold],
-    [Use_ranges], [Reuse_values], [Hold_in_image],
-    [Sink], [Hold_bounds], [Coalesce], [Shared],
+    [Jump_past_jumps], [Merge_equal], [Fields_together], [Raise], [All],
+    [Hold_values], [Fold], [Use_ranges], [Reuse_values], [Hold_in_image],
+    [Sink], [Hold_bounds], [Load_before_loops], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
     [Add_constant], and [Copy_calls] and [Test_at_call] at [Inlining.chosen_figures]. *)
 val chosen : options
@@ -127,10 +131,11 @@ val chosen : options
     after the Basis with [entry] as its one entry, or its refusal.
     A program that match compilation or a later stage refuses is built
     again with choices given up: [refs]; [sinking] but for loads, with
-    [jumps]; both with [loop_tests] and [repeats]; the same again for the
-    program as written with every call kept, without the copies of
-    [Copy_calls] and the code of [Give_code]; then [branches] and [additions]
-    too, and then [Shared] bit tests or the moved loads.  It is refused only where each of these builds is, with the
+    [jumps]; both with [loop_tests], [loop_constants] and [repeats]; the same
+    again for the program as written with every call kept, without the copies
+    of [Copy_calls] and the code of [Give_code]; then [branches] and
+    [additions] too, and then [Shared] bit tests or the moved loads.  It is
+    refused only where each of these builds is, with the
     diagnostic of the first of the program as written with every call kept.
     The checks of a core program can refuse the one with functions as code
     too, and that build is given up alike.  So these choices

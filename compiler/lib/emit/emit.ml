@@ -1034,17 +1034,17 @@ let goes_on_to cx (block : Ssa_ir.block) =
    on into the loop but a jump back, so no cycle holds that block, and a
    chain that starts at a block no other goes on to reaches it. *)
 let into_tests_last blocks successor =
-  let another_goes_back { Loops.header; holds } =
+  let another_goes_back { Loops.header; holds; each_pass = _ } =
     Seq.exists
       (fun (block, target) -> block <> header && holds.(block) && target = Some header)
       (Array.to_seqi successor)
   in
-  let leaves { Loops.header; holds } =
+  let leaves { Loops.header; holds; each_pass = _ } =
     Option.fold ~none:false ~some:(fun target -> not holds.(target)) successor.(header)
   in
   let tested_last loop = loop.Loops.header <> 0 && leaves loop && another_goes_back loop in
   let loops = List.filter tested_last (Loops.of_blocks blocks) in
-  let enters block target { Loops.header; holds } = target = header && not holds.(block) in
+  let enters block target { Loops.header; holds; each_pass = _ } = target = header && not holds.(block) in
   Array.mapi
     (fun block ->
       Option.fold ~none:None ~some:(fun target ->

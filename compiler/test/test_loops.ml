@@ -24,16 +24,13 @@ let block successors : Ssa_ir.block =
   in
   { parameters = []; instructions = []; terminator; place }
 
-let loops_of graph =
-  let blocks_held holds =
-    List.filter (fun label -> holds.(label)) (List.init (Array.length holds) Fun.id)
-  in
-  List.map
-    (fun { Loops.header; holds } -> (header, blocks_held holds))
-    (Loops.of_blocks (Array.of_list (List.map block graph)))
+let labels held = List.filter (fun label -> held.(label)) (List.init (Array.length held) Fun.id)
+let loops graph = Loops.of_blocks (Array.of_list (List.map block graph))
+let holds { Loops.header; holds; each_pass = _ } = (header, labels holds)
+let each_pass { Loops.header; holds = _; each_pass } = (header, labels each_pass)
 
-let check what graph expected () =
-  Alcotest.(check (list (pair int (list int)))) what expected (loops_of graph)
+let check ?(of_loop = holds) what graph expected () =
+  Alcotest.(check (list (pair int (list int)))) what expected (List.map of_loop (loops graph))
 
 let () =
   let case what graph expected = Alcotest.test_case what `Quick (check what graph expected) in
@@ -52,5 +49,15 @@ let () =
             [ (1, [ 1; 2; 3 ]); (2, [ 2; 3 ]) ];
           case "a cycle with two entries is none" [ [ 1; 2 ]; [ 2 ]; [ 1; 3 ]; [] ] [];
           case "a block the entry does not reach makes none" [ [ 1 ]; []; [ 1 ] ] [];
+        ] );
+      ( "blocks of every pass",
+        let every what graph expected =
+          Alcotest.test_case what `Quick (check ~of_loop:each_pass what graph expected)
+        in
+        [
+          every "not those of one side" [ [ 1 ]; [ 2; 5 ]; [ 3; 4 ]; [ 1 ]; [ 1 ]; [] ]
+            [ (1, [ 1; 2 ]) ];
+          every "the blocks where two sides meet" [ [ 1 ]; [ 2; 5 ]; [ 3; 4 ]; [ 4 ]; [ 1 ]; [] ]
+            [ (1, [ 1; 2; 4 ]) ];
         ] );
     ]

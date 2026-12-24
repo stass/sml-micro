@@ -291,7 +291,8 @@ let builds =
     ( "moves",
       { Driver.chosen with coalescing = Keep_moves; branches = Compare_then_branch;
         constructions = Build_each;
-        sinking = Keep_places } );
+        sinking = Keep_places;
+        loop_constants = Load_at_uses } );
   ]
 
 (* For a program that reads the clock: the two other orders of a function's

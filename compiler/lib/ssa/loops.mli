@@ -9,6 +9,8 @@
 type loop = {
   header : Ssa_ir.label;
   holds : bool array;  (** for each block, whether it is in the loop *)
+  each_pass : bool array;
+      (** for each block, whether every pass that jumps back runs it *)
 }
 
 (** [of_blocks blocks] are the loops of a validated function, by header in

@@ -59,6 +59,21 @@ val program :
   elements ->
   Layout.t -> Ssa_check.t -> (Slots_ir.program, refusal) result
 
+(** [func coalescing branches additions elements layout ~constructor_of
+    func] is the
+    slots of one function of a validated program, as [program] gives them,
+    or [None] where its frame would be too long.  [constructor_of] is as
+    Select.flow takes it. *)
+val func :
+  coalescing ->
+  Slots_ir.branches ->
+  additions ->
+  elements ->
+  Layout.t ->
+  constructor_of:(int -> Core_ir.constructor) ->
+  Ssa_ir.func ->
+  Slots_ir.func option
+
 (** [describe refusal] is the diagnostic, naming the function or the
     span. *)
 val describe : refusal -> string
