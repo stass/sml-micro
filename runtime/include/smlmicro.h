@@ -369,8 +369,9 @@ struct smlm_config {
  * reaches at, and SMLM_NEVER disarms it.  trace() and poll() serve trace
  * builds and may be null; trace() keeps SMLM_TRACE_SINK_RESERVE bytes.
  * poll() is called before each poll of the stop flag, inside a turn too, with
- * the fuel that the run has spent; it may request a stop, and must not read
- * the engine or its apps, whose state inside a turn is out of date.
+ * the fuel that the run has spent, and may request a stop.  now(), trace() and
+ * poll() must not read the engine or its apps: a process may be running, and
+ * the state it has saved is then out of date.
  * The engine copies the structure at smlm_init() and keeps ctx without ever
  * following it.
  */

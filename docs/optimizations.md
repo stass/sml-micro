@@ -289,6 +289,7 @@ Sorted by the larger of the Alif and nRF54L15 means.
 | Tail calls made the Alif's default dispatch | interpreter build | 7.5% against switch | not changed | not available | all eight programs gained; per program not stated | not stated | plan | tree 47c4acfc; `boards-real-programs@eae9568` |
 | Fuel charged by step only; the second copy of every step removed | interpreter | 2.1% | 7.4% | not measured | not stated | not stated | c | `one-way-of-charging@5cfa939`; tree 3d63df64 |
 | Common element reads and writes done inside the step | interpreter | 7.32% | 4.13% | not measured | fannkuch A -21.3%; mpuz N -9.8% | charger A +0.33%; navier-stokes N +2.6% | c | `fast-paths-together@0e5f539`; tree 3f4f97a7 |
+| A process that is alone goes on into its next turn without leaving the interpreter; the clock, the queues and the stop flag are looked at as before. Measured under the engine, one app | scheduler | 3.36% | 4.23% | 3.06% (12 programs, one placement) | recursive A -4.33%; frame-decoder N -6.80% (partly placement) | ethernet-udp A -2.29%; rows N -1.88% | c | `2026-12-24-turns-in-place@5d53ef7`; tree "Turns in place". Held-out, one mean: A -2.95%, N -3.83%. Two apps that both compute: A +0.34%, N -0.69% |
 | Rarely used steps moved out of the switch loop | interpreter | not applicable | 3.06% (switch) | not measured | bounce N -8.1% | control-loop N +3.2% | b (the trap), c | `rows-under-switch@9213c5d`; tree 350eeb5d |
 | A value the program already has is used again; a jump passing a known constant goes to its case | compiler | 2.75% | 2.36% | not measured | richards, A -10.9%, N -10.1% | A 0.0%; navier-stokes N +2.3% (placement) | e | `surplus-steps@ffa202c`; tree 133fa26a, aa9881ce |
 | A node changed in place through a `ref` is an object of its own, held by one word (step counts: -1.69% over 41 programs; the means here take the 36 whose image did not change as 0 and were measured on the other 5) | compiler | 2.3% | 2.7% | not measured | towers, A -37.7%, N -56.9% | A 0.0%, 36 of 41 programs keep their image; rows N +12.1% (its collections fall when the page is full) | e | `node-objects-landed@9d19688` |
@@ -375,6 +376,7 @@ These are not program speedups. "Overhead" is the engine's cycles over an interp
 | Trace records are built only when someone reads them | turn end 1802 to 1412 cycles | c | `unread-records-and-periods@2e89c74`; tree c8289d57 |
 | The end of a time period is kept, not divided out each turn | turn end with 1 ms period: 1476 to 1408; 1931 to 1421 late in a run | c | same record; tree 29a81aae |
 | The scheduler decides once after each answer | decisions at a turn end: 5 to 2; cycles not measured | counts | `one-decision-per-answer@befd5f8`; tree 6c620c1f |
+| A turn that ends while nothing else is ready goes on inside its call | turn end, by difference: 972 to 657 cycles; nRF54L15 1302 to 827 | c | `2026-12-24-turns-in-place@5d53ef7`; tree "Turns in place" |
 
 ## F. Messages between processes (cycles of one operation, greatest sample)
 
@@ -415,6 +417,7 @@ Figures are in different units, so the order is rough.
 * Code decoded into RAM: 6% (Alif), 11 to 14% (nRF54L15). Takes 2.0 to 2.6 times the code, in RAM. `lean-steps@fe8ab38`
 * Step functions that never return: 3.52% (Alif), 7.38% (nRF54L15 tail). Needs a compiler warning silenced, against project rules. `steps-without-a-frame@803ed17`
 * The length of an array read in the step, without a call: Alif 0.20% (mpuz 3.75%, storage 2.74%), nRF54L15 0.01% for 224 bytes more RAM. A patch without tests; worth another look for the Alif alone. `goto-loop-in-ram-landed@1d0ec5a`
+* The next turn asked for inside the goto loop, not by its caller: it changes the loop's layout, which alone takes 1.24% more on the nRF54L15. The caller asks instead (part 2, A). `2026-12-24-turns-in-place@5d53ef7`
 * The goto loop's steps laid by how often they run: nRF54L15 1.47%, and no less spread between placements. `goto-loop-in-ram@e4cf934`
 * A branch on zero of its own: not built. It removes at most 0.17% of steps; the test against 0 is one step already (1.94% of steps). `branch-on-zero-and-added-field@375fb18`
 * Whole interpreter in RAM on nRF54L15 (tail calls): 8.3% fewer cycles, 72 KB of RAM. `nrf54l15-interpreter-in-ram@580a75c`

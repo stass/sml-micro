@@ -31,18 +31,32 @@
 #include "units.h"
 
 /*
- * Told of a poll, with the fuel that the call under way has spent, every step
- * before the poll included and nothing paid ahead; 0 between calls.  It
+ * Told of a poll, with the fuel that the turn under way has spent in its call,
+ * every step before the poll included and nothing paid ahead; 0 between turns.  It
  * neither reads nor changes a process: inside a call the saved state is that
  * of the call's start.
  */
 typedef void smlm_poll_observer_t(void *ctx, smlm_fuel_t in_call);
 
+/*
+ * Who gives a call another turn.  next is asked when the pending step costs
+ * cost, more than the call has left, with the fuel spent since the call began or
+ * next last gave a turn; it returns the new turn's quantum, or 0, and then the
+ * call ends out of fuel.  It reads nothing of the process, whose saved state is
+ * that of the call's start.
+ */
+typedef struct smlm_turns {
+	smlm_fuel_t	(*next)(void *ctx, smlm_fuel_t spent, smlm_fuel_t cost);
+	void		*ctx;
+} smlm_turns_t;
+
+/* What a call is lent: the stop flag to poll and, maybe, further turns. */
 typedef struct smlm_stop_reader {
 	/* Nonzero: stop.  Set from any context. */
 	const _Atomic uint32_t	*flag_only;
 	smlm_poll_observer_t	*observer;	/* NULL: none */
 	void			*ctx;		/* the observer's */
+	const smlm_turns_t	*turns;		/* NULL: one turn a call */
 } smlm_stop_reader_t;
 
 /* The reader of flag, whose polls observer is told of unless it is NULL. */

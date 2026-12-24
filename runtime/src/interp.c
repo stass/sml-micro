@@ -787,7 +787,14 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		return (ended(process, quantum));
 	}
 	home.hot.window = smlm_fuel_window_open(&home.reserve, quantum, stop);
-	next = strategy(&home);
+	/*
+	 * The end of a turn is not the business of a strategy, whose loop need
+	 * not hold the call: a turn costs one return from it and one entry.
+	 */
+	do {
+		next = strategy(&home);
+	} while (next == SMLM_STEP_OUT_OF_FUEL && smlm_fuel_window_next_turn(
+	    &home.hot.window, &home.reserve, home.hot.need));
 	leave_work(work, &home);
 	left = smlm_fuel_window_left(home.hot.window, &home.reserve);
 

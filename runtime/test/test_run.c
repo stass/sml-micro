@@ -1071,7 +1071,10 @@ smlm_worker_double(smlm_process_t *process, smlm_fuel_t quantum,
 
 	if (poll_after == 0 || quantum.raw <= poll_after)
 		return (smlm_interpret(process, quantum, stop));
-	got = smlm_interpret(process, smlm_fuel(poll_after), stop);
+	/* Neither part asks for another turn: each knows its own fuel alone. */
+	later = *stop;
+	later.turns = NULL;
+	got = smlm_interpret(process, smlm_fuel(poll_after), &later);
 	left = quantum.raw - poll_after + got.left.raw;
 	if (got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 	    got.needed.raw <= left) {
@@ -1081,6 +1084,7 @@ smlm_worker_double(smlm_process_t *process, smlm_fuel_t quantum,
 			    .result = SMLM_ISA_RESULT_STOPPED,
 			    .left = smlm_fuel(left) });
 		later = *stop;
+		later.turns = NULL;
 		if (!smlm_stop_unobserved(stop)) {
 			later.observer = later_poll;
 			later.ctx = &(later_reader_t){ .stop = stop,

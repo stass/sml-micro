@@ -9,8 +9,9 @@
  * through a window of at most SMLM_ISA_POLL fuel, and the rest of the
  * quantum waits in the reserve.  Every step, and so every chunk of an
  * instruction that works in chunks, is paid from the window
- * (smlm_fuel_window_pay()); the only other change is a draw
- * (smlm_fuel_window_draw()), which fills the window from the reserve behind a
+ * (smlm_fuel_window_pay()); the only other changes are the first window of
+ * another turn (smlm_fuel_window_next_turn()), behind a poll of its lender, and a
+ * draw (smlm_fuel_window_draw()), which fills the window from the reserve behind a
  * poll of the stop flag.  So at most SMLM_ISA_POLL fuel is spent between
  * two polls, the poll its caller made before the call being the first.
  *
@@ -23,7 +24,8 @@
  *
  * The window is a value that a dispatch keeps in a register.  Nothing here or
  * in steps.h hands its address, or that of the hot state that holds it, to a
- * function that is not inlined, so it stays there.
+ * function that is not inlined while a dispatch runs, so it stays there; between
+ * two turns it is in memory.
  */
 
 #ifndef SMLM_FUEL_WINDOW_H
@@ -31,6 +33,7 @@
 
 #include <stdbool.h>
 #include <stdckdint.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "interp.h"
@@ -49,8 +52,7 @@ typedef struct smlm_fuel_window {
 /*
  * What the window is filled from: the fuel of the quantum that is in
  * neither the window nor a step, the quantum, from which a poll is told
- * what the call has spent, and the reader of the stop flag that the call
- * was lent.
+ * what the turn has spent, and what the call was lent.
  */
 typedef struct smlm_fuel_reserve {
 	uint32_t			 reserve_only;
@@ -145,8 +147,8 @@ smlm_fuel_window_draw_is_plain(smlm_fuel_window_t window,
 
 /*
  * A draw, for the pending step, whose price the window does not hold.  A
- * price above what the call has left is too dear, and no poll is made for
- * it.  Otherwise the draw polls, telling the observer what the call has
+ * price above what the turn has left is too dear, and no poll is made for
+ * it.  Otherwise the draw polls, telling the observer what the turn has
  * spent, and if the flag is clear begins a new window, which holds the
  * price, since no step costs more than a full one.  A draw pays nothing:
  * the step is paid from the new window, as at the beginning of a call.
@@ -187,6 +189,31 @@ smlm_fuel_window_draw(smlm_fuel_window_t *window, smlm_fuel_reserve_t *reserve,
 	(void)smlm_fuel_window_pay(window, price);
 #endif
 	return (SMLM_DRAW_FILLED);
+}
+
+/*
+ * The first window of the call's next turn, for a pending step of price that
+ * the call cannot pay, if the call was lent turns and gets one: true, and the
+ * new quantum takes the place of what was left of the old, which holds any
+ * step.  The poll before that window is its lender's.
+ */
+static inline bool
+smlm_fuel_window_next_turn(smlm_fuel_window_t *window,
+    smlm_fuel_reserve_t *reserve, uint32_t price)
+{
+	const uint32_t left = smlm_fuel_window_left(*window, reserve).raw;
+	const smlm_turns_t *turns = reserve->stop.turns;
+	smlm_fuel_t quantum;
+
+	if (turns == NULL)
+		return (false);
+	quantum = turns->next(turns->ctx, smlm_fuel(reserve->quantum - left),
+	    smlm_fuel(price));
+	if (quantum.raw == 0)
+		return (false);
+	reserve->quantum = quantum.raw;
+	*window = smlm_fuel_window_fill(reserve, quantum.raw);
+	return (true);
 }
 
 #endif /* !SMLM_FUEL_WINDOW_H */

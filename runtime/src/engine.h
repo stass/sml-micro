@@ -244,6 +244,14 @@ uint64_t	smlm_engine_served(const smlm_engine_t *e, uint32_t slot);
  */
 uint64_t	smlm_engine_mandatory(const smlm_engine_t *e, uint32_t slot);
 
+/*
+ * Whether a process goes on into its next turn inside its call when nothing
+ * else can be next, as it does by default outside single-step mode, or every
+ * turn is a call of its own.  Nothing but the cost of a turn's end depends on
+ * it: a test runs both ways and compares them.  Called between runs.
+ */
+void		smlm_engine_set_turns_in_place(smlm_engine_t *e, bool in_place);
+
 /* The scheduler of e, for the tests that compare its books with the rules. */
 const smlm_sched_t *smlm_engine_scheduler(const smlm_engine_t *e);
 

@@ -298,6 +298,7 @@ Sched                 Sched_broken_alone_app.cfg           VIOLATION:AloneIsNext
 Sched                 Sched_broken_alone_mandatory.cfg     VIOLATION:AloneIsNext                      plain  always
 Sched                 Sched_broken_alone_quota.cfg         VIOLATION:AloneIsNext                      plain  always
 Sched                 Sched_broken_alone_round.cfg         VIOLATION:AloneIsNext                      plain  always
+Sched                 Sched_broken_alone_sibling.cfg       VIOLATION:AloneIsNext                      plain  always
 Sched                 Sched_broken_settle_observes.cfg     VIOLATION:OpportunityCommits               plain  always
 Sched                 Sched_broken_reset_lazy.cfg          LIVENESS:LiveResetsStarted                 plain  always
 Sched                 Sched_broken_slot_passed_over.cfg    LIVENESS:LiveAppProgress                   plain  always

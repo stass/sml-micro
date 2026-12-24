@@ -21,7 +21,12 @@
  * from the books that the settling leaves.  An end with nothing to observe is
  * the one place where a decision follows neither an answer nor an observation.
  *
- * A hand-out is everything its worker may spend at that moment, so a turn is
+ * A slot that is the one worker with a pending unit can have its next turn
+ * inside its call (smlm_sched_next_turn()): the end, the poll and the dispatch
+ * are applied by the functions that apply a plan's, and in place of the two
+ * decisions stands the question alone().
+ *
+ * A hand-out is everything its worker may spend at that moment, so a turn is in
  * one call of its worker unless the grant, a stop or the worker's own answer
  * cuts it.  The worker polls for a stop inside the call, after each POLL of
  * fuel or less; the scheduler knows nothing of where.
@@ -71,7 +76,10 @@
  * The end of a turn is the path whose cycles count.  Four branches on it are
  * marked unlikely, because clang otherwise lays their code between the steps
  * that every end takes: the two reports to an environment that asked for
- * them, mandatory work, and a later period.
+ * them, mandatory work, and a later period.  The functions that the loop shares
+ * with smlm_sched_next_turn() are inlined in both by attribute: shared by two
+ * callers clang calls them, and an app that computes beside another, whose every
+ * turn ends in the loop, pays for the calls.
  *
  * Seeded faults, compiled only into test builds, show that the tests catch a
  * scheduler that breaks a rule: SMLM_SCHED_SEED_FIRST_IN_LINE puts the cursor
@@ -103,6 +111,16 @@
  * return before the poll, SMLM_SCHED_SEED_SERVICE_ROUND starts a round as it
  * dispatches a service turn, and SMLM_SCHED_SEED_SLOT_CURSOR_STUCK leaves a
  * slot cursor where it is after a unit (the scheduler model's pcur_stuck).  For
+ * a turn begun inside a call: SMLM_SCHED_SEED_SOURCE_MISSED,
+ * SMLM_SCHED_SEED_APP_MISSED and SMLM_SCHED_SEED_MANDATORY_MISSED go on past a
+ * ready source, a ready slot of another app and mandatory work,
+ * SMLM_SCHED_SEED_SIBLING_MISSED, SMLM_SCHED_SEED_ALLOWANCE_MISSED and
+ * SMLM_SCHED_SEED_GRANT_MISSED go on past another ready slot of the app, the end
+ * of its allowance and that of the grant, SMLM_SCHED_SEED_WAKE_UNCOUNTED leaves a
+ * worker that becomes ready out of the count of all, SMLM_SCHED_SEED_STOP_MISSED
+ * goes on past a stop, SMLM_SCHED_SEED_SPENT_TWICE takes the ended turn's fuel
+ * from the grant twice, and
+ * SMLM_SCHED_SEED_TURN_UNCOUNTED starts no round for the turn begun.  For
  * the books' bounded check (runtime/test/cbmc/sched_books.c):
  * SMLM_SCHED_SEED_NO_BOUND accepts a configuration whose largest deficit does
  * not fit.
@@ -141,13 +159,19 @@ static_assert(sizeof(plan_t) <= 8 * sizeof(uint32_t),
     "a plan is small enough to be cleared with stores");
 
 /* A run in progress. */
-typedef struct {
-	uint32_t		left;		/* of the grant */
-	bool			polled;		/* since the last hand-out */
-	smlm_sched_result_t	result;		/* spent: at the return */
-} run_t;
+struct smlm_sched_run {
+	const smlm_sched_env_t	*env;
+	uint32_t		 left;		/* of the grant */
+	bool			 polled;	/* since the last hand-out */
+	bool			 answered;	/* the call's units are in the
+						   books: smlm_sched_next_turn() */
+	smlm_sched_result_t	 result;	/* spent: at the return; a
+						   reason ends the run */
+};
+typedef struct smlm_sched_run run_t;
 
 static uint32_t		 after(uint32_t i, uint32_t count);
+static bool		 alone(const smlm_sched_t *s, smlm_sched_worker_t w);
 static uint32_t		 allowance_of(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
 static void		 clear(smlm_sched_rotation_t *r);
@@ -171,12 +195,13 @@ static uint32_t		 ring_distance(const smlm_sched_t *s, uint32_t from,
 static bool		 select_app(const smlm_sched_t *s, plan_t *p);
 static bool		 select_dispatch(const smlm_sched_t *s, plan_t *p);
 static uint32_t		 service_offer(const smlm_sched_t *s);
-static void		 set_ready(smlm_sched_rotation_t *r, uint32_t i);
+static void		 set_ready(smlm_sched_t *s, smlm_sched_rotation_t *r,
+    uint32_t i);
 static smlm_sched_verdict_t verdict_of(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
 static bool		 apply(smlm_sched_t *s, const smlm_sched_env_t *env,
     const plan_t *p, run_t *run);
-static void		 apply_answer(smlm_sched_t *s,
+static inline void	 apply_answer(smlm_sched_t *s,
     smlm_sched_answer_t answer);
 static void		 apply_dispatch(smlm_sched_t *s, smlm_sched_worker_t w,
     uint32_t credit);
@@ -189,10 +214,16 @@ static void		 apply_round(smlm_sched_t *s);
 static void		 ask(smlm_sched_t *s, const smlm_sched_env_t *env,
     smlm_sched_worker_t w);
 static bool		 call_worker(smlm_sched_t *s,
-    const smlm_sched_env_t *env, smlm_sched_step_t step, uint32_t *left);
+    const smlm_sched_env_t *env, smlm_sched_step_t step, run_t *run);
+static inline void	 end_turn(smlm_sched_t *s, const smlm_sched_env_t *env,
+    smlm_sched_cause_t cause);
 static void		 observe(smlm_sched_t *s, const smlm_sched_env_t *env);
-static void		 start_turn(smlm_sched_t *s,
+static inline bool	 poll_stops(smlm_sched_t *s,
+    const smlm_sched_env_t *env, run_t *run);
+static inline void	 start_turn(smlm_sched_t *s,
     const smlm_sched_env_t *env, const plan_t *p);
+static void		 take_offer(const smlm_sched_t *s, uint32_t app,
+    bool round, plan_t *p);
 static void		 tell(const smlm_sched_t *s,
     const smlm_sched_env_t *env, smlm_sched_step_t step);
 
@@ -246,20 +277,26 @@ is_ready(const smlm_sched_rotation_t *r, uint32_t i)
 }
 
 static void
-set_ready(smlm_sched_rotation_t *r, uint32_t i)
+set_ready(smlm_sched_t *s, smlm_sched_rotation_t *r, uint32_t i)
 {
 	if (!is_ready(r, i)) {
 		r->ready[i / 32] |= 1u << (i % 32);
 		r->ready_count++;
+#ifndef SMLM_SCHED_SEED_WAKE_UNCOUNTED
+		s->ready_count++;
+#else
+		(void)s;
+#endif
 	}
 }
 
 static void
-clear_ready(smlm_sched_rotation_t *r, uint32_t i)
+clear_ready(smlm_sched_t *s, smlm_sched_rotation_t *r, uint32_t i)
 {
 	if (is_ready(r, i)) {
 		r->ready[i / 32] &= ~(1u << (i % 32));
 		r->ready_count--;
+		s->ready_count--;
 	}
 }
 
@@ -405,6 +442,22 @@ ring_distance(const smlm_sched_t *s, uint32_t from, uint32_t app)
 }
 
 /*
+ * A turn of app, whose allowance and ready slots let it join a round, on what
+ * its deficit offers, which the round refills if the turn starts one.
+ */
+static void
+take_offer(const smlm_sched_t *s, uint32_t app, bool round, plan_t *p)
+{
+	const smlm_sched_app_t *a = &s->apps[app];
+
+	p->credit = min3(s->config.quantum,
+	    round ? refilled(s, a) : a->deficit, allowance_of(s, a));
+	p->last.round = round;
+	p->last.worker.kind = SMLM_SCHED_SLOT;
+	p->last.worker.app = app;
+}
+
+/*
  * An app's turn: that of the first eligible app at or after the ring cursor.
  * With none, a round starts one position further along the ring than the
  * last; an app that joins it has then a deficit of at least Q and is eligible,
@@ -419,7 +472,7 @@ select_app(const smlm_sched_t *s, plan_t *p)
 {
 	uint32_t start = after(s->round_first, s->app_count);
 	uint32_t chosen = s->app_count, nearest = s->app_count;
-	uint32_t app = s->ring, distance, deficit;
+	uint32_t app = s->ring, distance;
 	const smlm_sched_app_t *a;
 	bool round = true;
 
@@ -441,13 +494,34 @@ select_app(const smlm_sched_t *s, plan_t *p)
 	}
 	if (chosen == s->app_count)
 		return (false);
-	a = &s->apps[chosen];
-	deficit = round ? refilled(s, a) : a->deficit;
-	p->credit = min3(s->config.quantum, deficit, allowance_of(s, a));
-	p->last.round = round;
-	p->last.worker.kind = SMLM_SCHED_SLOT;
-	p->last.worker.app = chosen;
-	return (first_ready(&a->slots, &p->last.worker.index));
+	take_offer(s, chosen, round, p);
+	return (first_ready(&s->apps[chosen].slots, &p->last.worker.index));
+}
+
+/*
+ * Whether the slot w is the one worker of any kind with a pending unit, and its
+ * app can take a turn.  With no turn in flight and no mandatory work the next
+ * unit is then w's, wherever the cursors stand.
+ */
+static bool
+alone(const smlm_sched_t *s, smlm_sched_worker_t w)
+{
+	const smlm_sched_app_t *a = &s->apps[w.app];
+	uint32_t ready = s->ready_count;
+
+	COUNT(questions);
+#if defined(SMLM_SCHED_SEED_SOURCE_MISSED)
+	ready -= s->service->sources.ready_count;
+#elif defined(SMLM_SCHED_SEED_APP_MISSED)
+	ready = s->service->sources.ready_count + a->slots.ready_count;
+#elif defined(SMLM_SCHED_SEED_SIBLING_MISSED)
+	ready -= a->slots.ready_count - 1;
+#endif
+#ifdef SMLM_SCHED_SEED_ALLOWANCE_MISSED
+	return (ready == 1 && is_ready(&a->slots, w.index));
+#endif
+	return (ready == 1 && is_ready(&a->slots, w.index) &&
+	    joins_round(s, a));
 }
 
 /*
@@ -489,7 +563,8 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
 {
 	uint32_t grant, bound;
 
-	if (cfg->maxstep == 0 || cfg->maxstep > cfg->quantum || app_count == 0)
+	if (cfg->maxstep == 0 || cfg->maxstep > cfg->quantum ||
+	    app_count == 0 || (cfg->single_step && cfg->turns_in_place))
 		return (false);
 	/* The largest deficit a round can leave must fit (file comment). */
 #ifndef SMLM_SCHED_SEED_NO_BOUND
@@ -543,7 +618,7 @@ smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot)
 {
 	if (app >= s->app_count || slot >= s->apps[app].slots.count)
 		return (false);
-	set_ready(&s->apps[app].slots, slot);
+	set_ready(s, &s->apps[app].slots, slot);
 	return (true);
 }
 
@@ -552,7 +627,7 @@ smlm_sched_wake_source(smlm_sched_t *s, uint32_t source)
 {
 	if (source >= s->service->sources.count)
 		return (false);
-	set_ready(&s->service->sources, source);
+	set_ready(s, &s->service->sources, source);
 	return (true);
 }
 
@@ -561,7 +636,7 @@ smlm_sched_rest_source(smlm_sched_t *s, uint32_t source)
 {
 	if (source >= s->service->sources.count)
 		return (false);
-	clear_ready(&s->service->sources, source);
+	clear_ready(s, &s->service->sources, source);
 	return (true);
 }
 
@@ -745,18 +820,27 @@ ask(smlm_sched_t *s, const smlm_sched_env_t *env, smlm_sched_worker_t w)
 }
 
 /*
- * Calls the step's worker on its quantum and applies its answer; the
- * worker spends at most the quantum (scheduler.h).  Returns whether the worker
- * was stopped, which ends the run.
+ * Calls the step's worker on its quantum and applies its answer, unless the
+ * call's last units are in the books already; the worker spends at most the
+ * quantum (scheduler.h).  Returns whether a stop was found, by the worker or
+ * between two turns of its call, which ends the run.
  */
 static bool
 call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
-    smlm_sched_step_t step, uint32_t *left)
+    smlm_sched_step_t step, run_t *run)
 {
 	smlm_sched_answer_t answer;
 
 	answer = env->call(env->ctx, step.worker, smlm_fuel(step.fuel));
-	*left -= answer.spent.raw;
+	if (run->answered) {
+		run->answered = false;
+#ifndef SMLM_SCHED_SEED_STOP_MISSED
+		return (run->result.reason != 0);
+#else
+		return (false);
+#endif
+	}
+	run->left -= answer.spent.raw;
 	if (step.worker.kind == SMLM_SCHED_MANDATORY)
 		apply_mandatory(s, answer);
 	else
@@ -768,6 +852,7 @@ call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
 			apply_end(s, env, SMLM_SCHED_CAUSE_CREDIT);
 #endif
 #ifndef SMLM_SCHED_SEED_STOP_POLLS_AGAIN
+		run->result.reason = SMLM_SCHED_RETURN_STOP;
 		return (true);
 #endif
 	}
@@ -824,7 +909,7 @@ apply_mandatory(smlm_sched_t *s, smlm_sched_answer_t answer)
  * the turn is over.  Which worker takes a remainder is left to
  * the decision that judges the turn.
  */
-static void
+[[gnu::always_inline]] static inline void
 apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 {
 	smlm_sched_turn_t *t = &s->turn;
@@ -868,7 +953,7 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 #endif
 	case SMLM_SCHED_WAITING:
 #ifndef SMLM_SCHED_SEED_IGNORE_WAITING
-		clear_ready(r, w);
+		clear_ready(s, r, w);
 #endif
 		break;
 #ifndef SMLM_SCHED_SEED_ENDED_WAITS
@@ -970,7 +1055,7 @@ tell(const smlm_sched_t *s, const smlm_sched_env_t *env,
 }
 
 /* The round, if p starts one, and the dispatch of p's turn. */
-static void
+[[gnu::always_inline]] static inline void
 start_turn(smlm_sched_t *s, const smlm_sched_env_t *env, const plan_t *p)
 {
 	smlm_sched_worker_t w = p->last.worker;
@@ -987,6 +1072,27 @@ start_turn(smlm_sched_t *s, const smlm_sched_env_t *env, const plan_t *p)
 	apply_dispatch(s, w, p->credit);
 	REPORT(env, .kind = SMLM_SCHED_DECIDED_DISPATCH, .worker = w,
 	    .credit = p->credit);
+}
+
+/* The turn in flight ends for cause, behind the observation of its units. */
+[[gnu::always_inline]] static inline void
+end_turn(smlm_sched_t *s, const smlm_sched_env_t *env, smlm_sched_cause_t cause)
+{
+	if (s->unobserved)
+		observe(s, env);
+	apply_end(s, env, cause);
+}
+
+/* The run's poll before a hand-out or a return: true if it ends the run. */
+[[gnu::always_inline]] static inline bool
+poll_stops(smlm_sched_t *s, const smlm_sched_env_t *env, run_t *run)
+{
+	tell(s, env, (smlm_sched_step_t){ .kind = SMLM_SCHED_POLL });
+	run->polled = true;
+	if (!env->poll(env->ctx))
+		return (false);
+	run->result.reason = SMLM_SCHED_RETURN_STOP;
+	return (true);
 }
 
 /*
@@ -1006,15 +1112,8 @@ apply(smlm_sched_t *s, const smlm_sched_env_t *env, const plan_t *p,
 		s->turn.worker = w;
 		REPORT(env, .kind = SMLM_SCHED_DECIDED_PASS, .worker = w);
 	}
-	if (p->poll) {
-		tell(s, env, (smlm_sched_step_t){
-		    .kind = SMLM_SCHED_POLL });
-		run->polled = true;
-		if (env->poll(env->ctx)) {
-			run->result.reason = SMLM_SCHED_RETURN_STOP;
-			return (true);
-		}
-	}
+	if (p->poll && poll_stops(s, env, run))
+		return (true);
 	if (p->dispatch)
 		start_turn(s, env, p);
 	tell(s, env, p->last);
@@ -1025,19 +1124,14 @@ apply(smlm_sched_t *s, const smlm_sched_env_t *env, const plan_t *p,
 		    after(w.index, s->apps[w.app].slots.count))
 			s->apps[w.app].slots.cursor = w.index;
 #endif
-		if (s->unobserved)
-			observe(s, env);
-		apply_end(s, env, p->cause);
+		end_turn(s, env, p->cause);
 		return (false);
 	case SMLM_SCHED_ASK:
 		ask(s, env, w);
 		return (false);
 	case SMLM_SCHED_HAND_OUT:
 		run->polled = false;
-		if (!call_worker(s, env, p->last, &run->left))
-			return (false);
-		run->result.reason = SMLM_SCHED_RETURN_STOP;
-		return (true);
+		return (call_worker(s, env, p->last, run));
 	case SMLM_SCHED_GRANT:
 		run->result.reason = SMLM_SCHED_RETURN_GRANT;
 		run->result.needed = smlm_fuel(p->last.fuel);
@@ -1058,15 +1152,70 @@ smlm_sched_result_t
 smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
     smlm_fuel_t grant)
 {
-	run_t run = { .left = grant.raw };
+	run_t run = { .env = env, .left = grant.raw };
 	plan_t p;
 
+	s->run = &run;
 	observe(s, env);
 	/* A cost holds for the state it was asked in: a host call came. */
 	s->cost_known = false;
 	do {
 		p = decide(s, run.left, run.polled, env->mandatory(env->ctx));
 	} while (!apply(s, env, &p, &run));
+	s->run = NULL;
 	run.result.spent = smlm_fuel(grant.raw - run.left);
 	return (run.result);
+}
+
+/*
+ * The answer, the end of the turn with its observation, the poll and the
+ * dispatch, in the order of the decisions that they stand for: decide() would
+ * name the end, because the unit does not fit the credit, and a call that had
+ * left mandatory work would have ended with it; and then, with the slot
+ * alone(), this dispatch.  At each point where it might name anything else the
+ * run goes on from the state reached.  With MAXSTEP left of the grant no cost
+ * need be asked.
+ */
+smlm_fuel_t
+smlm_sched_next_turn(smlm_sched_t *s, smlm_fuel_t spent, smlm_fuel_t cost)
+{
+	run_t *run = s->run;
+	const smlm_sched_env_t *env = run->env;
+	const smlm_sched_worker_t w = s->turn.worker;
+	plan_t p = { 0 };
+
+	run->left -= spent.raw;
+#ifdef SMLM_SCHED_SEED_SPENT_TWICE
+	run->left -= spent.raw < run->left ? spent.raw : run->left;
+#endif
+	run->answered = true;
+	apply_answer(s, (smlm_sched_answer_t){ .kind = SMLM_SCHED_OUT_OF_FUEL,
+	    .spent = spent, .cost = cost });
+	if (!s->config.turns_in_place || cost.raw <= s->turn.credit)
+		return (smlm_fuel(0));
+
+	tell(s, env, (smlm_sched_step_t){ .kind = SMLM_SCHED_END, .worker = w });
+	end_turn(s, env, SMLM_SCHED_CAUSE_CREDIT);
+	if (
+#ifndef SMLM_SCHED_SEED_GRANT_MISSED
+	    run->left < s->config.maxstep ||
+#endif
+#ifndef SMLM_SCHED_SEED_MANDATORY_MISSED
+	    env->mandatory(env->ctx) ||
+#endif
+	    !alone(s, w) || poll_stops(s, env, run))
+		return (smlm_fuel(0));
+
+	take_offer(s, w.app, s->apps[w.app].deficit < s->config.maxstep, &p);
+#ifdef SMLM_SCHED_SEED_TURN_UNCOUNTED
+	p.last.round = false;
+#endif
+	p.last.worker.index = w.index;
+	p.last.kind = SMLM_SCHED_HAND_OUT;
+	p.last.fuel = hand_out(p.credit, run->left);
+	start_turn(s, env, &p);
+	tell(s, env, p.last);
+	run->polled = false;
+	run->answered = false;
+	return (smlm_fuel(p.last.fuel));
 }

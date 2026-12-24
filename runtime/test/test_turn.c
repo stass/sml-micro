@@ -31,6 +31,7 @@
 #include "defs.h"
 #include "engine.h"
 #include "interp.h"
+#include "peers.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "smlm_trace.h"
@@ -47,18 +48,20 @@
 
 /*
  * The rounds of each app's loop, whose sums are what the apps return: the
- * first app's work takes a turn and a quarter, the second's most of one.  A
+ * first app's work takes two turns and a quarter, the second's most of one, so
+ * the first runs alone from its second turn on.  A
  * round of loop_image()'s code costs ROUND_FUEL.
  */
 #define ROUND_FUEL	5
 static const uint32_t rounds[APPS] = {
-	SMLM_ISA_TURN_SIZE * 5 / 4 / ROUND_FUEL,
+	SMLM_ISA_TURN_SIZE * 9 / 4 / ROUND_FUEL,
 	SMLM_ISA_TURN_SIZE * 7 / 8 / ROUND_FUEL,
 };
 
 /* More fuel than both apps spend, and room for a poll at each unit of it. */
 #define GRANT		1000000
-#define POLLS_MAX	(3 * SMLM_ISA_TURN_SIZE)
+#define READINGS_MAX	64
+#define POLLS_MAX	(4 * SMLM_ISA_TURN_SIZE)
 #define DECISIONS_MAX	64
 
 /* No stop, for the fuel from which a poll finds one. */
@@ -87,6 +90,9 @@ typedef struct {
 	uint32_t	 poll_at[POLLS_MAX];
 	uint8_t		 trace[SINK_BYTES];
 	size_t		 trace_bytes;
+	/* The first app's saved PC at each clock reading, while it lives. */
+	uint32_t	 pc_at[READINGS_MAX];
+	uint32_t	 readings;
 } host_t;
 
 /* A decision of the scheduler as the trace holds it. */
@@ -108,8 +114,16 @@ typedef struct {
 } play_t;
 
 static uint64_t
-now(void *ctx SMLM_UNUSED)
+now(void *ctx)
 {
+	host_t *h = ctx;
+	const smlm_process_t *process;
+
+	if (h->e == NULL || smlm_engine_peers(h->e, 0) == NULL)
+		return (0);
+	process = smlm_engine_peers(h->e, 0)->slots[0].process;
+	if (process != NULL && h->readings < READINGS_MAX)
+		h->pc_at[h->readings++] = smlm_process_pc(process).raw;
 	return (0);
 }
 
@@ -556,7 +570,54 @@ test_stop_with_no_port_poll(smlm_unit_t *unit)
 }
 #endif
 
+/*
+ * A process that goes on into its next turn inside its call against one whose
+ * every turn is a call: one app runs alone once the other has ended, and the
+ * whole trace, every clock reading, poll and decision with its fuel, is the same
+ * bytes, in a run to the end and in one stopped at each of its polls.
+ */
+static void
+test_turns_in_place(smlm_unit_t *unit)
+{
+	play_t *whole = uncut(unit, 0);
+	play_t *ways[2];
+	uint32_t last;
+
+	for (size_t w = 0; w < 2; w++)
+		ways[w] = smlm_unit_alloc(sizeof(*ways[w]));
+	for (uint32_t i = 0; i <= whole->host.polls; i++) {
+		for (size_t w = 0; w < 2; w++) {
+			begin(unit, ways[w], 0);
+			smlm_engine_set_turns_in_place(ways[w]->host.e, w == 1);
+			if (i < whole->host.polls)
+				ways[w]->host.stop_from = whole->host.poll_at[i];
+			(void)run(ways[w], GRANT, SMLM_NEVER);
+			finish(unit, ways[w]);
+		}
+		SMLM_CHECK(unit, ways[0]->host.trace_bytes ==
+		    ways[1]->host.trace_bytes);
+		SMLM_CHECK(unit, memcmp(ways[0]->host.trace,
+		    ways[1]->host.trace, ways[0]->host.trace_bytes) == 0);
+		if (i < whole->host.polls)
+			continue;
+		/*
+		 * The last end of a turn of the first app: a turn that goes on in
+		 * its call leaves the saved PC where the call began.
+		 */
+		last = ways[1]->host.readings - 1;
+		SMLM_CHECK_EQ(unit, ways[0]->host.readings, last + 1);
+		SMLM_CHECK_EQ(unit, ways[1]->host.pc_at[last],
+		    ways[1]->host.pc_at[last - 1]);
+		SMLM_CHECK(unit, ways[0]->host.pc_at[last] !=
+		    ways[0]->host.pc_at[last - 1]);
+	}
+	free(ways[0]);
+	free(ways[1]);
+	free(whole);
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_turns_in_place),
 #ifdef SMLM_COUNTED_LOADS
 	SMLM_UNIT_CASE(test_stop_with_no_port_poll),
 	SMLM_UNIT_CASE(test_one_load_a_poll),

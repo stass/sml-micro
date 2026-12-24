@@ -18,6 +18,9 @@
 smlm_sched_run: call observe poll mandatory decided
 ask: call
 call_worker: call
+end_turn: observe
+poll_stops: poll
+smlm_sched_next_turn: observe poll mandatory decided
 apply: call observe poll decided
 start_turn: decided
 apply_end: decided
@@ -40,9 +43,13 @@ switch_call: tell_port
 switch_outside: tell_port
 goto_call: tell_port
 tail_poll: tell_port
-interpret: tell_port
-smlm_interpret: tell_port
-smlm_interpret_by: tell_port
+interpret: tell_port next_turn
+smlm_interpret: tell_port next_turn
+smlm_interpret_by: tell_port next_turn
+
+# The next turn of a call (smlm_turns_t): the engine's, asked for by interpret
+# where it is inlined too.
+smlm_fuel_window_next_turn: next_turn
 
 # The loader's fill (smlm_fill_t).
 smlm_engine_load: admit_into

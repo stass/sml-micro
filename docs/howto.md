@@ -2632,7 +2632,17 @@ each test's comment names its seed).
   queue first, paid from `left` alone, no book/cursor; service turns lent
   from `smlm_sched_service_t` allowance, alternate w/ app turns
   (`last_kind`); a hand-out = all the worker may spend (min of credit +
-  left; mandatory: left), so a turn = one call; the scheduler knows no POLL,
+  left; mandatory: left), so a turn lies in one call; several turns of one call
+  = `smlm_sched_next_turn` (the engine's `next_turn`, lent to the interpreter as
+  `smlm_turns_t` beside the stop flag; asked for by `interpret()` when a strategy
+  returns out of fuel): ends the turn + begins the next iff `alone()` = the slot
+  is the one ready worker (`ready_count`, kept by `set_ready`/`clear_ready` only), else the call ends + the loop decides; off:
+  `smlm_engine_set_turns_in_place(e, false)`, always off in single-step mode;
+  a call begun beside another worker is lent no turns (`smlm_sched_may_go_on`);
+  the profile build's `engine_runner` runs an image both ways, else the profile
+  takes the loop for cold code and two busy apps pay;
+  `test_next_turn` = both ways over random worlds, one log; a new kind of
+  worker or reason to stop -> `alone()` + model's `AloneAsked`; the scheduler knows no POLL,
   the worker polls inside its call (`fuel_window.h`) + answers STOPPED ->
   RETURN_STOP at once, nothing judged or observed; a waited worker's turn judged (`judge_turn`: PASS only if the next
   holder's unit fits, else END) once the mandatory queue is empty; a cost holds only for `cost_of`;

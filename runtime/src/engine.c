@@ -122,9 +122,10 @@ struct smlm_space {
 
 /*
  * What a poll reaches: the stop flag, the port, and what the run has spent in
- * the calls that have returned.  The interpreter is lent this and not the
- * engine, so a poll inside a call cannot read the process, whose saved PC and
- * frame base are those of the call's start until the call returns.
+ * the calls that have returned and in the turns that ended in this one.  The
+ * interpreter is lent this and not the engine, so a poll inside a call cannot
+ * read the process, whose saved PC and frame base are those of the call's start
+ * until the call returns.
  */
 typedef struct {
 	/* Nonzero: return to the host.  Set from any context. */
@@ -768,6 +769,8 @@ init_sched(smlm_engine_t *e, smlm_sched_app_t *books, uint32_t *sources)
 		.maxstep = SMLM_ISA_MAXSTEP,
 		.single_step =
 		    (e->config.options & SMLM_OPTION_SINGLE_STEP) != 0,
+		.turns_in_place =
+		    (e->config.options & SMLM_OPTION_SINGLE_STEP) == 0,
 	};
 
 	for (uint32_t i = 0; i < e->config.apps; i++)
@@ -1133,6 +1136,13 @@ smlm_engine_mandatory(const smlm_engine_t *e, uint32_t slot)
 	return (slot < e->config.apps ? e->apps[slot].mandatory : 0);
 }
 
+void
+smlm_engine_set_turns_in_place(smlm_engine_t *e, bool in_place)
+{
+	e->sched.config.turns_in_place = in_place &&
+	    !e->sched.config.single_step;
+}
+
 const smlm_sched_t *
 smlm_engine_scheduler(const smlm_engine_t *e)
 {
@@ -1167,6 +1177,9 @@ smlm_start(smlm_engine_t *e)
  */
 typedef struct {
 	smlm_engine_t	*e;
+	smlm_turns_t	 turns;		/* what the interpreter's call is lent */
+	smlm_fuel_t	 quantum;	/* of the call's turn, the units already
+					   counted taken off */
 	uint64_t	 deadline;
 	uint32_t	 reason;	/* ENDED, STOP or DEADLINE */
 	bool		 alarm_owed;
@@ -1318,8 +1331,7 @@ mandatory(void *ctx)
 /*
  * Arms the alarm for the run's deadline, if it has one, once a run: call()
  * does so before the first call that hands out fuel, since the clock is not
- * read inside a call, however much it spends, and the alarm alone ends it at
- * the deadline.
+ * read inside a turn, and the alarm alone ends the turn at the deadline.
  */
 static void
 arm(run_t *run)
@@ -1342,6 +1354,38 @@ count_spent(run_t *run, uint32_t spent)
 	e->poll_point.spent += spent;
 	if (ckd_add(&e->fuel, e->fuel, spent))
 		e->fuel = UINT64_MAX;
+}
+
+/*
+ * What the scheduler trusts of a call that ran out of fuel: it spent no more
+ * than its quantum, and its next unit does not fit the rest and fits a step.
+ */
+static void
+require_out_of_fuel(smlm_fuel_t quantum, smlm_fuel_t spent, smlm_fuel_t cost)
+{
+	if (spent.raw > quantum.raw || cost.raw <= quantum.raw - spent.raw ||
+	    cost.raw > SMLM_ISA_MAXSTEP)
+		__builtin_trap();
+}
+
+/*
+ * The interpreter's call asks for its process's next turn (smlm_turns_t).  The
+ * units of the turn that ends are counted first, so whatever is recorded of its
+ * end names the fuel after them, and call() counts only what follows.
+ */
+static smlm_fuel_t
+next_turn(void *ctx, smlm_fuel_t spent, smlm_fuel_t cost)
+{
+	run_t *run = ctx;
+	smlm_fuel_t quantum;
+
+	require_out_of_fuel(run->quantum, spent, cost);
+	count_spent(run, spent.raw);
+	run->quantum = smlm_fuel(run->quantum.raw - spent.raw);
+	quantum = smlm_sched_next_turn(&run->e->sched, spent, cost);
+	if (quantum.raw != 0)
+		run->quantum = quantum;
+	return (quantum);
 }
 
 /*
@@ -1556,7 +1600,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
 	run_t *run = ctx;
 	smlm_engine_t *e = run->e;
-	const smlm_stop_reader_t stop = stop_reader(&e->poll_point);
+	smlm_stop_reader_t stop = stop_reader(&e->poll_point);
 	smlm_process_slot_t *slot;
 	smlm_process_t *process;
 	smlm_call_t c;
@@ -1601,7 +1645,12 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		    sizeof(smlm_process_storage_t));
 	}
 #endif
+	/* A call that asks a cost commits nothing, so its turn goes on. */
+	if (quantum.raw != 0 && smlm_sched_may_go_on(&e->sched))
+		stop.turns = &run->turns;
+	run->quantum = quantum;
 	c = smlm_interpret(process, quantum, &stop);
+	quantum = run->quantum;
 #ifdef SMLM_ENGINE_SEED_ARM_LATE
 	/* Seeded fault: the alarm is armed once the first call has returned. */
 	if (quantum.raw != 0)
@@ -1613,9 +1662,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	count_spent(run, spent);
 	switch (c.result) {
 	case SMLM_ISA_RESULT_OUT_OF_FUEL:
-		if (c.needed.raw <= c.left.raw ||
-		    c.needed.raw > SMLM_ISA_MAXSTEP)
-			__builtin_trap();
+		require_out_of_fuel(quantum, smlm_fuel(spent), c.needed);
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_OUT_OF_FUEL,
 		    .spent = smlm_fuel(spent), .cost = c.needed });
 	case SMLM_ISA_RESULT_YIELDED:
@@ -1773,6 +1820,7 @@ smlm_result_t
 smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 {
 	run_t run = { .e = e, .deadline = deadline,
+	    .turns = { .next = next_turn, .ctx = &run },
 	    .alarm_owed = deadline != SMLM_NEVER };
 	const smlm_sched_env_t env = { .ctx = &run, .call = call,
 	    .observe = observe, .poll = poll, .mandatory = mandatory,

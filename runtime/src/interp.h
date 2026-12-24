@@ -185,6 +185,11 @@ smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
  * runs next if the flag is clear; so a call of at most SMLM_ISA_POLL makes
  * no poll, and its caller polls before it.  Stopping changes nothing else:
  * the next call goes on as after a quantum of what this one spent.
+ *
+ * A call lent further turns (smlm_turns_t) asks for one before it answers out of
+ * fuel, and goes on with the quantum it gets, whose first poll its lender has
+ * made; the fuel left that it returns is of the quantum it had last.  The saved
+ * state is written at the end of the call alone.
  */
 smlm_call_t	smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum,
     const smlm_stop_reader_t *stop);

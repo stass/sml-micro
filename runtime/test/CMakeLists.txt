@@ -378,6 +378,7 @@ set(smlm_sched_miss "[a-z]+ state not a state of spec/sched")
 set(smlm_sched_hand_out "a hand-out broke")
 set(smlm_sched_check ".*test_sched\.c:[0-9]+")
 set(smlm_service_check ".*test_sched_service\.c:[0-9]+")
+set(smlm_next_turn_check ".*test_next_turn\\.c:[0-9]+")
 set(smlm_replay_check ".*test_sched_replay\.c:[0-9]+")
 foreach(seed_case IN ITEMS
     "first_in_line|test_sched|remainder_three_procs|${smlm_sched_miss}"
@@ -401,6 +402,16 @@ foreach(seed_case IN ITEMS
     "service_uncapped|test_sched_service|FAIL test_service_cap|${smlm_service_check}"
     "source_cursor_stuck|test_sched_service|FAIL test_sources_rotate|${smlm_service_check}"
     "no_alternation|test_sched_service|FAIL test_service_alternates|${smlm_service_check}"
+    "source_missed|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "app_missed|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "mandatory_missed|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "stop_missed|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "wake_uncounted|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "sibling_missed|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "allowance_missed|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "grant_missed|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "spent_twice|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
+    "turn_uncounted|test_next_turn|FAIL test_same_as_a_call_a_turn|${smlm_next_turn_check}"
     "stop_after_grant|test_sched_replay|FAIL test_replay|${smlm_replay_check}: Sched_witness_alarm: line [0-9]+: departs, took GRANT"
     "service_round|test_sched_replay|FAIL test_replay|${smlm_replay_check}: Sched_witness_grants: line [0-9]+: departs, took ROUND"
     "slot_cursor_stuck|test_sched_replay|FAIL test_replay|${smlm_replay_check}: Sched_broken_slot_passed_over_16: line [0-9]+: follows the loop")
@@ -441,6 +452,21 @@ foreach(seed_case IN ITEMS
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 endforeach()
+
+# The work of a turn that begins in place: test_next_turn over a scheduler that
+# counts it.
+add_executable(test_next_turn_counted test_next_turn.c
+    ${PROJECT_SOURCE_DIR}/src/sched.c)
+target_include_directories(test_next_turn_counted PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(test_next_turn_counted PRIVATE smlm_unit smlm_tables
+    smlm_vectors)
+target_compile_definitions(test_next_turn_counted PRIVATE SMLM_SCHED_COUNTED)
+add_test(NAME test_next_turn_counted COMMAND test_next_turn_counted)
+if(SMLM_SANITIZE)
+	set_tests_properties(test_next_turn_counted PROPERTIES
+	    ENVIRONMENT "${sanitizer_env}")
+endif()
 
 # The work of the scheduler's decisions: test_sched over a scheduler that
 # counts it (SMLM_SCHED_COUNTED).  It passes as it is, and with a decision
@@ -1181,6 +1207,8 @@ if(NOT SMLM_SANITIZE)
 		    engine_start.c runner_devices.c)
 		target_link_libraries(profile_images_${strategy} PRIVATE
 		    smlm_section_file)
+		target_compile_definitions(profile_images_${strategy} PRIVATE
+		    SMLM_RUNNER_PROFILED)
 		add_executable(profile_steps_${strategy} profile_steps.c)
 		target_link_libraries(profile_steps_${strategy} PRIVATE
 		    smlm_unit smlm_vectors)

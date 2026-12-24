@@ -23,6 +23,7 @@
  */
 
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,10 +34,14 @@
 #include "smlmicro.h"
 #include "section_file.h"
 
-/* Runs the image to the end of its processes. */
+/*
+ * Runs the image to the end of its processes, and prints what they returned if
+ * in_place, the way every build runs: several turns in a call where the engine
+ * gives them.
+ */
 static int
-run(const section_file_t *file, uint32_t fuel, uint32_t options,
-    runner_clock_t *clock)
+run_way(const section_file_t *file, uint32_t fuel, uint32_t options,
+    runner_clock_t *clock, bool in_place)
 {
 	const uint32_t *stack;
 	started_engine_t started;
@@ -48,6 +53,7 @@ run(const section_file_t *file, uint32_t fuel, uint32_t options,
 	status = engine_start(file, options, clock, &started);
 	if (status != 0)
 		return (status);
+	smlm_engine_set_turns_in_place(started.engine, in_place);
 	while (engine_run_on(started.engine, clock, fuel, &r))
 		;
 	count = smlm_engine_processes(started.engine, 0);
@@ -65,6 +71,8 @@ run(const section_file_t *file, uint32_t fuel, uint32_t options,
 			free(started.memory);
 			return (RUNNER_FAILED);
 		}
+		if (!in_place)
+			continue;
 		if (end.result == SMLM_ISA_RESULT_RETURNED) {
 			fputs("returned", stdout);
 			for (uint32_t i = 0; i < end.words; i++)
@@ -75,6 +83,25 @@ run(const section_file_t *file, uint32_t fuel, uint32_t options,
 	}
 	free(started.memory);
 	return (0);
+}
+
+/*
+ * The build that a profile counts runs an image with a call for each turn too,
+ * as a process beside another app has it, so that the profile weighs both ends
+ * of a turn.
+ */
+static int
+run(const section_file_t *file, uint32_t fuel, uint32_t options,
+    runner_clock_t *clock)
+{
+#ifdef SMLM_RUNNER_PROFILED
+	runner_clock_t first = *clock;
+	int status = run_way(file, fuel, options, &first, false);
+
+	if (status != 0)
+		return (status);
+#endif
+	return (run_way(file, fuel, options, clock, true));
 }
 
 int

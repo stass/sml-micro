@@ -94,7 +94,7 @@ Faults == {"none", "keep_fragment", "overdraw", "grant_fits", "turn_first",
            "poll_once", "credit_by_left",
            "entry_acts", "withdraw_kept",
            "alone_source", "alone_app", "alone_mandatory", "alone_quota",
-           "alone_round"}
+           "alone_round", "alone_sibling"}
 
 Min(x, y) == IF x < y THEN x ELSE y
 Max(x, y) == IF x < y THEN y ELSE x
@@ -280,7 +280,9 @@ Pending ==
 AloneAsked(p) ==
     /\ Fault = "alone_mandatory" \/ ~MandWork
     /\ Fault = "alone_source" \/ ReadySrcs = {}
-    /\ {x \in Procs : Ready(x) /\ (Fault = "alone_app" => Owner[x] = Owner[p])}
+    /\ {x \in Procs : /\ Ready(x)
+                      /\ Fault = "alone_app" => Owner[x] = Owner[p]
+                      /\ Fault = "alone_sibling" => x = p \/ Owner[x] # Owner[p]}
            = {p}
     /\ Fault = "alone_quota" \/ Alw(Owner[p]) >= MAXSTEP
 

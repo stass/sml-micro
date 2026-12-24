@@ -59,6 +59,7 @@ typedef struct smlm_sched_config smlm_sched_config_t;
 typedef struct smlm_sched_env smlm_sched_env_t;
 typedef struct smlm_sched_result smlm_sched_result_t;
 typedef struct smlm_sched_rotation smlm_sched_rotation_t;
+typedef struct smlm_sched_run smlm_sched_run_t;
 typedef struct smlm_sched_service smlm_sched_service_t;
 typedef struct smlm_sched_step smlm_sched_step_t;
 typedef struct smlm_sched_turn smlm_sched_turn_t;
@@ -72,6 +73,8 @@ struct smlm_sched_config {
 	uint32_t	quantum;	/* Q, a turn's base quantum */
 	uint32_t	maxstep;	/* the largest cost of a unit */
 	bool		single_step;	/* each hand-out is one unit's cost */
+	bool		turns_in_place;	/* a call goes on into its worker's
+					    next turn (smlm_sched_next_turn) */
 };
 
 /*
@@ -165,6 +168,7 @@ struct smlm_sched {
 	smlm_sched_service_t	*service;
 	uint32_t		 ring;		/* cursor over the apps */
 	uint32_t		 round_first;	/* where the last round began */
+	uint32_t		 ready_count;	/* of all the rotations */
 	bool			 unobserved;	/* a unit since observing */
 	/*
 	 * The kind of the last turn that committed a unit, SMLM_SCHED_SLOT
@@ -181,6 +185,7 @@ struct smlm_sched {
 	smlm_sched_worker_t	 cost_of;
 	uint32_t		 cost;
 	bool			 cost_known;
+	smlm_sched_run_t	*run;		/* in progress; NULL between */
 };
 
 /*
@@ -303,7 +308,9 @@ struct smlm_sched_decision {
  *
  * The scheduler passes a quantum of 0 only to a ready worker, which commits
  * nothing and answers SMLM_SCHED_OUT_OF_FUEL with the cost of its unit, 1 to
- * MAXSTEP as every cost is.  Any answer is one that the worker's kind gives
+ * MAXSTEP as every cost is.  A slot whose pending unit its quantum does not hold
+ * may ask smlm_sched_next_turn() for its next turn before it answers, and goes
+ * on in the same call if it gets one.  Any answer is one that the worker's kind gives
  * (smlm_sched_answer_kind_t), and SMLM_SCHED_YIELDED, SMLM_SCHED_ENDED and
  * SMLM_SCHED_STOPPED follow a committed unit.
  *
@@ -352,7 +359,8 @@ struct smlm_sched_result {
  * with empty books, every allowance its cap, every cursor at 0, no worker
  * ready.  False, writing nothing, when the configuration breaks a rule of the
  * scheduler: 1 <= MAXSTEP <= Q, a weight of 1 to SMLM_SCHED_WEIGHT_MAX, a cap
- * of 0 or at least MAXSTEP, at least one app.
+ * of 0 or at least MAXSTEP, at least one app, and no turns in place in
+ * single-step mode, where each hand-out is a call.
  */
 bool		smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
     smlm_sched_app_t *apps, uint32_t app_count,
@@ -398,6 +406,35 @@ bool		smlm_sched_runnable(const smlm_sched_t *s, bool mandatory);
 smlm_sched_result_t smlm_sched_run(smlm_sched_t *s,
     const smlm_sched_env_t *env, smlm_fuel_t grant);
 
+/*
+ * Whether the worker called is worth asking for a next turn: no other is ready.
+ * A call begun beside another is lent no turns, so it does not find that out at
+ * the end of each.  A process that withdraws the one timer that was due is alone
+ * from then on and still ends its call with its turn, which costs a call only.
+ * Called from inside env's call of a slot.
+ */
+static inline bool
+smlm_sched_may_go_on(const smlm_sched_t *s)
+{
+	return (s->config.turns_in_place && s->ready_count == 1);
+}
+
+/*
+ * The next turn of the slot whose call is under way, in place of the answer
+ * SMLM_SCHED_OUT_OF_FUEL with these members: ends its turn, observes, polls and
+ * begins the next, as the run would after that answer, and returns the quantum
+ * of the turn begun, at least MAXSTEP.  0 when something other than another turn
+ * of this slot may be next, a stop included, or when turns_in_place is not set:
+ * the worker then ends its call, and what the call answers is not read, since
+ * its units are in the books already.
+ *
+ * It decides nothing that the run would decide otherwise: it goes on only when
+ * the slot is the one worker with a pending unit, and leaves every choice to
+ * the run.  Called only from inside env's call of a slot, with a quantum above 0.
+ */
+smlm_fuel_t	smlm_sched_next_turn(smlm_sched_t *s, smlm_fuel_t spent,
+    smlm_fuel_t cost);
+
 #ifdef SMLM_SCHED_COUNTED
 /*
  * What the decisions of a counting build did.  The test that is built so
@@ -410,6 +447,7 @@ struct smlm_sched_work {
 	uint32_t	visits;		/* of an app by a selection */
 	uint32_t	grants;		/* visits of an app by a round */
 	uint32_t	probes;		/* of a ready bit by a search */
+	uint32_t	questions;	/* whether a slot is alone */
 };
 extern smlm_sched_work_t smlm_sched_work;
 #endif
