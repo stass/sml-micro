@@ -4921,8 +4921,8 @@ gather_bits(const uint8_t *bytes, uint32_t lead, uint32_t width)
  * and give the bytes of a 16-bit window in the other order.  In a sanitizer
  * build SMLM_STEPS_SEED_READS_AROUND reads the aligned eight bytes around the
  * window's first byte too.  Out of line, and handed what it needs by value,
- * since it is seldom run: in a loop that holds every step its code would take
- * room, and the address of the hot state its registers.
+ * since in a loop that holds every step its code would take room, and the
+ * address of the hot state its registers.
  */
 [[gnu::noinline]] static bool
 window_bits(smlm_call_work_t *work, const smlm_objects_t *objects,

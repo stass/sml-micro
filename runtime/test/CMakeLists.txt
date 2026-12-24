@@ -1021,7 +1021,8 @@ target_compile_definitions(differential_runner_seeded_start_only PRIVATE
     SMLM_EVERY_DISPATCH)
 
 # The seeded faults of the window load (src/steps.h), the first four in its
-# leg for every window (window_bits()), the others in its short way:
+# leg for every window (window_bits()), where the cases below catch them, and
+# the others in its short way:
 # test_window over a runtime that resolves the owner twice in each load,
 # which the work its matrix counts exposes, and over one that tests only
 # that a window starts inside its owner, whose overrun by one bit then
