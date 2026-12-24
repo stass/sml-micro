@@ -10,5 +10,5 @@ item(id: :rp2040_goto_over_switch, title: "On the RP2040 computed goto takes 17%
     toolchain file, its row in design 9, and R1.6's worst cycles of a path under the choice.
     """).
   tag(name: :portability).
-  closed(as: :done, note: "Computed goto is the board's default: 10.3% fewer cycles than switch over 27 tuning programs in the byte form, no program slower, with the worst cycles of its rows (records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@698f412).").
+  closed(as: :done, note: "Computed goto is the board's default: 10.3% fewer cycles than switch over 27 tuning programs in the byte form, no program slower, with the worst cycles of its rows (records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597).").
 }

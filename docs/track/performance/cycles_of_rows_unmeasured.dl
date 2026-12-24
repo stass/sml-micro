@@ -1,0 +1,14 @@
+item(id: :cycles_of_rows_unmeasured, title: "Steps that end their call and seven rows have no cycle figure, so no stated stop bound is a proven maximum", severity: :medium) {
+  serves(criterion: "release targets hold").
+  body(text: """
+    ALLOCR, ALLOCRN, TRYALLOCRN, BUILDW, TRUNCW, CANCEL and FAULT are run by no program that a board steps through
+    (records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597); TAILCALLC on the Alif, and TIMER and
+    DEVICE on the RP2040, are open too. The stated bounds leave them out, and with them every
+    step that ends its call: one that waits, yields, halts or faults, a RECVBY that waits among them, though RECVBY sets
+    the Alif's R. Also left out: the end of the worker's call in E, runs that make no call, and an
+    engine interval with the caches cold on the RP2040. Owed with them: worst
+    operands, which nobody searched for; how many misses in flash one step of the RP2040 can
+    meet, whose LIH took 2150 cycles once; and the check in each board's suite that fails when a row
+    or the bound rises (budget_spec_board_cycle_table), since today nothing holds the stated figures.
+  """).
+}

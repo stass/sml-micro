@@ -18,7 +18,7 @@
 #
 # Computed goto is the board's default dispatch strategy, the fewest cycles on
 # every program measured on it
-# (records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@698f412).  The
+# (records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597).  The
 # compiler builds no tail calls for the core.
 
 set(SMLM_DISPATCH_DEFAULT goto)

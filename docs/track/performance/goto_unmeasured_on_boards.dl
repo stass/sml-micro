@@ -1,12 +1,11 @@
-item(id: :goto_unmeasured_on_boards, title: "No board firmware runs computed goto, so no cycle figure covers it", severity: :low) {
+item(id: :goto_unmeasured_on_boards, title: "The prices of the compare-and-branch rows were not derived with goto measured", severity: :low) {
   body(text: """
     Design 11 takes a path's worst cycles over every dispatch strategy a target offers, and design
-    24 has the nRF54L15 offer all three. The boards' measuring firmwares are built for switch and
-    for tail calls only, so the paths behind the prices of the compare-and-branch rows
-    (records:measurements/2026-12-22-compare-branch-prices.md@d63db4f) and each board's R0 are over those
-    two. Either the ports build and measure goto as well, or the design says that a board offers
-    the two. The order of the paths is expected to be the same, since a branch row does the work
-    of JNZ and reads one operand more.
+    24 has the nRF54L15 offer all three. The prices of the compare-and-branch rows
+    (records:measurements/2026-12-22-compare-branch-prices.md@d63db4f) rest on switch and tail calls. Goto is
+    the default of the nRF54L15 and the RP2040, and its worst cycles by row, the call on a device among them, and
+    the bound that follows are in records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597.
+    Left: the prices derived again with goto among the strategies (prices_against_byte_form_r0).
     """).
   tag(name: :portability).
 }

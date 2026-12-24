@@ -212,7 +212,7 @@ Tail calls need none of this, since each step is a function there. Computed goto
 |---|---|---|
 | Alif DevKit, HP core (section 25) | Tail calls, the fewest cycles: computed goto takes 9.5% more and switch 15.0% more (geometric means over 36 tuning programs, turns of 512 fuel, each strategy laid out by its own profile, code and images in ITCM) | `records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292` |
 | nRF54L15 (section 24) | Computed goto, the fewest cycles: switch takes 9.3% more and tail calls 6.8% more (geometric means over 34 tuning programs, turns of 512 fuel, each strategy laid out by its own profile) | `records:measurements/2026-12-23-byte-form-against-the-baseline.md@d40a292` |
-| RP2040 (section 23) | Computed goto, the fewest cycles on each of 27 tuning programs: 10.3% fewer than switch (geometric mean, turns of 512 fuel). The compiler builds no tail calls for the core | `records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@698f412` |
+| RP2040 (section 23) | Computed goto, the fewest cycles on each of 27 tuning programs: 10.3% fewer than switch (geometric mean, turns of 512 fuel). The compiler builds no tail calls for the core | `records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597` |
 | Hosts, x86-64 and arm64 (macOS, Linux, FreeBSD) | Tail calls with `preserve_none`, the fewest instructions and cycles: on an x86-64 Mac 34% fewer instructions and 29% fewer cycles than switch, and 17% and 16% fewer than computed goto (geometric means over 23 tuning programs, turns of 512 fuel). arm64 has the same convention and is not measured | `records:measurements/2026-12-23-dispatch.md@9fdcdde` |
 | Every other, without `preserve_none` | Switch | No record that settles it |
 
@@ -275,7 +275,7 @@ A core that fetches its code through a small cache pays for where the code lies:
 
 | Platform | Profile | Engine's cycles at a turn of 512, against the same without | Measured by |
 |---|---|---|---|
-| nRF54L15 (section 24) | Computed goto | -6.5% (31 tuning programs, by program -17.6 to +1.6, by layout -7.4 to -5.3; the one that loses, oscillator, does so within what a layout moves it); held-out group not measured | `records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@698f412` |
+| nRF54L15 (section 24) | Computed goto | -6.5% (31 tuning programs, by program -17.6 to +1.6, by layout -7.4 to -5.3; the one that loses, oscillator, does so within what a layout moves it); held-out group not measured | `records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597` |
 | Alif DevKit, HP core (section 25) | Tail calls | -6.5% (by program -13.0 to -1.4, by layout -6.5 to -6.5); held-out group -5.2% | `records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59` |
 | POSIX hosts | None | On the one host measured the mean falls by 1.8% under switch and rises by 4.9% under tail calls, and single programs lose up to 9% and 39% | The same record |
 | Every other | None | Not measured | |

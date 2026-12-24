@@ -17,7 +17,8 @@ item(id: :device_call_cost, title: "The cycles of a device call are not measured
     fit on the nRF54L15 and neither on the Alif, except the call in its default build, so by the
     rule of design 16 both hold, and those two paths raise the Alif's R above its R0. The least
     prices by these figures are 3 for the call and 2 for the reset. Neither is lowered: the figures
-    leave out the worst alignment, goto and a draw charged by block, and a pin's reset is the
+    leave out the worst alignment and a draw charged by block (in the byte form Pin.set takes at most 471 under goto
+    and 557 under switch on the nRF54L15, 210 on the Alif: records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597), and a pin's reset is the
     shortest of any driver's. Still owed: those paths, a closure call in the same loop, the flag
     read of an observation, and the reset of a driver with a bus.
     """).
