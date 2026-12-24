@@ -7,12 +7,20 @@
 /*
  * smlm: runs images on a POSIX host, a small
  * program over the runtime (include/smlmicro.h) and the POSIX port
- * (smlm_posix.h), in real time or, under a schedule, in logical time:
+ * (smlm_posix.h), in real time or, under a schedule, in logical time, and
+ * puts an image on a board that is attached, or removes the one there:
  *
  *	smlm IMAGE...
+ *	smlm run IMAGE
+ *	smlm stop
  *	smlm --schedule FILE [--trace FILE]
  *	    [--limit-bytes N] [--limit-records N] [--limit-line N]
  *	    [--limit-memory N] [--limit-fuel N] [--limit-loads N]
+ *
+ * run and stop are commands only as the first argument; an image file of such
+ * a name is given as ./run.  Their work is board.h's: smlm reads and judges
+ * the image as it does one it runs itself, and nothing is sent to a board
+ * before.
  *
  * Each option serves smlm's job of running images on a host, by the host
  * policy its command line states: a schedule
@@ -76,7 +84,8 @@
  * status.  A schedule
  * takes no images on the command line, as this smlm runs no load.
  *
- * Every diagnostic starts "smlm: ".  A path is the user's text and reaches
+ * Every diagnostic starts "smlm: " but the words on a board, which are
+ * sentences to the person (board_say).  A path is the user's text and reaches
  * standard error only through put_untrusted(), the host tools' one escaping
  * funnel; nothing of an image's bytes is printed, and a refusal's words are
  * the verifier's (image_verdict_put).
@@ -97,6 +106,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "board.h"
 #include "engine.h"
 #include "host_loop.h"
 #include "schedule.h"
@@ -165,6 +175,7 @@ typedef struct held {
 	schedule_t	 plan;
 	void		*arenas[3];	/* by memory class code - 1 */
 	smlm_posix_t	*port;
+	int		 signo;		/* what ended a board's command */
 } held_t;
 
 static bool		 add_room(uint32_t *share, size_t bytes);
@@ -180,6 +191,8 @@ static bool		 parse_options(int argc, char *argv[], options_t *o);
 static bool		 read_images(image_t images[], size_t count);
 static void		 release(held_t *h);
 static int		 run(held_t *h, int argc, char *argv[]);
+static bool		 run_board(held_t *h, int argc, char *argv[],
+			    int *status);
 static int		 run_images(held_t *h, size_t count,
 			    char *const paths[]);
 static int		 run_schedule(held_t *h, const options_t *o);
@@ -192,12 +205,16 @@ static void		 say_prefix(const char *path);
 static const char	*section_name(smlm_image_section_kind_t kind);
 static void		 say_verdict(const char *path,
 			    const image_verdict_t *v);
+static bool		 take_images(held_t *h, size_t count,
+			    char *const paths[]);
 static void		 usage(void);
 
 static void
 usage(void)
 {
 	fputs("usage: smlm IMAGE...\n"
+	    "       smlm run IMAGE\n"
+	    "       smlm stop\n"
 	    "       smlm --schedule FILE [--trace FILE]\n"
 	    "            [--limit-bytes N] [--limit-records N] "
 	    "[--limit-line N]\n"
@@ -494,12 +511,15 @@ static int
 run(held_t *h, int argc, char *argv[])
 {
 	options_t o;
+	int status;
 
 	if (!hold_console()) {
 		/* Heard only if standard error is open. */
 		say(NULL, "cannot hold a closed standard descriptor");
 		return (HOST_EXIT_REFUSED);
 	}
+	if (run_board(h, argc, argv, &status))
+		return (status);
 	if (!parse_options(argc, argv, &o))
 		return (HOST_EXIT_REFUSED);
 	if (o.schedule != NULL)
@@ -822,6 +842,57 @@ run_schedule(held_t *h, const options_t *o)
 	return (status);
 }
 
+/*
+ * Steps 2 and 3 on the count images at paths, which h then holds: false with
+ * a diagnostic when one is not read or not admitted.
+ */
+static bool
+take_images(held_t *h, size_t count, char *const paths[])
+{
+	h->images = calloc(count, sizeof(h->images[0]));
+	if (h->images == NULL) {
+		say(NULL, "out of memory");
+		return (false);
+	}
+	h->count = count;
+	for (size_t i = 0; i < count; i++)
+		h->images[i].path = paths[i];
+	return (read_images(h->images, count));
+}
+
+/*
+ * smlm run IMAGE and smlm stop.  False when the command line is neither;
+ * otherwise *status is the command's.
+ */
+static bool
+run_board(held_t *h, int argc, char *argv[], int *status)
+{
+	const section_file_t *file;
+
+	*status = HOST_EXIT_REFUSED;
+	if (argc >= 2 && strcmp(argv[1], "stop") == 0) {
+		if (argc == 2)
+			*status = board_command(NULL, 0, &h->signo);
+		else
+			usage();
+		return (true);
+	}
+	if (argc < 2 || strcmp(argv[1], "run") != 0)
+		return (false);
+	if (argc != 3 || argv[2][0] == '-') {
+		usage();
+		return (true);
+	}
+	if (!take_images(h, 1, argv + 2))
+		return (true);
+	file = &h->images[0].file;
+	if (file->size > BOARD_IMAGE_BYTES)
+		say(argv[2], "the image is larger than a board holds");
+	else
+		*status = board_command(file->bytes, file->size, &h->signo);
+	return (true);
+}
+
 /* Real time: steps 2 to 5 on the count images at paths. */
 static int
 run_images(held_t *h, size_t count, char *const paths[])
@@ -833,15 +904,7 @@ run_images(held_t *h, size_t count, char *const paths[])
 	smlm_err err;
 	int rc;
 
-	h->images = calloc(count, sizeof(h->images[0]));
-	if (h->images == NULL) {
-		say(NULL, "out of memory");
-		return (HOST_EXIT_REFUSED);
-	}
-	h->count = count;
-	for (size_t i = 0; i < count; i++)
-		h->images[i].path = paths[i];
-	if (!read_images(h->images, count))
+	if (!take_images(h, count, paths))
 		return (HOST_EXIT_REFUSED);
 
 	if (!size_engine(h->images, count, &cfg))
@@ -915,10 +978,11 @@ main(int argc, char *argv[])
 {
 	held_t h = { .images = NULL };
 	const int status = run(&h, argc, argv);
-	int signo;
+	int signo = h.signo;
 
 	release(&h);
-	signo = host_signal();
+	if (signo == 0)
+		signo = host_signal();
 	if (signo != 0) {
 		(void)raise(signo);
 		return (128 + signo);

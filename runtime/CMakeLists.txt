@@ -9,7 +9,7 @@
 
 # 3.20: ctest --test-dir, which the Makefile uses.
 cmake_minimum_required(VERSION 3.20)
-project(smlmicro LANGUAGES C)
+project(smlmicro VERSION 0.1 LANGUAGES C)
 
 option(SMLM_HOST_TESTS "Build the host tests (needs a hosted C library and objdump)" OFF)
 option(SMLM_SANITIZE "Build everything with ASan and UBSan" OFF)
@@ -292,9 +292,10 @@ target_include_directories(smlm_run_lines INTERFACE
 target_link_libraries(smlm_run_lines PUBLIC smlm_tables)
 target_compile_options(smlm_run_lines PRIVATE ${SMLM_FREESTANDING})
 
-# The readers of the app slot's header and of the ready-made firmware's report.
+# The readers of the app slot's header and of the ready-made firmware's report,
+# and the digest by which the header names the image.
 add_library(smlm_slot STATIC ${PROJECT_SOURCE_DIR}/src/slot_header.c
-    ${PROJECT_SOURCE_DIR}/src/slot_report.c)
+    ${PROJECT_SOURCE_DIR}/src/slot_report.c ${PROJECT_SOURCE_DIR}/src/sha256.c)
 target_include_directories(smlm_slot INTERFACE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(smlm_slot PUBLIC smlm_tables)
@@ -350,10 +351,44 @@ if(NOT CMAKE_CROSSCOMPILING)
 	target_include_directories(smlm_host_loop PUBLIC ${smlm_root}/tools/smlm)
 	target_link_libraries(smlm_host_loop PUBLIC smlm_posix smlmicro)
 
+	# smlm's work on a board (tools/smlm/board.h), and under it the
+	# computer: the list of USB devices, which each system gives its own way,
+	# a board's console and the runs of picotool.
+	if(APPLE)
+		set(smlm_usb_devices usb_devices_macos.c)
+	elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		set(smlm_usb_devices usb_devices_linux.c)
+	elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+		set(smlm_usb_devices usb_devices_freebsd.c)
+	else()
+		message(FATAL_ERROR "smlm cannot list the USB devices of "
+		    "${CMAKE_SYSTEM_NAME}: tools/smlm/usb_devices.h needs a "
+		    "source for it")
+	endif()
+	add_library(smlm_board STATIC)
+	foreach(source IN ITEMS board.c board_words.c console.c picotool.c
+	    tool_run.c usb_text.c ${smlm_usb_devices})
+		target_sources(smlm_board PRIVATE
+		    ${smlm_root}/tools/smlm/${source})
+	endforeach()
+	target_include_directories(smlm_board PUBLIC ${smlm_root}/tools/smlm)
+	target_link_libraries(smlm_board PUBLIC smlm_slot smlm_section_file)
+	if(APPLE)
+		target_link_libraries(smlm_board PUBLIC "-framework IOKit"
+		    "-framework CoreFoundation")
+	endif()
+	add_library(smlm_board_command STATIC
+	    ${smlm_root}/tools/smlm/board_command.c)
+	target_compile_definitions(smlm_board_command PRIVATE
+	    SMLM_RELEASE="${PROJECT_VERSION}")
+	target_link_libraries(smlm_board_command PUBLIC smlm_board)
+	target_link_libraries(smlm_board_command PRIVATE smlm_posix smlmicro)
+
 	add_executable(smlm ${smlm_root}/tools/smlm/smlm.c
 	    ${smlm_root}/tools/smlm/schedule.c)
 	target_include_directories(smlm PRIVATE src)
-	target_link_libraries(smlm PRIVATE smlm_host_loop smlm_section_file
+	target_link_libraries(smlm PRIVATE smlm_board_command smlm_host_loop
+	    smlm_section_file
 	    smlm_verdict smlm_trace_readers smlm_posix smlmicro smlm_tables)
 endif()
 
@@ -390,6 +425,62 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 
+	# smlm's work on a board, over a modeled computer and board, and what it
+	# stands on.
+	add_executable(test_board ${smlm_root}/tools/smlm/test/test_board.c)
+	target_include_directories(test_board PRIVATE test)
+	target_link_libraries(test_board PRIVATE smlm_board smlm_unit)
+	add_test(NAME test_board COMMAND test_board)
+	add_executable(test_board_tools
+	    ${smlm_root}/tools/smlm/test/test_board_tools.c)
+	target_include_directories(test_board_tools PRIVATE test)
+	target_link_libraries(test_board_tools PRIVATE smlm_fuzz_board_text
+	    smlm_board smlm_unit)
+	target_compile_definitions(test_board_tools PRIVATE
+	    "SMLM_FUZZ_BOARD_TEXT_FINDINGS=\"${PROJECT_SOURCE_DIR}/test/fuzz/board_text\"")
+	add_test(NAME test_board_tools COMMAND test_board_tools)
+	if(SMLM_SANITIZE)
+		set_tests_properties(test_board test_board_tools PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+
+	# The seeded faults of that work (SMLM_BOARD_SEED_*): each test is built
+	# with one, compiled in ahead of the library's, and passes only if the
+	# named case fails on the named check: the image written before the
+	# header's erase, any firmware taken for SMLMicro, a range outside the
+	# slot, a board's text printed as it came, and a process that a run
+	# started left behind.
+	foreach(seed_case IN ITEMS
+	    "image_first|board.c|test_board|test_cut_writes|starts != STARTS_DAMAGED"
+	    "any_firmware|board.c|test_board|test_foreign_board|load_image.. is"
+	    "any_range|picotool.c|test_board|test_command_ranges|!picotool_command"
+	    "raw_text|board_words.c|test_board|test_found_words|says"
+	    "group_left|tool_run.c|test_board_tools|test_run_ends_all|!left")
+		string(REPLACE "|" ";" seed_case "${seed_case}")
+		list(GET seed_case 0 seed)
+		list(GET seed_case 1 source)
+		list(GET seed_case 2 test)
+		list(GET seed_case 3 case)
+		list(GET seed_case 4 check)
+		string(TOUPPER "${seed}" seed_macro)
+		set(name ${test}_seed_${seed})
+		add_executable(${name} ${smlm_root}/tools/smlm/test/${test}.c
+		    ${smlm_root}/tools/smlm/${source})
+		target_include_directories(${name} PRIVATE test)
+		target_link_libraries(${name} PRIVATE smlm_fuzz_board_text
+		    smlm_board smlm_unit)
+		target_compile_definitions(${name} PRIVATE
+		    SMLM_BOARD_SEED_${seed_macro}
+		    "SMLM_FUZZ_BOARD_TEXT_FINDINGS=\"${PROJECT_SOURCE_DIR}/test/fuzz/board_text\"")
+		add_test(NAME ${name} COMMAND ${name} ${case})
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL ${case}: .*${test}\\.c:[0-9]+: ${check}")
+		if(SMLM_SANITIZE)
+			set_tests_properties(${name} PROPERTIES
+			    ENVIRONMENT "${sanitizer_env}")
+		endif()
+	endforeach()
+
 	# smlm's seeded faults: an smlm and its tests built with one fault
 	# (SMLM_SMLM_SEED_*), the tests spawning that smlm, which pass only if
 	# the named case fails on the named check of test_smlm.c: no bound on an
@@ -419,7 +510,8 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 		    ${smlm_root}/tools/smlm)
 		target_include_directories(${name} PRIVATE src test
 		    ${smlm_root}/tools/smlm)
-		target_link_libraries(${seeded} PRIVATE smlm_section_file
+		target_link_libraries(${seeded} PRIVATE smlm_board_command
+		    smlm_section_file
 		    smlm_verdict smlm_trace_readers smlm_posix smlmicro smlm_tables)
 		target_link_libraries(${name} PRIVATE smlm_section_file
 		    smlm_trace_readers smlm_container_samples smlm_unit smlm_tables smlm_vectors

@@ -419,6 +419,43 @@ smlm_usage(smlm_unit_t *unit)
 }
 
 /*
+ * What is refused before anything is asked of a board: a command line that is
+ * no whole command, a file that is not there, and an image that the verifier
+ * does not admit.  An image file named run is given by a path.
+ */
+static void
+smlm_board_refusals(smlm_unit_t *unit)
+{
+	static const char *const lines[][5] = {
+		{ "smlm", "run", NULL },
+		{ "smlm", "run", "a.img", "b.img", NULL },
+		{ "smlm", "run", "--schedule", NULL },
+		{ "smlm", "stop", "a.img", NULL },
+	};
+	char path[128];
+	outcome_t o;
+
+	dir_open(unit);
+	for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+		o = run_smlm(unit, lines[i], false);
+		SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+		SMLM_CHECK(unit, strncmp(o.err, "usage: smlm ", 12) == 0);
+	}
+	path_of(path, "halt.img");
+	o = run_smlm(unit, (const char *const[]){ "smlm", "run", path, NULL },
+	    false);
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strstr(o.err, "halt.img: ") != NULL);
+	write_image(unit, "halt.img", false, 0, NULL);
+	o = run_smlm(unit, (const char *const[]){ "smlm", "run", path, NULL },
+	    false);
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strstr(o.err, "halt.img: ") != NULL);
+	SMLM_CHECK_EQ(unit, (intmax_t)o.out_bytes, 0);
+	dir_close((const char *const[]){ "halt.img" }, 1);
+}
+
+/*
  * Schedules.  init's configuration is one app with one queue of two
  * records; the engine runs nothing (no image is loaded), so each run
  * observes on entry, takes its admissions and returns idle, or stopped at
@@ -959,6 +996,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(smlm_refuses_unreadable),
 	SMLM_UNIT_CASE(smlm_refuses_large),
 	SMLM_UNIT_CASE(smlm_usage),
+	SMLM_UNIT_CASE(smlm_board_refusals),
 	SMLM_UNIT_CASE(smlm_follows_schedule),
 	SMLM_UNIT_CASE(smlm_schedule_repeats),
 	SMLM_UNIT_CASE(smlm_refuses_schedule),

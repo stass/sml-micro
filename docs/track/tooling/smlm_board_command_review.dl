@@ -1,0 +1,13 @@
+item(id: :smlm_board_command_review, title: "smlm run: the lock's name twice, and its own calls untested", severity: :low) {
+  tag(name: :tooling).
+  tag(name: :simplify).
+  body(text: """
+    Left by the review of smlm run and smlm stop. The lock's directory and name are written in
+    tools/smlm/board_command.c and again in tools/board/board_locks.rb and rp2040.rb: should one
+    change, smlm and make board could drive one board at once, and nothing would fail; a check that
+    compares them, or one generated table. board_command.c itself (the lock already held, the
+    signals, the removal of its directory) has only been seen to work on a board, since its home and
+    devices cannot be handed in. now_ms() stands in tool_run.c and board_command.c, and take_word()
+    in picotool.c and usb_text.c.
+    """).
+}

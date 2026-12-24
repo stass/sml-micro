@@ -1,0 +1,11 @@
+item(id: :smlm_board_hosts_untried, title: "smlm run has met a board on a Mac alone", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The list of USB devices and the board's console come from sysfs on Linux and from the sysctl
+    nodes of umass and umodem on FreeBSD (tools/smlm/usb_devices_linux.c and usb_devices_freebsd.c).
+    Both build, FreeBSD's was run on a host with no USB device, and its text's reader was tested on
+    the kernel's own format; no board was attached to either. To settle: a load, a stop and a board
+    unplugged in between on each, before F1.9 packs an archive for it. FreeBSD's ports have no
+    picotool, so its message can only point to the project's page.
+    """).
+}

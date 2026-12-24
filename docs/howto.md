@@ -4360,6 +4360,25 @@ Run from repo root.
   `spec/slot/slot.dl` (`line_kind`, `field_of`, `follow`), then
   `state_line()` in the reader and the writer in `fuzz_slot.c`; a change
   of place, capacity, header or lines raises `format`.
+* `smlm run IMAGE`, `smlm stop` (a board's app slot): `smlm.c`
+  `run_board()` reads + judges the image, then `tools/smlm/`:
+  `board.{h,c}` = the steps over `board_host_t` (list, tool, console,
+  clock), one end per outcome (`board_end_t`); `board_words.c` = every
+  message; `board_command.c` = this computer (lock
+  `~/.smlm-board/board-rp2040`, shared w/ `tools/board/rp2040.rb`;
+  signals; temporary directory); `picotool.{h,c}` = the one builder of
+  `picotool` commands (range inside the slot, `--bus --address` of the one
+  device) + readers of its output; `tool_run.{h,c}` = any run of another
+  program (argv, deadline, its group killed); `console.{h,c}` = serial,
+  read only; `usb_devices_{macos,linux,freebsd}.c` = the list (IOKit,
+  sysfs, sysctl `dev.umass|umodem.N`; `usb_text.c` reads the last).
+  smlm's release = `project(VERSION)` in `runtime/CMakeLists.txt`. New
+  end: `board_end_t`, `board_say()`, a case in `test_board`. Tests:
+  `test_board` (modeled flash, firmware + `picotool`; seeds
+  `test_board_seed_*`), `test_board_tools` (real processes, a
+  pseudo-terminal, `runtime/src/sha256.c`), fuzz target
+  `fuzz_board_text`. No test may run `smlm run`/`stop` w/ a good command
+  line: it would drive the board attached to the host.
 * Soak: `make soak CC=<clang w/ libFuzzer> BUILD=DIR` (Mac: Homebrew
   `/usr/local/opt/llvm/bin/clang`; FreeBSD: `clang23`; Apple clang
   refused at configure; CC change -> remove `DIR/runtime/soak`).

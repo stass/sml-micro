@@ -4,9 +4,10 @@ item(id: :smlm_board_selection_race, title: "smlm ties one loader command to the
     Design 28 (Security): the firmware names no USB serial number, and picotool's own tracking
     runs code on every candidate, so smlm keeps the runner's contract of design 23: the host's
     one lock, and a count of every device the tool could select before each command that
-    changes a board. A board exchanged by hand for another RP2040 in its loader between a count
-    and the command after it is not noticed and loses the slot's range of its flash. A security
+    changes a board, and names the loader's bus and address in each. A board exchanged by hand for
+    another RP2040 in its loader between a count and the command after it is written only if it
+    takes the same address, and then loses the slot's range of its flash. A security
     residual: it holds up the release until it is closed or the owner accepts it.
     """).
-  idea(name: :selection_by_attachment, claim: "picotool's filter by bus and address touches no other device and fails once the device was attached anew, on macOS, Linux and FreeBSD, so the identity read and every write of one command reach one attachment of one board (settled by plan row F1.6a on the three hosts)", verdict: :untested, evidence: "none yet; picotool's source is not read for it").
+  idea(name: :selection_by_attachment, claim: "picotool's filter by bus and address touches no other device and fails once the device was attached anew, on macOS, Linux and FreeBSD, so the identity read and every write of one command reach one attachment of one board (settled by plan row F1.6a on the three hosts)", verdict: :inconclusive, evidence: "Each command now names the bus and address. picotool 2.3.1 passes over every other device before it opens it (main.cpp, lines 10243 and 10244), and every command of a load and a stop on a KB2040 at a Mac reached the board. An address is not an attachment: FreeBSD gives the lowest free one again, and no other system promises a new one. Linux and FreeBSD were not tried with a board").
 }
