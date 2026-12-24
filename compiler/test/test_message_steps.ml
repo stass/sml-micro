@@ -295,7 +295,7 @@ let both_ways () =
       List.iter
         (fun options -> ignore (built ~options classes text))
         [ { Driver.chosen with closures = Keep_closures };
-          { Driver.chosen with calls = Keep_calls };
+          { Driver.chosen with calls = Keep_calls; first_tests = Test_in_callee };
           { Driver.chosen with coalescing = Keep_moves; branches = Compare_then_branch } ];
       let sections options = Driver.sections (built ~options classes text) in
       Alcotest.(check bool) name true (sections Driver.chosen = sections Driver.chosen))

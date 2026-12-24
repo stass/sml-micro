@@ -67,3 +67,7 @@ val verdict : t -> Core_name.func -> verdict
     Following parents from a function built in place ends at the function
     of its own that holds its code. *)
 val parent : t -> Core_name.func -> Core_name.func option
+
+(** [is_loop t func]: [func] calls itself, and outside guards only in tail
+    position: its frame, entered once, serves every such call. *)
+val is_loop : t -> Core_name.func -> bool

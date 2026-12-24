@@ -71,3 +71,43 @@ val reached : Core_check.t -> Core_check.t
     error, raised through Internal_error. *)
 val program :
   switch -> Core_name.supply -> Layout.t -> Core_check.t -> Core_check.t * report
+
+(** {2 The first test of a function, made at the call}
+
+    [fun f 0 = 1 | f n = n * f (n - 1)] enters a frame for [f 0] only to
+    leave it.  Such a function is split: each arm of the match it ends with
+    that does more than compute becomes a function of its own
+    (Core_ir.arm_as_function), which the arm calls, and what is left, the
+    function's {i head}, is copied for each call as a whole function is.
+    So nothing is tested twice, and an arm that only computes is reached
+    without a frame.
+
+    A function of its own is split when
+
+    - it takes no region, and everything that names it is a plain call
+      outside every guard, so that nothing enters the head by a frame;
+    - a run of it can be a tree of calls, many of which end at once: it
+      calls itself at two places or more, or it and others reach each other,
+      as a function does that a loop over its parts calls; and it is no loop
+      itself (One_continuation.is_loop).  Where a call makes one more at
+      most, only the last saves its frame, and each of the others pays for
+      its result to go around the arm that returns;
+    - its body only computes and then matches, and returns what the match
+      gives: no call, no function value and no region block stands before
+      the arms, and one arm at least only computes and does not
+      fault;
+    - each arm made a function takes the words a call can pass;
+    - every function built in place in it is built in place still, where one
+      that two arms end in would become a call, over its limits perhaps; and
+    - with [k] calls and a head of [s] nodes, [k * max (s - small) 0 <= spread].
+
+    A head calls the arms and nothing else, so one walk gives every call its
+    copy. *)
+
+type first_tests = Test_in_callee  (** the off switch *) | Test_at_call of figures
+
+(** [with_first_tests switch names layout checked]: [checked], every
+    function of which is reached ([reached]), with the functions the rule
+    takes split, validated; [None] where it takes none. *)
+val with_first_tests :
+  first_tests -> Core_name.supply -> Layout.t -> Core_check.t -> Core_check.t option

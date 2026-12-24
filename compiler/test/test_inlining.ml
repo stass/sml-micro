@@ -266,7 +266,7 @@ let components () =
 
 (* The builds of a program *)
 
-let compiled calls text = Driver.program { Driver.chosen with calls } ~path:"test.sml" text
+let compiled calls text = Driver.program { Driver.chosen with calls; first_tests = Test_in_callee } ~path:"test.sml" text
 
 let refusal_text : Driver.refusal -> string = function
   | Refused texts -> "refused: " ^ String.concat "; " texts
@@ -391,12 +391,126 @@ let stack_of_the_manifest () =
         scratch_bytes = 0; mailbox_bytes = None; registrations = 0; restart = None;
       } ] }
     in
-    Driver.app { Driver.chosen with calls } ~manifest ~path:"test.sml" text
+    Driver.app { Driver.chosen with calls; first_tests = Test_in_callee } ~manifest ~path:"test.sml" text
   in
   let on = accepted (app (Copy_calls everything)) and off = accepted (app Keep_calls) in
   Alcotest.(check bool) "the image of the off switch" true (image on = image off);
   Alcotest.(check bool) "the listing says so" true
     (mentions kept_for (accepted (Driver.listing on)))
+
+(* The first test of a function, made at the call *)
+
+let everywhere = Inlining.Test_at_call everything
+
+(* The program [text] with its first tests made at the calls, or [None]
+   where the pass takes no function of it. *)
+let tested_at_calls ?(switch = everywhere) ?basis text =
+  let names, layout, input = raised ?basis text in
+  Option.map
+    (fun output ->
+      { input = Core_check.program input; output; report = { callees = []; copies = 0 } })
+    (Inlining.with_first_tests switch names layout input)
+
+let split ?switch text =
+  match tested_at_calls ?switch text with
+  | Some t -> t
+  | None -> Alcotest.fail "no function was split"
+
+let check_whole ?basis what text =
+  Alcotest.(check bool) what true (Option.is_none (tested_at_calls ?basis text))
+
+let doubling = "fun f (n : int) = if n = 0 then 1 else f (n - 1) + f (n - 1)\nfun main () = f 3\n"
+
+(* Three calls, three heads; the one arm that calls is the function left. *)
+let head_at_each_call () =
+  let t = split doubling in
+  Alcotest.(check int) "an arm and three heads" 4 (count_of t "f");
+  check_own t "only the arm is entered" [ "main"; "f" ];
+  Alcotest.(check bool) "the off switch splits nothing" true
+    (Option.is_none (tested_at_calls ~switch:Test_in_callee doubling))
+
+let each_calling_arm_is_a_function () =
+  let t =
+    split
+      "fun ack (0, n : int) = n + 1 | ack (m, 0) = ack (m - 1, 1)\n\
+      \  | ack (m, n) = ack (m - 1, ack (m, n - 1))\nfun main () = ack (2, 3)\n"
+  in
+  check_own t "two arms" [ "main"; "ack"; "ack" ]
+
+(* The arm reads the variables its pattern binds, and no parameter. *)
+let arm_takes_what_it_reads () =
+  let t =
+    split
+      "datatype t = Leaf | Node of t * int * t\n\
+       fun sum (unused : int, Leaf) = 0 | sum (unused, Node (l, v, r)) = sum (v, l) + v + sum (v, r)\n\
+       fun main () = sum (1, Node (Leaf, 1, Leaf))\n"
+  in
+  match List.map (fun (f : Core_ir.func) -> List.length f.parameters) (named t "sum") with
+  | arm :: _ -> Alcotest.(check int) "the fields, not the parameters" 3 arm
+  | [] -> Alcotest.fail "no function named sum"
+
+let functions_left_whole () =
+  check_whole "a function that calls itself once"
+    "fun f (n : int) = if n = 0 then 1 else n * f (n - 1)\nfun main () = f 3 + f 4\n";
+  check_whole "a loop of two calls"
+    "fun f (n : int) = if n = 0 then 1 else if n < 9 then f (n - 1) else f (n - 2)\n\
+     fun main () = f 3 + f 4\n";
+  check_whole "a loop"
+    "fun f (n : int, a : int) = if n = 0 then a else f (n - 1, a + n)\nfun main () = f (3, 0) + f (4, 0)\n";
+  check_whole "a call before the test"
+    "fun f (n : int) = let val m = if n < 1 then 0 else f (n - 1) in if m = 5 then 1 else f (m - 1) + f 0 end\n\
+     fun main () = f 3 + f 4\n";
+  check_whole "no arm that only computes"
+    "fun f (n : int) = if n = 0 then f 1 + f 2 else n * f (n - 1)\nfun main () = f 3 + f 4\n";
+  check_whole ~basis:true "a function whose one arm that only computes faults"
+    "fun main () =\n\
+    \  let val a = Array.array (4, 1)\n\
+    \  in Array.copy {src = a, dst = a, di = 0}; Array.copy {src = a, dst = a, di = 1} end\n";
+  check_whole "a function that a guard calls"
+    "fun f (n : int) = if n = 0 then 1 else f (n - 1) + f (n - 1)\n\
+     fun g (n : int) = case n of m if f m = 1 => 0 | m => f m + 1\nfun main () = g 3\n";
+  let wide = List.init 13 (fun i -> Printf.sprintf "v%d" i) in
+  check_whole "an arm of more words than a call passes"
+    (Printf.sprintf
+       "datatype t = E | T of %s\n\
+        fun f E = 0 | f (T (%s)) = f E + f E + %s\n\
+        fun main () = f E + f (T (%s))\n"
+       (String.concat " * " (List.map (fun _ -> "int") wide))
+       (String.concat ", " wide) (String.concat " + " wide)
+       (String.concat ", " (List.map (fun _ -> "1") wide)))
+
+(* Both arms of [go] that call end in [walk], which takes more words than a
+   call passes and is built in place. *)
+let built_in_place_stays () =
+  check_whole "two arms end in one function"
+    "type c = int * int * int * int * int * int * int\n\
+     fun walk (n : int, (a, b, c, d, e, f, g) : c, (h, i, j, k, l, m, r) : c) : int =\n\
+    \  a + b + c + d + e + f + g + h + i + j + k + l + m + r + go (n - 1) + go (n - 2)\n\
+     and go n = case n of 0 => 1 | 1 => walk (n, (1, 2, 3, 4, 5, 6, 7), (7, 6, 5, 4, 3, 2, n))\n\
+    \  | _ => walk (n, (n, 2, 3, 4, 5, 6, 7), (7, 6, 5, 4, 3, 2, 1))\n\
+     fun main () = go 5\n"
+
+(* The head of [doubling] has some nodes and three calls. *)
+let head_within_the_rule () =
+  let at small spread = tested_at_calls ~switch:(Test_at_call { small; spread }) doubling in
+  let split small spread = Option.is_some (at small spread) in
+  let size = List.find (fun small -> split small 0) (List.init 100 Fun.id) in
+  Alcotest.(check bool) "three copies one node over" true (split (size - 1) 3);
+  Alcotest.(check bool) "and no room for them" false (split (size - 1) 2)
+
+(* A division in an arm that returns stands in each head, entered at the
+   call the head was given to. *)
+let places_in_heads () =
+  let text =
+    "fun f (n : int) =\n  if n > 5 then 60 div n\n  else f (n + 1) + f (n + 2)\nfun g (n : int) = if n = 0 then 0 else n * n\nfun main () = f (g 7) + 1\n"
+  in
+  let options = { Driver.chosen with calls = Keep_calls; first_tests = everywhere } in
+  let program = accepted (Driver.program options ~path:"test.sml" text) in
+  Alcotest.(check (list string)) "each head's division"
+    [ "test.sml:2:17 in f inlined at test.sml:3:20 in f";
+      "test.sml:2:17 in f inlined at test.sml:3:8 in f";
+      "test.sml:2:17 in f inlined at test.sml:5:15 in main" ]
+    (List.sort String.compare (divisions (accepted (Driver.listing program))))
 
 let () =
   let case name run = Alcotest.test_case name `Quick run in
@@ -423,5 +537,15 @@ let () =
           case "the regions of copies" regions_of_copies;
           case "refused either way" refused_either_way;
           case "the entry's frame and the manifest's stack" stack_of_the_manifest;
+        ] );
+      ( "first tests",
+        [
+          case "a head at each call" head_at_each_call;
+          case "each arm that calls is a function" each_calling_arm_is_a_function;
+          case "an arm takes what it reads" arm_takes_what_it_reads;
+          case "functions left whole" functions_left_whole;
+          case "a function built in place stays so" built_in_place_stays;
+          case "a head within the rule" head_within_the_rule;
+          case "the place of a fault in a head" places_in_heads;
         ] );
     ]

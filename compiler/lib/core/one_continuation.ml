@@ -27,8 +27,14 @@ let passes_position ~rest (binding : Core_ir.binding) ~result =
 type verdict = Own | In_place | Unreached
 
 (* [functions] gives, by node, the function a node is, or the one that
-   holds the site it is; the root has none. *)
-type t = { nodes : int Func_map.t; idom : int array; functions : Core_name.func option array }
+   holds the site it is; the root has none.  [loops] says of each function's node whether it is
+   a loop. *)
+type t = {
+  nodes : int Func_map.t;
+  loops : bool array;
+  idom : int array;
+  functions : Core_name.func option array;
+}
 
 let root = 0
 
@@ -117,6 +123,12 @@ let derive checked =
   List.iter
     (fun (from, target) -> successors.(from) <- target :: successors.(from))
     (List.rev graph.edges);
+  let itself node = List.mem node successors.(node) in
+  let loops = Array.init (1 + Func_map.cardinal nodes) itself in
+  List.iteri
+    (fun back holder ->
+      if List.mem holder successors.(graph.next - 1 - back) then loops.(holder) <- false)
+    graph.site_holders;
   let declared = List.map (fun (func : Core_ir.func) -> Some func.name) program.functions in
   let by_function = Array.of_list (None :: declared) in
   let holders =
@@ -124,6 +136,7 @@ let derive checked =
   in
   {
     nodes;
+    loops;
     idom = (Dominators.of_successors successors).idom;
     functions = Array.append by_function holders;
   }
@@ -138,3 +151,5 @@ let parent t func =
   match verdict t func with
   | In_place -> t.functions.(t.idom.(node t.nodes func))
   | Own | Unreached -> None
+
+let is_loop t func = t.loops.(node t.nodes func)

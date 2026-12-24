@@ -78,6 +78,7 @@ type options = {
   additions : Slots.additions;
   elements : Slots.elements;
   calls : Inlining.switch;
+  first_tests : Inlining.first_tests;
 }
 
 let chosen =
@@ -99,6 +100,7 @@ let chosen =
     additions = Add_constant;
     elements = Access_in_place;
     calls = Copy_calls Inlining.chosen_figures;
+    first_tests = Test_at_call Inlining.chosen_figures;
   }
 
 let refuse_each texts = raise (Stopped (Refused texts))
@@ -403,6 +405,7 @@ type t = {
   classes : Container.process_class list;
   services : string list;  (* the classes that have one, by its number *)
   gives_code : bool;  (* it is of the program with functions as code *)
+  tests_at_calls : bool;  (* it has functions split at their first test *)
   instances : Mono.t option;  (* that program's, where it was made *)
   choices : Listing.choices;
 }
@@ -472,10 +475,18 @@ let first_build options expansion ~services ~sendable ~written coded =
   in
   let core, report = Inlining.program options.calls kept.names kept.layout kept.core in
   let calls = if report.copies > 0 then options.calls else Keep_calls in
-  { build = { options with closures; calls }; from = { kept with core }; report }
+  let core, first_tests =
+    match Inlining.with_first_tests options.first_tests kept.names kept.layout core with
+    | Some core -> (core, options.first_tests)
+    | None -> (core, Test_in_callee)
+  in
+  { build = { options with closures; calls; first_tests }; from = { kept with core }; report }
 
 (* Whether [build] compiles the program as written with every call kept. *)
-let as_written build = build.closures = Mono.Keep_closures && build.calls = Inlining.Keep_calls
+let as_written build =
+  build.closures = Mono.Keep_closures
+  && build.calls = Inlining.Keep_calls
+  && build.first_tests = Inlining.Test_in_callee
 
 (* [build] with every loop as it is and no value used again: a constant a
    loop holds takes a slot over the loop, and a value used again one from its
@@ -493,11 +504,14 @@ let unturned build =
    value less room, and trees that share bit tests can take more code and
    more slots than each rule's own.
    Only the stages after a choice count what a frame holds, a branch spans
-   and an app's stack has room for.  Functions as code and the copies go first,
+   and an app's stack has room for.  Functions as code, the copies and the
+   heads go first,
    in one step, since the program as written has neither; the sharing goes
    last, since a match can compile only with its tests shared. *)
 let simpler_builds options =
-  let kept = { options with closures = Keep_closures; calls = Keep_calls } in
+  let kept =
+    { options with closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee }
+  in
   let plain =
     { (unturned kept) with branches = Compare_then_branch; additions = Load_constant }
   in
@@ -622,6 +636,7 @@ let built options
       classes;
       services;
       gives_code = build.closures <> Keep_closures;
+      tests_at_calls = build.first_tests <> Test_in_callee;
       instances;
       choices = choices_of options instances first ~refused;
     }
@@ -730,6 +745,7 @@ let app options ~(manifest : Manifest.t) ~path text =
            ~services ~entries ~message_limit ~classes ~path text))
 
 let gives_code t = t.gives_code
+let tests_at_calls t = t.tests_at_calls
 let instances t = t.instances
 let sections t = t.sections
 let shapes t = t.shapes

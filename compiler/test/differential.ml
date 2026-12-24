@@ -838,6 +838,7 @@ let code_kinds compiled mono =
       ("give one loop too many functions", declined (fun cause -> cause = Versions));
       ( "give a function to the loop it is written in",
         declined (fun cause -> cause = Written_in_callee) );
+      ("make a first test at the call", Driver.tests_at_calls compiled);
       ("fell back from code", given <> [] && not (Driver.gives_code compiled));
     ]
 
@@ -856,6 +857,7 @@ let least_programs_with_code =
     ("have a function of too many leaves", 2.4);
     ("give one loop too many functions", 1.2);
     ("give a function to the loop it is written in", 0.5);
+    ("make a first test at the call", 0.3);
   ]
 
 let count_code compiled mono =
@@ -871,7 +873,8 @@ let emit_every = { Driver.chosen with merging = Emit_every }
    used, each rule of a match making its own loads and content checks of bit
    patterns, every value computed where it is used, every field loaded at its
    match, every loop's test where the
-   loop has it, and no range of an integer used.
+   loop has it, no range of an integer used, and every first test in the
+   function called.
    An off switch does more work at run time, so its build can stop at a
    limit the chosen build did not reach; a program the chosen build gives a
    verdict on then gives none, counted under the off switch's name and
@@ -892,6 +895,7 @@ let off_switches : (string * Driver.options) list =
     ("with every value computed where it is used", { Driver.chosen with repeats = Compute_again });
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
     ("with no range of an integer used", { Driver.chosen with ranges = Ignore_ranges });
+    ("with every first test in the callee", { Driver.chosen with first_tests = Test_in_callee });
   ]
 
 (* The builds beside the chosen one and each off switch alone.  Each names
@@ -902,7 +906,8 @@ let off_switches : (string * Driver.options) list =
    generous figures, and gives code within the figures the generated programs
    pass, so that calls are declined often. *)
 let as_written : Driver.options =
-  { Driver.chosen with closures = Keep_closures; calls = Keep_calls }
+  { Driver.chosen with
+    closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee }
 
 let kept = ("as written, with every call kept", as_written)
 
@@ -914,11 +919,16 @@ let copies_alone =
   ( "with functions copied, and every closure built",
     { as_written with calls = Copy_calls Inlining.chosen_figures } )
 
-let both = { (snd code_alone) with calls = Copy_calls Inlining.chosen_figures }
+let both =
+  { (snd code_alone) with
+    calls = Copy_calls Inlining.chosen_figures;
+    first_tests = Test_at_call Inlining.chosen_figures }
 
 let many_copies =
-  ( "with most functions copied, and few versions given code",
-    { as_written with closures = Give_code Program_gen.figures; calls = Copy_calls generous } )
+  ( "with most functions copied or their first tests, and few versions given code",
+    { as_written with
+      closures = Give_code Program_gen.figures; calls = Copy_calls generous;
+      first_tests = Test_at_call generous } )
 
 (* Those of [both] with other instructions.  [sequences] has neither family of
    them, and [copies_of_sequences] copies at the generous figures as well.
@@ -972,6 +982,7 @@ let every_off_switch =
       additions = Load_constant;
       elements = Copy_operands;
       calls = Keep_calls;
+      first_tests = Test_in_callee;
     } )
 
 (* What [check] runs the program [text] under beside each off switch
@@ -1092,7 +1103,7 @@ let stops_of runner answer prepared shown =
   {
     chosen = shown;
     written = of_build as_written;
-    kept = (fun options -> of_build { options with calls = Keep_calls });
+    kept = (fun options -> of_build { options with calls = Keep_calls; first_tests = Test_in_callee });
   }
 
 (* Fails unless [stop], the stop of a build with [options], agrees
@@ -1105,7 +1116,8 @@ let compare_shown stops (options : Driver.options) stop =
   match (stops.written, stop) with
   | Some written, Some stop ->
       compare_places written stop;
-      if options.calls <> Keep_calls && not (shows_calls written stop) then
+      let copies = options.calls <> Keep_calls || options.first_tests <> Test_in_callee in
+      if copies && not (shows_calls written stop) then
         Option.iter
           (fun kept ->
             if not (shows_calls kept stop) then
@@ -5331,6 +5343,29 @@ let copied_calls_hold runner =
       kept copied;
     exit 1)
 
+(* The counting test of first tests made at the calls: of the 15 calls of a
+   Fibonacci function that the program makes, 8 return at the test, which
+   the function makes in 15 frames and its callers make for 7. *)
+let first_tests_hold runner =
+  let text =
+    "fun fib (n : int) : int = if n < 2 then n else fib (n - 1) + fib (n - 2)\n\
+     fun main () = fib 5 + 1\n"
+  in
+  let calls first_tests =
+    let compiled, started, _, returned =
+      counted_run runner { Driver.chosen with first_tests } ~what:"first tests" text
+    in
+    (started_of [ Opcode_call ] compiled started, returned)
+  in
+  let whole, answer = calls Test_in_callee in
+  let split, same = calls (Test_at_call Inlining.chosen_figures) in
+  if whole <> 15 || split <> 7 || answer <> same then (
+    Printf.eprintf
+      "differential: a tree of calls ran %d CALLs with its test in the callee and %d with it at \
+       the call; expected 15 and 7\n"
+      whole split;
+    exit 1)
+
 (* Functions as code and copies in one program: code is given where the core
    program is made, and calls get their copies in what that made, never the
    other way round.  Each program with its calls run, closures built and calls
@@ -5488,7 +5523,9 @@ let chain_start_counts_hold runner =
   in
   let executed field_loads =
     let _, started, _, _ =
-      counted_run runner { Driver.chosen with field_loads } ~what:"chain start" text
+      counted_run runner
+        { Driver.chosen with field_loads; first_tests = Test_in_callee }
+        ~what:"chain start" text
     in
     List.fold_left (fun total (_, n) -> total + n) 0 started
   in
@@ -6387,6 +6424,7 @@ let jobs (inputs : inputs) =
       ("written-programs", fun () -> written_programs_agree runner);
       ("closure-counts", fun () -> closure_counts_hold runner);
       ("copied-calls", fun () -> copied_calls_hold runner);
+      ("first-tests", fun () -> first_tests_hold runner);
       ("stops", fun () -> stops_hold runner);
       ("code-and-copies", fun () -> code_and_copies runner);
       ("copies-and-later-passes", fun () -> copies_meet_later_passes runner);

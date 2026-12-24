@@ -675,8 +675,8 @@ type effect_annotation = { annotation : Annotation.t; span : Span.t }
     it one (Core_ir.func), so no pass names another region its parameter;
     a pass replaces a function's body and captures with its region
     parameter kept (Core_ir.updated), and a function a pass makes is a
-    clone of one that takes none (Core_ir.clone), so no pass drops a
-    region parameter; a function lowering builds without the region
+    clone of one that takes none (Core_ir.clone) or an arm of one
+    (Core_ir.arm_as_function), so no pass drops a region parameter; a function lowering builds without the region
     parameter its body uses is refused by Core_check, at its body's region
     operands or at the calls that pass one. *)
 type func = private {
@@ -903,11 +903,26 @@ val func :
     [code] does: new parameters, one for each of [code]'s, drawn from
     [names], and a copy of [code]'s body (copy_block) reading them; its
     captures, results, marks and annotations those of [code].  A pass
-    makes a function only as a clone, so its result operands are the
-    copies of [code]'s, which Core_ir.updated keeps.  Invalid_argument
+    makes a function only so or by arm_as_function, so its result operands
+    are the copies of [code]'s, which Core_ir.updated keeps.  Invalid_argument
     where [code] takes a region, or its body reads a variable that is not
     one of its parameters. *)
 val clone : Core_name.supply -> func -> name:Core_name.func -> func
+
+(** [arm_as_function names code block ~name ~span]: [block], in tail
+    position in [code] and inside no region block of it, made the body of a
+    function named [name], and a block to stand in its place, whose one
+    binding, at [span], calls that function and gives what it returns.  The
+    function's parameters are the variables [block] reads from outside
+    itself: the parameters of [code] among them in their order, then the
+    others in the order it reads them, then the captures of [code] it reads,
+    each whole, which are its captures.  Its results are [code]'s.  A
+    parameter of [code] keeps its mark, any other is [Plain], and the
+    function has no annotation: what reads marks and annotations has given
+    its verdict on the program as lowered.  Invalid_argument where [code]
+    takes a region. *)
+val arm_as_function :
+  Core_name.supply -> func -> block -> name:Core_name.func -> span:Span.t -> func * block
 
 (** [updated f ?captured ?bindings]: [f] with the captures and the
     bindings of its body given in place of its own, its name, region

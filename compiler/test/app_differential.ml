@@ -265,7 +265,7 @@ let orders (events : App_run.event list) =
 let builds =
   [
     ("chosen", Driver.chosen);
-    ("kept", { Driver.chosen with closures = Keep_closures; calls = Keep_calls });
+    ("kept", { Driver.chosen with closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee });
     ( "moves",
       { Driver.chosen with coalescing = Keep_moves; branches = Compare_then_branch;
         field_loads = Keep_loads } );

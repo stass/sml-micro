@@ -100,9 +100,10 @@
      as able to fail, so the cover stays exhaustive and nothing in it
      becomes redundant.
    - A function recurses only in one shape, [if n <= 0 then base else
-     let val r = f (n - 1, args) in step end], where [base], [args] and
+     let val r = f (n - 1, args) in step end], with [val r = f (n - 2, args)]
+     after the first call in three of four, where [base], [args] and
      [step] cannot call [f], and every other call passes a fuel literal
-     from 0 to 3: a call runs its body at most four times.
+     from 0 to 3: a call runs its body at most four times, or nine.
    - A loop of the program's own goes over a list or counts to a bound,
      which each call passes as a literal from 0 to 3; calls of loops stand
      inside each other [max_loops_left] deep in one function; and a loop
@@ -1858,22 +1859,27 @@ and curried_fn_gen cx depth signature ~named ~last ~range =
       ~result_ty ~guarded:None clause_body,
     signature )
 
-(* [if n <= 0 then base else let val r = f (n - 1, args) in step end],
+(* [if n <= 0 then base else let val r = f (n - 1, args) in step end], or
+   with a second call, of [n - 2] and arguments of its own, after the first,
+   and a [base] of no depth, which seldom calls,
    where [cx] holds the parameters but not the function itself. *)
 and recursive_body_gen cx ~level depth signature =
   let result_name = step_name level in
-  let+ base = exp_gen cx depth signature.result
-  and+ arguments =
-    Gen.flatten_list (List.map (exp_gen cx depth) signature.params)
+  let arguments = Gen.flatten_list (List.map (exp_gen cx depth) signature.params) in
+  let+ base, calls =
+    Gen.oneof_weighted
+      [ (1, Gen.pair (exp_gen cx depth signature.result) (Gen.flatten_list [ arguments ]));
+        (3, Gen.pair (exp_gen cx 0 signature.result) (Gen.flatten_list [ arguments; arguments ])) ]
   and+ step =
     exp_gen (add_values cx [ (result_name, signature.result) ]) depth
       signature.result
   in
   let fuel = name_exp (fuel_name level) in
-  let call =
-    apply signature.function_name
-      (region_arguments cx signature
-       @ (infix Infix.Minus fuel (int_literal 1) :: arguments))
+  let call index arguments =
+    val_dec (name_pat result_name)
+      (apply signature.function_name
+         (region_arguments cx signature
+          @ (infix Infix.Minus fuel (int_literal (index + 1)) :: arguments)))
   in
   node
     (Ast.If
@@ -1882,7 +1888,7 @@ and recursive_body_gen cx ~level depth signature =
          alternative =
            node
              (Ast.Let
-                { decs = [ val_dec (name_pat result_name) call ]; body = step })
+                { decs = List.mapi call calls; body = step })
        })
 
 (* An application of [parameter], which a loop declares, in the loop. *)

@@ -345,7 +345,7 @@ let validations_counted () =
     let before = Core_check.checks_run () in
     match
       Driver.program
-        { Driver.chosen with arity; calls = Keep_calls }
+        { Driver.chosen with arity; calls = Keep_calls; first_tests = Test_in_callee }
         ~path:"p.sml" program
     with
     | Ok _ -> Core_check.checks_run () - before

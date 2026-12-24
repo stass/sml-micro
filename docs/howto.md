@@ -2156,6 +2156,12 @@ each test's comment names its seed).
   Builds: `Driver.builds` = one list (copies; calls kept; also w/o the two families; also `Each_rule`), tried by
   `first_accepted`; refusal shown = first build w/ calls kept; the manifest's frame check
   (`classes`) runs inside a build. A new check that can refuse goes there too.
+  First tests (`Inlining.with_first_tests options.first_tests`, right after; `Test_in_callee` |
+  `Test_at_call figures`): `split` makes each arm that enters code a function
+  (`Core_ir.arm_as_function`), the head left is copied per call. Which: `tree_recursive`, no
+  `One_continuation.is_loop`, all names plain calls. Listing shows arms + heads under the
+  function's own name; the `inlining` part does not report them. Tests: group "first tests" of
+  `test_inlining.ml`; differential builds `both`, `many_copies`.
   Listing part `inlining` (sizes, sites, copied/kept, why a build w/ copies was refused) only
   when the pass ran. A stop in a copy names the call it was entered by (`Place`).
   Tests: `test/test_inlining.ml` (input via `Ssa_pipeline.raised`; `everything` = figures that

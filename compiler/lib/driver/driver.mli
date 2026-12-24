@@ -75,9 +75,12 @@ type t
     [Load_constant]);
     [elements] whether an element access reads its array and its index
     from their own slots ([Access_in_place]) or, its off switch, from
-    copies ([Copy_operands]); and
+    copies ([Copy_operands]);
     [calls] whether calls of small functions get their own copies
-    ([Copy_calls], see Inlining, or its off switch [Keep_calls]). *)
+    ([Copy_calls], see Inlining, or its off switch [Keep_calls]); and
+    [first_tests] whether a call makes the test that can end its callee at
+    once ([Test_at_call], see Inlining, or its off switch
+    [Test_in_callee]). *)
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -96,13 +99,14 @@ type options = {
   additions : Slots.additions;
   elements : Slots.elements;
   calls : Inlining.switch;
+  first_tests : Inlining.first_tests;
 }
 
 (** The compiler's choice of each option: [Search_tree], [Tests_last],
     [Merge_equal], [Raise], [All], [Fold],
     [Use_ranges], [Reuse_values], [Sink], [Hold_bounds], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
-    [Add_constant] and [Copy_calls] at [Inlining.chosen_figures]. *)
+    [Add_constant], and [Copy_calls] and [Test_at_call] at [Inlining.chosen_figures]. *)
 val chosen : options
 
 (** [program options ~path text] is the program [text] spells, compiled
@@ -151,6 +155,11 @@ val sections : t -> Code_sections.t
     where [closures] was [Keep_closures], where no call gives code, and where
     that program was refused. *)
 val gives_code : t -> bool
+
+(** Whether [t] has functions split at their first test: false where
+    [first_tests] was [Test_in_callee], where the pass takes no function, and
+    where the program with them was refused. *)
+val tests_at_calls : t -> bool
 
 (** The instances of the program with functions as code, where the build made
     it, whether [t] was compiled from it or not. *)

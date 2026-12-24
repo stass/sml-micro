@@ -1220,7 +1220,7 @@ let alias_text =
      fun main () = f 1 + f 2\n"
 
 (* Every call kept, so that how each is made shows in [f]. *)
-let alias_options = { Driver.chosen with calls = Keep_calls }
+let alias_options = { Driver.chosen with calls = Keep_calls; first_tests = Test_in_callee }
 
 (* The code lines of [f] in the listing of [alias_text] built with
    [options]: from its heading to the next function's. *)
@@ -1520,7 +1520,7 @@ let built_or_refused bit_tests = code_or_refusal { Driver.chosen with bit_tests 
 (* The last build the driver tries, with no choice that can cost room. *)
 let no_choice : Driver.options =
   { Driver.chosen with
-    closures = Keep_closures; calls = Keep_calls; bit_tests = Each_rule;
+    closures = Keep_closures; calls = Keep_calls; first_tests = Test_in_callee; bit_tests = Each_rule;
     branches = Compare_then_branch; additions = Load_constant }
 
 let built bit_tests text = Result.to_option (built_or_refused bit_tests text)

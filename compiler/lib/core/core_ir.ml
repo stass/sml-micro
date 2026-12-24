@@ -795,6 +795,85 @@ let clone names (code : func) ~name =
     body;
   }
 
+(* The parameters of [code] that are its own, each with its mark, and its
+   captures, each with the parameters that stand for it. *)
+let own_and_captures (code : func) =
+  let rec split marks parameters =
+    match (marks, parameters) with
+    | mark :: marks, parameter :: parameters ->
+        let own, captured = split marks parameters in
+        ((parameter, mark) :: own, captured)
+    | _, captured -> ([], captured)
+  in
+  let own, captured = split code.marks.parameter_marks code.parameters in
+  let (_ : Core_name.var list), captures =
+    List.fold_left_map
+      (fun parameters (capture : capture) ->
+        let within index _ = index < capture.leaves in
+        ( List.filteri (fun index parameter -> not (within index parameter)) parameters,
+          (capture, List.filteri within parameters) ))
+      captured code.captured
+  in
+  (own, captures)
+
+let arm_as_function names (code : func) block ~name ~span =
+  if Option.is_some code.region then
+    invalid_arg "Core_ir.arm_as_function: a function that takes a region";
+  let copies = ref [] in
+  let copied var = List.find_opt (fun (outside, _) -> Core_name.same_var outside var) !copies in
+  let copy_of var =
+    match copied var with
+    | Some (_, copy) -> copy
+    | None ->
+        let copy = fresh_var names var in
+        copies := (var, copy) :: !copies;
+        copy
+  in
+  let body = copy_block names block ~free:(fun var -> Var (copy_of var)) ~step:ignore in
+  let is_read var = Option.is_some (copied var) in
+  let own, captures = own_and_captures code in
+  let own = List.filter (fun (var, _) -> is_read var) own in
+  let captures = List.filter (fun (_, leaves) -> List.exists is_read leaves) captures in
+  let captured = List.concat_map snd captures in
+  let of_code = List.map fst own @ captured in
+  let others =
+    List.filter
+      (fun var -> not (List.exists (Core_name.same_var var) of_code))
+      (List.rev_map fst !copies)
+  in
+  let outside = List.map fst own @ others @ captured in
+  let func =
+    {
+      name;
+      region = None;
+      parameters = List.map copy_of outside;
+      captured = List.map fst captures;
+      results = code.results;
+      marks =
+        {
+          code.marks with
+          parameter_marks = List.map snd own @ List.map (fun _ -> Core_type.Plain) others;
+        };
+      annotations = [];
+      body;
+    }
+  in
+  let returned = List.map (fun leaf -> Core_name.var names "result" leaf span) code.results in
+  let computation =
+    Call
+      {
+        callee = name;
+        region = None;
+        arguments = List.map (fun var -> Var var) outside;
+        contract = None;
+      }
+  in
+  ( func,
+    {
+      bindings = [ { defined = returned; computation; span } ];
+      result = List.map (fun var -> Var var) returned;
+    } )
+
 let body_in_place (callee : func) call =
   let called, passed =
     match call with

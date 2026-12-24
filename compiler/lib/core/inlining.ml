@@ -2,7 +2,9 @@
    callee first (Components), and one walk over them.  At each function
    the walk gives the sites of callees already chosen their copies, then
    judges the function itself as a callee.  The functions as they stand,
-   and the parents that make groups, are the walk's state. *)
+   and the parents that make groups, are the walk's state.  Then the heads:
+   functions split at their last match, and a copy of what is left at each
+   call. *)
 
 module Func_order = struct
   type t = Core_name.func
@@ -396,3 +398,176 @@ let program switch names layout checked =
   match switch with
   | Keep_calls -> (checked, { callees = []; copies = 0 })
   | Copy_calls figures -> with_copies figures names layout checked
+
+(* Heads *)
+
+type first_tests = Test_in_callee | Test_at_call of figures
+
+(* What a computation is to the caller of the function it is in: one that
+   enters code, or may keep a frame for longer than itself; a match; a
+   fault; or one that only computes. *)
+type part =
+  | Enters
+  | Matches of Core_ir.operand list * Core_ir.rule list
+  | Faults
+  | Computes
+
+let part (binding : Core_ir.binding) =
+  match binding.computation with
+  | Call _ | Call_with_environment _ | Call_value _ | Fn _ | Region_block _ -> Enters
+  | Match { subjects; rules } -> Matches (subjects, rules)
+  | Fault _ -> Faults
+  | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
+  | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
+  | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
+  | Message_step _ | Decide _ ->
+      Computes
+
+let enters binding =
+  match part binding with Enters -> true | Matches _ | Faults | Computes -> false
+
+let faults binding =
+  match part binding with Faults -> true | Enters | Matches _ | Computes -> false
+
+(* Whether [block] enters nothing, the blocks it holds included. *)
+let only_computes block =
+  List.for_all (fun binding -> not (enters binding)) (Core_tree.bindings block)
+
+(* Whether [rule] runs a block that only computes and then returns: one that
+   faults saves its caller nothing. *)
+let ends_at_once (rule : Core_ir.rule) =
+  only_computes rule.body
+  && List.for_all (fun binding -> not (faults binding)) rule.body.bindings
+
+(* The bindings of [body] before its last, and the last with its match,
+   where it is one whose result [body] returns. *)
+let last_match (body : Core_ir.block) =
+  match List.rev body.bindings with
+  | last :: before when One_continuation.passes_position ~rest:[] last ~result:body.result -> (
+      match part last with
+      | Matches (subjects, rules) -> Some (List.rev before, last, subjects, rules)
+      | Enters | Faults | Computes -> None)
+  | _ :: _ | [] -> None
+
+(* [split names layout func]: the head of [func], and the functions made of
+   the arms that do more than compute, where [func] has the form for it. *)
+let split names layout (func : Core_ir.func) =
+  let arm_of_its_own span arms (rule : Core_ir.rule) =
+    if only_computes rule.body then (arms, rule)
+    else
+      let name = Core_name.func_copy names func.name ~given:false in
+      let arm, body = Core_ir.arm_as_function names func rule.body ~name ~span in
+      (arm :: arms, { rule with body })
+  in
+  let fits (arm : Core_ir.func) =
+    Layout.count layout (List.map Core_name.var_type arm.parameters)
+    <= Call_limits.max_argument_words
+  in
+  match last_match func.body with
+  | Some (before, last, subjects, rules)
+    when only_computes { bindings = before; result = [] }
+         && List.for_all
+              (fun (rule : Core_ir.rule) ->
+                Option.fold rule.guard ~none:true ~some:(fun (guard : Core_ir.guard) ->
+                    only_computes guard.test))
+              rules
+         && List.exists ends_at_once rules ->
+      let arms, rules = List.fold_left_map (arm_of_its_own last.span) [] rules in
+      let last = { last with computation = Core_ir.Match { subjects; rules } } in
+      if arms <> [] && List.for_all fits arms then
+        Some (Core_ir.updated func ~bindings:(before @ [ last ]), List.rev arms)
+      else None
+  | Some _ | None -> None
+
+(* The functions of [p] a run of which can be a tree of calls: each stands
+   with others in a component of the graph of calls, or calls itself at two
+   places or more. *)
+let tree_recursive (p : Core_ir.program) =
+  let nodes = Array.of_list p.functions in
+  let branching component =
+    match List.filter (fun node -> node < Array.length nodes) component with
+    | [ node ] ->
+        let func = nodes.(node) in
+        let itself = List.filter (Core_name.same_func func.name) (called_outside_guards func.body) in
+        if List.compare_length_with itself 2 >= 0 then [ func.name ] else []
+    | members -> List.map (fun node -> nodes.(node).name) members
+  in
+  Func_set.of_list
+    (List.concat_map branching (Components.of_successors (graph nodes p.objects)))
+
+(* The functions of [p] whose calls may each get a head, split. *)
+let heads_within figures names layout continuations (p : Core_ir.program) =
+  let counted names_in = counted_by_callee (List.concat_map names_in p.functions) in
+  let named = counted names_in in
+  let sites = counted (fun (func : Core_ir.func) -> called_outside_guards func.body) in
+  let tree_recursive = tree_recursive p in
+  let entered_elsewhere =
+    Func_set.of_list (p.entries @ List.filter_map closure_code p.objects)
+  in
+  let head_of (func : Core_ir.func) =
+    match (Func_map.find_opt func.name sites, One_continuation.verdict continuations func.name) with
+    | Some sites, Own
+      when Func_map.find func.name named = sites
+           && Option.is_none func.region
+           && Func_set.mem func.name tree_recursive
+           && not (One_continuation.is_loop continuations func.name)
+           && not (Func_set.mem func.name entered_elsewhere) -> (
+        match split names layout func with
+        | Some (head, arms) when within_rule figures ~sites (own_nodes head) ->
+            Some (func.name, (head, arms))
+        | Some _ | None -> None)
+    | Some _, (Own | In_place | Unreached) | None, _ -> None
+  in
+  Func_map.of_seq (List.to_seq (List.filter_map head_of p.functions))
+
+(* [p] with the functions of [heads] split and a copy of its head at each
+   call of one. *)
+let with_heads names (p : Core_ir.program) heads =
+  let copies = ref [] in
+  let head_for_call callee =
+    Option.map
+      (fun ((head : Core_ir.func), _) ->
+        let name = Core_name.func_copy names head.name ~given:true in
+        copies := clone names head ~name :: !copies;
+        name)
+      (Func_map.find_opt callee heads)
+  in
+  let given_heads (func : Core_ir.func) =
+    Core_ir.updated func
+      ~bindings:(with_callees ~in_blocks:Core_ir.map_bodies head_for_call func.body.bindings)
+  in
+  let whole (func : Core_ir.func) =
+    match Func_map.find_opt func.name heads with Some (_, arms) -> arms | None -> [ func ]
+  in
+  let functions = List.map given_heads (List.concat_map whole p.functions) in
+  validated { p with functions = functions @ List.rev !copies }
+
+(* The functions of [heads] whose split makes a function a call that was
+   built in place in them, as one that two of their arms end in. *)
+let that_make_calls continuations (p : Core_ir.program) heads output =
+  let after = One_continuation.derive output in
+  List.filter_map
+    (fun (func : Core_ir.func) ->
+      if Func_map.mem func.name heads then None
+      else
+        match
+          (One_continuation.verdict continuations func.name, One_continuation.verdict after func.name)
+        with
+        | In_place, Own -> One_continuation.parent continuations func.name
+        | (Own | In_place | Unreached), _ -> None)
+    p.functions
+
+let with_first_tests switch names layout checked =
+  let p = Core_check.program checked in
+  let continuations = One_continuation.derive checked in
+  let rec given heads =
+    if Func_map.is_empty heads then None
+    else
+      let output = with_heads names p heads in
+      match that_make_calls continuations p heads output with
+      | [] -> Some (within_limits layout output)
+      | hosts -> given (List.fold_left (fun heads host -> Func_map.remove host heads) heads hosts)
+  in
+  match switch with
+  | Test_in_callee -> None
+  | Test_at_call figures -> given (heads_within figures names layout continuations p)
