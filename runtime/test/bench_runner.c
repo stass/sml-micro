@@ -25,8 +25,12 @@
  * delta from its own PC.  STARTS is how often the instruction started, 0 where it never did: once for one that faults, and once for one
  * that a pause or a collection interrupts.  The starts add up to N.
  *
+ * Built with SMLM_TRACE_STEPS too, the counter is the bench tracer: each line
+ * of its listing goes on with what step_trace.h prints of the instruction.
+ *
  *	bench_runner IMAGE
  *	bench_counter [--starts] IMAGE
+ *	bench_tracer [--starts] IMAGE
  *
  * IMAGE is an image as smlmc build writes it, read by the tools' one reader of
  * files under the image cap and by the runtime's container reader.  Its
@@ -69,8 +73,16 @@
 #include "units.h"
 #include "unstopped.h"
 
+#ifdef SMLM_TRACE_STEPS
+#include "step_trace.h"
+#endif
+
 #ifdef SMLM_EVERY_DISPATCH
+#ifdef SMLM_TRACE_STEPS
+#define	TOOL	"bench_tracer"
+#else
 #define	TOOL	"bench_counter"
+#endif
 #define	USAGE	TOOL " [--starts] IMAGE"
 #else
 #define	TOOL	"bench_runner"
@@ -251,12 +263,44 @@ starts_list(const smlm_code_t *code)
 			    (unsigned long)pc);
 			exit(STATUS_USAGE);
 		}
-		printf("%lu %s %lu %lu %ld %lu %llu\n", (unsigned long)pc,
+		printf("%lu %s %lu %lu %ld %lu %llu", (unsigned long)pc,
 		    instr.opcode.mnemonic, (unsigned long)instr.a,
 		    (unsigned long)instr.b, (long)instr.imm,
 		    (unsigned long)instr.field,
 		    (unsigned long long)starts_by_unit.counts[pc]);
+#ifdef SMLM_TRACE_STEPS
+		step_trace_print(pc);
+#endif
+		putchar('\n');
 	}
+}
+
+/* The tracer traces the run on the memory lent; the counter does nothing. */
+static void
+trace_start(const runner_lent_t *lent)
+{
+#ifdef SMLM_TRACE_STEPS
+	step_trace_start(lent->code, starts_by_unit.units, lent->stack,
+	    RUNNER_STACK_WORDS, lent->block_words);
+	starts_by_unit.started = step_trace_step;
+#else
+	(void)lent;
+#endif
+}
+
+/* Ends the trace, which cannot follow the objects that a collection moves. */
+static void
+trace_end(const smlm_objects_t *objects)
+{
+#ifdef SMLM_TRACE_STEPS
+	if (smlm_objects_collections(objects).count > 0) {
+		fputs(TOOL ": the run collected\n", stderr);
+		exit(STATUS_USAGE);
+	}
+	step_trace_end();
+#else
+	(void)objects;
+#endif
 }
 
 /* Lists the code when asked to and gives the counts back. */
@@ -300,6 +344,18 @@ starts_end(const smlm_code_t *code)
 	(void)code;
 }
 
+static void
+trace_start(const runner_lent_t *lent)
+{
+	(void)lent;
+}
+
+static void
+trace_end(const smlm_objects_t *objects)
+{
+	(void)objects;
+}
+
 #endif
 
 /*
@@ -322,6 +378,7 @@ run(const runner_lent_t *lent, size_t code_bytes)
 	    &objects_storage, &storage, &objects, &process))
 		return (STATUS_REFUSED);
 	steps_init(code_bytes);
+	trace_start(lent);
 	spent = 0;
 	quantum = SMLM_ISA_TURN_SIZE;
 	for (;;) {
@@ -364,6 +421,7 @@ run(const runner_lent_t *lent, size_t code_bytes)
 	    (unsigned long long)smlm_objects_collections(objects).count);
 	steps_print();
 	putchar('\n');
+	trace_end(objects);
 	starts_end(lent->code);
 	return (STATUS_ENDED);
 }

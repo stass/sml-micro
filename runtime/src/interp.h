@@ -252,12 +252,15 @@ static_assert(sizeof(((smlm_call_work_t){}).step_checks) >
  * counts are the same under every dispatch strategy, payment and schedule;
  * for a correctly compiled program, also under the stress mode that
  * collects at every collection point.  The caller owns the whole and keeps
- * it across the calls of a run, zeroed at its start.
+ * it across the calls of a run, zeroed at its start.  started, unless NULL,
+ * is called with the PC of each instruction counted and the slots of its
+ * function, before the instruction changes anything.
  */
 struct smlm_pc_counts {
 	uint64_t	*counts;
 	uint32_t	 units;
 	bool		 resuming;
+	void		(*started)(uint32_t pc, const uint32_t *slots);
 };
 
 /*

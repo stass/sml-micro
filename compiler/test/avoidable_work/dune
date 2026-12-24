@@ -1,0 +1,8 @@
+; The builds that tools/avoidable-work traces: smlmc's image of a program with
+; the place of each instruction beside it, and for the tool's test the image
+; that the compiler gives when it reuses no value.
+
+(executable
+ (name traced_build)
+ (modules traced_build)
+ (libraries code driver ssa))

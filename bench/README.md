@@ -45,7 +45,8 @@ hold).
 
 `starts.rb` writes how often each instruction of a tuning program starts, one
 line for each. It refuses a held-out program. `tools/isa-search` ranks
-instruction patterns by these counts.
+instruction patterns by these counts, and `tools/avoidable-work` traces the same
+programs for steps that need not run.
 
 `profile.rb` makes the profiles that a target's runtime is laid out by, from
 runs of the tuning programs and never of a held-out one

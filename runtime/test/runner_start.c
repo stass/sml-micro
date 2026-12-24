@@ -144,6 +144,7 @@ runner_admit(const char *tool, const smlm_sections_t *sections,
 	scratch = malloc(scratch_bytes + 1);
 	lent->stack = calloc(RUNNER_STACK_WORDS, sizeof(*lent->stack));
 	lent->block = calloc(BLOCK_WORDS, sizeof(*lent->block));
+	lent->block_words = BLOCK_WORDS;
 	if (scratch == NULL || lent->stack == NULL || lent->block == NULL)
 		no_memory(tool);
 	outcome = smlm_admit(SMLM_ISA_ROLE_APP, sections, scratch,

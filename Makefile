@@ -16,7 +16,7 @@ CTEST ?= ctest
 CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = check-comments check-ascii check-region-authority check-jlink-starts spec check-gen check-runner check-bench check-compiler check-runtime check-isa-search check-cbmc \
+GATE = check-comments check-ascii check-region-authority check-jlink-starts spec check-gen check-runner check-bench check-compiler check-runtime check-isa-search check-avoidable-work check-cbmc \
 	check-end-to-end check-differential check-bench-programs check-smlnj check-smlnj-status \
 	check-qemu check-rp2040 check-nrf54l15 check-alif-hp
 
@@ -47,7 +47,7 @@ endif
 endif
 
 .DELETE_ON_ERROR:
-.PHONY: help check spec spec-deep check-gen check-runner check-bench check-isa-search check-bench-programs stage-smlmc gate soak board \
+.PHONY: help check spec spec-deep check-gen check-runner check-bench check-isa-search check-avoidable-work avoidable-work avoidable-work-tools check-bench-programs stage-smlmc gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
@@ -67,6 +67,8 @@ help:
 	@echo '                           gen for the table generator,'
 	@echo '                           bench for the benchmark harness readers,'
 	@echo '                           isa-search for the pattern search,'
+	@echo '                           avoidable-work for the trace of steps that'
+	@echo '                           need not run,'
 	@echo '                           bench-programs for the result of every'
 	@echo '                           benchmark program,'
 	@echo '                           end-to-end for smlmc build with smlm-verify,'
@@ -185,6 +187,30 @@ check-isa-search:
 	    --target bench_counter bench_counter_seed_operand \
 	    bench_runner_images
 	RUNTIME_TESTS='$(abspath $(BUILD))/runtime/plain/test' $(RUBY) tools/isa-search/test_isa_search.rb
+
+# What tools/avoidable-work runs: the build of a program with the place of each
+# instruction, and the bench tracer.
+avoidable-work-tools:
+	mkdir -p '$(abspath $(BUILD))'
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' \
+	  compiler/test/avoidable_work/traced_build.exe
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target bench_tracer
+
+# The report itself, written to OUT; BEFORE names the directory of an earlier
+# one to compare it with.
+avoidable-work: avoidable-work-tools
+	$(RUBY) tools/avoidable-work/avoidable_work.rb '$(BUILD)' \
+	    '$(or $(OUT),$(error name the directory of the report: OUT=DIR))' \
+	    $(if $(BEFORE),--before '$(BEFORE)')
+
+# The tests of the tracer and the report: small programs whose steps in each
+# class are counted by hand, and one with a pass of the compiler off.
+check-avoidable-work: avoidable-work-tools
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target bench_tracer_tests
+	BUILD='$(abspath $(BUILD))' $(RUBY) tools/avoidable-work/test_avoidable_work.rb
 
 # The result of every benchmark program, both groups, at its smallest count:
 # the evaluator's, the compiled image's and the C version's (bench/check.rb).

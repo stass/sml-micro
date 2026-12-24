@@ -41,7 +41,9 @@
  * The heap of the object memory: 4 MiB.  A run that fills it with live
  * objects faults HeapLimit.
  */
+#ifndef RUNNER_HEAP_WORDS
 #define	RUNNER_HEAP_WORDS	(UINT32_C(1) << 20)
+#endif
 
 /*
  * The admitted code and the memory its process runs in: the stack and the
@@ -53,6 +55,7 @@ typedef struct runner_lent {
 	const smlm_code_t	*code;
 	uint32_t		*stack;
 	uint32_t		*block;
+	uint32_t		 block_words;
 } runner_lent_t;
 
 /*

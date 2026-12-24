@@ -4586,8 +4586,13 @@ count_bytes_read(smlm_hot_t *r, uint64_t from, uint64_t to)
 count_start(const smlm_hot_t *r)
 {
 #ifdef SMLM_COUNT_WORK
-	if (r->call->pc_counts != NULL && !r->call->pc_counts->resuming)
-		r->call->pc_counts->counts[pc_of(r, r->at)]++;
+	smlm_pc_counts_t *counts = r->call->pc_counts;
+
+	if (counts == NULL || counts->resuming)
+		return;
+	counts->counts[pc_of(r, r->at)]++;
+	if (counts->started != NULL)
+		counts->started(pc_of(r, r->at), r->slots);
 #else
 	(void)r;
 #endif

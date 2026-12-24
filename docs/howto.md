@@ -4701,6 +4701,23 @@ Run from repo root.
   names HEAD, not what $BUILD holds: rerun `image-tools` first.
   Tests: `make check C=isa-search`. Not in a report: what a set of rows saves
   together -> rerun w/ the compiler's switch on.
+* **Find work that need not run** (`tools/avoidable-work/`; tuning programs
+  only; after a batch of compiler or instruction changes):
+  `make avoidable-work BUILD=... OUT=DIR [BEFORE=EARLIER_DIR]` (half a minute
+  after the builds) -> `DIR/report.md`: share of steps in five overlapping
+  classes (dead, known, settled, tested, constant), the ten places of
+  each, + the change since EARLIER_DIR; `DIR/classes.tsv` = what a later
+  BEFORE reads. Both -> records repo, `measurements/`. Some programs only:
+  `ruby tools/avoidable-work/avoidable_work.rb $BUILD OUT [--before DIR] NAME...`.
+  Classes are decided in `runtime/test/step_trace.c` (hook: `started` of
+  `smlm_pc_counts_t`, counting build only); a new opcode = one word in its
+  `effect_of()`, else the tracer does not compile. "a slot does not hold the
+  value that was traced" = an opcode has the wrong effect there. By hand:
+  `$BUILD/runtime/plain/test/bench_tracer --starts IMG` = `bench_counter`'s
+  listing + a count per class; places: `traced_build.exe build SML IMG` ->
+  `IMG.places`. Tests: `make check C=avoidable-work` (hand-counted images of
+  `traced_images.c`, one seeded tracer per class, a pass off). `tak`
+  is longer than a trace holds, so left out.
 * **Bound an emission change by executed instructions before building it.**
   Per-PC counts (`bench/starts.rb`; the scripts named here read `PC COUNT`:
   `awk '{print $1, $7}'`) joined w/ `smlmc build --listing` (PCs

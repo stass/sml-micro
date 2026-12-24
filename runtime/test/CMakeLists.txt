@@ -1186,6 +1186,36 @@ if(NOT SMLM_SANITIZE)
 	endforeach()
 endif()
 
+# The bench tracer (step_trace.c): the bench counter that also puts each step
+# into the classes of avoidable work of tools/avoidable-work, with object
+# memory enough that no traced program collects.  Its images are small
+# programs whose steps are counted by hand, and each seed's fault puts a step
+# into the wrong class or takes a whole call for near.
+foreach(fault IN ITEMS "" dead known settled tested constant
+    near)
+	string(REGEX REPLACE "(.+)" "_seed_\\1" seed "${fault}")
+	set(name bench_tracer${seed})
+	add_executable(${name} bench_runner.c instr.c runner_start.c
+	    step_trace.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_compile_definitions(${name} PRIVATE SMLM_EVERY_DISPATCH
+	    SMLM_TRACE_STEPS "RUNNER_HEAP_WORDS=(UINT32_C(1) << 25)")
+	if(fault)
+		string(TOUPPER "STEP_TRACE_FAULT=${fault}" seed_macro)
+		target_compile_definitions(${name} PRIVATE ${seed_macro})
+	endif()
+	target_link_libraries(${name} PRIVATE smlm_section_file
+	    smlmicro_counting smlm_tables)
+	set_target_properties(${name} PROPERTIES EXCLUDE_FROM_ALL ON)
+	list(APPEND bench_tracers ${name})
+endforeach()
+add_executable(traced_images traced_images.c)
+target_include_directories(traced_images PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(traced_images PRIVATE smlm_unit smlm_vectors
+    smlm_container_samples smlmicro smlm_tables)
+set_target_properties(traced_images PROPERTIES EXCLUDE_FROM_ALL ON)
+add_custom_target(bench_tracer_tests DEPENDS ${bench_tracers} traced_images)
+
 # The app runner (app_runner.c), which prints what the processes of an image
 # did that another process can tell, for the comparison of compiled apps with
 # the evaluator (compiler/test/app_differential.ml): one for each dispatch
