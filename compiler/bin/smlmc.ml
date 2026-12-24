@@ -169,10 +169,11 @@ let identity stat path =
   | (stats : Unix.stats) -> Some (stats.st_dev, stats.st_ino)
 
 (* Whether two of the files an image's build names are one file now,
-   however spelled or linked: the source and the manifest as read, and each output and each
-   output's partial as renamed.  No two may be one file: an output that is
-   an input would be renamed over it, one that is another output or its
-   partial would leave a set the verifier never judged. *)
+   however spelled or linked: the source, the manifest and the declarations of
+   kinds as read, and each output and each output's partial as renamed.
+   No two may be one file: an output that is an input would be renamed over
+   it, one that is another output or its partial would leave a set the
+   verifier never judged. *)
 let named_twice ~sources files =
   let identities =
     List.map (identity Unix.stat) sources

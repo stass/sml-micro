@@ -1,0 +1,11 @@
+item(id: :toml_inline_table_extended, title: "The TOML library lets a later line add keys to an inline table", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    TOML 1.0 closes an inline table where it ends. otoml 2.0.0 merges into it: after
+    set = { form = "call", price = 1 } a later set.arguments = ["u8"], or a table
+    [kind.a.operations.set.errors], is part of the operation. What is judged and digested is the
+    merged table, so no check is passed by, but a reader of the one line misses what stands further
+    down, and another TOML tool refuses the file. App manifests are read alike. Fix it in the
+    library, and offer it upstream, or refuse the text before the parse.
+    """).
+}

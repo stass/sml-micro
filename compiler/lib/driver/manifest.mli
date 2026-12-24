@@ -69,11 +69,7 @@ type t = {
     compiled without a manifest. *)
 val message_limit : t option -> int
 
-(** The most bytes of a manifest: a caller reads no more. *)
-val max_bytes : int
-
-(** [read text] is the manifest [text] spells, or why it is refused, one line
-    of printable ASCII, which opens with the line of the table at fault,
-    or the one where the value of the key at fault ends, unless the manifest
-    has neither or its text is too tangled to find it soon. *)
+(** [read text] is the manifest [text] spells, or why it is refused, as
+    [Toml_table.read] says it.  A text of more than [Toml_table.max_bytes] is
+    the caller's to refuse. *)
 val read : string -> (t, string) result

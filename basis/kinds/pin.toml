@@ -1,0 +1,12 @@
+# The kinds of a pin of a board.
+
+structure = "Pin"
+
+# A pin that the program drives.
+[kind.output]
+ends = ["off", "on", "hold"]
+fields = { pin = "u8" }
+identity = ["pin"]
+
+[kind.output.operations]
+set = { form = "call", arguments = ["bool"], price = 1 }

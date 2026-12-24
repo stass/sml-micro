@@ -464,3 +464,10 @@ let basis_environment =
   Env.extend environment
     [ Env.Structure_name { name = "Primitive"; structure = primitives } ]
 
+let bindable name =
+  let is_constructor =
+    match Env.find environment name with
+    | Some (Constructor _) -> true
+    | Some (Value _ | Constructor_value _ | Primitive _ | Build _) | None -> false
+  in
+  Lexer.is_identifier name && not is_constructor

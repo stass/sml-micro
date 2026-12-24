@@ -1,7 +1,9 @@
 (* Manifest: see manifest.mli.
 
-   Otoml parses the text; what a manifest may say is judged here, key by
-   key, over the tree it returns. *)
+   Toml_table reads the text; what a manifest may say is judged here, key by
+   key. *)
+
+open Toml_table
 
 type process_class = {
   name : string;
@@ -22,24 +24,7 @@ type t = {
   classes : process_class list;
 }
 
-(* Otoml's work grows with the square of a hostile text: it compares each key
-   with the ones before it and walks a dotted header for each key under it.
-   The bound keeps one parse below a second, at many times the size of a manifest. *)
-let max_bytes = 8192
-
-(* What a refusal is about: the table at the top level, numbered where it is
-   one of an array, and the key in it, or the table itself. *)
-type place = { table : string; position : int option; key : string option }
-
-exception Refused of { place : place option; reason : string }
-
-let refuse_at place format =
-  Printf.ksprintf (fun reason -> raise (Refused { place; reason })) format
-
-let refuse format = refuse_at None format
-
-(* Untrusted text as a diagnostic shows it. *)
-let shown text = Source_text.escaped_path (Source_text.path text)
+let file = "a manifest"
 
 let word_bytes = 4
 let size_end = 1 lsl 32
@@ -67,56 +52,12 @@ let idle_app_keys =
 
 let idle_process_keys = [ "heartbeat_ms" ]
 
-(* A table as its keys are read: the [header] that a refusal calls it, where
-   it stands, and its members. *)
-type table = { header : string; at : place; members : (string * Otoml.t) list }
-
-let refuse_table table format =
-  Printf.ksprintf (fun text -> refuse_at (Some table.at) "%s %s" table.header text) format
-
-(* A refusal of the value of [key], which the text follows at once. *)
-let refuse_key table key format =
-  Printf.ksprintf
-    (fun text ->
-      refuse_at (Some { table.at with key = Some key }) "%s %s%s" table.header (shown key) text)
-    format
-
-let takes_only table keys ~idle =
-  List.iter
-    (fun (key, _) ->
-      if List.mem key idle then
-        refuse_key table key ": nothing in this smlmc acts on the key, so it is refused";
-      if not (List.mem key keys) then refuse_key table key ": a manifest has no such key")
-    table.members
-
-let states table key = List.mem_assoc key table.members
-
-let member table key =
-  match List.assoc_opt key table.members with
-  | Some value -> value
-  | None -> refuse_table table "has no key %s, which has no default" key
-
-let text table key =
-  match Otoml.get_string (member table key) with
-  | text -> text
-  | exception Otoml.Type_error _ -> refuse_key table key " is not a string"
-
-let number table key =
-  match Otoml.get_integer (member table key) with
-  | number -> number
-  | exception Otoml.Type_error _ -> refuse_key table key " is not an integer"
-
 let size table key ~least =
   let bytes = number table key in
   if bytes < least || bytes >= size_end || bytes mod word_bytes <> 0 then
     refuse_key table key " is not a whole number of %d-byte words from %d to %d bytes" word_bytes
       least (size_end - word_bytes);
   bytes
-
-let between table key ~least ~most =
-  let number = number table key in
-  if number < least || number > most then refuse_key table key " is not from %d to %d" least most;
-  number
 
 let count table key ~least = between table key ~least ~most:max_count
 
@@ -132,7 +73,7 @@ let slots table ~start =
     slots
   end
   else if start = 0 then
-    refuse_table table "has no key slots, which a class with start = 0 states"
+    refuse table "has no key slots, which a class with start = 0 states"
   else start
 
 let memory table : Image.process_memory =
@@ -145,7 +86,7 @@ let memory table : Image.process_memory =
 
 let on_fault table : Image.fault_policy =
   if not (states table "on_fault") then
-    refuse_table table
+    refuse table
       "has no key on_fault, which every class states: \"restart\", \"restart-app\" or \"stop\", as in \
        on_fault = \"stop\"";
   match text table "on_fault" with
@@ -204,12 +145,7 @@ let digit c = c >= '0' && c <= '9'
 
 let class_name table =
   let name = text table "name" in
-  let is_constructor =
-    match Env.find Initial.environment name with
-    | Some (Constructor _) -> true
-    | Some (Value _ | Constructor_value _ | Primitive _ | Build _) | None -> false
-  in
-  if is_constructor || not (Lexer.is_identifier name) then
+  if not (Initial.bindable name) then
     refuse_key table "name"
       ": %s is no name that a program can give a value: letters, digits, _ and ' \
        from a letter on, and no reserved word, operator or built-in constructor"
@@ -230,12 +166,12 @@ let entry table =
   | [] -> refuse_key table "entry" " is empty"
 
 let max_message_bytes table =
-  takes_only table app_keys ~idle:idle_app_keys;
+  takes_only table app_keys ~file ~idle:idle_app_keys;
   between table "max_message_bytes" ~least:Image.least_message_limit
     ~most:Image.greatest_message_limit
 
 let process table =
-  takes_only table process_keys ~idle:idle_process_keys;
+  takes_only table process_keys ~file ~idle:idle_process_keys;
   let start = count table "start" ~least:0 in
   { name = class_name table;
     entry = entry table;
@@ -281,96 +217,22 @@ let processes tables =
   slots_told_apart tables classes;
   classes
 
-let judged toml =
-  let members = Otoml.get_table toml in
-  List.iter
-    (fun (name, _) ->
-      let at = Some { table = name; position = None; key = None } in
-      let refuse format = refuse_at at format in
-      if List.mem name idle_tables then
-        refuse "[[%s]]: nothing in this smlmc acts on the table, so it is refused" name;
-      if name <> "app" && name <> "process" then
-        refuse "%s: a manifest has no table or key but [app] and [[process]]" (shown name))
-    members;
-  let tables =
-    match Option.map (Otoml.get_array Otoml.get_table) (List.assoc_opt "process" members) with
-    | Some (_ :: _ as tables) ->
-      List.mapi
-        (fun index members ->
-          { header = "[[process]]"; members;
-            at = { table = "process"; position = Some index; key = None } })
-        tables
-    | Some [] | None -> refuse "the manifest has no [[process]] table"
-    | exception Otoml.Type_error _ -> refuse "process is not a [[process]] table"
-  in
-  let app =
-    match Option.map Otoml.get_table (List.assoc_opt "app" members) with
-    | Some members -> { header = "[app]"; members; at = { table = "app"; position = None; key = None } }
-    | None -> refuse "the manifest has no [app] table"
-    | exception Otoml.Type_error _ -> refuse "app is not an [app] table"
-  in
-  let max_message_bytes = max_message_bytes app in
-  { max_message_bytes; classes = processes tables }
-
-(* The tree of [text].  Otoml raises Failure for some malformed texts, such
-   as a string of three quotes left open and a table that a dotted key has
-   already made, beside its own exceptions. *)
-let parsed text =
-  match Otoml.Parser.from_string text with
-  | toml -> toml
-  | exception Otoml.Parse_error (_, message) -> refuse "not TOML: %s" (shown message)
-  | exception (Otoml.Duplicate_key message | Otoml.Type_error message | Failure message) ->
-    refuse "not TOML: %s" (shown message)
-
-let holds toml { table; position; key } =
-  let within value =
-    match position with
-    | None -> Some value
-    | Some index -> List.nth_opt (Otoml.get_array Fun.id value) index
-  in
-  match (Option.bind (List.assoc_opt table (Otoml.get_table toml)) within, key) with
-  | None, _ -> false
-  | Some _, None -> true
-  | Some table, Some key -> List.mem_assoc key (Otoml.get_table table)
-  | exception Otoml.Type_error _ -> false
-
-(* The most parses that the search for a line may take: enough to halve the
-   lines of any manifest and to pass a value of a few lines.  They bound the
-   wait on a hostile text, each at most the parse of the whole. *)
-let max_line_parses = 14
-
-(* The line of [text] on which [place] is first complete.  Otoml's tree has no
-   positions, so ever shorter openings of the text are parsed again, which no
-   second reading of the syntax can disagree with.  [None] where the search
-   takes more than [max_line_parses]. *)
-let line_of text place =
-  let lines = Array.of_list (String.split_on_char '\n' text) in
-  let opening count = String.concat "\n" (Array.to_list (Array.sub lines 0 count)) ^ "\n" in
-  (* The first [present] lines hold the place and the first [absent] do not.
-     An opening that ends inside a value does not parse, and the one a line
-     shorter is asked instead: those that do not parse hold nothing, so where
-     the first that does lacks the place, all of them do. *)
-  let rec search ~absent ~present ~parses =
-    if present - absent <= 1 then Some present
+let judged top =
+  takes_only top [ "app"; "process" ] ~file ~idle:idle_tables;
+  let one_of tables = refuse top "the manifest has no %s table" tables in
+  let classes =
+    if not (states top "process") then one_of "[[process]]"
     else
-      let middle = (absent + present) / 2 in
-      let rec ask count ~parses =
-        if parses = 0 then None
-        else if count = absent then search ~absent:middle ~present ~parses
-        else
-          match holds (parsed (opening count)) place with
-          | true -> search ~absent ~present:count ~parses:(parses - 1)
-          | false -> search ~absent:middle ~present ~parses:(parses - 1)
-          | exception Refused _ -> ask (count - 1) ~parses:(parses - 1)
-      in
-      ask middle ~parses
+      match tables top "process" ~header:"[[process]]" with
+      | Some (_ :: _ as classes) -> classes
+      | Some [] -> one_of "[[process]]"
+      | None -> refuse top "process is not a [[process]] table"
   in
-  search ~absent:0 ~present:(Array.length lines) ~parses:max_line_parses
+  if not (states top "app") then one_of "[app]";
+  match table top "app" ~header:"[app]" with
+  | None -> refuse top "app is not an [app] table"
+  | Some app ->
+    let max_message_bytes = max_message_bytes app in
+    { max_message_bytes; classes = processes classes }
 
-let read text =
-  match judged (parsed text) with
-  | manifest -> Ok manifest
-  | exception Refused { place; reason } -> (
-      match Option.bind place (line_of text) with
-      | Some line -> Error (Printf.sprintf "line %d: %s" line reason)
-      | None -> Error reason)
+let read = Toml_table.read judged

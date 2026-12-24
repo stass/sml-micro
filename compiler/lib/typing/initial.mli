@@ -69,3 +69,7 @@ val text_comparison_scheme : Types.scheme
     program that names [Primitive] gets the unbound-name diagnostic. *)
 val basis_environment : Env.t
 
+(** [bindable name] is whether a program can give a value the name: one
+    identifier that is no reserved word, no infix operator and no constructor
+    of [environment]. *)
+val bindable : string -> bool

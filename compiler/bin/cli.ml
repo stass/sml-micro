@@ -12,8 +12,9 @@
    provides it and answers "not implemented yet" with a nonzero status, so
    no caller mistakes a stub for success.  An unknown or missing command,
    or the wrong count of arguments, gets the usage text.  No argument and
-   no byte of an input is echoed: none is text smlmc vouches for.  A
-   diagnostic about a program names its source path, escaped (Driver).
+   no byte of an input is echoed as it is: none is text smlmc vouches for.
+   A diagnostic names the path of a source or of a declaration of kinds
+   escaped, as it shows a name of theirs.
 
    Exit statuses: 0 done; 1 the input is refused; 2 the request cannot be
    carried out as asked; 3 an internal error, a defect of the compiler.
@@ -191,49 +192,88 @@ let compiled ~sources ~image ~listing program =
   | Ok compiled -> listed ~sources ~image ~listing compiled
   | Error refusal -> driver_refused refusal
 
-(* The bytes of one input of a build, called [word], and what [next] makes
-   of them. *)
+(* The bytes of one input of a build, as [word] calls it, and what [next]
+   makes of them. *)
 let build_input ~read ~word ~path ~limit next =
   match read ~path ~limit with
   | Contents text -> next text
   | Too_large ->
-    input_refused "build" (Printf.sprintf "the %s is larger than %d bytes" word limit)
+    input_refused "build" (Printf.sprintf "%s is larger than %d bytes" word limit)
   | Unreadable reason ->
-    input_refused "build" (Printf.sprintf "cannot read the %s: %s" word reason)
+    input_refused "build" (Printf.sprintf "cannot read %s: %s" word reason)
 
-let build_source ~read ~source next =
-  build_input ~read ~word:"source" ~path:source ~limit:Parse.max_source_bytes next
+(* What a build reads besides its source: the paths of the declarations of a
+   product's kinds, and of the manifest, if any. *)
+type build = {
+  kinds : string list;
+  manifest : string option;
+  source : string;
+  image : string;
+  listing : string option;
+}
 
-let build_file ~read ~source ~image ~listing =
-  build_source ~read ~source (fun text ->
-      compiled ~sources:[ source ] ~image ~listing
-        (Driver.program Driver.chosen ~path:source text))
+let inputs { kinds; manifest; source; _ } = kinds @ Option.to_list manifest @ [ source ]
 
-let build_app ~read ~manifest:path ~source ~image ~listing =
-  build_input ~read ~word:"manifest" ~path ~limit:Manifest.max_bytes (fun text ->
-      match Manifest.read text with
-      | Error reason -> input_refused "build" ("the manifest: " ^ reason)
-      | Ok manifest ->
-        build_source ~read ~source (fun text ->
-            compiled ~sources:[ path; source ] ~image ~listing
-              (Driver.app Driver.chosen ~manifest ~path:source text)))
+(* The kinds are judged before the program, which is not told of them. *)
+let with_kinds_judged ~read { kinds; _ } next =
+  let rec texts read_so_far = function
+    | [] -> (
+      match Kinds.with_product (List.rev read_so_far) with
+      | Ok _ -> next ()
+      | Error reason -> input_refused "build" reason)
+    | path :: paths ->
+      build_input ~read
+        ~word:(Source_text.escaped_path (Source_text.path path))
+        ~path ~limit:Toml_table.max_bytes
+        (fun text -> texts ((path, text) :: read_so_far) paths)
+  in
+  if kinds = [] then next () else texts [] kinds
+
+let with_manifest ~read { manifest; _ } next =
+  match manifest with
+  | None -> next None
+  | Some path ->
+    build_input ~read ~word:"the manifest" ~path
+      ~limit:Toml_table.max_bytes (fun text ->
+        match Manifest.read text with
+        | Error reason -> input_refused "build" ("the manifest: " ^ reason)
+        | Ok manifest -> next (Some manifest))
+
+let build_files ~read ({ source; image; listing; _ } as build) =
+  with_kinds_judged ~read build (fun () ->
+      with_manifest ~read build (fun manifest ->
+          build_input ~read ~word:"the source" ~path:source
+            ~limit:Parse.max_source_bytes (fun text ->
+              compiled ~sources:(inputs build) ~image ~listing
+                (match manifest with
+                | None -> Driver.program Driver.chosen ~path:source text
+                | Some manifest -> Driver.app Driver.chosen ~manifest ~path:source text))))
 
 let outputs_overlap =
   refuse
-    "smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, \
+    "smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, \
      or one names another's .partial file\n"
 
-(* The words of a build: its one option, [--listing LISTING], at most once
-   and anywhere, and the other words in their order; [None] when the
-   option repeats or has no path, or another word starts with [--]. *)
-let rec build_words ~listing others words =
+(* The words of a build: its options anywhere, [--listing LISTING] at most
+   once and [--kinds KINDS] for each file of a product's kinds, and the other
+   words in their order; [None] when the listing repeats, an option has no
+   path, or another word starts with [--]. *)
+let rec build_words ~listing ~kinds others words =
   match words with
-  | [] -> Some (listing, List.rev others)
+  | [] -> Some (listing, List.rev kinds, List.rev others)
   | "--listing" :: path :: words when Option.is_none listing ->
-    build_words ~listing:(Some path) others words
-  | "--listing" :: _ -> None
+    build_words ~listing:(Some path) ~kinds others words
+  | "--kinds" :: path :: words -> build_words ~listing ~kinds:(path :: kinds) others words
   | word :: _ when String.starts_with ~prefix:"--" word -> None
-  | word :: words -> build_words ~listing (word :: others) words
+  | word :: words -> build_words ~listing ~kinds (word :: others) words
+
+let build_asked arguments =
+  match build_words ~listing:None ~kinds:[] [] arguments with
+  | Some (listing, kinds, [ source; image ]) ->
+    Some { kinds; manifest = None; source; image; listing }
+  | Some (listing, kinds, [ manifest; source; image ]) ->
+    Some { kinds; manifest = Some manifest; source; image; listing }
+  | Some _ | None -> None
 
 let rec spelled_twice = function
   | [] -> false
@@ -243,17 +283,18 @@ let rec spelled_twice = function
    or the source written over.  Smlmc finds the ones spelled differently,
    and an output that is another's or the source's partial file. *)
 let build ~read arguments =
-  match build_words ~listing:None [] arguments with
-  | Some (listing, [ source; image ]) ->
-    if spelled_twice (source :: image :: Option.to_list listing) then
-      outputs_overlap
-    else build_file ~read ~source ~image ~listing
-  | Some (listing, [ manifest; source; image ]) ->
-    if spelled_twice (manifest :: source :: image :: Option.to_list listing) then
-      outputs_overlap
-    else build_app ~read ~manifest ~source ~image ~listing
-  | Some _ | None ->
-    refuse "usage: smlmc build [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
+  match build_asked arguments with
+  | None ->
+    refuse
+      "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
+  | Some { kinds; _ } when List.length kinds > Kinds.max_files ->
+    refuse
+      (Printf.sprintf "smlmc build: more than %d files of kinds\n"
+         Kinds.max_files)
+  | Some build ->
+    let outputs = build.image :: Option.to_list build.listing in
+    if spelled_twice (inputs build @ outputs) then outputs_overlap
+    else build_files ~read build
 
 let verifier_refused refusal =
   internal "build" ("the verifier refused the image: " ^ refusal)

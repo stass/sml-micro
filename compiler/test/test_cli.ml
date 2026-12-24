@@ -236,7 +236,7 @@ let manifests_refused () =
       (manifest ^ class_table ~name:"b" ~entry:"main" ~start:1 6,
        "line 15: [[process]] stack_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       ("[app]\nid = \"a\"\n" ^ process_table, "line 2: [app] id: nothing in this smlmc acts on the key, so it is refused");
-      ("[board]\n" ^ manifest, "line 1: board: a manifest has no table or key but [app] and [[process]]");
+      ("[board]\n" ^ manifest, "line 1: board: a manifest has no such key");
       (manifest ^ "mailbox_bytes = 6\n",
        "line 11: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "mailbox_bytes = 4294967296\n",
@@ -317,7 +317,7 @@ let manifests_refused () =
       (swapped ~from:"start = 1" ~into:"start = 0\nslots = 1\non_exit = \"restart\"",
        "line 8: [[process]] on_exit is not \"stop\", and a class with start = 0 restarts no process");
       (manifest ^ "[[route]]\nname = \"a\"\n",
-       "line 11: [[route]]: nothing in this smlmc acts on the table, so it is refused");
+       "line 11: route: nothing in this smlmc acts on the key, so it is refused");
       (manifest ^ "\n# start\nregistration = 1\n",
        "line 13: [[process]] registration: a manifest has no such key");
       (* lines that a string holds are no keys *)
@@ -365,6 +365,45 @@ let manifests_refused () =
   check_outcome ~status:1 ~stdout:"" ~stderr:"smlmc build: cannot read the manifest: No such file or directory\n"
     (run [ ("p.sml", source) ] [ "build"; "app.toml"; "p.sml"; "p.img" ])
 
+let lock_body =
+  "\n[kind.door]\nends = [\"open\"]\n\
+   [kind.door.operations]\nset = { form = \"call\", price = 1 }\n"
+
+let lock_kinds = "structure = \"Lock\"" ^ lock_body
+
+(* A product's kinds are judged before the manifest and the source are read,
+   and name the file at fault. *)
+let kinds_judged () =
+  let source = ("p.sml", "fun main () = 7\n") in
+  let build ?(files = [ ("lock.toml", lock_kinds); source ]) kinds =
+    run files ("build" :: List.concat_map (fun path -> [ "--kinds"; path ]) kinds @ [ "p.sml"; "p.img" ])
+  in
+  let contents (outcome : Cli.outcome) =
+    match outcome.output with
+    | Image { sources; image; _ } -> (sources, image.contents)
+    | Nothing | File _ -> Alcotest.fail outcome.stderr
+  in
+  Alcotest.(check (pair (list string) string))
+    "the image" ([ "lock.toml"; "p.sml" ], snd (contents (build []))) (contents (build [ "lock.toml" ]));
+  let refused ?(status = 1) ?files stderr kinds =
+    let outcome = build ?files kinds in
+    check_outcome ~status ~stdout:"" ~stderr:("smlmc build: " ^ stderr ^ "\n") outcome;
+    check_no_write outcome
+  in
+  refused ~files:[ ("a.toml", lock_kinds ^ "drive = 1\n") ]
+    "a.toml: line 6: [kind.door.operations] drive is not a table" [ "a.toml" ];
+  refused ~files:[ ("a.toml", lock_kinds); ("b.toml", lock_kinds) ]
+    "b.toml: structure Lock: another of the files has a structure Lock" [ "a.toml"; "b.toml" ];
+  refused ~files:[ ("a.toml", String.make 8193 '#') ] "a.toml is larger than 8192 bytes" [ "a.toml" ];
+  refused "cannot read a\\010b: No such file or directory" [ "a\nb" ];
+  let files =
+    List.init 16 (fun i ->
+        (Printf.sprintf "%d.toml" i, Printf.sprintf "structure = \"L%d\"" i ^ lock_body))
+  in
+  Alcotest.(check int) "16 files" 0 (build ~files:(source :: files) (List.map fst files)).status;
+  refused ~status:2 "more than 16 files of kinds" (List.init 17 string_of_int);
+  Alcotest.(check int) "one file twice" 2 (build [ "lock.toml"; "lock.toml" ]).status
+
 (* No text stops the reader: texts that made the TOML library raise what it
    does not document, nesting as deep as the bound allows, and texts of TOML's
    own words in every order a fixed seed gives, whole and spliced into a
@@ -378,8 +417,8 @@ let any_manifest_answered () =
         Alcotest.(check string) text "not TOML: " (String.sub reason 0 10)
       | Ok _ -> Alcotest.fail "read")
     [ "a.b = 1\n[[a]]\n"; "[process.x]\n[[process]]\n"; "a = \"\"\"x\"" ];
-  answered ("a = " ^ String.make (Manifest.max_bytes - 4) '[');
-  answered (String.concat "." (List.init (Manifest.max_bytes / 2) (fun _ -> "a")));
+  answered ("a = " ^ String.make (Toml_table.max_bytes - 4) '[');
+  answered (String.concat "." (List.init (Toml_table.max_bytes / 2) (fun _ -> "a")));
   let words =
     [| "["; "]"; "[["; "]]"; "{"; "}"; "="; "."; ","; "\n"; "\""; "\"\"\""; "'"; "'''"; "\\";
        "#"; "process"; "name"; "entry"; "start"; "slots"; "memory"; "\"fast\""; "stack_bytes"; "a"; "0x"; "1"; "-"; "1e9";
@@ -671,7 +710,7 @@ let build_refuses_inputs () =
   let overlap args =
     check_outcome ~status:2 ~stdout:""
       ~stderr:
-        "smlmc build: two of MANIFEST, SOURCE, IMAGE and LISTING name the same file, or \
+        "smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or \
          one names another's .partial file\n"
       (run [ ("p.sml", sum_loop) ] ("build" :: args))
   in
@@ -1134,7 +1173,7 @@ let wrong_argument_counts_get_usage () =
   usage_of [ "dis" ] "usage: smlmc dis CODE\n";
   usage_of [ "dis"; "a"; "b" ] "usage: smlmc dis CODE\n";
   let build_usage =
-    "usage: smlmc build [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
+    "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
   in
   usage_of [ "build"; "p.sml" ] build_usage;
   usage_of [ "build"; "app.toml"; "p.sml"; "p.img"; "p.code" ] build_usage;
@@ -1142,6 +1181,7 @@ let wrong_argument_counts_get_usage () =
   usage_of
     [ "build"; "--listing"; "a"; "p.sml"; "p.img"; "--listing"; "b" ]
     build_usage;
+  usage_of [ "build"; "p.sml"; "p.img"; "--kinds" ] build_usage;
   usage_of [ "build"; "--lsting"; "a"; "p.sml"; "p.img" ] build_usage
 
 let unknown_command_lists =
@@ -1600,6 +1640,7 @@ let () =
           Alcotest.test_case "registrations told apart" `Quick registrations_told_apart;
           Alcotest.test_case "manifests refused" `Quick manifests_refused;
           Alcotest.test_case "any manifest is answered" `Quick any_manifest_answered;
+          Alcotest.test_case "the kinds of a product" `Quick kinds_judged;
           Alcotest.test_case "region limits" `Quick region_limits;
           Alcotest.test_case "region programs pass lowering" `Quick
             region_programs_pass_lowering;

@@ -198,6 +198,13 @@ M0 in progress (repo + skeletons). Today:
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
   refusal `Refused` (program) or `Internal` (a validator /
   `Internal_error`); `Driver.max_path_bytes` bounds the source path.
+  Kinds of device: `Kind.read` (`kind.ml`) = one TOML declaration ->
+  canonical form (every list in name order: place = the number of an
+  operation / error case) + identification (`told` = the text digested;
+  what is not in it changes no identification); `Kinds` = the release's +
+  a product's (`smlmc build --kinds FILE`, judged; the program is not told of
+  them). Tests `test/test_kind.ml` (one change / one fault at a time),
+  `test/fuzz_kind.ml`.
 Field runs: `Field_runs.together` (`lib/emit/`), called by `Emit` over each stretch of written instructions: LDF/STF side by side on one base slot + shape, neighboring
   words in neighboring slots -> LDF2/LDF3/STF2/STF3 (one judgment of the object); off = `Emit.Fields_apart` (`Driver` `fields`).
   Runtime: one funnel for every count (`row_run`, `near_load_fields`, `heap_store_fields`; count = span of the row's A).
@@ -969,7 +976,9 @@ each test's comment names its seed).
   `lib/basis/` (lib `basis`) embeds it: `Embed` (build exe) writes
   `Basis_text` from the files the dune rule lists, in that order (= the
   elaboration order; new file -> list it there); `Basis.declarations ()`
-  parses once, each file under its name `basis/NAME`. Native operations = `val name = Primitive.member` in
+  parses once, each file under its name `basis/NAME`. `Kinds_text` = the
+  declarations of `basis/kinds/*.toml`, embedded alike (new file -> list it
+  there). Native operations = `val name = Primitive.member` in
   Basis source (`char.sml`, `integer.sml`); a fault = apply
   `Primitive.boundsFault ()` (`List.nth` take drop hd tl last,
   `Option.valOf`); `General.unreachable` = `Primitive.unreachableFault`
@@ -4667,7 +4676,7 @@ Run from repo root.
      failed or read not clean; the chip may have been reset: read the log
      it names.
 * **Build an app and run it on the engine**: `smlmc build bench/X/app.toml
-  bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml`, otoml:
+  bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml` over `toml_table.ml` (the one TOML reader: bound, refusals w/ line), otoml:
   `[app] max_message_bytes`, required; one `[[process]]` a class, `on_fault` required, `start`, `slots`, `memory`, `registrations`, `on_exit`, `restart_*`; writes the class table + the table of restarts,
   whose image `smlm_load` refuses as unsupported;
   a new key = `app_keys`/`process_keys` there, leaving `idle_*_keys`, refusals via `refuse_key`, which finds the line), `smlm x.img` (exit 0, or 123 + the fault);
