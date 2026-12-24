@@ -105,9 +105,9 @@ effect_of(smlm_isa_opcode_t opcode)
 		return (CONTROL);
 	OP(TAG): OP(LEN):
 		return (HEADER);
-	OP(LDF): OP(LDE): OP(LDEW): OP(LDED): OP(LDEB):
+	OP(LDF): OP(LDF2): OP(LDF3): OP(LDE): OP(LDEW): OP(LDED): OP(LDEB):
 		return (LOAD);
-	OP(STF): OP(STE): OP(STEW): OP(STED): OP(STEB):
+	OP(STF): OP(STF2): OP(STF3): OP(STE): OP(STEW): OP(STED): OP(STEB):
 		return (STORE);
 	OP(ALLOC): OP(ALLOCR): OP(ALLOCN): OP(ALLOCRN):
 		return (CREATE);
@@ -128,6 +128,7 @@ effect_of(smlm_isa_opcode_t opcode)
 		return (UNKNOWN);
 	OP(TRYALLOCRN): OP(SEND): OP(SENDS): OP(RECV): OP(RECVR): OP(RECVBY): OP(SELF):
 	OP(WHEREIS): OP(DUE): OP(TIMER): OP(CANCEL): OP(DEVICE):
+	OP(EXPECT): OP(REPLY):
 		return (REFUSED);
 #undef OP
 	}
