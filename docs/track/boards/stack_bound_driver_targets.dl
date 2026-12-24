@@ -1,0 +1,12 @@
+item(id: :stack_bound_driver_targets, title: "The stack bound counts nothing for a driver's functions", severity: :high) {
+  body(text: """
+    The step of a call on a device calls the driver through a table. The target files of the stack
+    bound name that caller with no target, which is true while no firmware has a driver. With the
+    first driver the empty entry would pass and leave the driver's frames out of the bound, so a
+    stack could overflow on a board whose check is green. Before the first driver is linked (plan
+    M9a.1d), the targets come from what the firmware links: the operations of its tables of kinds,
+    read from the image, so that no list by hand can fall behind; or an entry without a target is
+    refused in a firmware whose table of kinds is not empty. A seed shows the check refuse a driver
+    that no entry names.
+    """).
+}
