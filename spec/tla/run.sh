@@ -293,6 +293,11 @@ Sched                 Sched_broken_arm_unset.cfg           VIOLATION:AlarmArmed 
 Sched                 Sched_broken_pass_unfit.cfg          VIOLATION:Settled                          plain  always
 Sched                 Sched_broken_keep_nofit.cfg          VIOLATION:Settled                          plain  always
 Sched                 Sched_broken_pcur_stuck.cfg          VIOLATION:CursorPastLast                   plain  always
+Sched                 Sched_broken_alone_source.cfg        VIOLATION:AloneIsNext                      plain  always
+Sched                 Sched_broken_alone_app.cfg           VIOLATION:AloneIsNext                      plain  always
+Sched                 Sched_broken_alone_mandatory.cfg     VIOLATION:AloneIsNext                      plain  always
+Sched                 Sched_broken_alone_quota.cfg         VIOLATION:AloneIsNext                      plain  always
+Sched                 Sched_broken_alone_round.cfg         VIOLATION:AloneIsNext                      plain  always
 Sched                 Sched_broken_settle_observes.cfg     VIOLATION:OpportunityCommits               plain  always
 Sched                 Sched_broken_reset_lazy.cfg          LIVENESS:LiveResetsStarted                 plain  always
 Sched                 Sched_broken_slot_passed_over.cfg    LIVENESS:LiveAppProgress                   plain  always

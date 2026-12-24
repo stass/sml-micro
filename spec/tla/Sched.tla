@@ -92,7 +92,9 @@ Faults == {"none", "keep_fragment", "overdraw", "grant_fits", "turn_first",
            "reset_at_return", "end_unqueued", "halt_unqueued",
            "halt_goes_on", "entry_unobserved", "keep_stop",
            "poll_once", "credit_by_left",
-           "entry_acts", "withdraw_kept"}
+           "entry_acts", "withdraw_kept",
+           "alone_source", "alone_app", "alone_mandatory", "alone_quota",
+           "alone_round"}
 
 Min(x, y) == IF x < y THEN x ELSE y
 Max(x, y) == IF x < y THEN y ELSE x
@@ -271,6 +273,24 @@ Pending ==
     ELSE IF turn.kind # "none" THEN [w |-> turn.w, c |-> PendC(turn.w)]
     ELSE IF DPlan.kind # "none" THEN [w |-> DPlan.w, c |-> PendC(DPlan.w)]
     ELSE [w |-> NoW, c |-> 0]
+
+\* The question that a worker's call asks between two turns: is slot p the one
+\* worker with a pending unit, and can its app take a turn? A fault leaves out
+\* one thing that could be next instead.
+AloneAsked(p) ==
+    /\ Fault = "alone_mandatory" \/ ~MandWork
+    /\ Fault = "alone_source" \/ ReadySrcs = {}
+    /\ {x \in Procs : Ready(x) /\ (Fault = "alone_app" => Owner[x] = Owner[p])}
+           = {p}
+    /\ Fault = "alone_quota" \/ Alw(Owner[p]) >= MAXSTEP
+
+\* The turn that the call then begins without asking the rule.
+AloneTurn(p) ==
+    LET a   == Owner[p]
+        rnd == Fault # "alone_round" /\ def[a] < MAXSTEP
+        d   == IF rnd THEN def[a] + Q * Weight[a] ELSE def[a]
+    IN  [kind |-> "app", own |-> a, w |-> p, offer |-> OfferOf(d, a),
+         round |-> rnd]
 
 \* Runnable as the scheduler defines it.
 Runnable == MandWork \/ turn.kind # "none" \/ DPlan.kind # "none"
@@ -1145,6 +1165,14 @@ CursorPastLast ==
     /\ roundSince => rstart = Succ(ring, 1, NA)
     /\ \A a \in Apps : lastProc[a] # 0 => pcur[a] = Succ(lastProc[a], 1, NP)
     /\ (NS > 0 /\ lastSrc # 0) => scur = Succ(lastSrc, NP + 1, NP + NS)
+
+\* "A call that goes on into its worker's next turn begins the turn that the
+\* rule names": wherever no turn is in flight, a slot of which the question is
+\* true has the next unit, in the turn, round and credit that a dispatch gives.
+AloneIsNext ==
+    turn.kind = "none" =>
+        \A p \in Procs : AloneAsked(p) =>
+            Pending.w = p /\ DPlan = AloneTurn(p)
 
 \* "Within one period an app can spend its cap plus the rest of one turn
 \* dispatched before it, and over all apps and sources that addition is at

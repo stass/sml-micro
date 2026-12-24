@@ -206,7 +206,8 @@ fair. Each liveness property is stated as `assumptions => property`.
 **Properties.** Each names the design rule it checks in a comment beside it.
 State invariants: `Conservation`, `NoOverdraw`, `WindowExact`,
 `HandOutStraight`, `StopWithinPoll`, `PollDistance`, `AlarmArmed`,
-`CursorPastLast`, `PeriodCap`, `SourceHasWork`. Action properties, evaluated on
+`CursorPastLast`, `AloneIsNext` (the question that a call asks before it goes on into its
+worker's next turn names the turn of the rule), `PeriodCap`, `SourceHasWork`. Action properties, evaluated on
 every step by `StepOK` and recorded in the ghost `bad`: `EveryUnitPaid`,
 `MandatoryFirst`, `MandatoryAnswers`, `HaltedNeverRuns`, `ResetsStarted` (every
 reset owed is started before a process or a source runs), `EndOwes` (an end
