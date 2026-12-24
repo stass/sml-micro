@@ -9,6 +9,7 @@ item(id: :nrf54l15_float_steps_on_firmware, title: "The float vectors have not r
     the vectors of its own step on QEMU's mps2-an505, a Cortex-M33 with the same FPU, linked
     with the same run-time library; it does not run the runtime's steps, so the f32 steps on
     the FPU and the real roundings to an i32 other than truncation are not yet run on this
-    core. The Armv6-M build's gap is armv6m_float_steps_on_firmware.
+    core. The test is shared and runs on the RP2040: arm-m/test_float_steps.c over
+    arm-m/float_steps.cmake; this port needs its firmware and a line in the board's cases.
     """).
 }

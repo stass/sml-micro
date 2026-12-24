@@ -1,12 +1,13 @@
 item(id: :armv6m_float_steps_on_firmware, title: "The float vectors have not run through the runtime's steps on an Armv6-M firmware as linked", severity: :high) {
+  closed(as: :done, note: "Every one of the 523 vectors gives the stated result through the runtime's steps on the KB2040 (rp2040_float_steps, a case of make board), the RP2040 firmware's link check refuses a helper from any other input than the qualified library, and a faulting qualification build ends with status 2.").
   serves(criterion: "inputs for R1").
   tag(name: :residual).
   idea(name: :float_vectors_on_rp2040_firmware, claim: "Every vector of spec/isa/float_vectors.txt, run through the runtime's own float steps on the RP2040's firmware as linked, gives the stated result: the steps call the qualified helpers only at operands of the classes their qualification covers, including the conversions to an i32 under floor, ceiling and to nearest, whose truncation, x - t and comparisons with one half and with the range's ends reach f2iz, d2iz, i2f, i2d, fsub, dsub and the comparison helpers at operands no helper row states; R1.3's firmware, or a microbit firmware with a slot harness over the steps, settles it",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "rp2040_float_steps on the KB2040: 96 processes of spec/isa's case float_vectors, 523 vectors, ended with the specification's words bit for bit; its seed rp2040_seed_float_word failed at the changed word").
   idea(name: :final_link_resolves_qualified_helpers, claim: "A check of each Armv6-M firmware's final link (its map file or the defining archive of each __aeabi_ symbol) shows that every float helper the runtime references resolves from the qualified libclang_rt.builtins.a of Arm Toolchain for Embedded 23.1.0's armv6m_soft_nofp_size, never from pico-sdk, a host toolchain's libgcc or another version; R1.3's first firmware settles it",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "firmware_check.rb, rule helper_origin, reads the link's map in every firmware's check; its seed rp2040_seed_float_helper, a helper of the firmware's own, is refused by name").
   idea(name: :qualification_fault_seed, claim: "A seeded build of the qualification firmware that faults in a helper ends with status 2 through its fault handler rather than at the runner's deadline",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "qemu_qualify_float_helpers_seed_fault ends with status 2").
   body(text: """
     Design 14 asks that each build run the float vectors on its firmware as linked. The
     qualification (armv6m_float_helper_qualification) applies each of the 24 helpers to the

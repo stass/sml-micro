@@ -254,7 +254,9 @@ function(smlm_rp2040_link name source port deadline_us)
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 	add_test(NAME firmware_check_${name} COMMAND ${SMLM_RUBY}
 	    ${CMAKE_CURRENT_SOURCE_DIR}/firmware_check.rb
-	    ${SMLM_LLVM_OBJDUMP} ${SMLM_LLVM_NM} $<TARGET_FILE:${name}>)
+	    ${SMLM_LLVM_OBJDUMP} ${SMLM_LLVM_NM} $<TARGET_FILE:${name}>
+	    $<TARGET_FILE:${name}>.map
+	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
 endfunction()
 
 # The stack bound of a firmware (arm-m/stack_bound.rb), a build step.  With
@@ -323,6 +325,16 @@ smlm_rp2040_port_test(seed_exchange_unmasked test_clock.c exchange_unmasked
     SMLM_RP2040_EXCHANGE)
 foreach(seed IN ITEMS passed_unseen lap_unseen sleep_unbounded)
 	smlm_rp2040_port_test(seed_${seed} test_clock.c ${seed})
+endforeach()
+
+# The float vectors through the runtime's own steps, with its seed.
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/float_steps.cmake)
+smlm_rp2040_port_test(float_steps "${smlm_float_step_sources}" engine)
+smlm_rp2040_port_test(seed_float_word "${smlm_float_step_sources}" engine
+    SMLM_FLOAT_STEPS_SEED_WRONG_WORD)
+foreach(name IN ITEMS float_steps seed_float_word)
+	target_include_directories(rp2040_${name} PRIVATE
+	    ${smlm_float_step_dir})
 endforeach()
 
 # The compiled programs of the ports' shared app test, when a build is given
@@ -402,6 +414,14 @@ smlm_rp2040_firmware(rp2040_seed_flash_routine healthy plain)
 target_sources(rp2040_seed_flash_routine PRIVATE seed_flash_routine.c)
 smlm_rp2040_refused(rp2040_seed_flash_routine
     "no_flash_routine: the firmware links flash_range_erase")
+# One more definition of a qualified helper, which the link takes before the
+# library's.
+smlm_rp2040_port_test(seed_float_helper "${smlm_float_step_sources}" engine)
+target_sources(rp2040_seed_float_helper PRIVATE seed_float_helper.c)
+target_include_directories(rp2040_seed_float_helper PRIVATE
+    ${smlm_float_step_dir})
+smlm_rp2040_refused(rp2040_seed_float_helper
+    "helper_origin: __aeabi_i2f comes from .*seed_float_helper.c.obj")
 smlm_rp2040_firmware(rp2040_seed_boot_call healthy boot_call)
 smlm_rp2040_refused(rp2040_seed_boot_call
     "boot_calls: smlm_rp2040_reset calls clock_get_hz")

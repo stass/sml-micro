@@ -277,6 +277,10 @@ smlm_qualify_reset(void)
 	line_t l;
 
 	enable_fpu();
+#ifdef SMLM_QUALIFY_SEED_FAULT
+	/* The seed: a fault where a helper runs, which must end with status 2. */
+	__asm__ volatile ("udf #0");
+#endif
 	l.length = 0;
 	for (size_t i = 0; i < COUNT(smlm_helper_vectors); i++) {
 		const smlm_helper_vector_t *v = &smlm_helper_vectors[i];

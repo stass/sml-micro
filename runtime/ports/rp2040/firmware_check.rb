@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The link check of an RP2040 firmware, run on its linked ELF.  Two rules, beside
+# The link check of an RP2040 firmware, run on its linked ELF.  Three rules, beside
 # the stack bound that the M-profile ports share (stack_bound.rb):
 #
 # no_flash_routine  The firmware links no flash routine: no symbol of
@@ -16,14 +16,24 @@
 #   3, which runs after the copy.  A call through one of the linker's thunks
 #   counts as a call of its target.
 #
-#   ruby firmware_check.rb OBJDUMP NM FIRMWARE
+# helper_origin  Every run-time ABI helper the firmware holds, and every
+#   other name the run-time library defines, the memory functions aside,
+#   comes from the library its build qualified the floating-point helpers of,
+#   and the link wraps no helper: a helper of another library, or one of
+#   pico-sdk's or the firmware's own, computes with code that no vector ran
+#   through.
 #
-# OBJDUMP and NM are llvm-objdump and llvm-nm.  Findings go to standard error, one
+#   ruby firmware_check.rb OBJDUMP NM FIRMWARE MAP LIBRARY
+#
+# OBJDUMP and NM are llvm-objdump and llvm-nm, MAP the linker's map of the
+# firmware and LIBRARY the qualified run-time library as the link named it.  Findings go to standard error, one
 # per line, with exit 1.
 module FirmwareCheck
   # The linker's range-extension thunk names its target.
   THUNK = /\A__Thumbv6M\w*LongThunk_(.+)\z/
   FLASH_ROUTINE = /(\A|_)flash_|\Arom_(func|funcs|data|table)_lookup\z/
+  HELPER = /\A(__wrap_)?__aeabi_/
+  MEMORY = /\A(__aeabi_)?mem/
   VECTORS = ".vectors"
   BOOT = ".boot"
   PHASE_THREE = "phase_three"
@@ -95,14 +105,34 @@ module FirmwareCheck
     words.drop(1).map { |address| by_address.fetch(address & ~1) }
   end
 
-  def self.check(objdump, nm, elf)
+  # The helpers the map places from another input than the library.  A
+  # line of the map states an address, a load address, a size, an alignment
+  # and either an input section, "FILE:(SECTION)", or a symbol of the one
+  # above it.
+  def self.helper_origins(nm, elf, map, library)
+    own = run(nm, "--defined-only", "--extern-only", library).lines.filter_map { |line| line.split[2] }.to_h { [_1, true] }
+    held = all_names(nm, elf).uniq.select { own[_1] || _1.match?(HELPER) }.grep_v(MEMORY)
+    origins = {}
+    input = nil
+    File.foreach(map, chomp: true) do |line|
+      text = line[/\A *\h+ +\h+ +\h+ +\d+ +(\S.*)\z/, 1] or next
+      if text.end_with?(")") then input = text[/\A(.+):\(.+\)\z/, 1]
+      elsif held.include?(text) then origins[text] = input
+      end
+    end
+    held.reject { origins[_1]&.start_with?("#{library}(") }
+        .map { "helper_origin: #{_1} comes from #{origins[_1] || 'no input of the map'}" }
+  end
+
+  def self.check(objdump, nm, elf, map, library)
     findings = all_names(nm, elf).grep(FLASH_ROUTINE).uniq.map do |name|
       "no_flash_routine: the firmware links #{name}"
     end
     functions = functions(objdump, elf)
     by_address = symbols(nm, elf).select { |name, _, type| type.match?(/[TtWw]/) && functions.key?(name) }
                                  .to_h { |name, address, _| [address, name] }
-    findings + boot_calls(functions) + boot_vectors(functions, vectors(objdump, elf, by_address))
+    findings + boot_calls(functions) + boot_vectors(functions, vectors(objdump, elf, by_address)) +
+      helper_origins(nm, elf, map, library)
   end
 
   def self.run(*argv)
@@ -112,9 +142,9 @@ module FirmwareCheck
   end
 
   def self.main(argv)
-    abort "usage: ruby firmware_check.rb OBJDUMP NM FIRMWARE" unless argv.size == 3
+    abort "usage: ruby firmware_check.rb OBJDUMP NM FIRMWARE MAP LIBRARY" unless argv.size == 5
     findings = check(*argv)
-    findings.each { |finding| warn "#{argv.last}: #{finding}" }
+    findings.each { |finding| warn "#{argv[2]}: #{finding}" }
     exit(findings.empty? ? 0 : 1)
   end
 end

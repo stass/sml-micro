@@ -9,7 +9,7 @@
 # step (smlm_float_helper_vectors.h, generated from them and the list) and
 # ends with status 0 when every result matches.  Its seeded build, whose
 # results stand for a helper that flushes subnormals, must end with status
-# 1.  A line of the list marked qualified states the number of vectors the
+# 1, and its build that faults with status 2.  A line of the list marked qualified states the number of vectors the
 # generator gives its helper, which the generator checks.
 #
 #   smlm_qualify_float_helpers(MACHINE name MEMORY script MULTILIB name)
@@ -57,7 +57,8 @@ lib/clang-runtimes/arm-none-eabi/${arg_MULTILIB}")
 	# shared sections script place every section and assert the writable
 	# ones empty, the builtins give the helpers, and the C library the
 	# memory functions alone.
-	set(builds qualify_float_helpers qualify_float_helpers_seed_flush)
+	set(builds qualify_float_helpers qualify_float_helpers_seed_flush
+	    qualify_float_helpers_seed_fault)
 	foreach(build IN LISTS builds)
 		add_executable(${build} ${here}/qualify_float_helpers.c
 		    ${vectors_dir}/smlm_float_helper_vectors.h)
@@ -74,8 +75,10 @@ lib/clang-runtimes/arm-none-eabi/${arg_MULTILIB}")
 	endforeach()
 	target_compile_definitions(qualify_float_helpers_seed_flush PRIVATE
 	    SMLM_QUALIFY_SEED_FLUSH)
+	target_compile_definitions(qualify_float_helpers_seed_fault PRIVATE
+	    SMLM_QUALIFY_SEED_FAULT)
 
-	set(statuses 0 1)
+	set(statuses 0 1 2)
 	foreach(build status IN ZIP_LISTS builds statuses)
 		add_test(NAME qemu_${build} COMMAND ${SMLM_RUBY}
 		    ${PROJECT_SOURCE_DIR}/ports/an547/qemu_run.rb

@@ -151,6 +151,8 @@ module Rp2040Suite
     returning_case("long idle, seed: the sleep unbounded", "seed_sleep_unbounded", hung_after(/\Areplaced ok\z/, AFTER_A_TEST), unasked: true),
     plain_case("the stop's exchange", "exchange", outcome(:passed), deadline: LONG),
     plain_case("the stop's exchange, seed: interrupts on", "seed_exchange_unmasked", failed_at("exchange_keeps_request: stop lost"), deadline: LONG),
+    plain_case("float vectors through the runtime's steps", "float_steps", outcome(:passed)),
+    plain_case("float vectors, seed: another word expected", "seed_float_word", failed_at("float_steps: holds")),
     plain_case("compiled programs", "app", outcome(:passed), deadline: LONG),
     plain_case("compiled programs, seed: another word expected", "app_seed_wrong_word", failed_at("list: returned")),
     plain_case("compiled programs, seed: the apps never started", "app_seed_no_start", failed_at("list: not ended")),
