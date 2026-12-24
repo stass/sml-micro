@@ -13,6 +13,7 @@
 #include "container.h"
 #include "engine.h"
 #include "engine_start.h"
+#include "runner_devices.h"
 #include "smlmicro.h"
 #include "section_file.h"
 
@@ -52,6 +53,8 @@ engine_start(const section_file_t *file, uint32_t options,
 	    .size = file->size };
 	const smlm_port_t port = { .ctx = clock, .now = clock_now,
 	    .alarm = alarm_none, .tick_hz = RUNNER_TICK_HZ };
+	/* One engine runs at a time, and the tables outlive it. */
+	static runner_devices_t devices;
 	smlm_config_t cfg = { .apps = 1, .options = options };
 	smlm_container_t container;
 	smlm_sections_t sections;
@@ -64,6 +67,11 @@ engine_start(const section_file_t *file, uint32_t options,
 	    SMLM_CONTAINER_ACCEPTED)
 		return (not_loaded(SMLM_ERR_IMAGE));
 	sections = smlm_image_sections(&container);
+	devices.policy = (smlm_policy_t){ .bindings = NULL };
+	if (!runner_devices_of(&sections, &devices, &cfg))
+		return (not_loaded(SMLM_ERR_IMAGE));
+	sections.kinds = cfg.kinds;
+	sections.kind_count = cfg.kind_count;
 	err = smlm_load_demand(&sections, &demand);
 	if (err != SMLM_OK)
 		return (not_loaded(err));
@@ -82,7 +90,7 @@ engine_start(const section_file_t *file, uint32_t options,
 		free(arena.base);
 		return (RUNNER_FAILED);
 	}
-	err = smlm_load(e, &image, NULL, NULL);
+	err = smlm_load(e, &image, &devices.policy, NULL);
 	if (err != SMLM_OK || smlm_start(e) != SMLM_OK) {
 		free(arena.base);
 		return (err != SMLM_OK ? not_loaded(err) : RUNNER_FAILED);

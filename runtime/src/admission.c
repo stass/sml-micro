@@ -1854,10 +1854,12 @@ message_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 /*
  * The rules of a call on a device, judged against the kinds of the needs: the
  * trailing unit names a need of the image (need_out_of_range) and the byte
- * after it an operation of its kind (operation_out_of_range), whose arguments
- * and results, whichever are more, lie in the frame from A (slot_out_of_frame);
+ * after it an operation of its kind (operation_out_of_range) that is a call
+ * (operation_of_other_form), whose arguments and results, whichever are more,
+ * lie in the frame from A (slot_out_of_frame);
  * an operation of neither names no slot, so its A is zero
- * (unused_field_nonzero).  The seeded fault SMLM_ADMISSION_SEED_NO_OPERATION_SPAN leaves the span out.
+ * (unused_field_nonzero).  The seeded fault SMLM_ADMISSION_SEED_NO_OPERATION_SPAN
+ * leaves the span out, and SMLM_ADMISSION_SEED_ANY_FORM the form.
  */
 static void
 operation_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
@@ -1879,6 +1881,10 @@ operation_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 		return;
 	}
 	operation = &kind->operations[decoded->after];
+#ifndef SMLM_ADMISSION_SEED_ANY_FORM
+	if (operation->form != SMLM_FORM_CALL)
+		breach(least, SMLM_ISA_REASON_OPERATION_OF_OTHER_FORM);
+#endif
 	slots = operation->arguments > operation->results ?
 	    operation->arguments : operation->results;
 	if (slots == 0 && decoded->o.a != 0)

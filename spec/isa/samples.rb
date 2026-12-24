@@ -91,7 +91,8 @@ module IsaSamples
     device_no_slot_names_one: [[:recode, 18, "6A 01 01 01 00 02"]],
     device_need_unknown: [[:recode, 6, "6A 03 05 03 00 00"]],
     device_need_unknown_by_high_byte: [[:recode, 6, "6A 03 05 01 01 00"]],
-    device_operation_unknown: [[:recode, 6, "6A 03 05 01 00 03"]],
+    device_operation_unknown: [[:recode, 6, "6A 03 05 01 00 04"]],
+    device_operation_of_other_form: [[:recode, 6, "6A 03 05 01 00 03"]],
     device_operation_of_another_kind: [[:recode, 6, "6A 03 05 00 00 01"]],
     device_cut: [[:cut, 23]],
     device_last: [[:cut, 24]]

@@ -1144,9 +1144,9 @@ endforeach()
 # collection at every collection point.
 smlm_runtime_archive(smlmicro_collects SMLM_DISPATCH_IS_SWITCH
     SMLM_STRESS_COLLECT)
-add_executable(engine_runner engine_runner.c engine_start.c)
+add_executable(engine_runner engine_runner.c engine_start.c runner_devices.c)
 target_link_libraries(engine_runner PRIVATE smlmicro)
-add_executable(engine_runner_collects engine_runner.c engine_start.c)
+add_executable(engine_runner_collects engine_runner.c engine_start.c runner_devices.c)
 target_link_libraries(engine_runner_collects PRIVATE smlmicro_collects)
 foreach(name engine_runner engine_runner_collects)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -1167,7 +1167,7 @@ if(NOT SMLM_SANITIZE)
 		target_compile_options(${archive} PRIVATE
 		    -fprofile-instr-generate)
 		add_executable(profile_images_${strategy} engine_runner.c
-		    engine_start.c)
+		    engine_start.c runner_devices.c)
 		target_link_libraries(profile_images_${strategy} PRIVATE
 		    smlm_section_file)
 		add_executable(profile_steps_${strategy} profile_steps.c)
@@ -1226,7 +1226,7 @@ add_custom_target(bench_tracer_tests DEPENDS ${bench_tracers} traced_images)
 # archive's.  The comparison must catch the fault that each seed plants.
 add_custom_target(app_runners)
 function(smlm_app_runner name archive)
-	add_executable(${name} app_runner.c engine_start.c app_record.c
+	add_executable(${name} app_runner.c engine_start.c runner_devices.c app_record.c
 	    recorded_engine.c recorded_interp.c runner_start.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_compile_definitions(${name} PRIVATE ${ARGN}
@@ -2238,6 +2238,7 @@ set(device_seeds
     "STEPS_SEED_DEVICE_WRITES_ALL|test_calls"
     "INTERP_SEED_DEVICES_UNWRITTEN|test_first_frame|test_calls"
     "ADMISSION_SEED_NO_OPERATION_SPAN|test_specified"
+    "ADMISSION_SEED_ANY_FORM|test_specified"
     "ADMISSION_SEED_ANY_ARGUMENTS|test_needs_refused"
     "ENGINE_SEED_DEVICE_OF_TWO_APPS|test_bindings"
     "LOADER_SEED_DEVICE_BOUND_TWICE|test_bindings"

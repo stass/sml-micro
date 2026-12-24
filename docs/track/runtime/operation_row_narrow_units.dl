@@ -1,0 +1,9 @@
+item(id: :operation_row_narrow_units, title: "A row of a kind's operations written by hand can state units that its byte cannot hold, or no form", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    smlm_operation_t.units is a byte, so an initializer above 255 is cut to its low bits, with a
+    compiler's warning alone, and may then pass kind_whole; a row without a form is a call. Every
+    table is written by hand until the declarations' C is generated. The generated tables end it;
+    a table written by hand could be made with a macro that asserts both.
+    """).
+}

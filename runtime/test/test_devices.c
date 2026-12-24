@@ -114,7 +114,7 @@ OPERATION(1)
 OPERATION(2)
 
 static smlm_device_call_t *const calls[BUS_OPERATIONS] = { operation_0,
-    operation_1, operation_2 };
+    operation_1, operation_2, operation_2 };
 
 /* The devices of the tests: two pins, a bus and one of the dear kind. */
 enum { LED, RELAY, SENSOR, HEATER, DEVICES };
@@ -320,8 +320,8 @@ static void
 test_tables_whole(smlm_unit_t *unit)
 {
 	static smlm_device_call_t *const one_missing[] = { operation_0, NULL,
-	    operation_2 };
-	enum { SAMPLES = 16 };
+	    operation_2, operation_2 };
+	enum { SAMPLES = 17 };
 	/* One operation more than an instruction can name, which the last
 	 * sample leaves out. */
 	static const smlm_operation_t many[SMLM_ISA_OPERAND_VALUES + 1];
@@ -365,6 +365,7 @@ test_tables_whole(smlm_unit_t *unit)
 			kinds[SLOW].operation_count = SMLM_ISA_OPERAND_VALUES + 1;
 			table[HEATER].calls = many_calls;
 			break;
+		case 16: operation.form = SMLM_FORM_COUNT; break;
 		default:
 			kinds[SLOW].operations = many;
 			kinds[SLOW].operation_count = SMLM_ISA_OPERAND_VALUES;

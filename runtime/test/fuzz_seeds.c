@@ -25,8 +25,8 @@ static const uint8_t schedule[] = { 2, 1, 0, SMLM_ISA_MAXSTEP,
     SMLM_FUZZ_STOPPED };
 
 /*
- * The calls on devices: each operation of the target's table, then a need and
- * an operation that it lacks.
+ * The calls on devices: each operation of the target's table that is a call,
+ * then a need and an operation that it lacks and an operation of another form.
  */
 static smlm_vector_t device_vectors[SMLM_FUZZ_DEVICE_SEEDS];
 
@@ -34,9 +34,13 @@ static const smlm_vector_t *
 device_vector(size_t i)
 {
 	static const char *const names[] = { "devices/calls",
-	    "devices/need", "devices/operation" };
+	    "devices/need", "devices/operation", "devices/form" };
 	/* A frame of four slots at PC 0. */
 	static const uint8_t table[] = { 0, 0, 0, 3 };
+	static const smlm_isa_reason_t refusals[] = { 0,
+	    SMLM_ISA_REASON_NEED_OUT_OF_RANGE,
+	    SMLM_ISA_REASON_OPERATION_OUT_OF_RANGE,
+	    SMLM_ISA_REASON_OPERATION_OF_OTHER_FORM };
 	static smlm_asm_t code[SMLM_FUZZ_DEVICE_SEEDS];
 	smlm_vector_t *v = &device_vectors[i];
 
@@ -51,7 +55,8 @@ device_vector(size_t i)
 	} else if (i == 1) {
 		smlm_op_device(&code[i], 1, 0, SAMPLE_KINDS, 0);
 	} else {
-		smlm_op_device(&code[i], 1, 0, BUS, BUS_OPERATIONS);
+		smlm_op_device(&code[i], 1, 0, BUS,
+		    i == 2 ? BUS_OPERATIONS : BUS_TAKE);
 	}
 	smlm_op_ret(&code[i], 0, 0);
 	*v = (smlm_vector_t){ .name = names[i], .role = SMLM_ISA_ROLE_APP,
@@ -61,9 +66,7 @@ device_vector(size_t i)
 	if (i != 0)
 		v->refusal = (smlm_refusal_t){
 		    .kind = SMLM_REFUSAL_INSTRUCTION,
-		    .instruction.rule = i == 1 ?
-		    SMLM_ISA_REASON_NEED_OUT_OF_RANGE :
-		    SMLM_ISA_REASON_OPERATION_OUT_OF_RANGE };
+		    .instruction.rule = refusals[i] };
 	return (v);
 }
 

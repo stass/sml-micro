@@ -356,7 +356,7 @@ walk_admitted(const smlm_code_t *code, bool *starts)
 }
 
 /*
- * Whether the operation that instr names is one of its need's kind, with its
+ * Whether the operation that instr names is a call of its need's kind, with its
  * arguments and its results in the frame that ends at slot last.
  */
 static bool
@@ -369,7 +369,8 @@ operation_fits(const smlm_test_instr_t *instr, uint32_t last)
 	    instr->field >= sample_kinds[need].operation_count)
 		return (false);
 	operation = &sample_kinds[need].operations[instr->field];
-	return (instr->a + operation->arguments <= last + 1 &&
+	return (operation->form == SMLM_FORM_CALL &&
+	    instr->a + operation->arguments <= last + 1 &&
 	    instr->a + operation->results <= last + 1);
 }
 

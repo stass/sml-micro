@@ -6,7 +6,7 @@
 
 /*
  * The table of kinds of the tests, with the needs that name them: a pin, a bus
- * whose operations have every count of words that a call may have, and a kind
+ * whose calls have every count of words that a call may have, beside a take, and a kind
  * of one operation at the dearest price.
  */
 
@@ -20,7 +20,7 @@
 enum { PIN, BUS, SLOW, SAMPLE_KINDS };
 
 /* The operations of the bus. */
-enum { BUS_ALL, BUS_READ, BUS_POKE, BUS_OPERATIONS };
+enum { BUS_ALL, BUS_READ, BUS_POKE, BUS_TAKE, BUS_OPERATIONS };
 
 #define	PIN_BYTES	{ 'p', 'i', 'n', 0, 1, 2, 3, 4 }
 #define	BUS_BYTES	{ 'b', 'u', 's', 0, 1, 2, 3, 4 }
@@ -31,7 +31,8 @@ static const smlm_operation_t pin_operations[] = {
 static const smlm_operation_t bus_operations[] = {
 	{ .arguments = 3, .results = 2, .units = 5 },
 	{ .arguments = 0, .results = 2, .units = 0 },
-	{ .arguments = 0, .results = 0, .units = 2 } };
+	{ .arguments = 0, .results = 0, .units = 2 },
+	{ .arguments = 0, .results = 2, .form = SMLM_FORM_TAKE, .units = 2 } };
 static const smlm_operation_t slow_operations[] = {
 	{ .arguments = 1, .results = 1, .units = SMLM_ISA_DEVICE_UNITS_MAX } };
 

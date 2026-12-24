@@ -253,7 +253,7 @@ class TestIsa < Minitest::Test
     assert_equal [[:undefined_opcode, 1], [:truncated_instruction, 1],
                   [:unused_field_nonzero, 1], [:immediate_out_of_range, 1], [:slot_out_of_frame, 1],
                   [:function_id_out_of_range, 1], [:shape_not_accepted, 1], [:field_outside_shape, 1], [:descriptor_out_of_range, 1],
-                  [:need_out_of_range, 1], [:operation_out_of_range, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
+                  [:need_out_of_range, 1], [:operation_out_of_range, 1], [:operation_of_other_form, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
                   [:runs_off_end, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
     assert_equal %i[entry_function_missing entry_frame_exceeds_stack entry_arguments_exceed_frame],
@@ -1422,7 +1422,8 @@ class TestIsa < Minitest::Test
   # A call on a device: its spans follow from the operation's row in the table of
   # kinds, and so does its price. Each sample breaks one rule.
   # Seeded failure: a span of the shorter of the two admits the results past the
-  # frame, and a price without the operation's units is the row's cost.
+  # frame, a price without the operation's units is the row's cost, and forms that
+  # nothing compares admit the call of a take.
   def test_devices
     m = model("devices")
     assert_equal [], refusals(m, :devices)
@@ -1436,6 +1437,7 @@ class TestIsa < Minitest::Test
       device_no_slot_names_one: [0, 18, :unused_field_nonzero], device_need_unknown: [0, 6, :need_out_of_range],
       device_need_unknown_by_high_byte: [0, 6, :need_out_of_range],
       device_operation_unknown: [0, 6, :operation_out_of_range],
+      device_operation_of_other_form: [0, 6, :operation_of_other_form],
       device_operation_of_another_kind: [0, 6, :operation_out_of_range]
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :devices, [[fn, 1, pc, rule]], [fn, pc, rule]) }
     assert_refused(sample(:device_cut), :devices, [[0, 1, 18, :truncated_instruction], [0, 2, 18, :runs_off_end]],
@@ -1444,15 +1446,18 @@ class TestIsa < Minitest::Test
     narrow = patched("device_span(prog: p, fn: f, pc: pc, slots: max(n, r))" => "device_span(prog: p, fn: f, pc: pc, slots: min(n, r))")
     model = IsaSamples.sample(:device_results_past_frame, rules: narrow).first.check!
     refute_includes refusals(model, :devices).flatten, :slot_out_of_frame
+    formless = patched("form: m), m != :call." => "form: m), m = :fill.")
+    model = IsaSamples.sample(:device_operation_of_other_form, rules: formless).first.check!
+    assert_equal [], refusals(model, :devices)
   end
 
   # The table of kinds and the needs of an image, each constraint broken by one
   # added fact, and the row's two by a patched row.
   def test_device_constraints
     file = File.join(__dir__, "cases", "devices.dl")
-    { operation_past_registers: "device_operation(kind: :more, number: 0, arguments: 4, results: 0, units: 1).",
-      operation_above_maxstep: "device_operation(kind: :more, number: 0, arguments: 0, results: 0, units: 14).",
-      operation_gap: "device_operation(kind: :more, number: 1, arguments: 0, results: 0, units: 1).",
+    { operation_past_registers: "device_operation(kind: :more, number: 0, form: :call, arguments: 4, results: 0, units: 1).",
+      operation_above_maxstep: "device_operation(kind: :more, number: 0, form: :call, arguments: 0, results: 0, units: 14).",
+      operation_gap: "device_operation(kind: :more, number: 1, form: :call, arguments: 0, results: 0, units: 1).",
       need_gap: "need(prog: :devices, number: 4, kind: :pin).",
       need_of_no_kind: "need(prog: :devices, number: 3, kind: :none)." }.each do |label, fact|
       database = IsaSamples.program.database(files: [file], text: [fact], name: label.to_s)

@@ -276,9 +276,9 @@ class TestBytes < Minitest::Test
   def check_device_calls(bytes)
     code = ->(range) { bytes[range].each_with_index.map { |byte, i| "code(at: #{i}, size: 1, value: #{byte})." }.join(" ") }
     m = IsaSamples.program.database(text: [<<~DL], name: "devices_every").check!
-      device_operation(kind: :pin, number: 0, arguments: 1, results: 0, units: 1).
-      device_operation(kind: :bus, number: 0, arguments: 3, results: 1, units: 4).
-      device_operation(kind: :bus, number: 1, arguments: 0, results: 2, units: 2).
+      device_operation(kind: :pin, number: 0, form: :call, arguments: 1, results: 0, units: 1).
+      device_operation(kind: :bus, number: 0, form: :call, arguments: 3, results: 1, units: 4).
+      device_operation(kind: :bus, number: 1, form: :call, arguments: 0, results: 2, units: 2).
       program(id: :p, role: :app) {
         need(number: 0, kind: :pin). need(number: 1, kind: :bus). need(number: 2, kind: :pin).
         function(id: 0, last_slot: 3) { #{code.(0...15)} }

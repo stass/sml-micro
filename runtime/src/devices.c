@@ -53,6 +53,7 @@ kind_whole(const smlm_kind_t *kind)
 		operation = &kind->operations[i];
 		if (operation->arguments > SMLM_ISA_DEVICE_ARGUMENT_SLOTS ||
 		    operation->results > SMLM_ISA_DEVICE_RESULT_SLOTS ||
+		    operation->form >= SMLM_FORM_COUNT ||
 		    operation->units > SMLM_OPERATION_UNITS_MAX)
 			return (false);
 	}

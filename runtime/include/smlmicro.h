@@ -139,15 +139,32 @@ struct smlm_arena {
 #define SMLM_OPERATION_UNITS_MAX	13
 
 /*
+ * How an operation of a kind runs, a smlm_form of its row: one call of the
+ * driver's function; or a scope, in which the driver lends a callback bytes to
+ * read, of which the close takes the whole outcome (TAKE) or as many as the
+ * callback says (TAKE_PREFIX), or room to write (FILL).  An image that calls an
+ * operation of another form than a call is refused; the engine has no
+ * instruction for the other three.
+ */
+typedef enum smlm_form {
+	SMLM_FORM_CALL,
+	SMLM_FORM_TAKE,
+	SMLM_FORM_TAKE_PREFIX,
+	SMLM_FORM_FILL,
+	SMLM_FORM_COUNT
+} smlm_form_t;
+
+/*
  * An operation of a kind of device: the words of its arguments, at most 3, and
- * of its results, at most 2, and the fuel units that the driver's part takes,
- * at most SMLM_OPERATION_UNITS_MAX, which a call adds to the price of the
- * crossing.
+ * of its results, at most 2, its form, a smlm_form_t, and the fuel units that
+ * the driver's part takes, at most SMLM_OPERATION_UNITS_MAX, which a call adds
+ * to the price of the crossing.
  */
 struct smlm_operation {
 	uint8_t		arguments;
 	uint8_t		results;
-	uint16_t	units;
+	uint8_t		form;
+	uint8_t		units;
 };
 
 /*
@@ -318,7 +335,7 @@ SMLM_LAYOUT_CHECK(config_fast, offsetof(smlm_config_t, fast_bytes) == 8);
 SMLM_LAYOUT_CHECK(config_options, offsetof(smlm_config_t, options) == 36);
 SMLM_LAYOUT_CHECK(config_kinds, offsetof(smlm_config_t, kinds) == 40);
 SMLM_LAYOUT_CHECK(config_size, sizeof(smlm_config_t) == 48 + 2 * SMLM_PTR);
-SMLM_LAYOUT_CHECK(operation_units, offsetof(smlm_operation_t, units) == 2);
+SMLM_LAYOUT_CHECK(operation_units, offsetof(smlm_operation_t, units) == 3);
 SMLM_LAYOUT_CHECK(operation_size, sizeof(smlm_operation_t) == 4);
 SMLM_LAYOUT_CHECK(kind_identification,
     offsetof(smlm_kind_t, identification) == SMLM_PTR + 4);

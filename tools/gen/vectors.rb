@@ -195,7 +195,7 @@ module Gen
       model = case_model(IsaSamples::DEVICE_CASES.fetch(0))
       kinds = model.rows(:device_operation).group_by(&:kind).sort.to_h
       operations = kinds.map do |name, rows|
-        list = rows.sort_by(&:number).map { "\t{ #{_1.arguments}, #{_1.results}, #{_1.units} },\n" }
+        list = rows.sort_by(&:number).map { "\t{ #{_1.arguments}, #{_1.results}, SMLM_FORM_#{_1.form.to_s.upcase}, #{_1.units} },\n" }
         "static const smlm_operation_t smlm_vector_#{name}_operations[] = {\n#{list.join}};\n"
       end
       table = kinds.each_with_index.map do |(name, rows), i|

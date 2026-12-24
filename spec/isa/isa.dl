@@ -907,10 +907,18 @@ opcode(number: 0x6A, mnemonic: "DEVICE", trailing: :operation, a: :device_values
 # order of their names, from zero, whatever the order that declares them, and
 # an instruction has a byte for the number, so a kind has at most 256.
 # Arguments and results cross in registers, which bounds them.
+#
+# The form says how an operation runs: a call is one step, and the others are
+# scoped, their callback lent bytes to read, whose close takes the whole outcome
+# (take) or as many as the callback says (take_prefix), or room to write (fill).
+# An instruction runs operations of its own form alone, so the table, never the
+# image, decides what a step commits.
+relation operation_form(name: symbol).
+operation_form(name: :call). operation_form(name: :take). operation_form(name: :take_prefix). operation_form(name: :fill).
 constant(name: :device_argument_slots, value: 3).
 constant(name: :device_result_slots,   value: 2).
-relation device_operation(kind: symbol, number: 0..255, arguments: integer, results: integer,
-                          units: integer) lone per (kind, number).
+relation device_operation(kind: symbol, number: 0..255, form: symbol, arguments: integer, results: integer,
+                          units: integer) lone per (kind, number), in operation_form(form).
 # The most units that an operation may state: its step costs at most maxstep.
 constant(name: :device_units_max, value: s - c) if
   constant(name: :maxstep, value: s), opcode(mnemonic: "DEVICE", cost: c).
@@ -1446,7 +1454,7 @@ forbid test_only_outside_70_7f if
 # shape operand after it, the field's place judged only once its shape has
 # passed. A descriptor's number is judged beside them, and so are a need's and,
 # once that has passed, an operation's.
-relation reason(name: symbol, pass: 1..2, rank: 1..14) lone per name, lone per rank.
+relation reason(name: symbol, pass: 1..2, rank: 1..15) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
 reason(name: :unused_field_nonzero,      pass: 1, rank: 3).
@@ -1458,9 +1466,10 @@ reason(name: :field_outside_shape,       pass: 1, rank: 8).
 reason(name: :descriptor_out_of_range,   pass: 1, rank: 9).
 reason(name: :need_out_of_range,         pass: 1, rank: 10).
 reason(name: :operation_out_of_range,    pass: 1, rank: 11).
-reason(name: :test_only_in_app,          pass: 1, rank: 12).
-reason(name: :branch_target_not_start,   pass: 2, rank: 13).
-reason(name: :runs_off_end,              pass: 2, rank: 14).
+reason(name: :operation_of_other_form,   pass: 1, rank: 12).
+reason(name: :test_only_in_app,          pass: 1, rank: 13).
+reason(name: :branch_target_not_start,   pass: 2, rank: 14).
+reason(name: :runs_off_end,              pass: 2, rank: 15).
 
 # The three rules of a process class, tried in this order (`rank`) once its
 # code is admitted. They are a closed set of their own, apart from the
@@ -1866,6 +1875,9 @@ device_call(prog: p, fn: f, pc: pc, kind: k, number: o) if
   need(prog: p, number: n, kind: k).
 breach(prog: p, fn: f, pc: pc, reason: :operation_out_of_range) if
   device_call(prog: p, fn: f, pc: pc, kind: k, number: o), not device_operation(kind: k, number: o).
+# DEVICE runs a call; no other form has an instruction.
+breach(prog: p, fn: f, pc: pc, reason: :operation_of_other_form) if
+  device_call(prog: p, fn: f, pc: pc, kind: k, number: o), device_operation(kind: k, number: o, form: m), m != :call.
 relation device_span(prog: program, fn: integer, pc: integer, slots: integer).
 device_span(prog: p, fn: f, pc: pc, slots: max(n, r)) if
   device_call(prog: p, fn: f, pc: pc, kind: k, number: o),
