@@ -1,0 +1,12 @@
+item(id: :collection_step_of_packed_pairs, title: "A unit of a collection took 551 cycles on the Alif in a heap of packed pairs, over twice what was known", severity: :medium) {
+  body(text: """
+    RESERVE's step of 16 units took 8,803 cycles on the Alif, 11,399 on the nRF54L15 and 34,480 on the RP2040
+    (records:measurements/2026-12-24-timers-on-boards.md@703d463); 229 a unit was the most seen on the Alif
+    before (records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597). On the Alif it is the program that keeps
+    vectors of 63 pairs of u16 as messages; which program it is on the others was not recorded. On the RP2040 it is one step of
+    276 microseconds. It is the second dearest unit on the Alif and the RP2040, so it holds R up once RECVBY's price is settled
+    (prices_against_byte_form_r0).
+    """).
+  idea(name: :descriptions_per_unit, claim: "The step is dear because the collector decodes the object's shape again for each unit (collector_pointer_free_runs); the cycles of that step split by the calls in it, on the Alif over a heap of vectors of 63 pairs, settle it",
+       verdict: :untested, evidence: "").
+}

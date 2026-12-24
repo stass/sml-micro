@@ -16,5 +16,5 @@ item(id: :registration_selection_cost, title: "Lowest-free-slot registration is 
     (walk_commit, spec/isa) counts two units for all of it, as a send's.
     """).
   idea(name: :timer_steps_at_the_bounds, claim: "On a board, the last step of TIMER and CANCEL at 65,535 registration slots, and at 4, take no more cycles for a unit of fuel than the other rows' longest; else their price takes the logarithm",
-       verdict: :untested, evidence: "").
+       verdict: :inconclusive, evidence: "At 4 slots and at the largest class tried that fit each board, 16,000 (Alif), 3,000 (nRF54L15) and 2,000 (RP2040), with an int: CANCEL 1,022, 1,566 and 1,443 cycles, TIMER's step 2,118, 3,696 and 4,531, EXPECT 536, 830 and 780, a tranche 1,256, 2,744 and 1,917; by the unit all below a unit of a collection (551, 713, 2,155). On the Alif EXPECT adds a constant for a doubling of the slots; CANCEL and TIMER rise less evenly. Open: a long message in a large class, and 65,535 slots, which fit no board. records:measurements/2026-12-24-timers-on-boards.md@703d463").
 }

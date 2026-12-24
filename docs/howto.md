@@ -4138,6 +4138,13 @@ Run from repo root.
   linker's `--wrap`. Bytecode in ITCM = its bytes in the load image startup
   copied. PMU events: counter 0 + chained counter 1, one event a call;
   never reset or enable the PMU's cycle counter, it is the DWT's.
+* Cycles of single rows and of the timers' tranche on a board, and from a due
+  time to the waiter's first instruction: firmwares outside the tree, in place
+  of the app test, over a copy of it (`--wrap` of `smlm_interpret` and
+  `smlm_peers_serve_timer`):
+  `records:measurements/2026-12-24-timers-on-boards/scripts@703d463`
+  (`programs.rb`, `cmake.py`, `build.sh`, `run1.sh`, `table.rb`). Trap: the
+  RP2040 keeps images in flash only from a file named `app_images.c`.
 * Compiled programs on a board, cycles per step under each strategy:
   `make fetch` once, then `make measure-alif-hp ALIF_HP_CONFIG=FILE` or
   `make measure-nrf54l15 NRF54L15_CONFIG=FILE` or

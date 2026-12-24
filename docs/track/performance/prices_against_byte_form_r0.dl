@@ -5,8 +5,15 @@ item(id: :prices_against_byte_form_r0, title: "Prices outside the bring-up slice
     the nRF54L15; in bytes the slice's worst are 28 (ENTER, tail calls) and 233 (LI, goto), measured by
     another method (records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597). By those
     figures some rows fit their price on neither: RECVBY that takes no message costs 1 and takes 387
-    and 1034 cycles, D2IN costs 1 and takes 55 and 1236. The two set R, and so the bound on a stop: 1236 on the
-    nRF54L15, 387 on the Alif. Either the prices are derived again for every row, which changes the fuel of
+    and 1034 cycles, D2IN costs 1 and takes 55 and 1236. The dearest sets R, and so the bound on a stop. Either the prices are derived again for every row, which changes the fuel of
     programs and the cost profile's number, or the rule says why not.
+
+    The rows of timers and replies (records:measurements/2026-12-24-timers-on-boards.md@703d463) add to it. RECVBY that
+    takes no message costs 1 and takes 849 cycles (Alif), 1,641 (nRF54L15) and 2,541 (RP2040), and now sets every
+    board's R. At the nRF54L15's R0 of 233, where the rule prices each of them least, CANCEL (3) and RECVBY that takes
+    no message (1) would cost 8, EXPECT (3) 4, the timers' tranche (4) 12, REPLY's step (12) 15, and TIMER's step (12)
+    and RECVBY's that takes a message (9) would reach MAXSTEP; DUE (4) would cost 3. Recommended: decide the scale for every row
+    first. Alone, 2 for a receive that takes no message would bring R down to a unit of a collection on the Alif and
+    the RP2040 and to D2IN on the nRF54L15.
   """).
 }
