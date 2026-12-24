@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "defs.h"
 #include "engine.h"
 #include "interp.h"
@@ -49,7 +50,6 @@
 #define	APPS		2
 /* The words of a stack that are compared: every one of these processes'. */
 #define	WORDS_MAX	256
-#define	UNITS_MAX	96
 #define	MAPS_MAX	4
 #define	SINK_BYTES	(1u << 20)
 #define	GRANT		1000000
@@ -490,10 +490,10 @@ typedef enum {
 #define	ZEROS		800
 
 typedef struct {
-	uint8_t		code[UNITS_MAX * SMLM_ISA_CODE_UNIT_BYTES];
+	smlm_asm_t	code;
 	uint8_t		table[4 * FUNCTIONS];
 	uint8_t		maps[8 * MAPS_MAX];
-	uint32_t	units, map_count, functions;
+	uint32_t	map_count, functions;
 } program_t;
 
 static void
@@ -512,40 +512,6 @@ image_field(smlm_image_word_field_t f, uint32_t value)
 	return (value << info.shift);
 }
 
-static void
-emit_unit(program_t *p, uint32_t unit)
-{
-	if (p->units == UNITS_MAX)
-		abort();
-	p->code[p->units * 2] = (uint8_t)unit;
-	p->code[p->units * 2 + 1] = (uint8_t)(unit >> 8);
-	p->units++;
-}
-
-/* The instruction op on a and b, behind the prefix that holds a wide b. */
-static void
-emit(program_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t b)
-{
-	if (b > 15)
-		emit_unit(p, (uint32_t)SMLM_ISA_WIDE_PREFIX << 8 | b >> 4);
-	emit_unit(p, (uint32_t)op << 8 | a << 4 | (b & 15));
-}
-
-static void
-emit_li(program_t *p, uint32_t a, uint32_t value)
-{
-	emit(p, SMLM_ISA_OPCODE_LI, a, 0);
-	emit_unit(p, value);
-}
-
-/* A jump back to the unit at: op's slot is a. */
-static void
-emit_back(program_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t at)
-{
-	emit(p, op, a, 0);
-	emit_unit(p, at - (p->units + 1));
-}
-
 /* The next instruction is a collection point whose live slots are roots. */
 static void
 emit_map(program_t *p, uint32_t roots)
@@ -553,7 +519,8 @@ emit_map(program_t *p, uint32_t roots)
 	if (p->map_count == MAPS_MAX)
 		abort();
 	put_le(p->maps + 8 * p->map_count,
-	    image_field(SMLM_IMAGE_WORD_FIELD_MAP_PC, p->units) |
+	    image_field(SMLM_IMAGE_WORD_FIELD_MAP_PC,
+	    smlm_asm_next_pc(&p->code)) |
 	    image_field(SMLM_IMAGE_WORD_FIELD_MAP_WINDOW, 0));
 	put_le(p->maps + 8 * p->map_count + 4, roots);
 	p->map_count++;
@@ -563,7 +530,8 @@ static void
 begin_function(program_t *p)
 {
 	put_le(p->table + 4 * p->functions,
-	    image_field(SMLM_IMAGE_WORD_FIELD_ENTRY, p->units) |
+	    image_field(SMLM_IMAGE_WORD_FIELD_ENTRY,
+	    smlm_asm_next_pc(&p->code)) |
 	    image_field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, FRAME - 1));
 	p->functions++;
 }
@@ -575,12 +543,8 @@ begin_function(program_t *p)
 static void
 emit_read(program_t *p, uint32_t to, uint32_t from)
 {
-	smlm_isa_window_field_info_t width = { .shift = 0 };
-
-	(void)smlm_isa_window_field_lookup(SMLM_ISA_WINDOW_FIELD_WIDTH, &width);
-	emit(p, SMLM_ISA_OPCODE_LDW, to, from);
-	emit_unit(p, 31u << width.shift);
-	emit(p, SMLM_ISA_OPCODE_ADD, 2, to);
+	smlm_op_ldw(&p->code, to, from, 32, 0);
+	smlm_op_add(&p->code, 2, to);
 }
 
 /*
@@ -590,23 +554,23 @@ emit_read(program_t *p, uint32_t to, uint32_t from)
 static void
 emit_sum(program_t *p, function_t f, uint32_t rounds)
 {
-	uint32_t loop;
+	smlm_label_t loop;
 
 	begin_function(p);
-	emit_li(p, 0, rounds);
-	emit_li(p, 1, 1);
-	emit_li(p, 2, 0);
-	emit_li(p, 3, f == BREAK ? 0 : 1);
-	loop = p->units;
-	emit(p, SMLM_ISA_OPCODE_ADD, 2, 0);
+	smlm_op_li(&p->code, 0, rounds);
+	smlm_op_li(&p->code, 1, 1);
+	smlm_op_li(&p->code, 2, 0);
+	smlm_op_li(&p->code, 3, f == BREAK ? 0 : 1);
+	loop = smlm_asm_here(&p->code);
+	smlm_op_add(&p->code, 2, 0);
 	if (f != COUNT)
-		emit(p, SMLM_ISA_OPCODE_DIVU, 2, 3);
-	emit(p, SMLM_ISA_OPCODE_SUB, 0, 1);
-	emit_back(p, SMLM_ISA_OPCODE_JNZ, 0, loop);
+		smlm_op_divu(&p->code, 2, 3);
+	smlm_op_sub(&p->code, 0, 1);
+	smlm_op_jnz(&p->code, 0, loop);
 	if (f == COUNT || f == WEIGH)
-		emit(p, SMLM_ISA_OPCODE_HALT, 2, 0);
+		smlm_op_halt(&p->code, 2);
 	else
-		emit(p, SMLM_ISA_OPCODE_RET, 2, 1);
+		smlm_op_ret(&p->code, 2, 1);
 }
 
 /*
@@ -618,40 +582,40 @@ static program_t *
 program(void)
 {
 	program_t *p = smlm_unit_alloc(sizeof(*p));
-	uint32_t loop;
+	smlm_label_t loop;
 
 	begin_function(p);		/* CHURN */
-	emit_li(p, 0, CHURN_ROUNDS);
-	emit_li(p, 1, 1);
-	emit_li(p, 2, 0);
-	loop = p->units;
-	emit_li(p, 3, 32 + ZEROS);
+	smlm_op_li(&p->code, 0, CHURN_ROUNDS);
+	smlm_op_li(&p->code, 1, 1);
+	smlm_op_li(&p->code, 2, 0);
+	loop = smlm_asm_here(&p->code);
+	smlm_op_li(&p->code, 3, 32 + ZEROS);
 	emit_map(p, 0);
-	emit(p, SMLM_ISA_OPCODE_BUILD, 3, SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
-	emit(p, SMLM_ISA_OPCODE_PUT, 0, 31);
-	emit_li(p, 3, ZEROS);
-	emit(p, SMLM_ISA_OPCODE_PUTZ, 3, 0);
-	emit(p, SMLM_ISA_OPCODE_SEAL, 4, 0);
-	emit_li(p, 3, 32);
+	smlm_op_build(&p->code, 3, SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
+	smlm_op_put(&p->code, 0, 31);
+	smlm_op_li(&p->code, 3, ZEROS);
+	smlm_op_putz(&p->code, 3);
+	smlm_op_seal(&p->code, 4);
+	smlm_op_li(&p->code, 3, 32);
 	emit_map(p, 1u << 4);
-	emit(p, SMLM_ISA_OPCODE_BUILD, 3, SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
-	emit(p, SMLM_ISA_OPCODE_PUT, 0, 31);
-	emit(p, SMLM_ISA_OPCODE_SEAL, 7, 0);
+	smlm_op_build(&p->code, 3, SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
+	smlm_op_put(&p->code, 0, 31);
+	smlm_op_seal(&p->code, 7);
 	emit_read(p, 3, 4);
 	emit_read(p, 3, 7);
-	emit(p, SMLM_ISA_OPCODE_SUB, 0, 1);
-	emit_back(p, SMLM_ISA_OPCODE_JNZ, 0, loop);
-	emit(p, SMLM_ISA_OPCODE_RET, 2, 1);
+	smlm_op_sub(&p->code, 0, 1);
+	smlm_op_jnz(&p->code, 0, loop);
+	smlm_op_ret(&p->code, 2, 1);
 
 	begin_function(p);		/* GROW */
-	emit_li(p, 3, 32);
-	loop = p->units;
+	smlm_op_li(&p->code, 3, 32);
+	loop = smlm_asm_here(&p->code);
 	emit_map(p, 0);
-	emit(p, SMLM_ISA_OPCODE_BUILD, 3, SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
-	emit(p, SMLM_ISA_OPCODE_PUTZ, 3, 0);
-	emit(p, SMLM_ISA_OPCODE_SEAL, 4, 0);
-	emit(p, SMLM_ISA_OPCODE_ADD, 3, 3);
-	emit_back(p, SMLM_ISA_OPCODE_JMP, 0, loop);
+	smlm_op_build(&p->code, 3, SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
+	smlm_op_putz(&p->code, 3);
+	smlm_op_seal(&p->code, 4);
+	smlm_op_add(&p->code, 3, 3);
+	smlm_op_jmp(&p->code, loop);
 
 	for (uint32_t f = SPIN; f < FUNCTIONS; f++)
 		emit_sum(p, (function_t)f, SPIN_ROUNDS);
@@ -660,14 +624,14 @@ program(void)
 
 /* The crew of count members over program p. */
 static crew_t
-crew_of(const program_t *p, const member_t *members, uint32_t count)
+crew_of(program_t *p, const member_t *members, uint32_t count)
 {
 	return ((crew_t){ .role = SMLM_ISA_ROLE_TEST, .members = members,
 	    .count = count, .sections = {
 		.quotas = smlm_least_quotas,
 		.quotas_bytes = sizeof(smlm_least_quotas),
-		.code = p->code,
-		.code_bytes = p->units * SMLM_ISA_CODE_UNIT_BYTES,
+		.code = p->code.bytes,
+		.code_bytes = smlm_asm_finish(&p->code),
 		.table = p->table, .table_bytes = 4 * p->functions,
 		.root_maps = p->maps, .root_maps_bytes = 8 * p->map_count,
 	    } });

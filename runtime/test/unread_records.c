@@ -193,9 +193,6 @@ scenario(smlm_unit_t *unit, bool sink, uint32_t refuse_at, done_t *done)
 {
 	const smlm_process_vector_t *p =
 	    smlm_process_vector_named("isa/yield/yield");
-	/* RET 1, which gives the app's process the word it owes. */
-	const smlm_vector_edit_t edit = { .at = 3, .was = 0x0700,
-	    .now = 0x2201 };
 	const smlm_class_t class = { .entry = p->entry,
 	    .stack_bytes = p->stack_words * (uint32_t)sizeof(uint32_t),
 	    .heap_space_bytes = 64, SMLM_STARTS(1) };
@@ -205,9 +202,8 @@ scenario(smlm_unit_t *unit, bool sink, uint32_t refuse_at, done_t *done)
 	    .fast_bytes = ARENA_BYTES / 2, .normal_bytes = ARENA_BYTES / 2 };
 	size_t normal = smlm_required(&cfg, SMLM_MEMORY_NORMAL);
 	size_t fast = smlm_required(&cfg, SMLM_MEMORY_FAST);
-	uint8_t code[SMLM_SAMPLE_MAX];
-	const smlm_vector_t v = smlm_vector_edited(p->program, code,
-	    sizeof(code), &edit, 1);
+	smlm_asm_t program = { .size = 0 };
+	const smlm_vector_t v = smlm_vector_yield_app(&program, 7);
 	uint8_t *bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
 	smlm_arena_t arenas[] = {
 		{ smlm_unit_alloc(normal), normal, SMLM_MEMORY_NORMAL },

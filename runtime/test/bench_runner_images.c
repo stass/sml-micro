@@ -9,11 +9,10 @@
  * one argument names:
  *
  *	returns.img    an app whose main is the process "yield" of the
- *	               instruction set's vectors (LI r0,7; YIELD; HALT r0)
- *	               with 7 made 42 and its HALT, which an app may not
- *	               hold, made RET r0,1: it yields once and returns 42
+ *	               instruction set's vectors as an app, which yields
+ *	               once and returns 42
  *	starts.img     an app whose instructions start a known number of times
- *	               and which ends in a fault (starts_code)
+ *	               and which ends in a fault (starts_image)
  *	malformed.img  the container fuzz target's first forbidden seed,
  *	               which the container reader refuses
  *
@@ -31,44 +30,53 @@
 
 #define	TOOL	"bench_runner_images"
 
-/* One code unit, low byte first: the opcode and its two operand fields. */
-#define	UNIT(opcode, a, b)	(uint8_t)((a) << 4 | (b)), (opcode)
-#define	VALUE(value)		(uint8_t)(value), (uint8_t)((value) >> 8)
-
 /* The rounds of the loop, more than one turn's fuel pays for. */
 #define	STARTS_ROUNDS		3000
 
 /*
- *	 0  main: LI r0,3000        once
- *	 2        LI r1,0           once
- *	 4        LI r2,1           once
- *	 6  loop: CALL r4,leaf      3000 times
- *	 8        SUB r0,r2         3000 times
- *	 9        WIDE MOV r16,r0   3000 times, a prefix and its instruction
- *	11        JNZ r0,loop       3000 times, not taken by the last
- *	13        JNZ r1,end        once, not taken
- *	15        YIELD             once
- *	16        DIVU r2,r1        once: divides by zero, which faults
- *	17  end:  RET r0,1          never
- *	18  leaf: RET 0             3000 times
+ *	main: LI r0,3000        once
+ *	      LI r1,0           once
+ *	      LI r2,1           once
+ *	loop: CALL r4,leaf      3000 times
+ *	      SUB r0,r2         3000 times
+ *	      MOV r16,r0        3000 times, a prefix and its instruction
+ *	      JNZ r0,loop       3000 times, not taken by the last
+ *	      JNZ r1,end        once, not taken
+ *	      YIELD             once
+ *	      DIVU r2,r1        once: divides by zero, which faults
+ *	end:  RET r0,1          never
+ *	leaf: RET 0             3000 times
  */
-static const uint8_t starts_code[] = {
-	UNIT(SMLM_ISA_OPCODE_LI, 0, 0), VALUE(STARTS_ROUNDS),
-	UNIT(SMLM_ISA_OPCODE_LI, 1, 0), VALUE(0),
-	UNIT(SMLM_ISA_OPCODE_LI, 2, 0), VALUE(1),
-	UNIT(SMLM_ISA_OPCODE_CALL, 4, 0), VALUE(1),
-	UNIT(SMLM_ISA_OPCODE_SUB, 0, 2),
-	UNIT(SMLM_ISA_WIDE_PREFIX, 1, 0), UNIT(SMLM_ISA_OPCODE_MOV, 0, 0),
-	UNIT(SMLM_ISA_OPCODE_JNZ, 0, 0), VALUE(-7),
-	UNIT(SMLM_ISA_OPCODE_JNZ, 1, 0), VALUE(2),
-	UNIT(SMLM_ISA_OPCODE_YIELD, 0, 0),
-	UNIT(SMLM_ISA_OPCODE_DIVU, 2, 1),
-	UNIT(SMLM_ISA_OPCODE_RET, 0, 1),
-	UNIT(SMLM_ISA_OPCODE_RET, 0, 0),
-};
+static size_t
+starts_image(uint8_t *image)
+{
+	/* The ID of the function leaf. */
+	enum { LEAF = 1 };
+	/* The function table: the entry of each, then its last slot. */
+	uint8_t table[] = { 0, 0, 0, 16, 0, 0, 0, 0 };
+	smlm_asm_t p = { .size = 0 };
+	const smlm_label_t end = smlm_asm_label(&p);
+	smlm_label_t leaf, loop;
 
-/* Its function table: each function's entry, then its last slot. */
-static const uint8_t starts_table[] = { 0, 0, 0, 16, 18, 0, 0, 0 };
+	smlm_op_li(&p, 0, STARTS_ROUNDS);
+	smlm_op_li(&p, 1, 0);
+	smlm_op_li(&p, 2, 1);
+	loop = smlm_asm_here(&p);
+	smlm_op_call(&p, 4, LEAF);
+	smlm_op_sub(&p, 0, 2);
+	smlm_op_mov(&p, 16, 0);
+	smlm_op_jnz(&p, 0, loop);
+	smlm_op_jnz(&p, 1, end);
+	smlm_op_yield(&p);
+	smlm_op_divu(&p, 2, 1);
+	smlm_asm_place(&p, end);
+	smlm_op_ret(&p, 0, 1);
+	leaf = smlm_asm_here(&p);
+	smlm_op_ret(&p, 0, 0);
+	table[4 * LEAF] = (uint8_t)smlm_asm_pc(&p, leaf);
+	return (smlm_sample_program(p.bytes, smlm_asm_finish(&p), table,
+	    sizeof(table), image));
+}
 
 static bool	write_image(const char *dir, const char *name,
     const uint8_t *bytes, size_t size);
@@ -76,13 +84,9 @@ static bool	write_image(const char *dir, const char *name,
 int
 main(int argc, char *argv[])
 {
-	const smlm_vector_edit_t edits[] = {
-		{ .at = 1, .was = 7, .now = 42 },
-		{ .at = 3, .was = 0x0700, .now = 0x2201 },
-	};
 	const smlm_named_sample_t *samples;
-	uint8_t code[SMLM_SAMPLE_MAX], image[SMLM_SAMPLE_MAX];
-	const smlm_process_vector_t *yield;
+	uint8_t image[SMLM_SAMPLE_MAX];
+	smlm_asm_t yield = { .size = 0 };
 	smlm_vector_t v;
 	size_t count, i, size;
 
@@ -90,19 +94,13 @@ main(int argc, char *argv[])
 		fputs("usage: " TOOL " DIRECTORY\n", stderr);
 		return (1);
 	}
-	yield = smlm_process_vector_named("isa/yield/yield");
-	if (yield == NULL) {
-		fputs(TOOL ": no vector isa/yield/yield\n", stderr);
-		return (1);
-	}
-	v = smlm_vector_edited(yield->program, code, sizeof(code), edits, 2);
+	v = smlm_vector_yield_app(&yield, 42);
 	size = smlm_sample_program(v.code, v.code_bytes, v.table,
 	    v.table_bytes, image);
 	if (size == 0 || !write_image(argv[1], "returns.img", image, size))
 		return (1);
 
-	size = smlm_sample_program(starts_code, sizeof(starts_code),
-	    starts_table, sizeof(starts_table), image);
+	size = starts_image(image);
 	if (size == 0 || !write_image(argv[1], "starts.img", image, size))
 		return (1);
 

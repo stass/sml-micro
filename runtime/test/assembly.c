@@ -51,14 +51,30 @@ smlm_asm_label(smlm_asm_t *p)
 	return ((smlm_label_t){ .program = p, .number = p->labels });
 }
 
-void
-smlm_asm_place(smlm_asm_t *p, smlm_label_t label)
+/* Gives label its one place, byte at of the code. */
+static void
+place_at(smlm_asm_t *p, smlm_label_t label, int32_t at)
 {
 	const uint32_t index = label_index(p, label);
 
-	if (p->places[index] != 0)
+	if (p->placed[index])
 		stop("a label has two places");
-	p->places[index] = p->size + 1;
+	p->placed[index] = true;
+	p->places[index] = at;
+}
+
+void
+smlm_asm_place(smlm_asm_t *p, smlm_label_t label)
+{
+	place_at(p, label, (int32_t)p->size);
+}
+
+void
+smlm_asm_malformed_place(smlm_asm_t *p, smlm_label_t label, uint32_t before)
+{
+	if (before == 0 || before > SMLM_ASM_BYTES)
+		stop("a malformed place is a little before the program");
+	place_at(p, label, -(int32_t)(before * SMLM_ISA_CODE_UNIT_BYTES));
 }
 
 smlm_label_t
@@ -71,20 +87,24 @@ smlm_asm_here(smlm_asm_t *p)
 }
 
 /* The byte of the code that label's place begins at. */
-static uint32_t
+static int32_t
 place_of(const smlm_asm_t *p, smlm_label_t label)
 {
 	const uint32_t index = label_index(p, label);
 
-	if (p->places[index] == 0)
+	if (!p->placed[index])
 		stop("a label has no place");
-	return (p->places[index] - 1);
+	return (p->places[index]);
 }
 
 uint32_t
 smlm_asm_pc(const smlm_asm_t *p, smlm_label_t label)
 {
-	return (place_of(p, label) / SMLM_ISA_CODE_UNIT_BYTES);
+	const int32_t at = place_of(p, label);
+
+	if (at < 0)
+		stop("a malformed place has no PC");
+	return ((uint32_t)at / SMLM_ISA_CODE_UNIT_BYTES);
 }
 
 uint32_t
@@ -133,7 +153,7 @@ smlm_asm_finish(smlm_asm_t *p)
 
 	for (uint32_t i = 0; i < p->branches; i++) {
 		const smlm_asm_branch_t *b = &p->branch[i];
-		const int32_t bytes = (int32_t)place_of(p, b->target) -
+		const int32_t bytes = place_of(p, b->target) -
 		    (int32_t)b->from;
 
 		store(p->bytes + b->at,

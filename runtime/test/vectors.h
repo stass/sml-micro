@@ -19,6 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "assembly.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_process_vectors.h"
 
@@ -44,5 +45,12 @@ struct smlm_vector_edit {
  */
 smlm_vector_t	smlm_vector_edited(const smlm_vector_t *v, uint8_t *code,
     size_t code_bytes, const smlm_vector_edit_t *edits, size_t count);
+
+/*
+ * The program of the process isa/yield/yield as an app, which may hold no
+ * HALT: it yields once and returns value.  It is written into p, which
+ * begins zeroed and whose bytes are the code of the program returned.
+ */
+smlm_vector_t	smlm_vector_yield_app(smlm_asm_t *p, uint32_t value);
 
 #endif /* !SMLM_VECTORS_H */

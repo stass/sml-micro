@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "assembly.h"
+#include "smlm_loop.h"
 #include "unit.h"
 #include "vectors.h"
 
@@ -311,12 +312,34 @@ test_mistakes(smlm_unit_t *unit)
 	}
 }
 
+/* The loop that the build writes as constant data, from the same encoding. */
+static void
+test_timed_loop(smlm_unit_t *unit)
+{
+	static const uint8_t built[] = { SMLM_LOOP_CODE };
+	smlm_asm_t p = { .size = 0 };
+	smlm_label_t loop;
+
+	smlm_op_li(&p, 0, SMLM_LOOP_ROUNDS);
+	smlm_op_li(&p, 1, 0);
+	smlm_op_li(&p, 2, 1);
+	loop = smlm_asm_here(&p);
+	smlm_op_add(&p, 1, 0);
+	smlm_op_sub(&p, 0, 2);
+	smlm_op_jnz(&p, 0, loop);
+	smlm_op_halt(&p, 1);
+	SMLM_CHECK(unit, smlm_asm_finish(&p) == SMLM_LOOP_BYTES &&
+	    sizeof(built) == SMLM_LOOP_BYTES &&
+	    memcmp(p.bytes, built, SMLM_LOOP_BYTES) == 0);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_golden),
 	SMLM_UNIT_CASE(test_wide),
 	SMLM_UNIT_CASE(test_shapes),
 	SMLM_UNIT_CASE(test_descriptors_and_windows),
 	SMLM_UNIT_CASE(test_calls),
+	SMLM_UNIT_CASE(test_timed_loop),
 	SMLM_UNIT_CASE(test_mistakes),
 };
 

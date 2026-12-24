@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "interp.h"
 #include "least_quotas.h"
 #include "object.h"
@@ -54,7 +55,6 @@ enum {
 	/* The slots of a frame, and a stack that holds the deepest call. */
 	SLOTS = 8,
 	STACK_WORDS = 3 * SLOTS,
-	PROGRAM_UNITS = 64,
 	ROOT_MAPS = 4,
 	FUNCTIONS = 2,
 	SHAPE_BYTES = 64,
@@ -95,10 +95,8 @@ struct fixture {
 	/* Where function 1 begins; 0 while there is none. */
 	uint32_t		 second;
 	smlm_process_storage_t	 process_storage;
-	uint8_t			 code_bytes[PROGRAM_UNITS *
-	    SMLM_ISA_CODE_UNIT_BYTES];
+	smlm_asm_t		 program;
 	uint8_t			 maps[8 * ROOT_MAPS];
-	uint32_t		 units;
 	uint32_t		 map_count;
 	uint32_t		 block[BLOCK_WORDS];
 	uint32_t		 stack[STACK_WORDS];
@@ -120,49 +118,12 @@ image_field(smlm_image_word_field_t f, uint32_t value)
 	return (value << info.shift);
 }
 
-static uint32_t
-isa_field(smlm_isa_word_field_t f, uint32_t value)
-{
-	smlm_isa_word_field_info_t info = { .shift = 0 };
-
-	(void)smlm_isa_word_field_lookup(f, &info);
-	return (value << info.shift);
-}
-
-static void
-emit_unit(fixture_t *f, uint32_t unit)
-{
-	if (f->units == PROGRAM_UNITS)
-		__builtin_trap();
-	for (uint32_t b = 0; b < SMLM_ISA_CODE_UNIT_BYTES; b++)
-		f->code_bytes[f->units * SMLM_ISA_CODE_UNIT_BYTES + b] =
-		    (uint8_t)(unit >> 8 * b);
-	f->units++;
-}
-
-static void
-emit(fixture_t *f, smlm_isa_opcode_t op, uint32_t a, uint32_t b)
-{
-	if (a > 15 || b > 15)
-		emit_unit(f, isa_field(SMLM_ISA_WORD_FIELD_OP,
-		    SMLM_ISA_WIDE_PREFIX) |
-		    isa_field(SMLM_ISA_WORD_FIELD_A, a >> 4) |
-		    isa_field(SMLM_ISA_WORD_FIELD_B, b >> 4));
-	a &= 15;
-	b &= 15;
-	emit_unit(f, isa_field(SMLM_ISA_WORD_FIELD_OP, op) |
-	    isa_field(SMLM_ISA_WORD_FIELD_A, a) |
-	    isa_field(SMLM_ISA_WORD_FIELD_B, b));
-}
-
 /* LI and LIH: slot a becomes the word k. */
 static void
 emit_word(fixture_t *f, uint32_t a, uint32_t k)
 {
-	emit(f, SMLM_ISA_OPCODE_LI, a, 0);
-	emit_unit(f, k & 0xFFFF);
-	emit(f, SMLM_ISA_OPCODE_LIH, a, 0);
-	emit_unit(f, k >> 16);
+	smlm_op_li(&f->program, a, k & 0xFFFF);
+	smlm_op_lih(&f->program, a, k >> 16);
 }
 
 /* A shape entry of the table: its two words. */
@@ -234,7 +195,8 @@ emit_map(fixture_t *f, uint32_t roots)
 	if (f->map_count == ROOT_MAPS)
 		__builtin_trap();
 	put_le(f->maps + 8 * f->map_count,
-	    image_field(SMLM_IMAGE_WORD_FIELD_MAP_PC, f->units) |
+	    image_field(SMLM_IMAGE_WORD_FIELD_MAP_PC,
+	    smlm_asm_next_pc(&f->program)) |
 	    image_field(SMLM_IMAGE_WORD_FIELD_MAP_WINDOW, 0));
 	put_le(f->maps + 8 * f->map_count + 4, roots);
 	f->map_count++;
@@ -250,7 +212,7 @@ admit(smlm_unit_t *unit, fixture_t *f, uint32_t noise)
 	smlm_sections_t sections;
 	size_t scratch_bytes;
 
-	emit(f, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_halt(&f->program, 0);
 	for (uint32_t w = 0; w < BLOCK_WORDS; w++)
 		f->block[w] = noise;
 	put_le(f->table, image_field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
@@ -264,8 +226,8 @@ admit(smlm_unit_t *unit, fixture_t *f, uint32_t noise)
 		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = f->table, .table_bytes = f->second > 0 ? 8 : 4,
 		.shapes = f->shapes, .shapes_bytes = shape_section(f->shapes),
-		.code = f->code_bytes,
-		.code_bytes = f->units * SMLM_ISA_CODE_UNIT_BYTES,
+		.code = f->program.bytes,
+		.code_bytes = smlm_asm_finish(&f->program),
 		.root_maps = f->maps, .root_maps_bytes = 8 * f->map_count,
 		.constants = f->constants,
 		.constants_bytes = sizeof(f->constants),
@@ -669,9 +631,11 @@ test_build_collects(smlm_unit_t *unit)
 static const smlm_dispatch_t strategies[] = { SMLM_DISPATCH_SWITCH,
 	SMLM_DISPATCH_GOTO, SMLM_DISPATCH_TAIL };
 
+/* An instruction of a slot and a number. */
+typedef void	(*numbered_op_t)(smlm_asm_t *, uint32_t, uint32_t);
+
 /* The reserve of a build in each of spaces. */
-static const smlm_isa_opcode_t reserves[] = { SMLM_ISA_OPCODE_BUILD,
-	SMLM_ISA_OPCODE_BUILDR };
+static const numbered_op_t reserves[] = { smlm_op_build, smlm_op_buildr };
 
 static smlm_process_t *
 start(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects)
@@ -694,23 +658,22 @@ start(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects)
  * back in slots 3 to 5.
  */
 static void
-emit_two_functions(fixture_t *f, smlm_isa_opcode_t reserve, uint32_t shape)
+emit_two_functions(fixture_t *f, numbered_op_t reserve, uint32_t shape)
 {
 	emit_word(f, 0, 80);
 	emit_word(f, 1, 5);
-	emit(f, reserve, 0, shape);
-	emit(f, SMLM_ISA_OPCODE_PUT, 1, 2);
-	emit(f, SMLM_ISA_OPCODE_CALL, 2, 0);
-	emit_unit(f, 1);
-	emit(f, SMLM_ISA_OPCODE_HALT, 5, 0);
-	f->second = f->units;
+	reserve(&f->program, 0, shape);
+	smlm_op_put(&f->program, 1, 2);
+	smlm_op_call(&f->program, 2, 1);
+	smlm_op_halt(&f->program, 5);
+	f->second = smlm_asm_next_pc(&f->program);
 	emit_word(f, 0, 0x89ABCDEF);
 	emit_word(f, 1, 0x01234567);
-	emit(f, SMLM_ISA_OPCODE_PUT64, 0, 63);
+	smlm_op_put64(&f->program, 0, 63);
 	emit_word(f, 0, 0xFFFFFABC);
-	emit(f, SMLM_ISA_OPCODE_PUT, 0, 12);
-	emit(f, SMLM_ISA_OPCODE_SEAL, 1, 0);
-	emit(f, SMLM_ISA_OPCODE_RET, 1, 3);
+	smlm_op_put(&f->program, 0, 12);
+	smlm_op_seal(&f->program, 1);
+	smlm_op_ret(&f->program, 1, 3);
 }
 
 /*
@@ -816,29 +779,25 @@ expect_fault(smlm_unit_t *unit, fixture_t *f, smlm_dispatch_t strategy,
 static uint32_t
 emit_live(fixture_t *f, uint32_t live, uint32_t bits)
 {
-	smlm_isa_window_field_info_t width = { .shift = 0 };
 	uint32_t pc;
 
-	(void)smlm_isa_window_field_lookup(SMLM_ISA_WINDOW_FIELD_WIDTH, &width);
 	emit_word(f, 1, live);
-	emit(f, SMLM_ISA_OPCODE_CALL, 2, 0);
-	emit_unit(f, 1);
+	smlm_op_call(&f->program, 2, 1);
 	emit_map(f, 1u << 1);
-	emit(f, SMLM_ISA_OPCODE_HALT, 0, 0);
-	f->second = f->units;
+	smlm_op_halt(&f->program, 0);
+	f->second = smlm_asm_next_pc(&f->program);
 	emit_word(f, 0, bits);
 	emit_word(f, 3, live);
 	emit_word(f, 4, 0);
 	emit_word(f, 6, 0x89ABCDEF);
 	emit_word(f, 7, 0x01234567);
 	emit_map(f, 1u << 3);
-	pc = f->units;
-	emit(f, SMLM_ISA_OPCODE_BUILD, 0, BYTES.raw);
-	emit(f, SMLM_ISA_OPCODE_PUT64, 6, 63);
-	emit(f, SMLM_ISA_OPCODE_SEAL, 5, 0);
-	emit(f, SMLM_ISA_OPCODE_LDW, 0, 3);
-	emit_unit(f, 31u << width.shift);
-	emit(f, SMLM_ISA_OPCODE_HALT, 0, 0);
+	pc = smlm_asm_next_pc(&f->program);
+	smlm_op_build(&f->program, 0, BYTES.raw);
+	smlm_op_put64(&f->program, 6, 63);
+	smlm_op_seal(&f->program, 5);
+	smlm_op_ldw(&f->program, 0, 3, 32, 0);
+	smlm_op_halt(&f->program, 0);
 	return (pc);
 }
 
@@ -902,15 +861,56 @@ test_step_build_collects_live(smlm_unit_t *unit)
 }
 
 /* An instruction that asks the allocation interface to move something. */
-typedef struct request request_t;
+typedef enum {
+	RESERVE_NONE, RESERVE_MANY, ALLOC, ALLOCR, ALLOCN_LONG, ALLOCN_NEGATIVE,
+	ALLOCRN, TRYALLOCRN, BUILD, BUILDR, ENTER, LEAVE,
+} request_t;
 
-struct request {
-	smlm_isa_opcode_t	op;
-	uint32_t		a;
-	uint32_t		b;
-	/* Its trailing unit, or -1 for none. */
-	int32_t			k;
-};
+enum { REQUESTS = LEAVE + 1 };
+
+/* Appends request r, of 32 or of the negative length in slot 1. */
+static void
+emit_request(smlm_asm_t *p, request_t r)
+{
+	switch (r) {
+	case RESERVE_NONE:
+		smlm_op_reserve(p, 0);
+		break;
+	case RESERVE_MANY:
+		smlm_op_reserve(p, 1000);
+		break;
+	case ALLOC:
+		smlm_op_alloc(p, 2, 0, CELL);
+		break;
+	case ALLOCR:
+		smlm_op_allocr(p, 2, 0, CELL);
+		break;
+	case ALLOCN_LONG:
+		smlm_op_allocn(p, 2, 0, ARRAY);
+		break;
+	case ALLOCN_NEGATIVE:
+		smlm_op_allocn(p, 2, 1, ARRAY);
+		break;
+	case ALLOCRN:
+		smlm_op_allocrn(p, 2, 0, ARRAY);
+		break;
+	case TRYALLOCRN:
+		smlm_op_tryallocrn(p, 2, 0, ARRAY);
+		break;
+	case BUILD:
+		smlm_op_build(p, 0, 0);
+		break;
+	case BUILDR:
+		smlm_op_buildr(p, 0, 0);
+		break;
+	case ENTER:
+		smlm_op_enter(p, 0);
+		break;
+	case LEAVE:
+		smlm_op_leave(p);
+		break;
+	}
+}
 
 /*
  * Each request that the interface refuses, made by a program with a build
@@ -921,38 +921,28 @@ struct request {
 static void
 test_step_refused_under_build(smlm_unit_t *unit)
 {
-	static const request_t requests[] = {
-		{ SMLM_ISA_OPCODE_RESERVE, 0, 0, 0 },
-		{ SMLM_ISA_OPCODE_RESERVE, 0, 0, 1000 },
-		{ SMLM_ISA_OPCODE_ALLOC, 2, 0, CELL },
-		{ SMLM_ISA_OPCODE_ALLOCR, 2, 0, CELL },
-		{ SMLM_ISA_OPCODE_ALLOCN, 2, 0, ARRAY },
-		{ SMLM_ISA_OPCODE_ALLOCN, 2, 1, ARRAY },
-		{ SMLM_ISA_OPCODE_ALLOCRN, 2, 0, ARRAY },
-		{ SMLM_ISA_OPCODE_TRYALLOCRN, 2, 0, ARRAY },
-		{ SMLM_ISA_OPCODE_BUILD, 0, 0, -1 },
-		{ SMLM_ISA_OPCODE_BUILDR, 0, 0, -1 },
-		{ SMLM_ISA_OPCODE_ENTER, 0, 0, -1 },
-		{ SMLM_ISA_OPCODE_LEAVE, 0, 0, -1 },
-	};
 	fixture_t *f;
 	uint32_t at;
 
-	for (size_t i = 0; i < sizeof(requests) / sizeof(requests[0]); i++)
+	for (uint32_t r = 0; r < REQUESTS; r++)
 		for (uint32_t c = 0; c < 6; c++) {
 			f = smlm_unit_alloc(sizeof(*f));
 			memset(f, 0, sizeof(*f));
 			emit_word(f, 0, 32);
 			emit_word(f, 1, UINT32_MAX);
-			emit(f, reserves[c / 3], 0, BITS.raw);
-			at = f->units;
-			emit(f, requests[i].op, requests[i].a, requests[i].b);
-			if (requests[i].k >= 0)
-				emit_unit(f, (uint32_t)requests[i].k);
+			reserves[c / 3](&f->program, 0, BITS.raw);
+			at = smlm_asm_next_pc(&f->program);
+			emit_request(&f->program, (request_t)r);
 			expect_fault(unit, f, strategies[c % 3],
 			    SMLM_ISA_FAULT_BOUNDS, at, true);
 		}
 }
+
+/* The instructions of the missteps. */
+typedef enum {
+	/* The reserve of either space. */
+	STEP_RESERVE, STEP_PUT, STEP_PUT64, STEP_PUTV, STEP_PUTZ, STEP_SEAL,
+} step_t;
 
 /* An instruction whose own test makes it fault. */
 typedef struct misstep misstep_t;
@@ -962,12 +952,38 @@ struct misstep {
 	uint32_t		count;
 	/* Whether a reserve of count bits comes first. */
 	bool			reserved;
-	/* BUILD stands for the reserve of either space. */
-	smlm_isa_opcode_t	op;
-	uint32_t		b;
+	step_t			step;
+	/* Of a reserve its shape, of a write the width less one. */
+	uint32_t		n;
 	/* HeapLimit stands for the limit of either space. */
 	smlm_isa_fault_t	fault;
 };
+
+/* Appends the instruction of m, a reserve in spaces[space], on slot 0. */
+static void
+emit_misstep(smlm_asm_t *p, const misstep_t *m, uint32_t space)
+{
+	switch (m->step) {
+	case STEP_RESERVE:
+		reserves[space](p, 0, m->n);
+		break;
+	case STEP_PUT:
+		smlm_op_put(p, 0, m->n);
+		break;
+	case STEP_PUT64:
+		smlm_op_put64(p, 0, m->n);
+		break;
+	case STEP_PUTV:
+		smlm_op_putv(p, 0);
+		break;
+	case STEP_PUTZ:
+		smlm_op_putz(p, 0);
+		break;
+	case STEP_SEAL:
+		smlm_op_seal(p, 0);
+		break;
+	}
+}
 
 /*
  * Steps that fault by their own test, into each space, with an object
@@ -979,31 +995,30 @@ test_step_build_faults(smlm_unit_t *unit)
 {
 	const uint32_t limit = 32 * (SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS - 1);
 	const misstep_t steps[] = {
-		{ UINT32_MAX - 7, false, SMLM_ISA_OPCODE_BUILD, BYTES.raw,
+		{ UINT32_MAX - 7, false, STEP_RESERVE, BYTES.raw,
 		    SMLM_ISA_FAULT_BOUNDS },
-		{ UINT32_C(1) << 31, false, SMLM_ISA_OPCODE_BUILD, BITS.raw,
+		{ UINT32_C(1) << 31, false, STEP_RESERVE, BITS.raw,
 		    SMLM_ISA_FAULT_BOUNDS },
-		{ 12, false, SMLM_ISA_OPCODE_BUILD, BYTES.raw,
+		{ 12, false, STEP_RESERVE, BYTES.raw,
 		    SMLM_ISA_FAULT_BOUNDS },
-		{ limit + 8, false, SMLM_ISA_OPCODE_BUILD, BYTES.raw,
+		{ limit + 8, false, STEP_RESERVE, BYTES.raw,
 		    SMLM_ISA_FAULT_OBJECT_TOO_LARGE },
-		{ limit + 1, false, SMLM_ISA_OPCODE_BUILD, BITS.raw,
+		{ limit + 1, false, STEP_RESERVE, BITS.raw,
 		    SMLM_ISA_FAULT_OBJECT_TOO_LARGE },
-		{ limit, false, SMLM_ISA_OPCODE_BUILD, BITS.raw,
+		{ limit, false, STEP_RESERVE, BITS.raw,
 		    SMLM_ISA_FAULT_HEAP_LIMIT },
-		{ 1, false, SMLM_ISA_OPCODE_PUT, 0, SMLM_ISA_FAULT_BOUNDS },
-		{ 1, false, SMLM_ISA_OPCODE_PUT64, 63, SMLM_ISA_FAULT_BOUNDS },
-		{ 1, false, SMLM_ISA_OPCODE_SEAL, 0, SMLM_ISA_FAULT_BOUNDS },
-		{ 0, false, SMLM_ISA_OPCODE_PUTV, 0, SMLM_ISA_FAULT_BOUNDS },
-		{ 0, false, SMLM_ISA_OPCODE_PUTZ, 0, SMLM_ISA_FAULT_BOUNDS },
-		{ 1, false, SMLM_ISA_OPCODE_PUTZ, 0, SMLM_ISA_FAULT_BOUNDS },
-		{ 16, true, SMLM_ISA_OPCODE_PUT, 16, SMLM_ISA_FAULT_BOUNDS },
-		{ 0, true, SMLM_ISA_OPCODE_PUT, 0, SMLM_ISA_FAULT_BOUNDS },
-		{ 40, true, SMLM_ISA_OPCODE_PUT64, 40, SMLM_ISA_FAULT_BOUNDS },
-		{ 1, true, SMLM_ISA_OPCODE_SEAL, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 1, false, STEP_PUT, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 1, false, STEP_PUT64, 63, SMLM_ISA_FAULT_BOUNDS },
+		{ 1, false, STEP_SEAL, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 0, false, STEP_PUTV, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 0, false, STEP_PUTZ, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 1, false, STEP_PUTZ, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 16, true, STEP_PUT, 16, SMLM_ISA_FAULT_BOUNDS },
+		{ 0, true, STEP_PUT, 0, SMLM_ISA_FAULT_BOUNDS },
+		{ 40, true, STEP_PUT64, 40, SMLM_ISA_FAULT_BOUNDS },
+		{ 1, true, STEP_SEAL, 0, SMLM_ISA_FAULT_BOUNDS },
 	};
 	smlm_isa_fault_t want;
-	smlm_isa_opcode_t op;
 	uint32_t at, space;
 	bool memory;
 	fixture_t *f;
@@ -1018,14 +1033,12 @@ test_step_build_faults(smlm_unit_t *unit)
 			memset(f, 0, sizeof(*f));
 			emit_word(f, 0, steps[i].count);
 			if (steps[i].reserved)
-				emit(f, reserves[space], 0, BITS.raw);
-			at = f->units;
-			op = steps[i].op == SMLM_ISA_OPCODE_BUILD ?
-			    reserves[space] : steps[i].op;
+				reserves[space](&f->program, 0, BITS.raw);
+			at = smlm_asm_next_pc(&f->program);
 			want = steps[i].fault == SMLM_ISA_FAULT_HEAP_LIMIT &&
 			    space == 1 ? SMLM_ISA_FAULT_REGION_LIMIT :
 			    steps[i].fault;
-			emit(f, op, 0, steps[i].b);
+			emit_misstep(&f->program, &steps[i], space);
 			expect_fault(unit, f, strategies[c % 3], want, at,
 			    memory);
 		}
@@ -1051,22 +1064,16 @@ test_step_objects_under_build(smlm_unit_t *unit)
 		/* An array of 4 zero bytes in slot 2, its index 3 in slot 3. */
 		emit_word(f, 0, 4);
 		emit_word(f, 1, 0);
-		emit(f, SMLM_ISA_OPCODE_ALLOCRN, 2, 0);
-		emit_unit(f, ARRAY);
+		smlm_op_allocrn(&f->program, 2, 0, ARRAY);
 		emit_word(f, 3, 3);
 		emit_word(f, 0, 8);
 		emit_word(f, 1, 0x7B);
-		emit(f, reserves[s], 0, BYTES.raw);
-		emit(f, SMLM_ISA_OPCODE_STE, 1, 2);
-		emit_unit(f, ARRAY);
-		emit_unit(f, 3);
-		emit(f, SMLM_ISA_OPCODE_FREEZE, 2, 0);
-		emit_unit(f, VECTOR);
-		emit(f, SMLM_ISA_OPCODE_LDE, 4, 2);
-		emit_unit(f, VECTOR);
-		emit_unit(f, 3);
-		emit(f, SMLM_ISA_OPCODE_PUT, 4, 7);
-		emit(f, SMLM_ISA_OPCODE_SEAL, 5, 0);
+		reserves[s](&f->program, 0, BYTES.raw);
+		smlm_op_ste(&f->program, 1, 2, ARRAY, 3);
+		smlm_op_freeze(&f->program, 2, VECTOR);
+		smlm_op_lde(&f->program, 4, 2, VECTOR, 3);
+		smlm_op_put(&f->program, 4, 7);
+		smlm_op_seal(&f->program, 5);
 		admit(unit, f, UINT32_MAX);
 		/* The array is a header, a count and one word of bytes. */
 		at = s == 0 ? HEAP_AT : SCRATCH_AT + 3;
@@ -1143,7 +1150,7 @@ cost_of(smlm_isa_opcode_t op)
  * sealed view comes back in slots 5 to 7.
  */
 static bulk_program_t
-emit_bulk(fixture_t *f, smlm_isa_opcode_t reserve, uint32_t owner,
+emit_bulk(fixture_t *f, numbered_op_t reserve, uint32_t owner,
     const bulk_case_t *c, uint32_t total)
 {
 	bulk_program_t at;
@@ -1153,16 +1160,16 @@ emit_bulk(fixture_t *f, smlm_isa_opcode_t reserve, uint32_t owner,
 	emit_word(f, 2, c->offset);
 	emit_word(f, 3, c->length);
 	emit_word(f, 4, c->zeros);
-	if (reserve == SMLM_ISA_OPCODE_BUILD)
+	if (reserve == smlm_op_build)
 		emit_map(f, 1u << 1);
-	emit(f, reserve, 0, BITS.raw);
+	reserve(&f->program, 0, BITS.raw);
 	if (c->lead > 0)
-		emit(f, SMLM_ISA_OPCODE_PUT, 4, c->lead - 1);
-	at.copy = f->units;
-	emit(f, SMLM_ISA_OPCODE_PUTV, 1, 0);
-	at.zeros = f->units;
-	emit(f, SMLM_ISA_OPCODE_PUTZ, 4, 0);
-	emit(f, SMLM_ISA_OPCODE_SEAL, 5, 0);
+		smlm_op_put(&f->program, 4, c->lead - 1);
+	at.copy = smlm_asm_next_pc(&f->program);
+	smlm_op_putv(&f->program, 1);
+	at.zeros = smlm_asm_next_pc(&f->program);
+	smlm_op_putz(&f->program, 4);
+	smlm_op_seal(&f->program, 5);
 	return (at);
 }
 
@@ -1331,7 +1338,7 @@ test_step_copy_moved_source(smlm_unit_t *unit)
 		smlm_call_t call;
 
 		memset(f, 0, sizeof(*f));
-		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, 4 * HEAP_AT, &c, 300);
+		at = emit_bulk(f, smlm_op_buildr, 4 * HEAP_AT, &c, 300);
 		admit(unit, f, UINT32_MAX);
 		bind(f);
 		heap_source(unit, f, BITS, 300, &source);
@@ -1373,7 +1380,7 @@ test_step_copy_charge(smlm_unit_t *unit)
 		smlm_call_t call;
 
 		memset(f, 0, sizeof(*f));
-		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, 4 * HEAP_AT, &c, 600);
+		at = emit_bulk(f, smlm_op_buildr, 4 * HEAP_AT, &c, 600);
 		admit(unit, f, 0);
 		bind(f);
 		heap_source(unit, f, BITS, 600, &source);
@@ -1438,7 +1445,7 @@ test_step_bulk_refused(smlm_unit_t *unit)
 			continue;
 		f = smlm_unit_alloc(sizeof(*f));
 		memset(f, 0, sizeof(*f));
-		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, copies[k].owner, &c,
+		at = emit_bulk(f, smlm_op_buildr, copies[k].owner, &c,
 		    copies[k].room);
 		admit(unit, f, UINT32_MAX);
 		bind(f);
@@ -1473,7 +1480,7 @@ test_step_copy_empty(smlm_unit_t *unit)
 		smlm_call_t call;
 
 		memset(f, 0, sizeof(*f));
-		(void)emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, UINT32_MAX, &c, 8);
+		(void)emit_bulk(f, smlm_op_buildr, UINT32_MAX, &c, 8);
 		admit(unit, f, UINT32_MAX);
 		call = smlm_interpret_by(strategies[d],
 		    start(unit, f, f->objects), smlm_fuel(1000),
@@ -1507,7 +1514,7 @@ test_step_copy_sources(smlm_unit_t *unit)
 
 		memset(f, 0, sizeof(*f));
 		if (i < 12) {
-			(void)emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, i < 6 ?
+			(void)emit_bulk(f, smlm_op_buildr, i < 6 ?
 			    4 * HEAP_AT : UINT32_C(1) <<
 			    SMLM_IMAGE_IMAGE_REFERENCE_BIT,
 			    fits ? &inside : &past, 302);
@@ -1516,12 +1523,12 @@ test_step_copy_sources(smlm_unit_t *unit)
 			emit_word(f, 0, 64);
 			emit_word(f, 6, source_word(1));
 			emit_word(f, 7, source_word(0));
-			emit(f, SMLM_ISA_OPCODE_BUILDR, 0, BYTES.raw);
-			emit(f, SMLM_ISA_OPCODE_PUT64, 6, 63);
-			emit(f, SMLM_ISA_OPCODE_SEAL, 1, 0);
-			emit(f, SMLM_ISA_OPCODE_BUILDR, 0, BITS.raw);
-			emit(f, SMLM_ISA_OPCODE_PUTV, 1, 0);
-			emit(f, SMLM_ISA_OPCODE_SEAL, 5, 0);
+			smlm_op_buildr(&f->program, 0, BYTES.raw);
+			smlm_op_put64(&f->program, 6, 63);
+			smlm_op_seal(&f->program, 1);
+			smlm_op_buildr(&f->program, 0, BITS.raw);
+			smlm_op_putv(&f->program, 1);
+			smlm_op_seal(&f->program, 5);
 			first = 0;
 			dest = SCRATCH_AT + HEAD_WORDS + 2;
 		}
@@ -1571,7 +1578,7 @@ test_step_copy_stopped(smlm_unit_t *unit)
 		smlm_call_t call;
 
 		memset(f, 0, sizeof(*f));
-		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, 4 * HEAP_AT, &c, 600);
+		at = emit_bulk(f, smlm_op_buildr, 4 * HEAP_AT, &c, 600);
 		admit(unit, f, UINT32_MAX);
 		bind(f);
 		heap_source(unit, f, BITS, 600, &source);
@@ -1616,7 +1623,7 @@ test_step_bulk_other_owner(smlm_unit_t *unit)
 		smlm_call_t call;
 
 		memset(f, 0, sizeof(*f));
-		at = emit_bulk(f, SMLM_ISA_OPCODE_BUILDR, 4 * HEAP_AT, &c, 600);
+		at = emit_bulk(f, smlm_op_buildr, 4 * HEAP_AT, &c, 600);
 		admit(unit, f, UINT32_MAX);
 		bind(f);
 		heap_source(unit, f, BITS, 300, &source);
@@ -1918,12 +1925,14 @@ test_append_writers(smlm_unit_t *unit)
 /* Slots 0 and 1 of each program hold the number of the writer it is lent. */
 enum { WRITER = 0, LENGTH = 2, VALUE = 3, VIEW = 4 };
 
-/* BUILDW of the bits in LENGTH, refused to edge units past the instruction. */
+/* BUILDW of the bits in LENGTH, whose refusal goes to the next instruction. */
 static void
-emit_append(fixture_t *f, uint32_t edge)
+emit_append(fixture_t *f)
 {
-	emit(f, SMLM_ISA_OPCODE_BUILDW, LENGTH, WRITER);
-	emit_unit(f, edge);
+	const smlm_label_t next = smlm_asm_label(&f->program);
+
+	smlm_op_buildw(&f->program, LENGTH, WRITER, next);
+	smlm_asm_place(&f->program, next);
 }
 
 /*
@@ -1953,12 +1962,12 @@ test_step_append_counts(smlm_unit_t *unit)
 		    SMLM_IMAGE_IMAGE_REFERENCE_BIT);
 		emit_word(f, VIEW + 1, 0);
 		emit_word(f, VIEW + 2, 8 * SOURCE_BYTES);
-		reserve = f->units;
-		emit_append(f, 0);
-		emit(f, SMLM_ISA_OPCODE_PUT, VALUE, 2);
-		emit(f, SMLM_ISA_OPCODE_PUT, VALUE, 12);
-		emit(f, SMLM_ISA_OPCODE_PUTV, VIEW, 0);
-		emit(f, SMLM_ISA_OPCODE_SEAL, 0, 0);
+		reserve = smlm_asm_next_pc(&f->program);
+		emit_append(f);
+		smlm_op_put(&f->program, VALUE, 2);
+		smlm_op_put(&f->program, VALUE, 12);
+		smlm_op_putv(&f->program, VIEW);
+		smlm_op_seal(&f->program, 0);
 		admit(unit, f, 0);
 		process = start(unit, f, f->objects);
 		lend(unit, f, &lent, bytes);
@@ -2007,20 +2016,23 @@ test_step_append_names(smlm_unit_t *unit)
 		smlm_process_t *process;
 		smlm_call_work_t work;
 		smlm_call_t call;
+		smlm_label_t past;
 		uint64_t number;
 
 		memset(f, 0, sizeof(*f));
 		memset(bytes, UNWRITTEN, sizeof(bytes));
+		past = smlm_asm_label(&f->program);
 		emit_word(f, WRITER, (uint32_t)numbers[named]);
 		emit_word(f, WRITER + 1, (uint32_t)(numbers[named] >> 32));
 		emit_word(f, LENGTH, 8);
 		emit_word(f, VALUE, 0);
 		if (cut) {
-			emit(f, SMLM_ISA_OPCODE_TRUNCW, VALUE, WRITER);
+			smlm_op_truncw(&f->program, VALUE, WRITER);
 		} else {
-			emit_append(f, 2);
-			emit(f, SMLM_ISA_OPCODE_PUTZ, LENGTH, 0);
-			emit(f, SMLM_ISA_OPCODE_SEAL, VIEW, 0);
+			smlm_op_buildw(&f->program, LENGTH, WRITER, past);
+			smlm_op_putz(&f->program, LENGTH);
+			smlm_op_seal(&f->program, VIEW);
+			smlm_asm_place(&f->program, past);
 		}
 		admit(unit, f, 0);
 		process = start(unit, f, f->objects);
@@ -2068,37 +2080,38 @@ struct append_case {
 };
 
 /*
- * The steps of a program by letter, from the unit that is the first of the
- * case: A an append whose refusal goes past the next two instructions, W one
- * whose refusal leads to the write after it, P a write of 8 bits, S a seal
- * into 0 to 2, T a truncation to VALUE.  Each program ends by halting with
- * LENGTH.
+ * The steps of a program by letter: A an append whose refusal goes past the
+ * steps, W one whose refusal leads to the write after it, P a write of 8
+ * bits, S a seal into 0 to 2, T a truncation to VALUE.  Each program ends by
+ * halting with LENGTH.  The PC of the last step.
  */
 static uint32_t
 emit_steps(fixture_t *f, const char *steps)
 {
+	const smlm_label_t past = smlm_asm_label(&f->program);
 	uint32_t last = 0;
 
 	for (; *steps != '\0'; steps++) {
-		last = f->units;
+		last = smlm_asm_next_pc(&f->program);
 		switch (*steps) {
 		case 'A':
-			emit_append(f, 2);
+			smlm_op_buildw(&f->program, LENGTH, WRITER, past);
 			break;
 		case 'W':
-			emit_append(f, 0);
+			emit_append(f);
 			break;
 		case 'P':
-			emit(f, SMLM_ISA_OPCODE_PUT, VALUE, 7);
+			smlm_op_put(&f->program, VALUE, 7);
 			break;
 		case 'S':
-			emit(f, SMLM_ISA_OPCODE_SEAL, 0, 0);
+			smlm_op_seal(&f->program, 0);
 			break;
 		default:
-			emit(f, SMLM_ISA_OPCODE_TRUNCW, VALUE, WRITER);
+			smlm_op_truncw(&f->program, VALUE, WRITER);
 			break;
 		}
 	}
+	smlm_asm_place(&f->program, past);
 	return (last);
 }
 
@@ -2147,7 +2160,7 @@ test_step_append_refused(smlm_unit_t *unit)
 		emit_word(f, LENGTH, k->bits);
 		emit_word(f, VALUE, k->value);
 		last = emit_steps(f, k->steps);
-		emit(f, SMLM_ISA_OPCODE_HALT, LENGTH, 0);
+		smlm_op_halt(&f->program, LENGTH);
 		admit(unit, f, 0);
 		process = start(unit, f, f->objects);
 		lend(unit, f, &lent, k->capacity);
@@ -2183,9 +2196,9 @@ test_step_append_refused(smlm_unit_t *unit)
 
 		memset(f, 0, sizeof(*f));
 		if ((c & 1) != 0)
-			emit_append(f, 0);
+			emit_append(f);
 		else
-			emit(f, SMLM_ISA_OPCODE_TRUNCW, VALUE, WRITER);
+			smlm_op_truncw(&f->program, VALUE, WRITER);
 		admit(unit, f, 0);
 		process = start(unit, f, f->objects);
 		if ((c & 2) != 0)
@@ -2201,9 +2214,9 @@ test_step_append_refused(smlm_unit_t *unit)
 
 		memset(f, 0, sizeof(*f));
 		if (c == 0)
-			emit_append(f, 0);
+			emit_append(f);
 		else
-			emit(f, SMLM_ISA_OPCODE_TRUNCW, VALUE, WRITER);
+			smlm_op_truncw(&f->program, VALUE, WRITER);
 		expect_fault(unit, f, strategies[0], SMLM_ISA_FAULT_BOUNDS, 0,
 		    false);
 	}

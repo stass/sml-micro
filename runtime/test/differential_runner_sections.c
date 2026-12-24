@@ -25,30 +25,25 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "assembly.h"
 #include "smlm_isa.h"
 
 #define	TOOL	"differential_runner_sections"
 
 /*
  * The words the leaf returns, which make its RET a step of the highest
- * price, so the fuel is spent in few steps; the calls of it in one round of
- * the loop, for rounds of so much fuel that their count fits an LI; and the
- * most units of a program.
+ * price, so the fuel is spent in few steps; and the calls of it in one
+ * round of the loop, for rounds of so much fuel that their count fits an LI.
  */
 #define	LEAF_WORDS	13
 #define	LOOP_CALLS	4
-#define	UNITS_MAX	256
 
-/* The code of a program under construction and the fuel of its steps. */
+/* The program that spends a given fuel, and the entry of its function main. */
 typedef struct code {
-	uint8_t		bytes[UNITS_MAX * SMLM_ISA_CODE_UNIT_BYTES];
-	size_t		size;
-	uint32_t	fuel;
+	smlm_asm_t	program;
+	uint32_t	main;
 } code_t;
 
-static void	put(code_t *c, smlm_isa_opcode_t op, uint32_t a, uint32_t b);
-static void	put_value(code_t *c, int32_t value);
-static void	put_loop(code_t *c);
 static bool	program(uint32_t fuel, uint32_t more, code_t *c);
 static bool	write_section(const char *dir, const char *name,
     const uint8_t *bytes, size_t size);
@@ -57,8 +52,9 @@ int
 main(int argc, char *argv[])
 {
 	/* The entry of each, then its last slot. */
-	static const uint8_t functions[] = {
-		0, 0, 0, LEAF_WORDS - 1, 1, 0, 0, 2 + LEAF_WORDS,
+	/* The function table: each function's entry, then its last slot. */
+	uint8_t functions[] = {
+		0, 0, 0, LEAF_WORDS - 1, 0, 0, 0, 2 + LEAF_WORDS,
 	};
 	code_t at, past;
 	unsigned long fuel;
@@ -73,83 +69,70 @@ main(int argc, char *argv[])
 		fputs(TOOL ": no program spends that fuel\n", stderr);
 		return (1);
 	}
+	functions[4] = (uint8_t)at.main;
 	return (write_section(argv[1], "functions", functions,
 	    sizeof(functions)) &&
-	    write_section(argv[1], "at_cap", at.bytes, at.size) &&
-	    write_section(argv[1], "past_cap", past.bytes, past.size) &&
+	    write_section(argv[1], "at_cap", at.program.bytes,
+	    at.program.size) &&
+	    write_section(argv[1], "past_cap", past.program.bytes,
+	    past.program.size) &&
 	    write_section(argv[1], "empty", NULL, 0) ? 0 : 1);
 }
 
-/* Appends the unit of op with its operands, and the fuel of its step. */
-static void
-put(code_t *c, smlm_isa_opcode_t op, uint32_t a, uint32_t b)
+/* The fuel of a step of op whose count is words. */
+static uint32_t
+cost(smlm_isa_opcode_t op, uint32_t words)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	c->fuel += (uint32_t)info.cost;
-	if (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
-		c->fuel += b;
-	c->bytes[c->size++] = (uint8_t)(a << 4 | b);
-	c->bytes[c->size++] = (uint8_t)op;
-}
-
-/* Appends the trailing unit of a step. */
-static void
-put_value(code_t *c, int32_t value)
-{
-	c->bytes[c->size++] = (uint8_t)value;
-	c->bytes[c->size++] = (uint8_t)((uint32_t)value >> 8);
-}
-
-/* Appends loop: SUB r0,r1; CALL r2,leaf, LOOP_CALLS times; JNZ r0,loop. */
-static void
-put_loop(code_t *c)
-{
-	put(c, SMLM_ISA_OPCODE_SUB, 0, 1);
-	for (int i = 0; i < LOOP_CALLS; i++) {
-		put(c, SMLM_ISA_OPCODE_CALL, 2, 0);
-		put_value(c, 0);
-	}
-	put(c, SMLM_ISA_OPCODE_JNZ, 0, 0);
-	put_value(c, -(2 * LOOP_CALLS + 3));
+	return ((uint32_t)info.cost +
+	    (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT ? words : 0));
 }
 
 /*
  * The program that spends fuel, and more on NOPs beside that:
  *	leaf: RET r0,LEAF_WORDS
- *	main: LI r0,rounds; LI r1,1; NOPs; the loop; RET r0,1
+ *	main: LI r0,rounds; LI r1,1; NOPs
+ *	loop: SUB r0,r1; CALL r2,leaf, LOOP_CALLS times; JNZ r0,loop
+ *	      RET r0,1
  * The NOPs, of one fuel each, spend what whole rounds leave.  False when a
- * NOP costs otherwise or no count of rounds that an LI holds gives fuel.
+ * NOP costs otherwise, no count of rounds that an LI holds gives fuel, or
+ * the NOPs do not fit.
  */
 static bool
 program(uint32_t fuel, uint32_t more, code_t *c)
 {
-	code_t ends = { .size = 0 }, leaf = { .size = 0 };
-	code_t loop = { .size = 0 }, nop = { .size = 0 };
-	uint32_t round, rounds;
+	const uint32_t ends = 2 * cost(SMLM_ISA_OPCODE_LI, 0) +
+	    cost(SMLM_ISA_OPCODE_RET, 1);
+	const uint32_t round = cost(SMLM_ISA_OPCODE_SUB, 0) +
+	    LOOP_CALLS * (cost(SMLM_ISA_OPCODE_CALL, 0) +
+	    cost(SMLM_ISA_OPCODE_RET, LEAF_WORDS)) +
+	    cost(SMLM_ISA_OPCODE_JNZ, 0);
+	smlm_asm_t *p = &c->program;
+	smlm_label_t loop;
+	uint32_t rounds;
 
-	put(&ends, SMLM_ISA_OPCODE_LI, 0, 0);
-	put(&ends, SMLM_ISA_OPCODE_LI, 1, 0);
-	put(&ends, SMLM_ISA_OPCODE_RET, 0, 1);
-	put(&nop, SMLM_ISA_OPCODE_NOP, 0, 0);
-	put(&leaf, SMLM_ISA_OPCODE_RET, 0, LEAF_WORDS);
-	put_loop(&loop);
-	round = loop.fuel + LOOP_CALLS * leaf.fuel;
-	if (fuel < ends.fuel + round || nop.fuel != 1 || round > UNITS_MAX / 2)
+	if (fuel < ends + round || cost(SMLM_ISA_OPCODE_NOP, 0) != 1 ||
+	    round > SMLM_ASM_BYTES / SMLM_ISA_CODE_UNIT_BYTES / 2)
 		return (false);
-	rounds = (fuel - ends.fuel) / round;
+	rounds = (fuel - ends) / round;
 	if (rounds > INT16_MAX)
 		return (false);
-	*c = leaf;
-	put(c, SMLM_ISA_OPCODE_LI, 0, 0);
-	put_value(c, (int32_t)rounds);
-	put(c, SMLM_ISA_OPCODE_LI, 1, 0);
-	put_value(c, 1);
-	for (uint32_t i = (fuel - ends.fuel) % round + more; i > 0; i--)
-		put(c, SMLM_ISA_OPCODE_NOP, 0, 0);
-	put_loop(c);
-	put(c, SMLM_ISA_OPCODE_RET, 0, 1);
+	*c = (code_t){ .main = 0 };
+	smlm_op_ret(p, 0, LEAF_WORDS);
+	c->main = smlm_asm_next_pc(p);
+	smlm_op_li(p, 0, rounds);
+	smlm_op_li(p, 1, 1);
+	for (uint32_t i = (fuel - ends) % round + more; i > 0; i--)
+		smlm_op_nop(p);
+	loop = smlm_asm_here(p);
+	smlm_op_sub(p, 0, 1);
+	for (int i = 0; i < LOOP_CALLS; i++)
+		smlm_op_call(p, 2, 0);
+	smlm_op_jnz(p, 0, loop);
+	smlm_op_ret(p, 0, 1);
+	(void)smlm_asm_finish(p);
 	return (true);
 }
 

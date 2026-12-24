@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "fuzz_shapes.h"
 #include "least_quotas.h"
 #include "object.h"
@@ -73,7 +74,6 @@ allocate(size_t bytes)
 smlm_admission_outcome_t
 smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 {
-	smlm_isa_word_field_info_t op = { .shift = 0 };
 	smlm_image_word_info_t word = { .bytes = 0 };
 	smlm_code_storage_t storage;
 	smlm_admission_outcome_t outcome;
@@ -82,7 +82,7 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	smlm_shape_t shape;
 	const uint8_t *constants_at, *root_maps_at, *shapes_at;
 	uint8_t *constants, *map, *root_maps, *shapes, *table;
-	uint8_t unit[SMLM_ISA_CODE_UNIT_BYTES];
+	smlm_asm_t halt = { .size = 0 };
 	uint32_t count, id, index, *starts;
 	size_t constants_bytes, root_maps_bytes, shapes_bytes, start_words;
 
@@ -103,12 +103,10 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	constants_at = shapes_at + shapes_bytes;
 	root_maps_at = constants_at + constants_bytes;
 	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
-	(void)smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_OP, &op);
 	/* One function: entry 0, last slot 0, and one HALT. */
 	table = allocate(word.bytes);
 	memset(table, 0, word.bytes);
-	memset(unit, 0, sizeof(unit));
-	unit[op.shift / 8] = (uint8_t)(SMLM_ISA_OPCODE_HALT << op.shift % 8);
+	smlm_op_halt(&halt, 0);
 	shapes = allocate(shapes_bytes);
 	if (shapes_bytes > 0)
 		memcpy(shapes, shapes_at, shapes_bytes);
@@ -122,19 +120,20 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	start_words = smlm_admission_start_words(constants_bytes);
 	starts = malloc(start_words * sizeof(uint32_t) + 1);
 	require(starts != NULL, "out of memory");
-	map = allocate(smlm_admission_scratch_bytes(sizeof(unit), 0));
+	map = allocate(smlm_admission_scratch_bytes(halt.size, 0));
 	sections = (smlm_sections_t){
 	    .quotas = smlm_least_quotas,
 	    .quotas_bytes = sizeof(smlm_least_quotas),
 	    .table = table,
-	    .table_bytes = word.bytes, .code = unit, .code_bytes = sizeof(unit),
+	    .table_bytes = word.bytes, .code = halt.bytes,
+	    .code_bytes = smlm_asm_finish(&halt),
 	    .shapes = shapes, .shapes_bytes = shapes_bytes,
 	    .constants = constants, .constants_bytes = constants_bytes,
 	    .root_maps = root_maps, .root_maps_bytes = root_maps_bytes,
 	    .starts = starts, .start_words = start_words };
 
 	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &sections, map,
-	    smlm_admission_scratch_bytes(sizeof(unit), 0), &storage, &code,
+	    smlm_admission_scratch_bytes(halt.size, 0), &storage, &code,
 	    refusal);
 	require(outcome == SMLM_ADMITTED || (outcome == SMLM_REFUSED &&
 	    (refusal->kind == SMLM_REFUSAL_SHAPE ||

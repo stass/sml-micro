@@ -19,7 +19,6 @@ item(id: :nrf54l15_measurement_residuals, title: "What the nRF54L15's first meas
       in RAM needs a section the port's linker script does not have.
     - The parts of the measurement firmware the boards share were moved to
       runtime/ports/arm-m (measure.c, measure_loop.c) with this port's build and host
-      checks alone: the eight measurement cases have not run on the PDK since. The timed
-      loop (runtime/test/loop_program.h) still names its bytes after this port's RRAM.
+      checks alone: the eight measurement cases have not run on the PDK since.
     """).
 }

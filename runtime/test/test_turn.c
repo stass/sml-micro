@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "assembly.h"
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
@@ -141,10 +142,6 @@ poll(void *ctx, uint32_t spent)
 		smlm_request_stop(h->e);
 }
 
-/* One code unit, low byte first: the opcode and its two slot operands. */
-#define UNIT(opcode, a, b)	(uint8_t)((a) << 4 | (b)), (opcode)
-#define VALUE(value)		(uint8_t)(value), (uint8_t)((value) >> 8)
-
 /*
  * The image of an app that adds count down to 1, dividing the sum by 1 in
  * each round for a step of a higher price:
@@ -155,22 +152,23 @@ poll(void *ctx, uint32_t spent)
 static size_t
 loop_image(uint32_t count, uint8_t out[SMLM_SAMPLE_MAX])
 {
-	const uint8_t code[] = {
-		UNIT(SMLM_ISA_OPCODE_LI, 0, 0), VALUE(count),
-		UNIT(SMLM_ISA_OPCODE_LI, 1, 0), VALUE(0),
-		UNIT(SMLM_ISA_OPCODE_LI, 2, 0), VALUE(1),
-		UNIT(SMLM_ISA_OPCODE_ADD, 1, 0),
-		UNIT(SMLM_ISA_OPCODE_DIVU, 1, 2),
-		UNIT(SMLM_ISA_OPCODE_SUB, 0, 2),
-		UNIT(SMLM_ISA_OPCODE_JNZ, 0, 0), VALUE(-5),
-		UNIT(SMLM_ISA_OPCODE_RET, 1, 1),
-	};
+	smlm_asm_t p = { .size = 0 };
+	smlm_label_t loop;
 	static const uint8_t table[] = { 0, 0, 0, 2 };
 	const smlm_class_t class = { .entry = 0, .stack_bytes = 64,
 	    .heap_space_bytes = 64, SMLM_STARTS(1) };
 
-	return (smlm_sample_app(code, sizeof(code), table, sizeof(table),
-	    &class, 1, out));
+	smlm_op_li(&p, 0, count);
+	smlm_op_li(&p, 1, 0);
+	smlm_op_li(&p, 2, 1);
+	loop = smlm_asm_here(&p);
+	smlm_op_add(&p, 1, 0);
+	smlm_op_divu(&p, 1, 2);
+	smlm_op_sub(&p, 0, 2);
+	smlm_op_jnz(&p, 0, loop);
+	smlm_op_ret(&p, 1, 1);
+	return (smlm_sample_app(p.bytes, smlm_asm_finish(&p), table,
+	    sizeof(table), &class, 1, out));
 }
 
 /*

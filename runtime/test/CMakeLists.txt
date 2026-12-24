@@ -948,7 +948,8 @@ target_compile_definitions(differential_runner_seeded PRIVATE
 # costs one more than is left gives no verdict, and a strategy that cannot
 # pay the last step of the first program disagrees with one that can.
 add_executable(differential_runner_sections differential_runner_sections.c)
-target_link_libraries(differential_runner_sections PRIVATE smlm_tables)
+target_link_libraries(differential_runner_sections PRIVATE smlm_test_base
+    smlm_tables)
 set(fuel_cap 1048576)
 set(cap_sections ${CMAKE_CURRENT_BINARY_DIR}/cap_sections)
 add_test(NAME differential_runner_sections_dir COMMAND ${CMAKE_COMMAND}
@@ -1240,7 +1241,8 @@ target_link_libraries(fuzz_admission_seeds PRIVATE smlm_fuzz_admission
 add_library(smlm_fuzz_shapes STATIC fuzz_shapes.c)
 target_include_directories(smlm_fuzz_shapes PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_fuzz_shapes PRIVATE smlmicro smlm_tables)
+target_link_libraries(smlm_fuzz_shapes PRIVATE smlm_test_base smlmicro
+    smlm_tables)
 target_link_libraries(test_fuzz_shapes PRIVATE smlm_fuzz_shapes)
 target_compile_definitions(test_fuzz_shapes PRIVATE
     "SMLM_FUZZ_SHAPES_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/shapes\"")
@@ -1326,8 +1328,8 @@ target_compile_definitions(fuzz_schemas_seeds PRIVATE
 add_library(smlm_fuzz_tables STATIC fuzz_tables.c fuzz_tables_entry.c)
 target_include_directories(smlm_fuzz_tables PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_fuzz_tables PRIVATE smlm_schema_text smlmicro
-    smlm_tables)
+target_link_libraries(smlm_fuzz_tables PRIVATE smlm_schema_text
+    smlm_test_base smlmicro smlm_tables)
 target_link_libraries(test_schemas PRIVATE smlm_fuzz_tables)
 target_compile_definitions(test_schemas PRIVATE
     "SMLM_FUZZ_TABLES_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/tables\"")
@@ -2272,7 +2274,8 @@ if(SMLM_FUZZER)
 	add_executable(fuzz_shapes fuzz_shapes.c)
 	target_include_directories(fuzz_shapes PRIVATE
 	    ${PROJECT_SOURCE_DIR}/src)
-	target_link_libraries(fuzz_shapes PRIVATE smlmicro smlm_tables)
+	target_link_libraries(fuzz_shapes PRIVATE smlm_test_base smlmicro
+	    smlm_tables)
 	target_link_options(fuzz_shapes PRIVATE -fsanitize=fuzzer)
 	add_executable(fuzz_container fuzz_container.c)
 	target_include_directories(fuzz_container PRIVATE
@@ -2296,8 +2299,8 @@ if(SMLM_FUZZER)
 	add_executable(fuzz_tables fuzz_tables.c fuzz_tables_entry.c)
 	target_include_directories(fuzz_tables PRIVATE
 	    ${PROJECT_SOURCE_DIR}/src)
-	target_link_libraries(fuzz_tables PRIVATE smlm_schema_text smlmicro
-	    smlm_tables)
+	target_link_libraries(fuzz_tables PRIVATE smlm_schema_text
+	    smlm_test_base smlmicro smlm_tables)
 	target_link_options(fuzz_tables PRIVATE -fsanitize=fuzzer)
 
 	add_executable(fuzz_messages fuzz_messages.c)

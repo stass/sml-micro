@@ -259,15 +259,9 @@ ended(const fixture_t *f, uint32_t slot)
 static image_t
 app_image_with(uint32_t value, const smlm_class_t *classes, size_t count)
 {
-	const smlm_vector_edit_t edits[] = {
-		{ .at = 1, .was = 7, .now = value },
-		{ .at = 3, .was = 0x0700, .now = 0x2201 },
-	};
-	uint8_t code[SMLM_SAMPLE_MAX];
-	smlm_vector_t v;
+	smlm_asm_t p = { .size = 0 };
+	const smlm_vector_t v = smlm_vector_yield_app(&p, value);
 
-	v = smlm_vector_edited(yield_process()->program, code, sizeof(code),
-	    edits, 2);
 	return (image_of(&v, classes, count));
 }
 

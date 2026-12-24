@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
@@ -131,39 +132,41 @@ fixture_free(fixture_t *f)
 	free(f->normal);
 }
 
-/* Sets the unit at pc to op with operand B b. */
+/*
+ * Appends units code units to p: NOPs, of a unit each, and, when ends is
+ * true, a FAULT 1 as the last of them.
+ */
 static void
-put_unit(uint8_t *code, size_t pc, uint32_t op, uint32_t b)
+fill(smlm_asm_t *p, size_t units, bool ends)
 {
-	smlm_isa_word_field_info_t opf = { .width = 0 }, bf = { .width = 0 };
-	uint32_t unit;
+	smlm_asm_t last = { .size = 0 };
 
-	(void)smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_OP, &opf);
-	(void)smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_B, &bf);
-	unit = op << opf.shift | b << bf.shift;
-	for (size_t i = 0; i < SMLM_ISA_CODE_UNIT_BYTES; i++)
-		code[pc * SMLM_ISA_CODE_UNIT_BYTES + i] = (uint8_t)(unit >> 8 * i);
+	if (ends)
+		smlm_op_fault(&last, 1);
+	while (smlm_asm_next_pc(p) + smlm_asm_next_pc(&last) < units)
+		smlm_op_nop(p);
+	if (ends)
+		smlm_op_fault(p, 1);
 }
 
 /*
- * An image of one function of units code units: NOPs (a unit of zero) and,
- * when ends is true, a FAULT 1 in its last unit; without it the function
- * runs off its end, which admission refuses.
+ * An image of one function of units code units that ends in a FAULT when
+ * ends is true; without it the function runs off its end, which admission
+ * refuses.
  */
 static image_t
 program(size_t units, bool ends)
 {
 	smlm_image_word_info_t word = { .bytes = 0 };
-	uint8_t code[2 * LARGE * SMLM_ISA_CODE_UNIT_BYTES] = { 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint8_t table[16] = { 0 };
 	image_t image;
 
 	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
-	if (ends)
-		put_unit(code, units - 1, SMLM_ISA_OPCODE_FAULT, 1);
+	fill(&p, units, ends);
 	image.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
-	image.size = smlm_sample_program(code, units *
-	    SMLM_ISA_CODE_UNIT_BYTES, table, word.bytes, image.bytes);
+	image.size = smlm_sample_program(p.bytes, smlm_asm_finish(&p), table,
+	    word.bytes, image.bytes);
 	return (image);
 }
 
@@ -175,17 +178,17 @@ static image_t
 with_constants(const uint32_t *constant_words, size_t count)
 {
 	smlm_image_word_info_t word = { .bytes = 0 };
-	uint8_t code[SMALL * SMLM_ISA_CODE_UNIT_BYTES] = { 0 };
+	smlm_asm_t p = { .size = 0 };
 	uint8_t table[16] = { 0 }, constants[16];
 	smlm_sample_t sample;
 	image_t image;
 
 	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
-	put_unit(code, SMALL - 1, SMLM_ISA_OPCODE_FAULT, 1);
+	fill(&p, SMALL, true);
 	for (size_t i = 0; i < 4 * count; i++)
 		constants[i] = (uint8_t)(constant_words[i / 4] >> 8 * (i % 4));
-	sample = smlm_sample_image(code, sizeof(code), table, word.bytes,
-	    NULL, 0, constants, (uint32_t)(4 * count));
+	sample = smlm_sample_image(p.bytes, smlm_asm_finish(&p), table,
+	    word.bytes, NULL, 0, constants, (uint32_t)(4 * count));
 	image.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
 	image.size = smlm_sample_encode(&sample, image.bytes);
 	return (image);

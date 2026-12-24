@@ -6,7 +6,7 @@ item(id: :alif_measurement_residuals, title: "What the Alif DevKit's first measu
     - The longest interval with interrupts masked is the longest of the port's functions
       timed one by one. An engine's own run has not been searched for a longer one, and
       a call whose settling writes its compare twice was not provoked.
-    - The timed loop's bytes (runtime/test/loop_program.h) are 4-byte aligned by the link's
+    - The timed loop's bytes (loop_code of measure_loop.c) are 4-byte aligned by the link's
       layout alone; an alignment there would hold the figures steady across builds.
     - Bytecode in bulk SRAM and in MRAM, read through the data cache, is not measured:
       the link has no section in either.

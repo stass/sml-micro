@@ -5,15 +5,14 @@
  */
 
 /*
- * The interpreter over the hand-assembled loop of three steps
- * (loop_program.h), called with no image and no app and measured in the
- * windows of measure.h.  loop_code is the program's bytes,
- * SMLM_MEASURE_LOOP_BYTES of them, where the link put them; the functions
- * take a copy of them at any address.
+ * The interpreter over the loop of three steps of smlm_loop.h, called with
+ * no image and no app and measured in the windows of measure.h.  loop_code
+ * is the program's bytes, SMLM_LOOP_BYTES of them, where the link put them;
+ * the functions take a copy of them at any address.
  *
  * loop measures one placement: a window over several calls, each a process
  * started afresh and run to its HALT, which is a sample spread over the
- * program's SMLM_MEASURE_LOOP_DISPATCHES.  The parts it is made of are here
+ * program's SMLM_LOOP_DISPATCHES.  The parts it is made of are here
  * for a firmware that counts something else of a call: admit; start, giving a
  * process at the program's entry; and check, which ends the run unless the
  * call halted with the loop's sum.  loop_stacks writes how far the stack grew
@@ -27,10 +26,9 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "smlm_loop.h"
 
 enum {
-	SMLM_MEASURE_LOOP_BYTES = 22,
-	SMLM_MEASURE_LOOP_DISPATCHES = 30004,
 	SMLM_MEASURE_LOOP_CALLS = 5,
 	SMLM_MEASURE_LOOP_FUEL = 1 << 30,
 };

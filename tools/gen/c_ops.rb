@@ -8,8 +8,9 @@ module Gen
   # function that appends one instruction to a program that a test writes by
   # hand; runtime/test/assembly.h declares the program and includes the header.
   # A function takes one argument for each operand of
-  # the opcode's row, so a call with another count does not compile. This is
-  # the one place that knows how hand-written code is laid out.
+  # the opcode's row, so a call with another count does not compile. A program
+  # that a build needs as constant data takes its bytes from loop. This is the
+  # one place that knows how hand-written code is laid out.
   module COps
     module_function
 
@@ -105,6 +106,32 @@ module Gen
         }
       C
     end
+
+    # The bytes of a loop: the instructions before it, its body with a JNZ of
+    # slot back to its start, and those after.
+    def loop(tables, before:, body:, slot:, after:)
+      before, body, after = [before, body, after].map do |instructions|
+        instructions.flat_map { instruction(tables, *_1) }
+      end
+      size = body.size + instruction(tables, "jnz", slot, 0, 0).size
+      # The delta counts code units from the end of the JNZ.
+      before + body + instruction(tables, "jnz", slot, 0, -size / unit_bytes(tables)) + after
+    end
+
+    # One instruction as bytes: the operands of its two fields and the value
+    # of each trailing unit.
+    def instruction(tables, mnemonic, a, b = 0, *trailing)
+      opcode = tables.enums.find { _1.name.snake == "opcode" }.members.find { _1.name.snake == mnemonic }
+      op, *operands = fields(tables, "word_field").values_at("op", "a", "b")
+      unit = [a, b].zip(operands).sum(opcode.key << op[0]) do |value, (shift, width)|
+        raise Error, "#{mnemonic}: #{value} needs a prefix" unless value < 1 << width
+
+        value << shift
+      end
+      [unit, *trailing].flat_map { |value| Array.new(unit_bytes(tables)) { value >> 8 * _1 & 0xFF } }
+    end
+
+    def unit_bytes(tables) = tables.constants.find { _1.name.snake == "code_unit_bytes" }.value
 
     def mask(width) = format("0x%X", (1 << width) - 1)
 

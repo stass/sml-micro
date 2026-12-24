@@ -6,6 +6,7 @@
 
 /* The fuzz target of the admission of a schema section (fuzz_tables.h). */
 
+#include "assembly.h"
 #include "fuzz_tables.h"
 
 #include <stdbool.h>
@@ -61,8 +62,8 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 {
 	static const uint8_t empty[SMLM_FUZZ_TABLES_HEAD];
 	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE] = { 0 };
-	uint8_t table[4] = { 0 }, unit[SMLM_ISA_CODE_UNIT_BYTES] = { 0 };
-	smlm_isa_word_field_info_t op = { .shift = 0 };
+	uint8_t table[4] = { 0 };
+	smlm_asm_t halt = { .size = 0 };
 	const uint8_t *constants_at, *schemas_at, *shapes_at;
 	uint8_t *constants, *schemas, *shapes;
 	size_t constants_bytes, schemas_bytes, scratch_bytes, shapes_bytes;
@@ -92,18 +93,17 @@ smlm_fuzz_tables_then(const uint8_t *data, size_t size,
 	    (uint8_t)(data[0] + 1);
 	quotas[SMLM_IMAGE_APP_QUOTA_MAX_MESSAGE_BYTES_OFFSET + 1] =
 	    data[0] == UINT8_MAX;
-	(void)smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_OP, &op);
-	unit[op.shift / 8] = (uint8_t)(SMLM_ISA_OPCODE_HALT << op.shift % 8);
+	smlm_op_halt(&halt, 0);
 	starts = malloc(smlm_admission_start_words(constants_bytes) *
 	    sizeof(*starts) + 1);
-	scratch_bytes = smlm_admission_scratch_bytes(sizeof(unit),
+	scratch_bytes = smlm_admission_scratch_bytes(halt.size,
 	    schemas_bytes);
 	scratch = malloc(scratch_bytes);
 	require(starts != NULL && scratch != NULL, "out of memory");
 
 	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &(smlm_sections_t){
 	    .table = table, .table_bytes = sizeof(table),
-	    .code = unit, .code_bytes = sizeof(unit),
+	    .code = halt.bytes, .code_bytes = smlm_asm_finish(&halt),
 	    .shapes = shapes, .shapes_bytes = shapes_bytes,
 	    .constants = constants, .constants_bytes = constants_bytes,
 	    .quotas = quotas, .quotas_bytes = sizeof(quotas),

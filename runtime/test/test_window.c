@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "interp.h"
 #include "least_quotas.h"
 #include "object.h"
@@ -75,7 +76,6 @@ enum {
 	BITS_COUNT = 20,
 	CONSTANT_WORDS = 13,
 	SLOTS = 8,
-	PROGRAM_UNITS = 48,
 	MARK = 0x5EED,
 };
 
@@ -107,12 +107,10 @@ struct fixture {
 	smlm_objects_t		*objects;
 	uint8_t			*scratch;
 	uint8_t			 table[4];
-	uint8_t			 code_bytes[PROGRAM_UNITS *
-	    SMLM_ISA_CODE_UNIT_BYTES];
+	smlm_asm_t		 program;
 	/* Of exactly its size, so a read past its end is a report. */
 	uint8_t			*constants;
 	uint32_t		 starts[1];
-	uint32_t		 units;
 	uint32_t		 block[BLOCK_WORDS];
 	uint32_t		 stack[SLOTS];
 };
@@ -179,54 +177,12 @@ image_field(smlm_image_word_field_t f, uint32_t value)
 	return (value << info.shift);
 }
 
-static uint32_t
-isa_field(smlm_isa_word_field_t f, uint32_t value)
-{
-	smlm_isa_word_field_info_t info = { .shift = 0 };
-
-	(void)smlm_isa_word_field_lookup(f, &info);
-	return (value << info.shift);
-}
-
-static void
-emit_unit(fixture_t *f, uint32_t unit)
-{
-	if (f->units == PROGRAM_UNITS)
-		__builtin_trap();
-	for (uint32_t b = 0; b < SMLM_ISA_CODE_UNIT_BYTES; b++)
-		f->code_bytes[f->units * SMLM_ISA_CODE_UNIT_BYTES + b] =
-		    (uint8_t)(unit >> 8 * b);
-	f->units++;
-}
-
-static void
-emit_word(fixture_t *f, smlm_isa_opcode_t op, uint32_t a, uint32_t b)
-{
-	emit_unit(f, isa_field(SMLM_ISA_WORD_FIELD_OP, op) |
-	    isa_field(SMLM_ISA_WORD_FIELD_A, a) |
-	    isa_field(SMLM_ISA_WORD_FIELD_B, b));
-}
-
 /* LI and LIH: slot a becomes the word k. */
 static void
 emit_word32(fixture_t *f, uint32_t a, uint32_t k)
 {
-	emit_word(f, SMLM_ISA_OPCODE_LI, a, 0);
-	emit_unit(f, k & 0xFFFF);
-	emit_word(f, SMLM_ISA_OPCODE_LIH, a, 0);
-	emit_unit(f, k >> 16);
-}
-
-/* The trailing unit of a window load of width bits at displacement. */
-static uint32_t
-window_unit(uint32_t width, uint32_t displacement)
-{
-	smlm_isa_window_field_info_t d = { .width = 0 }, w = { .width = 0 };
-
-	(void)smlm_isa_window_field_lookup(SMLM_ISA_WINDOW_FIELD_WIDTH, &w);
-	(void)smlm_isa_window_field_lookup(SMLM_ISA_WINDOW_FIELD_DISPLACEMENT,
-	    &d);
-	return (((width - 1) << w.shift) | (displacement << d.shift));
+	smlm_op_li(&f->program, a, k & 0xFFFF);
+	smlm_op_lih(&f->program, a, k >> 16);
 }
 
 /*
@@ -246,7 +202,7 @@ admit(smlm_unit_t *unit, fixture_t *f, bool heap)
 	size_t scratch_bytes;
 	uint32_t fill = 0;
 
-	emit_word(f, SMLM_ISA_OPCODE_HALT, 0, 0);
+	smlm_op_halt(&f->program, 0);
 	put_le(f->table, image_field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
 	    image_field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, SLOTS - 1));
 	f->constants = smlm_unit_alloc(CONSTANT_WORDS * 4);
@@ -255,8 +211,8 @@ admit(smlm_unit_t *unit, fixture_t *f, bool heap)
 		.quotas = smlm_least_quotas,
 		.quotas_bytes = sizeof(smlm_least_quotas),
 		.table = f->table, .table_bytes = sizeof(f->table),
-		.code = f->code_bytes,
-		.code_bytes = f->units * SMLM_ISA_CODE_UNIT_BYTES,
+		.code = f->program.bytes,
+		.code_bytes = smlm_asm_finish(&f->program),
 		.constants = f->constants,
 		.constants_bytes = CONSTANT_WORDS * 4,
 		.starts = f->starts, .start_words = 1,
@@ -325,15 +281,14 @@ static void
 emit_region_owner(fixture_t *f)
 {
 	emit_word32(f, 1, 8 * OWNER_BYTES);
-	emit_word(f, SMLM_ISA_OPCODE_BUILDR, 1,
-	    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
+	smlm_op_buildr(&f->program, 1, SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
 	for (uint32_t i = 0; i < OWNER_BYTES; i += 2) {
-		emit_word(f, SMLM_ISA_OPCODE_LI, 4, 0);
-		emit_unit(f, (uint32_t)owner_bytes[i] << 8 | owner_bytes[i + 1]);
+		smlm_op_li(&f->program, 4,
+		    (uint32_t)owner_bytes[i] << 8 | owner_bytes[i + 1]);
 		/* The operand is the width less one. */
-		emit_word(f, SMLM_ISA_OPCODE_PUT, 4, 15);
+		smlm_op_put(&f->program, 4, 15);
 	}
-	emit_word(f, SMLM_ISA_OPCODE_SEAL, 1, 0);
+	smlm_op_seal(&f->program, 1);
 }
 
 /*
@@ -355,11 +310,10 @@ load_then(smlm_unit_t *unit, uint32_t owner, uint32_t offset,
 	emit_word32(f, 2, offset);
 	emit_word32(f, 3, MARK);
 	emit_word32(f, 4, MARK);
-	emit_word(f, SMLM_ISA_OPCODE_LDW, 3, 1);
-	emit_unit(f, window_unit(width, displacement));
+	smlm_op_ldw(&f->program, 3, 1, width, displacement);
 	if (reversed)
-		emit_word(f, width > 32 ? SMLM_ISA_OPCODE_REV64 :
-		    SMLM_ISA_OPCODE_REV, 3, width / 8);
+		(width > 32 ? smlm_op_rev64 : smlm_op_rev)(&f->program, 3,
+		    width / 8);
 	admit(unit, f, true);
 	out = run(unit, f, f->objects, strategy);
 	release(f);
@@ -621,8 +575,7 @@ test_window_owner_refused(smlm_unit_t *unit)
 		emit_word32(f, 2, 0);
 		emit_word32(f, 3, MARK);
 		emit_word32(f, 4, MARK);
-		emit_word(f, SMLM_ISA_OPCODE_LDW, 3, 1);
-		emit_unit(f, window_unit(8, 0));
+		smlm_op_ldw(&f->program, 3, 1, 8, 0);
 		admit(unit, f, false);
 		out = run(unit, f, empty ? f->objects : NULL,
 		    SMLM_DISPATCH_SWITCH);
@@ -655,8 +608,7 @@ test_reversal_every_width(smlm_unit_t *unit)
 			f = smlm_unit_alloc(sizeof(*f));
 			emit_word32(f, 3, (uint32_t)low);
 			emit_word32(f, 4, (uint32_t)(low >> 32));
-			emit_word(f, pair ? SMLM_ISA_OPCODE_REV64 :
-			    SMLM_ISA_OPCODE_REV, 3, n);
+			(pair ? smlm_op_rev64 : smlm_op_rev)(&f->program, 3, n);
 			admit(unit, f, false);
 			out = run(unit, f, NULL, SMLM_DISPATCH_SWITCH);
 			SMLM_CHECK(unit, out.call.result ==

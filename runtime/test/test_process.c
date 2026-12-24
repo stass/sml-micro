@@ -534,16 +534,27 @@ test_runs(smlm_unit_t *unit)
 static void
 test_runs_seed(smlm_unit_t *unit)
 {
-	/* The trailing unit of LI r0,16 at PC 5. */
-	static const smlm_vector_edit_t edit = { 6, 0x0010, 0x0011 };
 	const smlm_process_vector_t *p;
+	smlm_asm_t code = { .size = 0 };
 	smlm_process_vector_t seeded;
 	smlm_vector_t edited;
-	uint8_t code[64];
 	size_t calls, i;
 
 	p = smlm_process_vector_named("isa/regions/regions");
-	edited = smlm_vector_edited(p->program, code, sizeof(code), &edit, 1);
+	smlm_op_li(&code, 0, 0x1170);
+	smlm_op_lih(&code, 0, 1);
+	smlm_op_enter(&code, 0);
+	smlm_op_li(&code, 0, 17);
+	smlm_op_enter(&code, 0);
+	smlm_op_li(&code, 0, 128);
+	smlm_op_enter(&code, 0);
+	smlm_op_leave(&code);
+	smlm_op_leave(&code);
+	smlm_op_leave(&code);
+	smlm_op_halt(&code, 0);
+	edited = *p->program;
+	edited.code = code.bytes;
+	edited.code_bytes = smlm_asm_finish(&code);
 	seeded = *p;
 	seeded.program = &edited;
 	for (i = 0; i < seeded.run_count; i++) {

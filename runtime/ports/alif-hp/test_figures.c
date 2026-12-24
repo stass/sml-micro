@@ -439,7 +439,7 @@ measure_events(const char *name, const uint8_t code[])
 			full[length++] = *c;
 		full[length] = '\0';
 		smlm_measure_write_figure(full, "events",
-		    SMLM_MEASURE_LOOP_DISPATCHES, &figure);
+		    SMLM_LOOP_DISPATCHES, &figure);
 	}
 }
 
@@ -458,7 +458,7 @@ loaded_from(const uint8_t *code)
 	const uint8_t *itcm = smlm_alif_hp_data_load +
 	    (code - smlm_alif_hp_data_start);
 
-	for (size_t i = 0; i < SMLM_MEASURE_LOOP_BYTES; i++)
+	for (size_t i = 0; i < SMLM_LOOP_BYTES; i++)
 		if (itcm[i] != code[i])
 			smlm_measure_give_up(SMLM_MEASURE_IMPOSSIBLE,
 			    "the load image holds another program");

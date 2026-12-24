@@ -8,12 +8,7 @@ item(id: :bench_runner_review_residuals, title: "Bench runner: residual review f
     - Its tests cover a run that yields and returns, and a container refusal; not the
       raise of a turn's fuel to what a pending step needs (starts.img resumes past many turns,
       on the counter alone), the admission, verifier and start refusal lines, or a run that collects.
-    - runtime/test/bench_runner_images.c edits the yield vector into RET r0,1 with the same
-      hand-packed unit as runtime/test/test_run.c: one helper beside the vectors should build
-      that app image for both.
-    - The same file packs the code units of starts.img with its own copy of the UNIT and VALUE
-      macros of runtime/test/loop_program.h, and its function table by hand: one test header
-      should hold the macros, and that helper build both images.
+    - runtime/test/bench_runner_images.c writes the function table of starts.img by hand.
     - smlm_image_sections leaves the start map to each caller (smlm_admission_start_words and
       an allocation), a step the caller must remember.
     - Each C version in bench/ carries its own count_argument, since each is one standalone

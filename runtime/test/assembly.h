@@ -63,8 +63,9 @@ struct smlm_asm {
 	bool			finished;
 	uint32_t		labels;
 	uint32_t		branches;
-	/* By a label's number less one: the byte after its place, 0 for none. */
-	uint32_t		places[SMLM_ASM_LABELS];
+	/* By a label's number less one: whether it has a place, and its byte. */
+	bool			placed[SMLM_ASM_LABELS];
+	int32_t			places[SMLM_ASM_LABELS];
 	smlm_asm_branch_t	branch[SMLM_ASM_BRANCHES];
 };
 
@@ -73,6 +74,13 @@ smlm_label_t	smlm_asm_label(smlm_asm_t *p);
 
 /* Makes the next instruction the place of label, which has none yet. */
 void	smlm_asm_place(smlm_asm_t *p, smlm_label_t label);
+
+/*
+ * Gives label a place that no program has, before units before PC 0: a branch
+ * to it is malformed on purpose, for a test that admission refuses it.
+ */
+void	smlm_asm_malformed_place(smlm_asm_t *p, smlm_label_t label,
+    uint32_t before);
 
 /* A new label whose place is the next instruction. */
 smlm_label_t	smlm_asm_here(smlm_asm_t *p);

@@ -84,3 +84,16 @@ smlm_vector_edited(const smlm_vector_t *v, uint8_t *code, size_t code_bytes,
 	copy.code = code;
 	return (copy);
 }
+
+smlm_vector_t
+smlm_vector_yield_app(smlm_asm_t *p, uint32_t value)
+{
+	smlm_vector_t app = *smlm_process_vector_named("isa/yield/yield")->program;
+
+	smlm_op_li(p, 0, value);
+	smlm_op_yield(p);
+	smlm_op_ret(p, 0, 1);
+	app.code = p->bytes;
+	app.code_bytes = smlm_asm_finish(p);
+	return (app);
+}

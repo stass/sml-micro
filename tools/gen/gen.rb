@@ -9,8 +9,9 @@
 #
 #   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h, smlm_trace.h,
 #                                     smlm_codec.h, smlm_sched.h, smlm_run.h,
-#                                     and smlm_ops.h, with which a test
-#                                     writes a program by hand
+#                                     smlm_ops.h, with which a test writes a
+#                                     program by hand, and smlm_loop.h, the
+#                                     loop that the Arm ports time
 #   ruby tools/gen/gen.rb ocaml DIR   isa_types.mli, isa.mli, isa.ml and
 #                                     image_types.mli, image.mli, image.ml and
 #                                     trace_types.mli, trace.mli, trace.ml and
@@ -26,11 +27,12 @@
 $LOAD_PATH.unshift(File.expand_path("../strata/lib", __dir__))
 require "fileutils"
 require_relative "c"
+require_relative "c_loop"
 require_relative "c_ops"
 require_relative "ocaml"
 
 module Gen
-  RENDERERS = { "c" => [C, COps], "ocaml" => [OCaml] }.freeze
+  RENDERERS = { "c" => [C, COps, CLoop], "ocaml" => [OCaml] }.freeze
   OWNED = "# Owned by tools/gen/gen.rb, which deletes any other file here.\n*\n"
 
   # Every file of language, by name, rendered from the specifications

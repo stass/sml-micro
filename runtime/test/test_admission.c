@@ -356,27 +356,37 @@ test_scratch_too_small(smlm_unit_t *unit)
 
 /*
  * A branch whose target lies below unit 0 is refused (load.h): the golden
- * program's JNZ at PC 8 ends at 10, and a delta of -11 (unit FFF5 in place of
- * FFFC) gives -1, which the target's sum modulo 2^32 wraps beyond every
- * function's end, where the bound refuses it before the map of starts is read.
+ * program with its JNZ to the unit before its first, whose number the
+ * target's sum modulo 2^32 wraps beyond every function's end, where the bound
+ * refuses it before the map of starts is read.
  */
 static void
 test_branch_below_zero(smlm_unit_t *unit)
 {
-	static const smlm_vector_edit_t edit = { 9, 0xFFFC, 0xFFF5 };
-	smlm_vector_t edited;
+	smlm_vector_t edited = *smlm_vector_named("isa/golden/golden");
+	smlm_asm_t p = { .size = 0 };
+	const smlm_label_t below = smlm_asm_label(&p);
+	smlm_label_t jump;
 	admission_t a;
-	uint8_t code[64];
 
-	edited = smlm_vector_edited(smlm_vector_named("isa/golden/golden"),
-	    code, sizeof(code), &edit, 1);
+	smlm_op_li(&p, 0, 3);
+	smlm_op_li(&p, 1, 0);
+	smlm_op_li(&p, 2, 1);
+	smlm_op_add(&p, 1, 0);
+	smlm_op_sub(&p, 0, 2);
+	jump = smlm_asm_here(&p);
+	smlm_op_jnz(&p, 0, below);
+	smlm_op_halt(&p, 1);
+	smlm_asm_malformed_place(&p, below, 1);
+	edited.code = p.bytes;
+	edited.code_bytes = smlm_asm_finish(&p);
 	admit_vector(&edited, 0, &a);
 	release(&a);
 	SMLM_CHECK(unit, a.outcome == SMLM_REFUSED &&
 	    a.refusal.kind == SMLM_REFUSAL_INSTRUCTION &&
 	    a.refusal.instruction.rule ==
 	    SMLM_ISA_REASON_BRANCH_TARGET_NOT_START &&
-	    a.refusal.instruction.pc.raw == 8);
+	    a.refusal.instruction.pc.raw == smlm_asm_pc(&p, jump));
 }
 
 /*

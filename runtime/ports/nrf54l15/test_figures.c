@@ -352,7 +352,7 @@ static void
 run_case(void)
 {
 	const uint8_t *rram = smlm_measure_loop_code();
-	static uint8_t ram[SMLM_MEASURE_LOOP_BYTES];
+	static uint8_t ram[SMLM_LOOP_BYTES];
 
 	for (size_t i = 0; i < sizeof(ram); i++)
 		ram[i] = rram[i];

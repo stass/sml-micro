@@ -16,24 +16,30 @@
 
 #include "admission.h"
 #include "interp.h"
-#include "loop_program.h"
 #include "measure.h"
 #include "measure_loop.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "smlm_loop.h"
 #include "units.h"
 #include "unstopped.h"
 
-static_assert(SMLM_MEASURE_LOOP_BYTES == CODE_BYTES &&
-    SMLM_MEASURE_LOOP_DISPATCHES == DISPATCHES, "the timed loop's sizes");
+static const uint8_t loop_code[] = { SMLM_LOOP_CODE };
+
+static_assert(sizeof(loop_code) == SMLM_LOOP_BYTES, "the timed loop's size");
+
+/* The function table: one function, its entry at 0 and its last slot. */
+static const uint8_t table[] = { 0, 0, 0, SMLM_LOOP_SLOTS - 1 };
+static const uint32_t sum = (uint32_t)SMLM_LOOP_ROUNDS *
+    (SMLM_LOOP_ROUNDS + 1) / 2;
 
 /* The quota section: a message limit of 64 bytes, and no process class. */
 static const uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE] = { 64 };
 
-static uint8_t scratch[CODE_BYTES];
+static uint8_t scratch[SMLM_LOOP_BYTES];
 static smlm_code_storage_t code_storage;
 static smlm_process_storage_t process_storage;
-static uint32_t slots[SLOTS];
+static uint32_t slots[SMLM_LOOP_SLOTS];
 
 /* How far the stack grew in each admission and in each interpreter's call. */
 static smlm_measure_figure_t stack_admit, stack_interpret;
@@ -41,7 +47,7 @@ static smlm_measure_figure_t stack_admit, stack_interpret;
 const uint8_t *
 smlm_measure_loop_code(void)
 {
-	return (code_rram);
+	return (loop_code);
 }
 
 const smlm_code_t *
@@ -51,7 +57,7 @@ smlm_measure_loop_admit(const uint8_t code[])
 		.table = table,
 		.table_bytes = sizeof(table),
 		.code = code,
-		.code_bytes = CODE_BYTES,
+		.code_bytes = SMLM_LOOP_BYTES,
 		.quotas = quotas,
 		.quotas_bytes = sizeof(quotas),
 	};
@@ -59,7 +65,7 @@ smlm_measure_loop_admit(const uint8_t code[])
 	smlm_refusal_t refusal;
 
 	smlm_measure_stack_paint();
-	if (smlm_admission_scratch_bytes(CODE_BYTES, 0) > sizeof(scratch) ||
+	if (smlm_admission_scratch_bytes(SMLM_LOOP_BYTES, 0) > sizeof(scratch) ||
 	    smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    sizeof(scratch), &code_storage, &admitted, &refusal) !=
 	    SMLM_ADMITTED)
@@ -76,7 +82,7 @@ smlm_measure_loop_start(const smlm_code_t *admitted)
 		.code = admitted,
 		.stack = slots,
 		.entry = smlm_function_id(0),
-		.stack_words = smlm_words(SLOTS),
+		.stack_words = smlm_words(SMLM_LOOP_SLOTS),
 	};
 	smlm_process_t *process;
 
@@ -115,7 +121,8 @@ smlm_measure_loop(const char *name, const uint8_t code[])
 		smlm_measure_loop_check(call);
 	}
 	smlm_measure_window_close(name, open);
-	smlm_measure_write_figure(name, "cycles", DISPATCHES, &figure);
+	smlm_measure_write_figure(name, "cycles", SMLM_LOOP_DISPATCHES,
+	    &figure);
 }
 
 void

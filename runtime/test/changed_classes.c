@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "assembly.h"
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
@@ -84,13 +85,13 @@ static size_t
 image_of(const smlm_class_t *first, const smlm_class_t *last,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
-	/* RET r0,1 */
-	static const uint8_t code[] = { 0x01, SMLM_ISA_OPCODE_RET };
 	static const uint8_t table[] = { 0, 0, 0, 0 };
 	const smlm_class_t classes[] = { *first, *last };
+	smlm_asm_t p = { .size = 0 };
 
-	return (smlm_sample_messaging_app(code, sizeof(code), table,
-	    sizeof(table), classes, 2,
+	smlm_op_ret(&p, 0, 1);
+	return (smlm_sample_messaging_app(p.bytes, smlm_asm_finish(&p),
+	    table, sizeof(table), classes, 2,
 	    last->registrations != 0 ? schemas : NULL,
 	    sizeof(schemas) / sizeof(schemas[0]), out));
 }
