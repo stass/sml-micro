@@ -1,0 +1,8 @@
+# A deliberately wrong addition to layout.dl, loaded only by the test.
+#
+# It gives a linked datatype of one constructor its payload's slots, as if
+# step 3 asked only for the width and the kinds of a payload. The
+# constraint linked_in_slots must then fire.
+
+layout(datatype: d, tag: 0, width: length(s), kinds: s) if
+  linked(datatype: d), constructor(id: c, datatype: d), seq(owner: c, slots: s).

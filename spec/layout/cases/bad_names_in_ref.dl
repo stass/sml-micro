@@ -1,0 +1,8 @@
+# The mark names_in_ref on a datatype that is not exempt: it qualifies an
+# exemption, so without one it is malformed.
+object_type(id: :node_ref, kind: :cell, element: :node).
+
+datatype(id: :node) {
+  names_in_ref().
+  constructor(id: :Node, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :node_ref). }
+}

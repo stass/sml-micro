@@ -1,0 +1,65 @@
+# Datatypes that reach themselves through a ref with a payload of two slots
+# or more. Step 3: each is linked and so not flat, though its payloads
+# would fit in slots.
+
+object_type(id: :node_ref, kind: :cell, element: :node).
+
+# datatype node = End | Node of u32 * node ref
+datatype(id: :node) {
+  constructor(id: :End, ord: 0).
+  constructor(id: :Node, ord: 1) { arg(ord: 0, type: :u32). arg(ord: 1, type: :node_ref). }
+}
+
+# datatype disk = Disk of u32 * disk option ref
+# The way back runs through an exempt datatype inside the ref. disk has one
+# constructor and is a reference that is never null, so the option of it is
+# a nullable reference.
+object_type(id: :disk_option_ref, kind: :cell, element: :disk_option).
+
+datatype(id: :disk) {
+  constructor(id: :Disk, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :disk_option_ref). }
+}
+
+datatype(id: :disk_option) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :disk). }
+}
+
+# datatype page = Page of u32 * entry ref
+# and      entry = Entry of page ref
+# A cycle through two datatypes. Both reach themselves; entry's payload
+# has one slot, so entry alone stays flat.
+object_type(id: :page_ref, kind: :cell, element: :page).
+object_type(id: :entry_ref, kind: :cell, element: :entry).
+
+datatype(id: :page) {
+  constructor(id: :Page, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :entry_ref). }
+}
+
+datatype(id: :entry) {
+  constructor(id: :Entry, ord: 0) { arg(ord: 0, type: :page_ref). }
+}
+
+# datatype link = Link of hop * u32
+# and      hop = Hop of u32 * link ref
+# One step of the cycle passes through a ref and the other does not.
+object_type(id: :link_ref, kind: :cell, element: :link).
+
+datatype(id: :link) {
+  constructor(id: :Link, ord: 0) { arg(ord: 0, type: :hop). arg(ord: 1, type: :u32). }
+}
+
+datatype(id: :hop) {
+  constructor(id: :Hop, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :link_ref). }
+}
+
+# datatype stage = Idle | Done | Stage of u32 * stage ref
+# The second nullary constructor of a boxed datatype is an image singleton.
+object_type(id: :stage_ref, kind: :cell, element: :stage).
+
+datatype(id: :stage) {
+  constructor(id: :Idle, ord: 0).
+  constructor(id: :Done, ord: 1).
+  constructor(id: :Stage, ord: 2) { arg(ord: 0, type: :u32). arg(ord: 1, type: :stage_ref). }
+}

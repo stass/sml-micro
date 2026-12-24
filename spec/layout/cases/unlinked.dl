@@ -1,0 +1,68 @@
+# Datatypes that are not linked, and so stay in slots.
+
+# datatype chain = Stop | Next of chain ref
+# It reaches itself through the ref, but its payload has one slot: a
+# nullable reference (step 5).
+object_type(id: :chain_ref, kind: :cell, element: :chain).
+
+datatype(id: :chain) {
+  constructor(id: :Stop, ord: 0).
+  constructor(id: :Next, ord: 1) { arg(ord: 0, type: :chain_ref). }
+}
+
+# datatype step = Halt | Skip | Jump of step ref
+# One payload slot under a tag.
+object_type(id: :step_ref, kind: :cell, element: :step).
+
+datatype(id: :step) {
+  constructor(id: :Halt, ord: 0).
+  constructor(id: :Skip, ord: 1).
+  constructor(id: :Jump, ord: 2) { arg(ord: 0, type: :step_ref). }
+}
+
+# datatype grid = Blank | Grid of u32 * grid array
+# A cycle through an array, which leads nowhere.
+object_type(id: :grid_array, kind: :array, element: :grid).
+
+datatype(id: :grid) {
+  constructor(id: :Blank, ord: 0).
+  constructor(id: :Grid, ord: 1) { arg(ord: 0, type: :u32). arg(ord: 1, type: :grid_array). }
+}
+
+# datatype table = Table of u32 * table array ref
+# The ref is looked through and the array in it is not.
+object_type(id: :table_array, kind: :array, element: :table).
+object_type(id: :table_array_ref, kind: :cell, element: :table_array).
+
+datatype(id: :table) {
+  constructor(id: :Table, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :table_array_ref). }
+}
+
+# datatype gauge = Off | Gauge of u32 * chain ref
+# Its ref leads to a datatype on a cycle, and none leads back to gauge.
+datatype(id: :gauge) {
+  constructor(id: :Off, ord: 0).
+  constructor(id: :Gauge, ord: 1) { arg(ord: 0, type: :u32). arg(ord: 1, type: :chain_ref). }
+}
+
+# datatype 'a entry = Entry of 'a * int option ref
+# datatype tree = Leaf | Tree of tree entry
+# tree entry is not exempt here, as its ref names a datatype, but its cycle
+# passes through no ref.
+datatype(id: :i32_option) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :i32). }
+}
+object_type(id: :i32_option_ref, kind: :cell, element: :i32_option).
+
+datatype(id: :tree_entry) {
+  exempt().
+  names_in_ref().
+  constructor(id: :Entry, ord: 0) { arg(ord: 0, type: :tree). arg(ord: 1, type: :i32_option_ref). }
+}
+
+datatype(id: :tree) {
+  constructor(id: :Leaf, ord: 0).
+  constructor(id: :Tree, ord: 1) { arg(ord: 0, type: :tree_entry). }
+}

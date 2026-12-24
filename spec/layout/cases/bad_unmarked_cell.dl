@@ -1,0 +1,9 @@
+# datatype 'a cell = Cell of 'a * 'a cell ref, without the mark
+# names_in_ref: a declaration that names itself inside a ref is not exempt
+# where refs are looked through.
+object_type(id: :u32_cell_ref, kind: :cell, element: :u32_cell).
+
+datatype(id: :u32_cell) {
+  exempt().
+  constructor(id: :Cell, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :u32_cell_ref). }
+}

@@ -1,0 +1,29 @@
+# Exemption on a cycle through a ref. Step 3 reads it with the contents of
+# a ref counted as a component.
+
+# datatype item = Item of u32 * (item * u32) option ref
+# The option reaches itself through item with two payload slots, and it is
+# exempt in both readings: it stays flat, and item alone is boxed.
+product(id: :item_pair) { field(ord: 0, type: :item). field(ord: 1, type: :u32). }
+object_type(id: :item_pair_option_ref, kind: :cell, element: :item_pair_option).
+
+datatype(id: :item) {
+  constructor(id: :Item, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :item_pair_option_ref). }
+}
+
+datatype(id: :item_pair_option) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :item_pair). }
+}
+
+# datatype 'a cell = Cell of 'a * 'a cell ref
+# Exempt from step 1, which stops at the ref, and not here: the ref names
+# cell itself.
+object_type(id: :u32_cell_ref, kind: :cell, element: :u32_cell).
+
+datatype(id: :u32_cell) {
+  exempt().
+  names_in_ref().
+  constructor(id: :Cell, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :u32_cell_ref). }
+}

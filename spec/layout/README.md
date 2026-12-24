@@ -10,8 +10,8 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 |---|---|
 | `object.dl` | The facts of an object that this specification and `spec/image` share, loaded before `layout.dl` by both: the words of an object, the header, the limit of each kind of shape (in words, bytes and bits), the range of a count, the kinds of shape and the four built-in shapes; for the constant section, the image reference bit, the place of the count word and the elements of the byte and bit string shapes. |
 | `layout.dl` | The specification. |
-| `cases/*.dl` | 37 well-formed cases (the vectors) and 13 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
-| `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl`, `broken_nullary.dl`, `broken_null.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints, or the key of `null_constructor`, fire. The test also edits `object.dl` or `layout.dl` in place (`EDITED`), where an addition cannot show a check: a kind of shape given another description in `object.dl`, and a capacity rule that forgets the count word. |
+| `cases/*.dl` | 41 well-formed cases (the vectors) and 15 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
+| `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl`, `broken_nullary.dl`, `broken_null.dl`, `broken_linked.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints, or the key of `null_constructor`, fire. The test also edits `object.dl` or `layout.dl` in place (`EDITED`), where an addition cannot show a check: a kind of shape given another description in `object.dl`, and a capacity rule that forgets the count word. |
 | `test_layout.rb` | For each vector, the exact rows of the result relations and no finding. The rows are written as facts, in a block for each datatype, constructor and shape. For each malformed case and broken or edited variant, the complete list of findings. It also checks that every case has an expectation, that every `forbid` fires somewhere, the rows of the design's table and the rows of the built-in shapes. |
 
 ## What is modeled
@@ -28,7 +28,8 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 
 - Types are monomorphic and named. Polymorphism, abbreviations and abstract types are resolved before the facts are written ("an abstract type is represented as its implementation is").
 - Step 1's exemption is read from a declaration before specialization, and the facts hold no type parameter, so it is an input: the mark `exempt` on each instance of an exempt declaration. The specification cannot check that a mark matches its declaration; it checks only the consequence step 1 relies on, that no cycle runs through exempt datatypes, tuples and records alone (`forbid infinite_type`); see Resolved 15. The cases mark the instances of exempt declarations with a type parameter (`option`, `result`, `'a maybe`, `'a w`). A declaration whose payloads name no datatype at all is exempt too, but it reaches nothing, so its mark would change no result and the cases leave it out.
-- A managed reference type (ref, array, vector, function type) is one reference slot, and an occurrence under one leads nowhere (step 1). A ref, array or vector type names its element (`object_type`), which gives its shape; a function type is opaque (`reference`), and each closure is stated with its captures (`closure`, `capture`), as closure conversion produces them.
+- Step 3 reads the exemption with the contents of a `ref` counted as a component, so an exempt declaration may lose it there: the mark `names_in_ref`, an input for the same reason. It refers to `exempt`, so a mark on a datatype that is not exempt is a `Dangling` finding (case `bad_names_in_ref`), and an exempt datatype that names itself inside a ref without the mark is a finding of `unmarked_name_in_ref` (case `bad_unmarked_cell`).
+- A managed reference type (ref, array, vector, function type) is one reference slot, and an occurrence under one leads nowhere (step 1), but for the contents of a ref in the question whether a datatype is linked (step 3). A ref, array or vector type names its element (`object_type`), which gives its shape; a function type is opaque (`reference`), and each closure is stated with its captures (`closure`, `capture`), as closure conversion produces them.
 - The components of a product are an input, in layout order: position order for a tuple and label order for a record ("Slots"). The facts supply them in that order with their labels, and `forbid label_order` checks the order.
 - The numbering of shape IDs and the encoding of a shape in the table are `spec/image`'s, and so are the admission rules on shapes (a vector naming a mutable array shape, a closure naming a function of the image, the built-in shapes of no allocation and no constant) and the checks of constants against these layouts. The header, the limits, the kinds of shape and the built-in shapes are in `object.dl`, which both specifications load.
 - The words of the writer record are section 7's (M7.5, tracker `writer_record_any_image_invariant`): it has a built-in shape here and no payload.
@@ -66,6 +67,7 @@ datatype(id: :u32_option) {
 | `constructor(id, datatype, ord)` | Constructor `ord` of a datatype, in declaration order. `ord` is the constructor's number of step 7. A constructor has the name the program gives it (`:SOME`, `:TooLarge`). Constructor names are unique in a case and differ from type and closure names, so the second instance of `option` in a case has `:NONE2` and `:SOME2`, or a letter for its type (`:NONE_p`). |
 | `arg(ctor, ord, type)` | Payload component `ord` of a constructor. A constructor declared without a payload has none. `type` names a declared or built-in type. |
 | `exempt(id)` | The datatype's declaration is exempt from step 1: its payloads reach a datatype only through its own type parameters. |
+| `names_in_ref(id)` | An exempt declaration that is not exempt for step 3: a payload reaches a datatype through a `ref` otherwise than through a type parameter. |
 
 Results:
 
@@ -76,7 +78,7 @@ Results:
 | `layout(datatype, tag, width, kinds)` | For a datatype that is not boxed: whether slot 0 is a tag, the number of payload slots, and their kinds. |
 | `slot(datatype, pos, kind, nullable)` | The same layout, one row for each payload slot. `kind` is `:scalar` or `:reference`. |
 | `inactive(ctor, pos, fill)` | A payload slot the constructor does not use, and what it writes there: `:zero` or `:null`. |
-| `boxed(datatype, why)` | Why a datatype is boxed: `:recursive`, `:wide` or `:mixed`. |
+| `boxed(datatype, why)` | Why a datatype is boxed: `:recursive`, `:wide`, `:mixed` or `:linked`. |
 | `wide(ctor, width)` | A constructor whose payload has more than three slots. |
 | `mixed(datatype, pos)` | A position that is a scalar under one constructor and a reference under another. |
 | `shape(id, kind)` | A shape and its class: one of `object.dl`'s kinds of table shape (`:constructor`, `:cell`, `:closure`, `:array`, `:vector`), which says whether it has a reference bitmap or an element description and whether a store may name it, or `:builtin`. A shape is named by what it describes: a constructor of a boxed datatype other than its null constructor (image singletons included), an object type, a closure, or one of the four built-in shapes, which every program has. |
@@ -111,6 +113,7 @@ Results:
 | Step 2: expansion into slots, in order, a nested tag slot included | `expand`, `prefix`, `seq`, `expansion`, `weak` |
 | Step 2: a constructor whose payload has no slots counts as nullary | `occupies`, `carries`, `nullary`, `has_nullary`; `forbid nullary_disagrees` |
 | Step 3: at most three payload slots, one kind for each position, no reordering | `merge`, `agreed`, `unboxed`; the failures `wide` and `mixed`; `forbid position_of_two_kinds`, `forbid flat_too_wide` |
+| Step 3: not flat when linked: it reaches itself through a ref, its declaration not exempt with the contents of a ref counted, and a payload has two slots or more | `component`, `links`, `names_in_ref` (an input), `exempt_in_refs`, `links_itself`, `linked`, `boxed(why: :linked)`, `bound(:linked_payload_slots)`; `transparent_in_refs`, `unmarked`, `forbid unmarked_name_in_ref`; `forbid linked_in_slots` |
 | Step 4: tag in slot 0, payload from slot 1, as wide as the widest constructor | `tagged`, `layout`, `slot`, `pos`; `forbid tag_missing` |
 | Step 4: one constructor: no tag, exactly its payload, nullability included | `untagged`, `layout(tag: 0)`, the `untagged` rule of `expand` |
 | Step 4: unused slots are zero or null; reference slots are nullable | `inactive`, `kind.fill`; `weak`, and through `agreed` the `expand` of a tagged datatype |
@@ -137,7 +140,7 @@ Malformed input is reported by the key of `name` (types, constructors and closur
 
 The representation of a datatype depends on the representation of the datatypes inside it: a boxed component is one slot and a flat one several. A stratified Datalog cannot negate a relation inside its own recursion, so "flat" cannot be written as "not boxed". The specification states both sides positively. `merge` walks the constructors in order and holds while each agrees with those before it; two payloads agree exactly when one is a prefix of the other, because a constructor uses positions 1 to its width. `wide` and `mixed` are the failures of step 3, stated without the walk. The constraints `no_representation` and `two_representations` check that the two sides cover every datatype and never overlap. Step 5 is stated positively too: the two payloads of a datatype of two constructors, written one after the other, are `r` exactly for step 5's case, so `niche` asks for `r` and the second `tagged` rule for anything else.
 
-The only relations negated inside the walk are `recursive` and `has_nullary`, and both follow from the declarations alone: step 1 is decided for the whole program before any payload is expanded, and so is whether a constructor is nullary. The second needs its own derivation. Step 6 makes a boxed datatype `n` when it has a nullary constructor and `r` when it has none, and "nullary" means "no payload slot", so read off the expansion it would depend on itself: in `datatype expr = Num of u32 | Neg of expr` the expansion of `Neg` needs that of `expr`, which needs to know that `Neg` is not nullary. `occupies` decides whether a type has at least one slot without expanding it (a basic slot, a tag, a datatype step 1 boxes, or a component that occupies one), and `forbid nullary_disagrees` checks the result against the expansion of every constructor.
+The only relations negated inside the walk are `recursive`, `links_itself` and `has_nullary`, and all three follow from the declarations alone: step 1 is decided for the whole program before any payload is expanded, and so is whether a constructor is nullary. `has_nullary` needs its own derivation. Step 6 makes a boxed datatype `n` when it has a nullary constructor and `r` when it has none, and "nullary" means "no payload slot", so read off the expansion it would depend on itself: in `datatype expr = Num of u32 | Neg of expr` the expansion of `Neg` needs that of `expr`, which needs to know that `Neg` is not nullary. `occupies` decides whether a type has at least one slot without expanding it (a basic slot, a tag, a datatype step 1 boxes, or a component that occupies one), and `forbid nullary_disagrees` checks the result against the expansion of every constructor.
 
 ## Layout vectors
 
@@ -210,6 +213,21 @@ The only relations negated inside the walk are `recursive` and `has_nullary`, an
 | | `shelf option` | Flat: tag, n | `NONE`: 1 null | no |
 | `reference_cycle` | `Leaf` or `Node of tree array` | Nullable reference: n. `Leaf`: null | `Leaf`: 1 null | no |
 | | `Stream of unit -> stream` | Flat: no tag, r | | no |
+| `linked` | `node` = `End` or `Node of u32 * node ref` | Boxed, linked. `Node`: s, r; 2 words, 12 bytes, references {1}. `End`: null | | no |
+| | `Disk of u32 * disk option ref` | Boxed, linked, no nullary constructor. `Disk`: 2 words, 12 bytes, references {1} | | no |
+| | `disk option` | Nullable reference: n. `NONE`: null | `NONE`: 1 null | no |
+| | `page` = `Page of u32 * entry ref` and `entry` = `Entry of page ref`, declared together | `page`: boxed, linked; 2 words, references {1}. `entry`: flat, no tag, r: one payload slot | | no |
+| | `link` = `Link of hop * u32` and `hop` = `Hop of u32 * link ref`, declared together | `link`: boxed, linked; 2 words, references {0}. `hop`: boxed, linked; 2 words, references {1} | | no |
+| | `stage` = `Idle`, `Done` or `Stage of u32 * stage ref` | Boxed, linked. `Stage`: 2 words, 12 bytes, references {1}. `Idle`: null. `Done`: an image singleton | | no |
+| `linked_exempt` | `Item of u32 * (item * u32) option ref` | Boxed, linked. `Item`: 2 words, 12 bytes, references {1} | | no |
+| | `(item * u32) option` | Flat: tag, n, s: exempt in both readings | `NONE`: 1 null, 2 zero | no |
+| | `u32 cell`, `'a cell` = `Cell of 'a * 'a cell ref` (exempt, `names_in_ref`) | Boxed, linked. `Cell`: 2 words, 12 bytes, references {1} | | no |
+| `unlinked` | `chain` = `Stop` or `Next of chain ref` | Nullable reference: n. `Stop`: null | `Stop`: 1 null | no |
+| | `step` = `Halt`, `Skip` or `Jump of step ref` | Flat: tag, n | `Halt`, `Skip`: 1 null | no |
+| | `grid` = `Blank` or `Grid of u32 * grid array` | Flat: tag, s, n: an array leads nowhere | `Blank`: 1 zero, 2 null | no |
+| | `Table of u32 * table array ref` | Flat: no tag, s, r: the ref is looked through, the array in it is not | | no |
+| | `gauge` = `Off` or `Gauge of u32 * chain ref` | Flat: tag, s, n: `chain` does not lead back to it | `Off`: 1 zero, 2 null | no |
+| | `tree entry`, `'a entry` = `Entry of 'a * int option ref` (exempt, `names_in_ref`), with `tree` = `Leaf` or `Tree of tree entry` | Flat: no tag, n, r: its cycle passes through no ref. `tree`: boxed, recursive; `Tree`: 2 words, references {0, 1}. `Leaf`: null | | no |
 | `bitmap_words` | `Big of u32 ref * w32 * u32 ref * u32 * u32 ref`, `w32` a tuple of 32 scalar slots | Boxed, wide: 36 slots. `Big`: 36 words, 148 bytes, references {0, 33, 35}; bitmap word 0 is 1, bitmap word 1 is 10 | | no |
 | `reference_cycle` | `Bare` or `Grove of forest vector` | Nullable reference: n (a vector makes no cycle). `Bare`: null | `Bare`: 1 null | no |
 | `record_labels` | `{10 : u32, 2 : u8, a : u16, B : u32}` | Fields in the order 2, 10, B, a | | yes |

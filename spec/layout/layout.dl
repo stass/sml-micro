@@ -38,6 +38,7 @@
 # range of a count, the kinds of table shape and the built-in shapes are
 # object.dl's, which the program loads first (README).
 bound(id: :flat_payload_slots, n: 3).       # step 3: "no payload needs more than three slots"
+bound(id: :linked_payload_slots, n: 2).     # step 3: linked when a payload has "two slots or more"
 
 # Positions 1 .. object_payload_words. Step 4: "The tag is slot 0 and the
 # payload starts at slot 1", so position 1 is the first payload slot.
@@ -223,6 +224,14 @@ relation arg(ctor: constructor, ord: integer, type: type) lone per (ctor, ord).
 # parameter, so the mark is an input, as the compiler reads it.
 relation exempt(id: datatype).
 
+# Marks an exempt declaration that is not exempt once refs are looked
+# through: a payload names a datatype under `ref` that is not one of the
+# declaration's type parameters, as `datatype 'a cell = Cell of 'a * 'a
+# cell ref` names cell. An input for the same reason, and stated only of
+# an exempt datatype: one whose payloads name a datatype outside `ref` is
+# exempt in neither reading.
+relation names_in_ref(id: exempt).
+
 # ---------------------------------------------------------------- types
 
 relation type(id: symbol, form: form) lone per id.
@@ -359,6 +368,53 @@ relation recursive(datatype: datatype).
 
 recursive(datatype: d) if datatype(id: d), reaches(from: d, to: d), not exempt(id: d).
 
+# ---------------------------------------------------------------- step 3: linked datatypes
+#
+# "A datatype is linked when it reaches itself through a `ref` and a
+# payload of it has two slots or more." Whether it reaches itself so is
+# decided here, from the declarations alone; the width is step 3's. An
+# array, a vector and a function type lead nowhere in this reading either.
+
+# The components of a type, the contents of a ref included.
+relation component(outer: symbol, inner: symbol).
+
+component(outer: a, inner: b) if inside(outer: a, inner: b).
+component(outer: x, inner: t) if object_type(id: x, kind: :cell, element: t).
+
+relation links(from: symbol, to: symbol).
+
+links(from: a, to: b) if component(outer: a, inner: b).
+links(from: a, to: c) if links(from: a, to: b), component(outer: b, inner: c).
+
+relation exempt_in_refs(datatype: datatype).
+
+exempt_in_refs(datatype: d) if exempt(id: d), not names_in_ref(id: d).
+
+relation links_itself(datatype: datatype).
+
+# "The path back must pass through one": a ref on a path from d to d.
+links_itself(datatype: d) if
+  datatype(id: d), links(from: d, to: x), object_type(id: x, kind: :cell),
+  links(from: x, to: d), not exempt_in_refs(datatype: d).
+
+# A cycle through refs, tuples, records and datatypes exempt in this
+# reading alone, which the argument of infinite_type rules out here too: a
+# declaration that names itself inside a ref lacks the mark names_in_ref.
+relation unmarked(outer: symbol, inner: symbol).
+
+unmarked(outer: a, inner: b) if
+  transparent_in_refs(id: a), component(outer: a, inner: b), transparent_in_refs(id: b).
+unmarked(outer: a, inner: c) if
+  unmarked(outer: a, inner: b), component(outer: b, inner: c), transparent_in_refs(id: c).
+
+relation transparent_in_refs(id: symbol).
+
+transparent_in_refs(id: p) if product(id: p).
+transparent_in_refs(id: x) if object_type(id: x, kind: :cell).
+transparent_in_refs(id: d) if exempt_in_refs(datatype: d).
+
+forbid unmarked_name_in_ref if unmarked(outer: d, inner: d), datatype(id: d).
+
 # ---------------------------------------------------------------- step 2
 #
 # `expand` is the slot sequence of a value of a type wherever it is stored.
@@ -440,15 +496,27 @@ relation agreed(datatype: datatype, weak: string).
 
 agreed(datatype: d, weak: w) if merge(datatype: d, n: n, weak: w), ctor_count(datatype: d, n: n).
 
-# "The datatype is flat when no payload needs more than three slots and
-# every slot position holds the same kind under every constructor that
-# uses it."
+# "The datatype is flat when no payload needs more than three slots, every
+# slot position holds the same kind, scalar or reference, under every
+# constructor that uses it, and the datatype is not linked."
 relation unboxed(datatype: datatype).
 
 unboxed(datatype: d) if
-  agreed(datatype: d, weak: w), bound(id: :flat_payload_slots, n: b), length(w) <= b.
+  agreed(datatype: d, weak: w), bound(id: :flat_payload_slots, n: b), length(w) <= b,
+  not links_itself(datatype: d).
+unboxed(datatype: d) if
+  agreed(datatype: d, weak: w), bound(id: :linked_payload_slots, n: b), length(w) < b.
 
-# The two ways a non-recursive datatype fails step 3, each with its witness.
+# A linked datatype that no other test of step 3 boxes.
+relation linked(datatype: datatype).
+
+linked(datatype: d) if
+  links_itself(datatype: d), agreed(datatype: d, weak: w), n = length(w),
+  bound(id: :linked_payload_slots, n: low), n >= low,
+  bound(id: :flat_payload_slots, n: high), n <= high.
+
+# The two other ways a non-recursive datatype fails step 3, each with its
+# witness.
 relation wide(ctor: constructor, width: integer).
 
 wide(ctor: c, width: n) if
@@ -470,6 +538,7 @@ relation boxed(datatype: datatype, why: symbol).
 boxed(datatype: d, why: :recursive) if recursive(datatype: d).
 boxed(datatype: d, why: :wide) if wide(ctor: c), constructor(id: c, datatype: d).
 boxed(datatype: d, why: :mixed) if mixed(datatype: d).
+boxed(datatype: d, why: :linked) if linked(datatype: d).
 
 # A boxed value is one reference. Step 6: "Its first nullary constructor,
 # if it has one, is null [...] A boxed datatype with a nullary constructor
@@ -856,6 +925,12 @@ forbid position_of_two_kinds if
 # Step 3: no payload of a datatype that is not boxed has more than three slots.
 forbid flat_too_wide if
   layout(datatype: d, width: w), bound(id: :flat_payload_slots, n: b), w > b.
+
+# Step 3: a datatype that links itself lies in slots only when its payloads
+# have fewer than two.
+forbid linked_in_slots if
+  layout(datatype: d, width: w), links_itself(datatype: d),
+  bound(id: :linked_payload_slots, n: b), w >= b.
 
 # Step 2: "A constructor whose payload has no slots counts as nullary".
 # `nullary` is decided by occupancy, before any payload is expanded; it
