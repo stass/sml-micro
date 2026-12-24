@@ -63,11 +63,14 @@ endif()
 # The environment of every sanitized test.
 if(SMLM_SANITIZE)
 	# Strict: stack use after return and initialization order are errors,
-	# and so are leaks where LeakSanitizer exists (Linux).
+	# and so are leaks where LeakSanitizer exists (Linux).  A report exits
+	# with an error on every host: where it aborts, as macOS does unless
+	# told not to, ctest fails a seeded fault whose report is expected.
 	set(asan_options "detect_stack_use_after_return=1")
 	string(APPEND asan_options ":check_initialization_order=1")
 	string(APPEND asan_options ":strict_init_order=1")
 	string(APPEND asan_options ":strict_string_checks=1")
+	string(APPEND asan_options ":abort_on_error=0")
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		string(APPEND asan_options ":detect_leaks=1")
 	endif()
