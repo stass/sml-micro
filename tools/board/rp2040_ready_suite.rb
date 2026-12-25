@@ -6,53 +6,33 @@
 # app slot, what it does with a program there, and that the board always comes back.
 #
 #   ruby tools/board/rp2040_ready_suite.rb --config FILE --firmware DIR
-#        --logs DIR --smlm PROGRAM --images DIR --slot HEADER
+#        --logs DIR --smlm PROGRAM --images DIR --files DIR --slot HEADER
 #
 # DIR of --firmware holds rp2040_ready*.elf, --images the programs that the build
-# compiled for it (lamp, crowd, spin and fault, and blink_D77, which asks for a pin that no
-# board has), and --slot names the generated header of the slot's format. A case
-# puts bytes into the slot through picotool, or has smlm put or remove a program;
-# restarts the board, which stands for power coming on; reads one report from the
-# console; and asks the board back into its loader. The first case and the last are
-# of a board with an empty slot, which is how the suite leaves it. No case follows
-# one that left a board that needs a hand.
+# compiled for it (lamp, crowd, spin and fault, and blink_D77_none_main, which
+# asks for a pin that no board has), --files the one file of the KB2040 that a
+# person drags onto a board, and --slot names the generated header of the slot's
+# format. A case puts bytes into the slot or loads that file through picotool, or
+# has smlm put or remove a program; restarts the board, which stands for power
+# coming on; reads one report from the console; and asks the board back into its
+# loader. The first case and the last are of a board with an empty slot, which is
+# how the suite leaves it. No case follows one that left a board that needs a hand.
 
 require "digest"
 require "optparse"
+require_relative "app_slot"
 require_relative "rp2040"
 
 module Rp2040Ready
-  # The slot's figures, from the generated header, and the bytes a writer puts there.
-  class Slot
-    def initialize(text)
-      @numbers = text.scan(/^#define\s+SMLM_SLOT_(\w+)\s+(0x\h+|\d+)$/).to_h { |name, value| [name, Integer(value)] }
-    end
-
-    def header_address = @numbers.fetch("RP2040_HEADER_ADDRESS")
-    def image_address = @numbers.fetch("RP2040_IMAGE_ADDRESS")
-    def capacity = @numbers.fetch("RP2040_CAPACITY")
-    def unit = @numbers.fetch("RP2040_ERASE_BYTES")
-
-    def header(image, length: image.bytesize)
-      fields = { "MAGIC" => [@numbers.fetch("MAGIC")].pack("V"), "FORMAT" => [@numbers.fetch("FORMAT")].pack("V"),
-                 "LENGTH" => [length].pack("V"), "DIGEST" => Digest::SHA256.digest(image) }
-      bytes = "\xff".b * unit
-      fields.each { |name, value| bytes[@numbers.fetch("HEADER_#{name}_OFFSET"), value.bytesize] = value }
-      bytes
-    end
-
-    def empty = [[header_address, "\xff".b * unit]]
-    def holding(image, header: header(image)) = [[image_address, image], [header_address, header]]
-  end
-
   # name; firmware: the one to load first, or nil for the one that is there; slot:
   # the slot's new bytes as [address, bytes] pairs, or nil to keep it; seconds: how
   # long the board runs after its report; mute: the console stays open and unread for
   # those seconds before the report that counts; alone: it comes back unasked;
+  # file: the file that a person drags, to load in firmware's place;
   # smlm: arguments of an smlm command to run first, what it says and whether it succeeds; expect: a check
   # of the report's lines after the identity line and of the witness.
-  Case = Data.define(:name, :firmware, :slot, :seconds, :mute, :alone, :smlm, :expect) do
-    def initialize(name:, expect:, firmware: nil, slot: nil, seconds: 0, mute: false, alone: false, smlm: nil) = super
+  Case = Data.define(:name, :firmware, :file, :slot, :seconds, :mute, :alone, :smlm, :expect) do
+    def initialize(name:, expect:, firmware: nil, file: nil, slot: nil, seconds: 0, mute: false, alone: false, smlm: nil) = super
   end
 
   # One case on the board, by the runner's own steps: its lock, its count of the
@@ -90,7 +70,8 @@ module Rp2040Ready
 
     def prepared?
       return false unless clear_witness
-      return false if @case.firmware && !command(:load, "load", "-v", @elf)
+      from = @case.file || (@elf if @case.firmware)
+      return false if from && !command(:load, "load", "-v", from)
 
       (@case.slot || []).all? do |address, bytes|
         with_file(bytes) { |path| command(:load, "load", "-v", path, "-t", "bin", "-o", format("0x%x", address)) }
@@ -192,8 +173,8 @@ module Rp2040Ready
     end
   end
 
-  def cases(slot, images)
-    lamp, spin, fault, crowd, unknown = %w[lamp spin fault crowd blink_D77].map { File.binread(File.join(images, "#{_1}.img")) }
+  def cases(slot, images, file)
+    lamp, spin, fault, crowd, unknown = %w[lamp spin fault crowd blink_D77_none_main].map { File.binread(File.join(images, "#{_1}.img")) }
     damaged = lamp.dup.tap { |bytes| bytes.setbyte(bytes.bytesize / 2, bytes.getbyte(bytes.bytesize / 2) ^ 1) }
     other = lamp.dup.tap { |bytes| bytes.setbyte(4, bytes.getbyte(4) + 1) }
     longest = lamp.ljust(slot.capacity, "\0")
@@ -224,7 +205,9 @@ module Rp2040Ready
       Case.new(name: "smlm run, a lamp", firmware: "ready_watched", slot: slot.empty, expect: empty),
       Case.new(name: "smlm run, the lamp, power on again", smlm: [["run", path["lamp"]], /^Running\. It starts by itself/, true], seconds: 5,
                expect: both(running, toggles(40..200))),
-      Case.new(name: "smlm run, a pin that the board lacks", smlm: [["run", path["blink_D77"]], /refused the program: request_finds_no_entry, need 0\. It has: D0 /, false],
+      Case.new(name: "the firmware's file, over the lamp", file:, expect: empty),
+      Case.new(name: "smlm run, a lamp after the firmware's file", smlm: [["run", path["lamp"]], /^Running\. It starts by itself/, true], expect: running),
+      Case.new(name: "smlm run, a pin that the board lacks", smlm: [["run", path["blink_D77_none_main"]], /refused the program: request_finds_no_entry, need 0\. It has: D0 /, false],
                expect: refuses_the_pin(unknown)),
       Case.new(name: "smlm run, a program that spins", smlm: [["run", path["spin"]], /^Running\./, true], expect: says(present(spin), "app running", LIVE)),
       Case.new(name: "smlm run, a program that faults", smlm: [["run", path["fault"]], /class 0 stopped: divide_by_zero at code offset \d+\.\n/, false],
@@ -255,14 +238,17 @@ module Rp2040Ready
 
   def main(argv)
     options = {}
-    OptionParser.new { |o| %i[config firmware logs smlm images slot].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } } }.parse!(argv)
-    abort "rp2040_ready_suite.rb: give --config, --firmware, --logs, --smlm, --images and --slot" unless options.size == 6
+    OptionParser.new { |o| %i[config firmware logs smlm images files slot].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } } }.parse!(argv)
+    abort "rp2040_ready_suite.rb: give --config, --firmware, --logs, --smlm, --images, --files and --slot" unless options.size == 7
+
+    file, *others = Dir.glob("smlmicro-*-kb2040.uf2", base: options[:files]).map { File.join(options[:files], _1) }
+    abort "rp2040_ready_suite.rb: --files holds #{file ? 'several files' : 'no file'} of the KB2040" if file.nil? || others.any?
 
     config = Rp2040.config(BoardRun.config_text(options[:config]))
-    all = cases(Slot.new(File.read(options[:slot])), options[:images])
+    all = cases(AppSlot.new(File.read(options[:slot])), options[:images], file)
     firmware = nil
     done = all.map do |kase|
-      firmware = kase.firmware || firmware
+      firmware = kase.file ? "ready" : kase.firmware || firmware
       run = Run.new(kase:, config:, elf: File.join(options[:firmware], "rp2040_#{firmware}.elf"), logs: options[:logs])
       wrong = run_smlm(options[:smlm], kase) if kase.smlm
       report = run.call

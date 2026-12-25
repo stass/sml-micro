@@ -30,6 +30,7 @@ ENTRY(smlm_rp2040_reset)
 
 MEMORY {
 	FLASH (rx) : ORIGIN = 0x10000000, LENGTH = 8M
+	SLOT (r) : ORIGIN = 0x10100000, LENGTH = 4K
 	SRAM (rwx) : ORIGIN = 0x20000000, LENGTH = 256K
 	WITNESS (rw) : ORIGIN = 0x20040000, LENGTH = 4K
 }
@@ -133,6 +134,17 @@ SECTIONS {
 	} >WITNESS
 	ASSERT(smlm_rp2040_witness == ORIGIN(WITNESS),
 	    "the witness must start the witness bank")
+
+	/*
+	 * The erase unit of the app slot's header, erased, in the ready-made
+	 * firmware alone, so that whatever installs the firmware removes the
+	 * program.  The link check holds its place and size to the slot's format,
+	 * and the link refuses a firmware that reaches it.
+	 */
+	.slot_header : {
+		KEEP(*(.slot_header))
+		. = ALIGN(LENGTH(SLOT));
+	} >SLOT =0xffffffff
 
 	/*
 	 * What the loader does not load.  Every other section must have its

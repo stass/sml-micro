@@ -10,6 +10,6 @@ item(id: :firmware_update_clears_program, title: "Whether putting a new firmware
     proposed, keeps the slot: a program the new firmware can still run goes on running, and one
     it cannot is refused with both versions named. Example: someone drags smlmicro-0.2-pico.uf2
     onto a Pico that blinks; under design 28 it stops blinking until the next smlm run.
-    Plan row F1.5 shows on both boards that the loader erases the unit.
+    Built by plan row F1.5: the ready-made firmware itself holds the unit, erased.
     """).
 }

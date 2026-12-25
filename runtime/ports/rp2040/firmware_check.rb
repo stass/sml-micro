@@ -29,8 +29,12 @@
 # A ready-made firmware, checked with SLOT, the generated header of the app slot's
 # format, has these rules in that one's place:
 #
-# reaches_slot  Every byte that the firmware puts into flash lies below the
-#   slot's header.
+# reaches_slot  Every byte that the firmware puts into flash, the next rule's
+#   aside, lies below the slot's header.
+#
+# slot_header  The firmware puts erased bytes over the header's erase unit, that
+#   unit whole and nothing past it, so a board that has just received the firmware
+#   has no program.
 #
 # identity_place  The identity line of the format stands at its place in flash,
 #   whole and within the line's bound.
@@ -150,15 +154,15 @@ module FirmwareCheck
     end
   end
 
-  # The end of what the ELF puts into flash, by its loadable segments.
-  def self.flash_end(objdump, elf)
+  # The ranges of flash that the ELF's loadable segments fill.
+  def self.flash_ranges(objdump, elf)
     lines = run(objdump, "-p", elf).lines
-    ends = lines.each_cons(2).filter_map do |first, second|
-      address = first[/\A\s*LOAD\b.*\bpaddr (0x\h+)/, 1] or next
+    ranges = lines.each_cons(2).filter_map do |first, second|
+      address = Integer(first[/\A\s*LOAD\b.*\bpaddr (0x\h+)/, 1] || next, 16)
       size = Integer(second[/\bfilesz (0x\h+)/, 1], 16)
-      Integer(address, 16) + size if size.positive? && FLASH.cover?(Integer(address, 16))
+      address...(address + size) if size.positive? && FLASH.cover?(address)
     end
-    ends.max || abort("firmware_check.rb: #{elf} puts nothing into flash")
+    ranges.empty? ? abort("firmware_check.rb: #{elf} puts nothing into flash") : ranges
   end
 
   # The bytes of a section, and the address of the first.
@@ -169,9 +173,14 @@ module FirmwareCheck
 
   def self.ready_made(objdump, elf, names, slot)
     findings = []
-    ends = flash_end(objdump, elf)
     header = slot.fetch("RP2040_HEADER_ADDRESS")
+    unit = header...(header + slot.fetch("RP2040_ERASE_BYTES"))
+    over, own = flash_ranges(objdump, elf).partition { _1 == unit }
+    ends = own.map(&:end).max
     findings << format("reaches_slot: the firmware ends at 0x%x, past the slot at 0x%x", ends, header) if ends > header
+    unless over.one? && section(objdump, elf, ".slot_header") == [header, slot.fetch("ERASED_BYTE").chr * unit.size]
+      findings << "slot_header: the firmware does not erase the slot's header"
+    end
     at, bytes = section(objdump, elf, ".identity")
     line = bytes[/\A[ -~]+\n/] || ""
     unless at == slot.fetch("RP2040_IDENTITY_ADDRESS") && line.start_with?("#{slot.fetch('IDENTITY_START')} ") &&

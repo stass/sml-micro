@@ -50,7 +50,7 @@ endif
 .PHONY: help check kinds-c spec spec-deep check-gen check-runner check-bench check-isa-search check-avoidable-work avoidable-work avoidable-work-tools check-bench-programs stage-smlmc gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu check-rp2040 check-nrf54l15 check-alif-hp \
+	check-cbmc check-qemu check-rp2040 build-rp2040 firmware check-nrf54l15 check-alif-hp \
 	check-comments \
 	check-ascii check-region-authority check-jlink-starts fetch \
 	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
@@ -97,6 +97,10 @@ help:
 	@echo '                           checks with their seeds, which need'
 	@echo '                           ARM_TOOLCHAIN= too and CMSIS-Core from'
 	@echo '                           make fetch)'
+	@echo 'make firmware              the files to drag onto a KB2040 and a'
+	@echo '                           Raspberry Pi Pico, in $$(BUILD)/firmware'
+	@echo '                           (needs what check C=rp2040 does, and'
+	@echo '                           picotool: PICOTOOL= names it)'
 	@echo 'make fetch                 download the pinned external inputs and'
 	@echo '                           check their hashes (the one step that'
 	@echo '                           uses the network)'
@@ -170,6 +174,7 @@ check-runner:
 	$(RUBY) tools/board/test_rp2040.rb
 	$(RUBY) tools/board/test_rp2040_suite.rb
 	$(RUBY) tools/board/test_rp2040_ready_suite.rb
+	$(RUBY) tools/board/test_firmware_file.rb
 	$(RUBY) tools/board/test_alif_hp.rb
 	$(RUBY) tools/board/test_alif_hp_setup_check.rb
 	$(RUBY) tools/board/test_alif_hp_suite.rb
@@ -466,11 +471,11 @@ check-qemu: kinds-c app-images
 # those are present, and pico-sdk and TinyUSB from make fetch.
 ARM_MULTILIB_RP2040 = lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size
 
-check-rp2040: kinds-c app-images
-	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-rp2040: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
-	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)/lib/libclang_rt.builtins.a' || { echo 'make check-rp2040: $(ARM_TOOLCHAIN) has no multilib armv6m_soft_nofp_size' >&2; exit 2; }
-	@test -d '$(PICO_SDK)' || { echo 'make check-rp2040: pico-sdk $(PICO_SDK_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
-	@test -d '$(TINYUSB)' || { echo 'make check-rp2040: TinyUSB $(TINYUSB_COMMIT) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
+build-rp2040: kinds-c app-images
+	@test -n '$(ARM_TOOLCHAIN)' || { echo 'the RP2040 build: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
+	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)/lib/libclang_rt.builtins.a' || { echo 'the RP2040 build: $(ARM_TOOLCHAIN) has no multilib armv6m_soft_nofp_size' >&2; exit 2; }
+	@test -d '$(PICO_SDK)' || { echo 'the RP2040 build: pico-sdk $(PICO_SDK_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
+	@test -d '$(TINYUSB)' || { echo 'the RP2040 build: TinyUSB $(TINYUSB_COMMIT) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
 	$(RUBY) tools/fetch/test_fetch.rb
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/rp2040' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=rp2040 \
@@ -480,8 +485,23 @@ check-rp2040: kinds-c app-images
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/rp2040'
+
+check-rp2040: build-rp2040
 	$(CTEST) --test-dir '$(BUILD)/runtime/rp2040' --output-on-failure \
 	    --no-tests=error --timeout 120
+
+# The files that a person drags onto a board in its loader to put SMLMicro on it,
+# one for each board of the RP2040, in $(BUILD)/firmware, named by the release and
+# the board: the ready-made firmware, which also clears the program that the board
+# held.  PICOTOOL converts it, and the maker reads what came out.
+PICOTOOL ?= picotool
+
+firmware: build-rp2040
+	$(RUBY) tools/board/firmware_file.rb --picotool '$(PICOTOOL)' \
+	    --slot '$(BUILD)/runtime/rp2040/gen/c/smlm_slot.h' \
+	    --out '$(BUILD)/firmware' \
+	    '$(BUILD)/runtime/rp2040/ports/rp2040/rp2040_ready.elf' \
+	    '$(BUILD)/runtime/rp2040/ports/rp2040/rp2040_ready_pico.elf'
 
 # The nRF54L15's build (runtime/ports/nrf54l15): the runtime archive built
 # for the Cortex-M33 by CC with toolchain.cmake, an Armv8-M Mainline core
@@ -645,10 +665,11 @@ board-alif-hp: check-alif-hp board-host-smlm
 
 # The board cases on the one RP2040 board attached to this host (a Mac), over
 # the port's firmware that check-rp2040 builds, with the runner's transcripts
-# in BOARD_LOGS.  RP2040_CONFIG names picotool; no other RP2040 or RP2350 may
+# in BOARD_LOGS.  RP2040_CONFIG names picotool for the runner, PICOTOOL for the
+# firmware's files; no other RP2040 or RP2350 may
 # be attached.  It starts no run on a board that needs a hand.  The cases of the
 # ready-made firmware come last, and leave it on the board with no program.
-board-rp2040: check-rp2040 board-host-smlm
+board-rp2040: check-rp2040 firmware board-host-smlm
 	mkdir -p '$(BOARD_LOGS)'
 	$(RUBY) tools/board/rp2040_suite.rb --config '$(RP2040_CONFIG)' \
 	    --firmware '$(BUILD)/runtime/rp2040/ports/rp2040' \
@@ -659,6 +680,7 @@ board-rp2040: check-rp2040 board-host-smlm
 	    --logs '$(BOARD_LOGS)' \
 	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm' \
 	    --images '$(dir $(APP_IMAGES))' \
+	    --files '$(BUILD)/firmware' \
 	    --slot '$(BUILD)/runtime/rp2040/gen/c/smlm_slot.h'
 
 # Cycles of compiled benchmark programs on a board, under each dispatch

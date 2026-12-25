@@ -4465,14 +4465,26 @@ Run from repo root.
   (`rp2040_ready`, `rp2040_ready_pico`; `_watched` counts D7's changes in
   the witness). A feed w/o run deadline = `SMLM_NEVER`. Link check
   (`firmware_check.rb`, last argument = `smlm_slot.h`): below the slot,
-  identity line at its place, no console input, no waiting writer; any
+  identity line at its place, the slot header's unit erased (`.slot_header`
+  in `rp2040.ld`), no console input, no waiting writer; any
   other firmware w/ `smlm_ready_start` is refused. App's state for a host:
   `smlm_health_app`, `smlm_health_process`. Host tests `test_ready_start`,
   `test_ready_report[_pico]`, seeds `*_seed_*`. Board cases:
   `tools/board/rp2040_ready_suite.rb` (last part of `make board
   RP2040_CONFIG=`; programs `runtime/test/device_apps/ready/`, built by
   `make app-images`); leaves the slot empty. New board: its table, a
-  `smlm_rp2040_ready` line, a `test_ready_report_*` over the table.
+  `smlm_rp2040_ready` line, a `test_ready_report_*` over the table, its name
+  in `BOARDS` of `tools/board/firmware_file.rb` + its ELF under `firmware`
+  in the Makefile.
+* Files to drag onto a board: `make firmware BUILD=DIR` (inputs as
+  `check-rp2040`; `PICOTOOL=` if not on `PATH`) ->
+  `DIR/firmware/smlmicro-RELEASE-{kb2040,pico}.uf2`.
+  `tools/board/firmware_file.rb` runs `picotool uf2 convert`, reads the
+  result back, then names it; test w/ seeds `test_firmware_file.rb`
+  (`check-runner`). Loader erases by block number (16 = one sector), so a
+  file w/ a gap needs whole sectors. Board case: `rp2040_ready_suite.rb`
+  loads the file w/ `picotool`; the drive RPI-RP2 does not mount on the
+  Mac the board hangs on (its mount is refused).
 * Soak: `make soak CC=<clang w/ libFuzzer> BUILD=DIR` (Mac: Homebrew
   `/usr/local/opt/llvm/bin/clang`; FreeBSD: `clang23`; Apple clang
   refused at configure; CC change -> remove `DIR/runtime/soak`).

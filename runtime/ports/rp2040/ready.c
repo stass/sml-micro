@@ -50,6 +50,14 @@ const uint64_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
 #endif
     " " SMLM_READY_RELEASE " " SMLM_READY_BOARD "\n";
 
+#if !defined(SMLM_READY_SEED_SLOT_HEADER) && \
+    !defined(SMLM_READY_SEED_REACHES_SLOT)
+/* The first byte of an empty slot; the link fills the header's unit with it. */
+[[gnu::section(".slot_header"), gnu::used,
+    gnu::retain]] static const unsigned char no_program =
+    SMLM_SLOT_ERASED_BYTE;
+#endif
+
 static smlm_ready_report_t report;
 
 /* The engine for the program in the slot, with all the memory that is left. */

@@ -38,7 +38,7 @@ Left out, since the case needs none of them: several apps on a board, a rollback
 
 ### The slot
 
-The slot is a range of flash at a place that `spec/slot` fixes for each chip, the same on every board of that chip, above the firmware's own range and aligned to the flash's erase unit. The firmware's link fails if the firmware reaches the slot. The firmware's file covers the header's erase unit with erased bytes and no other byte of the slot, so a board that has just received its firmware has no program, whatever its flash held before: a reused board never starts an old program on pins that are now wired to something else. The slot's capacity is a named bound of `spec/slot`, several times the largest image expected and within the smallest flash a supported board has.
+The slot is a range of flash at a place that `spec/slot` fixes for each chip, the same on every board of that chip, above the firmware's own range and aligned to the flash's erase unit. The firmware's link fails if the firmware reaches the slot. The firmware covers the header's erase unit with erased bytes and no other byte of the slot, as part of what it is linked to put into flash, so a board that has received its whole firmware has no program, whatever its flash held before and whichever way the firmware came: a reused board never starts an old program on pins that are now wired to something else. The slot's capacity is a named bound of `spec/slot`, several times the largest image expected and within the smallest flash a supported board has.
 
 The slot holds a **header** in its first erase unit and the **image** from the second on. The header names its format and states the image's length and digest; `spec/slot` states its layout. It holds nothing else: no pin, no name, no version of the image and no count. The image is the image as `smlmc` built it, byte for byte, so one artifact is built, verified, stored, loaded and traced (section 13).
 
@@ -62,6 +62,14 @@ The rule is needed beside the digest for one reason: an erase or a write that lo
 - **The firmware, over USB serial**, should F1.1 rule the loader out. The firmware then ends its engine, so that the loan of the image's range is over (section 10), writes by the same rule with interrupts and XIP handled as tracker `rp2040_flash_write_xip` states, and restarts the board. That path adds a frame format with a fuzz target, a flash routine and console input to the firmware, and section 23 changes before it is built; the slot, the start and every message stay as stated here.
 
 Either way a new program runs after a restart of the board, into a fresh engine. No program is replaced while it runs.
+
+### The file a person drags
+
+Each board has one file, `smlmicro-RELEASE-BOARD.uf2`, such as `smlmicro-0.1-kb2040.uf2` or `smlmicro-0.1-pico.uf2`, in the UF2 format [H50] that the chip's loader takes on the drive it shows. `picotool` makes it from the linked firmware, and the release and the board of its name come from the identity line. Since the header's unit is in the firmware, the file holds it with no step of its own, and a firmware that `picotool` loads clears the slot just the same.
+
+The loader takes the file by the numbers of its blocks, 256 bytes of flash each. It drops a block of another family than the RP2040's, forgets what it has when the stated count changes, writes a block that comes again only once, and restarts the board when each number has come [H16, 2.8.4.2]. It erases a sector once for each sixteen numbers, the sector of whichever of them comes first [H24, `bootrom/virtual_disk.c`, lines 205 to 216; the same in the ROM of revision B2]. A file with a gap, as this one has between the firmware and the slot, is therefore right only if sixteen numbers in order fill each sector but the last [H16, B.1.2, erratum E14]; otherwise the header's unit could be written without its erase. `picotool` fills the firmware's last sector with zero bytes for this reason [H20, `elf2uf2/elf2uf2.cpp`, line 306]. Flash that no block names keeps what it held.
+
+The file gets its name only after a reading that shares no code with `picotool` has found the format's marks, the family, the numbers and their count, whole sectors, the firmware's bytes in every sector it touches and in no other, and the header's unit erased.
 
 ### At power on
 
@@ -145,7 +153,8 @@ One thread runs the firmware's loop and the engine; USB runs in its interrupt ha
 | Power is lost during `smlm run`, or the loader's write fails | The earlier program, the new one or none, never a part ("Who writes the slot") | That the write did not finish, and that what the board holds is not known until it reports; the next report says which |
 | The header's own write is cut, or flash decays | **foreign**, or a digest that differs: nothing starts | The program on the board is damaged. Run it again |
 | The slot holds bytes that this release's `smlm` did not write | **foreign** | The board holds no program that this SMLMicro can read. Run it again |
-| The firmware is updated | The firmware's file erased the header's unit: **none** | No program on the board. Run it again |
+| The firmware is updated | The firmware covers the header's unit with erased bytes: **none** | No program on the board. Run it again |
+| The copy of the firmware's file is cut | Any mix of the old firmware and the new one, and the earlier program still in its slot, since the header's unit is the file's last sector. A second copy to the same loader session goes on from the blocks it has, so a file of the other board, which can have as many blocks, would be mixed with the first | Nothing. The page of the download says it: unplug the board, enter its loader again and drag the file again |
 | The image is one this firmware cannot run: another release's `smlm` wrote it, or the firmware was replaced by a way that kept the slot | The loader refuses its version, cost profile or import ABI | The firmware's version and `smlm`'s own, and what to do: use the `smlm` of the firmware's release, or drag the named file |
 | A pin name the board lacks | The loader refuses at policy | The project file's line and the board's names |
 | The program faults at once, at every start | Its process stops or restarts as its manifest says; restarts are bounded by the allowance, past which an escalation stops the app; its pins follow their end policies; the firmware stays up (section 12) | File and line of the fault, whether the process or the app stopped, and that the board is ready |
@@ -197,7 +206,7 @@ Each case is paired with the seed that shows the code under test ran.
 | A program that spins; a firmware built to fault after its start | The reset request answered within the bound; the board found in its loader and loaded | USB interrupt masked across a run; the mark not written: the board loops and the test's deadline ends it |
 | Two candidates attached; a board of another firmware (host, with a stand-in for `picotool`) | Nothing is written; the counts or the file to drag are named | The identity check removed: the stand-in records an erase |
 | Every erase and write command `smlm` can build (host) | Each names a range inside the slot | A command built without its range: the check on the one builder refuses it |
-| A slot with a program, then the firmware's file dragged (board) | The report says none | The file built without the header's unit: the program starts |
+| A slot with a program, then the firmware's file (board) | The report says none | The firmware linked without the header's unit: the link check and the reading of the file refuse it |
 | A console that takes few bytes at a time or none (host); a program that opens the console and does not read it, beside reports that go on (board) | The loop keeps passing, the next reader gets a whole report, and the reset request is answered within the bound | The waiting writer linked in: the link check refuses it |
 | The readers of the identity line, the report and `picotool`'s output under fuzz; a report with control bytes | No crash; escaped output | A known finding replayed from the corpus |
 
@@ -233,11 +242,12 @@ The time of the digest pass on the Cortex-M0+ is unmeasured (tracker `image_dige
 - *A count of failed starts in flash, or a start that skips the slot after a failure.* Rejected: the first wears the flash and needs a flash routine; the second is a second policy beside the mark rule, which already ends a failure in a place where `smlm run` works.
 - *The 1200-baud touch, or a command on the console.* Rejected: a terminal program can trigger the first by accident (section 23), and the second makes the console an input.
 - *A firmware update keeps the program*, the firmware's file covering no byte of the slot, as the study proposed. Rejected, and so decided by the owner on 24 December 2026: a board with an old program in its slot would start it the moment the firmware arrives, on whatever is wired now; the slot's state after an update would rest on how the chip's loader treats units a file does not name, which is unverified; and the person who updates is at the computer that holds the program.
+- *A maker of the file of our own, or a file without a gap.* Rejected: `picotool` converts what the firmware's link puts into flash, so the header's unit needs only a place in the link, and it keeps the loader's rule for whole sectors. A file that fills the gap from the firmware to the slot would erase and write 1 MiB for one sector.
 - *No rule on the writer's order*, the digest alone telling a cut write, as the consultation advised (`records:reviews/2026-12-24-app-slot-consult-astra-high.md@1641f7a`). Rejected for the reason under "Who writes the slot"; the cost is one more erase command for each write, which F1.1 measures.
 
 ## Risks and open questions
 
-- **That the chip's loader erases the header's unit when the firmware's file names it with erased bytes** is unverified on the RP2040; plan item F1.5 shows it on both boards, with a slot written, the firmware dragged and the report read.
+- **That the chip's loader erases the header's unit when the file is copied onto its drive** is read from the ROM's source and not yet seen on a board: on the KB2040 the file was loaded with `picotool`, which erases by address and not by a block's number (tracker `firmware_file_copied_onto_the_drive`).
 - **The writer** is settled by F1.1 (tracker `app_slot_through_the_loader`). How `picotool` is driven to keep header last, and what it costs in time, is F1.1's to show.
 - **The archive carries `picotool`**, which uses libusb under the LGPL, as a separate program. The owner decides (tracker `picotool_in_the_archive`).
 - **A board that faults in firmware waits in its loader.** If the first hour with a person shows that this confuses, the remedy is a start that skips the slot, weighed then.

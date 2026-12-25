@@ -396,8 +396,8 @@ endif()
 # KB2040's that also counts in the witness the changes of the pin D7, and seeds: for
 # the board, one that faults; and for the link check, one that reads the console,
 # one that waits for a reader, one without an identity line, one that reaches the
-# slot, and a test firmware that
-# has the start decision.
+# slot, one that keeps the slot's header, and a test firmware that has the start
+# decision.
 add_library(smlm_readymade STATIC
     ${PROJECT_SOURCE_DIR}/ports/readymade/start.c
     ${PROJECT_SOURCE_DIR}/ports/readymade/report.c)
@@ -424,7 +424,8 @@ smlm_rp2040_ready(ready_seed_fault board_kb2040.c "KB2040"
 foreach(seed_finding IN ITEMS "reads|console_input: the firmware links"
     "waits|console_waits: the firmware links smlm_rp2040_console_write"
     "identity|identity_place: no identity line"
-    "reaches_slot|reaches_slot: the firmware ends at")
+    "reaches_slot|reaches_slot: the firmware ends at"
+    "slot_header|slot_header: the firmware does not erase")
 	string(REPLACE "|" ";" seed_finding "${seed_finding}")
 	list(GET seed_finding 0 seed)
 	list(GET seed_finding 1 finding)

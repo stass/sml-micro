@@ -1,0 +1,15 @@
+item(id: :firmware_file_copied_onto_the_drive, title: "The firmware's file has not been copied onto a board's drive", severity: :medium) {
+  body(text: """
+    Design 28 has a person drag smlmicro-RELEASE-BOARD.uf2 onto the drive RPI-RP2, which
+    installs the firmware and clears the program in the slot. On the KB2040 the file cleared
+    the slot when picotool loaded it, and smlm run worked after it. That is another path of
+    the chip's loader: picotool erases by address, the drive by a block's number, once for each
+    sixteen. The boot ROM's source (bootrom/virtual_disk.c, lines 205 to 216) and the file's whole sectors
+    say that the drive's path erases the header's unit as well; no board has shown it.
+    The Mac that the board hangs on sees the drive's disk, but the mount is refused and the
+    disk ejected at once; what refuses it is not known, and nothing was done around it.
+    To settle, on a computer that mounts the drive: put a lamp in the slot with smlm run, enter
+    the loader, copy the file, and read the report: none; then smlm run again. Then once more
+    with the copy cut and repeated after the board was unplugged.
+    """).
+}
