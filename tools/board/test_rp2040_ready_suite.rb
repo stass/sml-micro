@@ -28,7 +28,7 @@ class TestRp2040ReadySuite < Minitest::Test
 
   def cases
     @cases ||= Dir.mktmpdir do |dir|
-      %w[lamp spin fault crowd blink_D77_none_main numbers words].each { File.binwrite(File.join(dir, "#{_1}.img"), "the image #{_1}") }
+      %w[lamp spin fault crowd blink_D77_none_main numbers words event].each { File.binwrite(File.join(dir, "#{_1}.img"), "the image #{_1}") }
       R.cases(AppSlot.new(HEADER), dir, "the file")
     end
   end
