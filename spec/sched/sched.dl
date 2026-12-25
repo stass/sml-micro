@@ -1028,16 +1028,18 @@ collector_phase(id: :slide).
 # counters. The price is read from the phase alone, so a query with a
 # quantum of zero searches nothing. The chunk of a move (`move_chunk`) and
 # the stretch of a payload without references (`payload_stretch`), in
-# words, bound the work of one unit.
+# words, bound the work of one unit, as does the run of bitmap words that
+# one unit clears or crosses while they hold no mark (`bitmap_stretch`).
 relation collector_step(phase: collector_phase, units: 1..64, fuel: 1..64) one per phase.
 relation constant(name: symbol, value: 1..256) lone per name.
 # @section collector_figures
-collector_step(phase: :mark, units: 12, fuel: 16).
+collector_step(phase: :mark, units: 3, fuel: 16).
 collector_step(phase: :compute, units: 16, fuel: 16).
-collector_step(phase: :update, units: 16, fuel: 16).
-collector_step(phase: :slide, units: 8, fuel: 16).
+collector_step(phase: :update, units: 4, fuel: 16).
+collector_step(phase: :slide, units: 4, fuel: 16).
 constant(name: :move_chunk, value: 8).
 constant(name: :payload_stretch, value: 32).
+constant(name: :bitmap_stretch, value: 8).
 # @end collector_figures
 
 # "The tranche has one price, which spec/sched states, whatever it serves": it

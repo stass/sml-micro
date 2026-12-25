@@ -1,0 +1,9 @@
+item(id: :collector_shape_reads_uncounted, title: "No test counts how often a collection reads the shapes of the code", severity: :low) {
+  body(text: """
+    Left of collector_pointer_free_runs. The collector keeps the answers for two shapes within a
+    step (references_of, runtime/src/object.c), and test_object counts units, not the reads of a
+    shape or its bitmap, so a change that loses the cache shows only in board cycles. Add a
+    counting test. The verifier (runtime/src/verifier.c) still has a per-slot walk of the bitmap
+    of its own; give it the same operation.
+    """).
+}

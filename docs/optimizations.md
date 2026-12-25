@@ -374,6 +374,7 @@ These are not program speedups. "Overhead" is the engine's cycles over an interp
 
 | What it does | Figure | Found by | Source |
 |---|---|---|---|
+| A collection reads an object's shape once, not at each word, crosses empty stretches 8 bitmap words at a time, and stops after fewer units | collections of 24 heaps: KB2040 -37%, nRF54L15 -30%, Alif -31% cycles; longest step 17,157 to 2,341 (KB2040); binary-trees -0.6% (KB2040), -1.1% (Alif); a 1 ms tick beside a process that allocates: 1.51 to 0.71 ms late at most, no tick lost | c | `collector-cost@b3e84a0` |
 | Fuel spent in windows inside one call, instead of returning to the engine every 32 units | overhead at turns of 128: 119.0% to 59.4% | c | `alif-turns@56b4966`; tree 57e7ba51, 5ee116a6 |
 | Turn length raised from 128 to 512 fuel (a setting) | overhead by step: 39.9% to 17.1% | plan | `turn-size-alif@8be4130`; tree 3216b93d |
 | A new fuel window is taken inside the step that needs it (tail calls) | overhead at turns of 512: 37.0% to 29.9%; at 128: 59.4% to 53.9% | c | `cheap-draw@3129ea5`; tree 95a57842. Costs 19 KB of code; mixed on N under tail calls |
@@ -448,3 +449,4 @@ Figures are in different units, so the order is rough.
 * Elements of arrays followed over joins like refs: -0.01% steps. `stores-forwarded@a6495f7`
 * Immutable fields passed in place of their object: -0.04% steps. Only 0.30% of the steps load such a field that the direct caller knew, and objects made only to be passed are 0.08%, nearly all given to unknown functions. A program whose recursion takes objects of one constructor apart would reopen it. `fields-as-arguments@c4b91bc`
 * Arguments that nobody reads left out: -0.04% steps, queens -1.1%. Either pass above would bring it along. `fields-as-arguments@c4b91bc`
+* Threaded compaction in place of the block table (prototype, whole and not in steps): a collection 12 to 15% cheaper on three boards and 1/32 of the heap less memory. Bounded steps inside a chain are unproven. `collector-cost@b3e84a0`

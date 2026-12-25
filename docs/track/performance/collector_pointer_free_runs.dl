@@ -24,5 +24,6 @@ item(id: :collector_pointer_free_runs, title: "The collector decodes the object'
     collector_review_followups.
     """).
   idea(name: :bitmap_once_per_visit, claim: "Reading the element bitmap once per visit makes the mark and update phases of a heap holding a 1,024-word int array cost a constant number of bitmap queries instead of 2,048; a counting test of queries and a GC-heavy bench/ workload, before and after, settle it",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "records:measurements/2026-12-25-collector-cost.md@b3e84a0: a payload word that may hold a reference and holds none cost 240 cycles on the KB2040, 111 on the nRF54L15 and 107 on the Alif, and the fit now gives it none; the queries themselves were not counted (collector_shape_reads_uncounted)").
+  closed(as: :done, note: "The collector keeps which words of a shape hold references for the two shapes asked for last in a step, crosses a payload by words of the bitmap, and gives no stack entry to a shape that holds none; records:measurements/2026-12-25-collector-cost.md@b3e84a0.").
 }

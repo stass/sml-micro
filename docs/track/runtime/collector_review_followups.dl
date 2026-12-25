@@ -7,9 +7,6 @@ item(id: :collector_review_followups, title: "Findings of the review of the coll
     size test) have no test, seed or fuzz coverage. Add tests with a hand-made record and a top
     frame past the stack, a seed that drops the record-slot test, and give fuzz_admission an
     object memory under collect-always so admitted images that allocate reach the collector.
-    M3 (cost): next_reference scans every payload word of an array whose element holds no
-    reference, calling smlm_code_shape_bitmap each time, in marking, a walk and the update;
-    decide once per description whether any reference bit exists.
     L1 (simplify): create_in's collects flag and meaning_reserve restate spec/isa's
     collection_point column; derive it from the generated opcode info.
     L4: test_layout_refused does not cover the new layout fields (no mark stack entry with a

@@ -84,6 +84,23 @@ static_assert(_Alignof(smlm_regions_t) <= _Alignof(smlm_regions_storage_t),
  */
 typedef struct collector collector_t;
 
+/*
+ * What a collection asks of a shape: which words of a payload hold references,
+ * those whose bits are set in a run of slots slots, which each element of an
+ * array repeats, with slots 0 where no word is one; and whether its objects
+ * are written after their creation.  bits is the first word of the run's
+ * bitmap.  id is NONE before the first shape is asked for.
+ */
+typedef struct references references_t;
+
+struct references {
+	uint32_t	id;
+	uint32_t	slots;
+	uint32_t	bits;
+	smlm_shape_id_t	stated_by;
+	bool		writable;
+};
+
 struct collector {
 	smlm_objects_t		*objects;
 	collection_t		*s;
@@ -91,6 +108,9 @@ struct collector {
 	uint32_t		*bits;
 	uint32_t		*blocks;
 	uint32_t		*stack;
+	/* Of the two shapes asked for last, the last at recent (references_of()). */
+	references_t		 shapes[2];
+	uint32_t		 recent;
 };
 
 #define	NONE	UINT32_MAX
@@ -114,7 +134,18 @@ struct collector {
 #else
 #define	CHUNK	SMLM_SCHED_MOVE_CHUNK
 #endif
-static_assert(STRETCH >= 1 && CHUNK >= 1, "every unit advances its cursor");
+/*
+ * The most words of the bitmap that one unit clears, or crosses without a
+ * mark.  The seeded fault SMLM_OBJECT_SEED_WHOLE_BITMAP sets no bound.
+ */
+#ifdef SMLM_OBJECT_SEED_WHOLE_BITMAP
+#define	RUN	UINT32_MAX
+#else
+#define	RUN	SMLM_SCHED_BITMAP_STRETCH
+#endif
+static_assert(STRETCH >= 1 && CHUNK >= 1 && RUN >= 1,
+    "every unit advances its cursor");
+static_assert(CHUNK <= 32, "map_words() writes the bits of a move's chunk");
 static_assert(SMLM_ISA_CREATION_CHUNK >= SMLM_IMAGE_OBJECT_HEADER_WORDS + 1,
     "the first chunk of a creation holds the header and the count");
 
@@ -183,11 +214,10 @@ static smlm_create_outcome_t measure(smlm_shapes_t shapes,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words, smlm_description_t *d, uint32_t *size);
 static void	count_collection(smlm_objects_t *objects, uint32_t live);
-static bool	may_hold_reference(const smlm_objects_t *objects, uint32_t at,
-    smlm_description_t *d);
-static uint32_t	stretch_end(const smlm_objects_t *objects, uint32_t at,
-    uint32_t from, uint32_t size);
-static uint32_t	marked_in_word(const collector_t *c, uint32_t *at);
+static const references_t	*references_of(collector_t *c, smlm_header_t header);
+static smlm_header_t	object_header(const collector_t *c, uint32_t at);
+static bool	next_reference(collector_t *c, uint32_t at, uint32_t *index);
+static uint32_t	marked_from(const collector_t *c, uint32_t *at);
 static void	next_stage(collection_t *s);
 static bool	updating(const collection_t *s);
 static unit_outcome_t collect_unit(collector_t *c);
@@ -1656,14 +1686,7 @@ bool
 smlm_collection_step(smlm_objects_t *objects, smlm_owner_t owner,
     uint32_t units, uint32_t *used, smlm_room_outcome_t *ended)
 {
-	collector_t c = {
-		.objects = objects,
-		.s = &objects->pending.collection,
-		.frames = &objects->pending.collection.frames,
-		.bits = objects->block + objects->mark_at,
-		.blocks = objects->block + objects->blocks_at,
-		.stack = objects->block + objects->mark_stack_at,
-	};
+	collector_t c;
 	smlm_sched_collector_step_info_t figures = { .units = 1 };
 	smlm_sched_collector_step_t phase;
 	unit_outcome_t outcome = UNIT_MORE;
@@ -1675,6 +1698,16 @@ smlm_collection_step(smlm_objects_t *objects, smlm_owner_t owner,
 		*ended = SMLM_ROOM_BOUNDS;
 		return (true);
 	}
+	/* Field by field: clearing the shapes costs a small core half a step. */
+	c.objects = objects;
+	c.s = &p->collection;
+	c.frames = &p->collection.frames;
+	c.bits = objects->block + objects->mark_at;
+	c.blocks = objects->block + objects->blocks_at;
+	c.stack = objects->block + objects->mark_stack_at;
+	c.shapes[0].id = NONE;
+	c.shapes[1].id = NONE;
+	c.recent = 0;
 	phase = phase_of(c.s->stage);
 	/* Every phase has its row: the generated enumeration is its rows. */
 	(void)smlm_sched_collector_step_lookup(phase, &figures);
@@ -1854,71 +1887,110 @@ count_collection(smlm_objects_t *objects, uint32_t live)
 		k->most_live_words = live;
 }
 
+/* The header that a creation wrote at block word at. */
+static smlm_header_t
+object_header(const collector_t *c, uint32_t at)
+{
+	return ((smlm_header_t){ .raw = c->objects->block[at] });
+}
+
 /*
- * Whether the object whose header a creation wrote at block word at may
- * hold a reference, with its shape's description in *d.  Packed elements,
- * an array of elements of no slot and the records of a scope hold none.
+ * Where the objects of the shape of header hold references.  Packed elements,
+ * an array of elements of no slot and the records of a scope hold none.  The
+ * step keeps the answers for the two shapes asked for last, since a heap has
+ * many objects of few shapes; so the next call may overwrite what this one
+ * gave.
+ */
+static const references_t *
+references_of(collector_t *c, smlm_header_t header)
+{
+	const smlm_shape_id_t shape = smlm_header_shape(header);
+	references_t *r = &c->shapes[c->recent];
+	smlm_description_t d;
+
+	if (r->id == shape.raw)
+		return (r);
+	c->recent ^= 1;
+	r = &c->shapes[c->recent];
+	if (r->id == shape.raw)
+		return (r);
+	*r = (references_t){ .id = shape.raw };
+	if (smlm_shapes_describe(c->objects->shapes, shape, &d) &&
+	    !(d.element && d.element_bits > 0) && d.slots != 0) {
+		r->bits = smlm_code_shape_bitmap(c->objects->code, d.stated_by,
+		    0);
+		r->stated_by = d.stated_by;
+		r->writable = d.writable;
+		/* The usual bitmap is one word, which tells at once. */
+		r->slots = d.slots <= 32 && r->bits == 0 ? 0 : d.slots;
+	}
+	return (r);
+}
+
+/*
+ * Moves *index, a payload index of the object whose header is at block word
+ * at, to the first word from there on that holds a reference, and returns
+ * true; or, where none of the next STRETCH words does, past them or to the
+ * payload's end, and returns false.  It reads a word of the bitmap for the
+ * words it covers and not each word's bit.
  */
 static bool
-may_hold_reference(const smlm_objects_t *objects, uint32_t at,
-    smlm_description_t *d)
+next_reference(collector_t *c, uint32_t at, uint32_t *index)
 {
-	smlm_header_t header = { .raw = objects->block[at] };
+	const smlm_header_t header = object_header(c, at);
+	const uint32_t size = smlm_header_size(header);
+	const references_t *r = references_of(c, header);
+	uint32_t i = *index, slot, word, left;
+	uint32_t end = size - i > STRETCH ? i + STRETCH : size;
 
-	return (smlm_shapes_describe(objects->shapes, smlm_header_shape(header),
-	    d) && !(d->element && (d->element_bits > 0 || d->slots == 0)));
+	while (r->slots != 0 && i < end) {
+		slot = i < r->slots ? i : r->slots == 1 ? 0 : i % r->slots;
+		word = (slot < 32 ? r->bits : smlm_code_shape_bitmap(
+		    c->objects->code, r->stated_by, slot / 32)) >> slot % 32;
+		if (word != 0) {
+			i += (uint32_t)__builtin_ctz(word);
+			if (i >= end)
+				break;
+			*index = i;
+			return (true);
+		}
+		left = 32 - slot % 32;
+		i += left < r->slots - slot ? left : r->slots - slot;
+	}
+	*index = end;
+	return (false);
 }
 
 /*
- * The end of the stretch that one unit crosses in the payload of size words
- * of the object whose header a creation wrote at block word at, starting at
- * payload index from, which the caller keeps below size.  The stretch ends
- * at the first index from from on whose word holds a reference, else at
- * the end of the payload or at from + STRETCH, whichever comes first.
- *
- * A bitmap shape's bitmap says which words hold a reference; for an array
- * or vector of a run of slots, which has no count word, the bitmap of one
- * element applies to each, and its slots are not 0 (may_hold_reference()
- * is false for an element of no slot).
+ * Goes through the bitmap from the bit of block word *at, a heap word below
+ * the original frontier, over at most RUN of its words:
+ * the block word of the first marked word there, or NONE with *at moved to
+ * the first word not looked at, which may lie at or above the original
+ * frontier.  Bits at and above the original frontier are clear, and marking
+ * marks objects whole, so from the end of an object or of the live prefix the
+ * first marked word found is a header.  The seeded fault
+ * SMLM_OBJECT_SEED_RUN_SKIPS leaves out the word after a run without a mark.
  */
 static uint32_t
-stretch_end(const smlm_objects_t *objects, uint32_t at, uint32_t from,
-    uint32_t size)
+marked_from(const collector_t *c, uint32_t *at)
 {
-	smlm_description_t d;
-	uint32_t end = size - from > STRETCH ? from + STRETCH : size, i, slot;
+	const uint32_t first = c->objects->heap.at;
+	const uint32_t words = smlm_start_map_words(c->s->original);
+	uint32_t h = *at - first, w = h / 32;
+	uint32_t word = c->bits[w] >> h % 32 << h % 32;
+	uint32_t end = words - w > RUN ? w + RUN : words;
 
-	if (!may_hold_reference(objects, at, &d))
-		return (end);
-	for (i = from; i < end; i++) {
-		slot = d.element ? i % d.slots : i;
-		if ((smlm_code_shape_bitmap(objects->code, d.stated_by,
-		    slot / 32) >> slot % 32 & 1) != 0)
-			break;
+	while (word == 0) {
+		if (++w == end) {
+#ifdef SMLM_OBJECT_SEED_RUN_SKIPS
+			w += w < words ? 1 : 0;
+#endif
+			*at = first + w * 32;
+			return (NONE);
+		}
+		word = c->bits[w];
 	}
-	return (i);
-}
-
-/*
- * Reads the word of the bitmap that holds the bit of block word *at, a heap
- * word below the original frontier: the block word of the first marked
- * word at or above *at in it, or NONE with *at moved to the first word of
- * the next bitmap word, which may lie at or above the original frontier.
- * Bits at and above the original frontier are clear, and marking marks
- * objects whole, so from the end of an object or of the live prefix the
- * first marked word found is a header.
- */
-static uint32_t
-marked_in_word(const collector_t *c, uint32_t *at)
-{
-	uint32_t h = *at - c->objects->heap.at;
-	uint32_t word = c->bits[h / 32] >> h % 32;
-
-	if (word == 0) {
-		*at += 32 - h % 32;
-		return (NONE);
-	}
-	return (*at + (uint32_t)__builtin_ctz(word));
+	return (first + w * 32 + (uint32_t)__builtin_ctz(word));
 }
 
 /* Moves the collection to the stage declared after its own. */
@@ -1952,7 +2024,8 @@ collect_unit(collector_t *c)
 	switch (s->stage) {
 	case STAGE_CLEAR:
 		/* Every bit a later phase reads, the last word's whole. */
-		if (s->cursor < smlm_start_map_words(s->original))
+		for (uint32_t n = 0; n < RUN &&
+		    s->cursor < smlm_start_map_words(s->original); n++)
 			c->bits[s->cursor++] = 0;
 		if (s->cursor >= smlm_start_map_words(s->original))
 			s->stage = STAGE_TOP;
@@ -2025,35 +2098,35 @@ fill_unit(collector_t *c)
 }
 
 /*
- * Examines the payload of the top entry's object from index seek.  A
- * stretch without a reference (stretch_end()) only advances seek past it.
- * At a reference, or past the payload's end, the reference that the entry
- * found before it is followed, after the entry has taken the new one or,
+ * Goes on in the payload of the top entry's object from index seek, to the
+ * next reference or past the payload's end.  There the reference that the
+ * entry found before is followed, after the entry has taken the new one or,
  * past the end, been given up: so an entry is given up before its last
- * reference is followed, and a list holds one entry and a tree as many as
- * its depth.
+ * reference is followed, and a list holds one entry and a tree as many as its
+ * depth.  The first reference of an object has none before it, so that unit
+ * goes on to the next; a unit crosses two stretches and follows one reference
+ * at most.
  */
 static unit_outcome_t
 trace_unit(collector_t *c)
 {
 	collection_t *s = c->s;
 	uint32_t *top = c->stack + 2 * (s->depth - 1);
-	uint32_t at = top[0], follow = top[1], end;
-	uint32_t size = smlm_header_size((smlm_header_t){
-	    .raw = c->objects->block[at] });
+	const uint32_t at = top[0], size = smlm_header_size(object_header(c, at));
+	uint32_t follow;
+	bool found;
 
-	if (s->seek < size) {
-		end = stretch_end(c->objects, at, s->seek, size);
-		if (end > s->seek) {
-			s->seek = end;
+	do {
+		found = next_reference(c, at, &s->seek);
+		if (!found && s->seek < size)
 			return (UNIT_MORE);
-		}
-		top[1] = s->seek++;
-	} else if (--s->depth > 0) {
-		/* The new top resumes after the reference it has not followed. */
-		top = c->stack + 2 * (s->depth - 1);
-		s->seek = top[1] + 1;
-	}
+		follow = top[1];
+		if (found)
+			top[1] = s->seek++;
+		else if (--s->depth > 0)
+			/* The new top resumes after the one it has not followed. */
+			s->seek = top[-1] + 1;
+	} while (found && follow == NONE);
 	if (follow == NONE)
 		return (UNIT_MORE);
 	return (mark(c, c->objects->block[at + 1 + follow], 0) ? UNIT_MORE :
@@ -2189,7 +2262,7 @@ scratch_unit(collector_t *c)
 	collection_t *s = c->s;
 	uint32_t end = frontier(c->objects, SMLM_SPACE_SCRATCH), at = s->cursor;
 	uint32_t size;
-	smlm_description_t d;
+	const references_t *r;
 	smlm_object_t o;
 
 #ifdef SMLM_OBJECT_SEED_NO_SCRATCH_WALK
@@ -2203,50 +2276,49 @@ scratch_unit(collector_t *c)
 		s->cursor = c->objects->heap.at;
 		return (UNIT_MORE);
 	}
-	size = smlm_header_size((smlm_header_t){
-	    .raw = c->objects->block[at] });
+	size = smlm_header_size(object_header(c, at));
 	if (size > end - at - 1 || !resolve_word(c->objects,
 	    at * SMLM_IMAGE_WORD_BYTES, &any, &o))
 		return (UNIT_BOUNDS);
-	if (may_hold_reference(c->objects, at, &d)) {
-		s->field = 0;
-		s->below = d.writable ? 0 : at;
-	} else
-		s->field = size;
+	r = references_of(c, object_header(c, at));
+	if (r->slots == 0) {
+		s->cursor = at + 1 + size;
+		return (UNIT_MORE);
+	}
+	s->field = 0;
+	s->below = r->writable ? 0 : at;
 	return (UNIT_MORE);
 }
 
 /*
  * One unit of the fields of the object whose header is at block word at, a
  * scratch object or a marked heap object, field its payload index examined
- * next: crosses the stretch without a reference from there (stretch_end()),
- * or at a reference marks from it or, in the update, replaces it by its
- * destination; or, past the payload, moves cursor past the object.
+ * next: crosses the stretch without a reference from there and, at a
+ * reference that ends it, marks from it or, in the update, replaces it by
+ * its destination.  The unit that comes to the payload's end moves cursor
+ * past the object.
  */
 static unit_outcome_t
 field_unit(collector_t *c, uint32_t at)
 {
 	collection_t *s = c->s;
-	uint32_t size = smlm_header_size((smlm_header_t){
-	    .raw = c->objects->block[at] });
-	uint32_t end, index;
+	const uint32_t size = smlm_header_size(object_header(c, at));
+	bool kept = true;
+	uint32_t index;
 
-	if (s->field < size) {
-		end = stretch_end(c->objects, at, s->field, size);
-		if (end > s->field) {
-			s->field = end;
-			return (UNIT_MORE);
-		}
+	if (next_reference(c, at, &s->field)) {
 		index = s->field++;
-		if (!updating(s))
-			return (mark(c, c->objects->block[at + 1 + index], s->below) ?
-			    UNIT_MORE : UNIT_BOUNDS);
-		update_field(c, at, index);
-		return (UNIT_MORE);
+		if (updating(s))
+			update_field(c, at, index);
+		else
+			kept = mark(c, c->objects->block[at + 1 + index],
+			    s->below);
 	}
-	s->cursor = at + 1 + size;
-	s->field = NONE;
-	return (UNIT_MORE);
+	if (s->field == size) {
+		s->cursor = at + 1 + size;
+		s->field = NONE;
+	}
+	return (kept ? UNIT_MORE : UNIT_BOUNDS);
 }
 
 /*
@@ -2263,7 +2335,6 @@ walk_unit(collector_t *c)
 {
 	collection_t *s = c->s;
 	uint32_t end = c->objects->heap.at + s->original, at;
-	smlm_description_t d;
 
 #ifdef SMLM_OBJECT_SEED_NO_WALK
 	s->owed = NONE;
@@ -2279,16 +2350,15 @@ walk_unit(collector_t *c)
 		s->walk = NONE;
 		return (UNIT_MORE);
 	}
-	at = marked_in_word(c, &s->walk);
+	at = marked_from(c, &s->walk);
 	if (at == NONE)
 		return (UNIT_MORE);
-	s->walk = at + 1 + smlm_header_size((smlm_header_t){
-	    .raw = c->objects->block[at] });
+	s->walk = at + 1 + smlm_header_size(object_header(c, at));
 	/*
 	 * The stack is empty, and holds one entry at least: a walk is owed only
 	 * by a heap object, and an object memory with a heap has a stack.
 	 */
-	if (may_hold_reference(c->objects, at, &d))
+	if (references_of(c, object_header(c, at))->slots != 0)
 		push(c, at);
 	return (UNIT_MORE);
 }
@@ -2339,8 +2409,9 @@ compute_unit(collector_t *c)
 }
 
 /*
- * One unit of the update of the marked heap objects: reads one word of the
- * bitmap for the next object's header, or does one unit of its fields.
+ * One unit of the update of the marked heap objects: goes through a run of
+ * the bitmap for the next object's header and does one unit of its fields, if
+ * it has any, or does the next unit of its fields.
  * The unit that finds none below the original frontier ends the update and
  * begins the slide, moving the heap's frontier back to the end of the live
  * prefix, where the first object that moves goes.
@@ -2350,7 +2421,7 @@ update_heap_unit(collector_t *c)
 {
 	collection_t *s = c->s;
 	smlm_objects_t *objects = c->objects;
-	smlm_description_t d;
+	smlm_header_t header;
 	uint32_t at;
 
 	if (s->field != NONE)
@@ -2362,23 +2433,27 @@ update_heap_unit(collector_t *c)
 		s->move = 0;
 		return (UNIT_MORE);
 	}
-	at = marked_in_word(c, &s->cursor);
+	at = marked_from(c, &s->cursor);
 	if (at == NONE)
 		return (UNIT_MORE);
+	header = object_header(c, at);
+	if (references_of(c, header)->slots == 0) {
+		s->cursor = at + 1 + smlm_header_size(header);
+		return (UNIT_MORE);
+	}
 	s->cursor = at;
-	s->field = may_hold_reference(objects, at, &d) ? 0 :
-	    smlm_header_size((smlm_header_t){ .raw = objects->block[at] });
-	return (UNIT_MORE);
+	s->field = 0;
+	return (field_unit(c, at));
 }
 
 /*
- * One unit of the slide: reads one word of the bitmap for the next object
- * above the live prefix and takes its words from its header, or moves the
- * next chunk of the object in progress, up to CHUNK words in ascending
- * order, to the frontier with their start bits.  Its destination is at or
- * below its source, so word k of the object is written at or below where
- * word k was read: a word written was read already, by this chunk or one
- * before it, of its own object or of one before it, and the header of the
+ * One unit of the slide: unless an object is in progress, goes through a run
+ * of the bitmap for the next above the live prefix and takes its words from
+ * its header; and moves the next chunk of the object, up to CHUNK words in
+ * ascending order, to the frontier with their start bits.  Its destination is
+ * at or below its source, so word k of the object is written at or below
+ * where word k was read: a word written was read already, by this chunk or
+ * one before it, of its own object or of one before it, and the header of the
  * next object is intact when the slide reads it.  The unit that moves an
  * object's last chunk publishes it; the unit that finds no object left ends
  * the collection and counts it.
@@ -2392,24 +2467,22 @@ slide_unit(collector_t *c)
 	collection_t *s = c->s;
 	smlm_objects_t *objects = c->objects;
 	uint32_t end = objects->heap.at + s->original, at, to, last;
+	uint32_t *from, *into;
 
 	if (s->move == 0) {
 		if (s->cursor >= end) {
 			count_collection(objects, s->live);
 			return (UNIT_THERE);
 		}
-		at = marked_in_word(c, &s->cursor);
+		at = marked_from(c, &s->cursor);
 		if (at == NONE)
 			return (UNIT_MORE);
 		s->cursor = at;
-		s->move = 1 + smlm_header_size((smlm_header_t){
-		    .raw = objects->block[at] });
+		s->move = 1 + smlm_header_size(object_header(c, at));
 		s->moved = 0;
-		return (UNIT_MORE);
 	}
 #ifdef SMLM_OBJECT_SEED_HEADER_REREAD
-	s->move = 1 + smlm_header_size((smlm_header_t){
-	    .raw = objects->block[s->cursor] });
+	s->move = 1 + smlm_header_size(object_header(c, s->cursor));
 	if (s->move > end - s->cursor)
 		s->move = end - s->cursor;
 	if (s->move <= s->moved)
@@ -2417,12 +2490,15 @@ slide_unit(collector_t *c)
 #endif
 	to = heap_frontier(objects);
 	last = s->move - s->moved > CHUNK ? s->moved + CHUNK : s->move;
-	for (; s->moved < last; s->moved++) {
-		objects->block[to + s->moved] =
-		    objects->block[s->cursor + s->moved];
-		map_put(objects->block + objects->heap.map_at,
-		    to + s->moved - objects->heap.at, s->moved == 0);
-	}
+	map_words(objects->block + objects->heap.map_at,
+	    to + s->moved - objects->heap.at, last - s->moved, s->moved == 0);
+	from = objects->block + s->cursor;
+	into = objects->block + to;
+	/* A few words: unrolling them costs more than it saves. */
+#pragma clang loop unroll(disable) vectorize(disable)
+	for (uint32_t w = s->moved; w < last; w++)
+		into[w] = from[w];
+	s->moved = last;
 	if (s->moved == s->move) {
 		publish(objects, SMLM_SPACE_HEAP, to + s->move);
 		s->cursor += s->move;
@@ -2433,11 +2509,12 @@ slide_unit(collector_t *c)
 
 /*
  * Marks the heap object that the reference word names, if it is one not
- * yet marked: its words counted live, its header's bit set and the bits of
- * its payload owed to the fill units that come next, and if it may hold a
- * reference a stack entry for it, or where the stack is full the walk it
- * owes, unless the walk under way reaches it: an object at or above the
- * end of the object that walk took.  Null and the image need nothing.
+ * yet marked: its words counted live, the bits of its words set that lie in
+ * the header's word of the bitmap and the others owed to the fill units that
+ * come next, and if it may hold a reference a stack entry for it, or where
+ * the stack is full the walk it owes, unless the walk under way reaches it:
+ * an object at or above the end of the object that walk took.  Null and the
+ * image need nothing.
  *
  * A scratch object needs nothing but the invariant Older, which marking
  * asserts in every build: the word may name only a scratch object whose
@@ -2457,9 +2534,8 @@ mark(collector_t *c, uint32_t word, uint32_t below)
 {
 	const smlm_access_t any = { .kind = SMLM_ACCESS_COLLECTOR };
 	collection_t *s = c->s;
-	smlm_description_t d;
 	smlm_object_t o;
-	uint32_t h;
+	uint32_t h, words, n;
 
 #ifdef SMLM_OBJECT_SEED_NO_OLDER
 	below = NONE;
@@ -2474,11 +2550,13 @@ mark(collector_t *c, uint32_t word, uint32_t below)
 	/* The header's bit, set here, marks the object once whatever follows. */
 	if (map_has(c->bits, h))
 		return (true);
-	c->bits[h / 32] |= UINT32_C(1) << h % 32;
-	s->fill = h + 1;
-	s->fill_end = h + 1 + o.size;
-	s->live += 1 + o.size;
-	if (!may_hold_reference(c->objects, o.at, &d))
+	words = 1 + o.size;
+	n = 32 - h % 32 < words ? 32 - h % 32 : words;
+	c->bits[h / 32] |= UINT32_MAX >> (32 - n) << h % 32;
+	s->fill = h + n;
+	s->fill_end = h + words;
+	s->live += words;
+	if (references_of(c, object_header(c, o.at))->slots == 0)
 		return (true);
 	if (s->depth < c->objects->mark_stack_entries)
 		push(c, o.at);

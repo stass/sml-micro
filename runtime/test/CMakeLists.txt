@@ -755,6 +755,8 @@ foreach(seed_case IN ITEMS
     "object|stretch_one|test_object|test_collect_units_bounded|test_object\.c:[0-9]+"
     "object|chunk_one|test_object|test_collect_units_bounded|test_object\.c:[0-9]+"
     "object|whole_payload|test_object|test_collect_units_bounded|test_object\.c:[0-9]+"
+    "object|whole_bitmap|test_object|test_collect_sparse|test_object\\.c:[0-9]+"
+    "object|run_skips|test_object|test_collect_sparse|test_object\\.c:[0-9]+"
     "object|cross_phase|test_object|test_collect_in_steps|test_object\.c:[0-9]+"
     "steps|phase_unpaid|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"
     "steps|pc_early|test_object|test_step_collect_in_turns|test_object\.c:[0-9]+"

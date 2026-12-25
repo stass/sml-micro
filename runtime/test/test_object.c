@@ -5157,8 +5157,8 @@ units_to_collect(smlm_unit_t *unit, uint32_t shape, uint32_t payload,
  * No unit grows with the size of an object, and the units cross and move
  * the payload stretch and the move chunk of the collector's figures.  BIG's
  * payload after its reference is one stretch, so marking and the update each
- * cross it in one unit, where a word per unit would take BIG_WORDS - 2
- * units more each than a pair's two words; the slide moves BIG's
+ * cross it in at most one unit more than a pair's two words take, where a word
+ * per unit would take most of BIG_WORDS units more; the slide moves BIG's
  * BIG_WORDS + 1 words in chunks, at least one unit per chunk, where a word
  * per unit would take a unit per word.  A unit crosses no more than the
  * stretch: SPAN_PAST, whose payload after its reference is one word longer
@@ -5184,10 +5184,92 @@ test_collect_units_bounded(smlm_unit_t *unit)
 	    SPAN_WORDS / 32 == (SPAN_WORDS + 1) / 32,
 	    "the source holds BIG; SPAN_PAST fits the heap; SPAN and SPAN_PAST "
 	    "span the same map words");
-	SMLM_CHECK(unit, big < small + 2 * (BIG_WORDS - 2));
+	SMLM_CHECK(unit, big <= small + 2);
 	SMLM_CHECK(unit, moved >= big + chunks);
 	SMLM_CHECK(unit, moved < big + BIG_WORDS + 1);
 	SMLM_CHECK(unit, past == span + 2);
+}
+
+#define	SPARSE_HEAP	2048
+#define	SPARSE_SCRATCH	32
+
+/*
+ * The units of each phase, added to units, of a collection of a heap of three
+ * PAIRs, each naming the one before, with a dead byte array of gap words
+ * below each.  Slot 3 names the last, and the three are there afterwards.
+ */
+static void
+collect_sparse(smlm_unit_t *unit, uint32_t gap,
+    uint32_t units[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1])
+{
+	static uint32_t block[OBJECT_BLOCK_WORDS(SPARSE_HEAP, SPARSE_SCRATCH)];
+	const smlm_block_layout_t layout =
+	    object_block_layout(SPARSE_HEAP, SPARSE_SCRATCH);
+	uint32_t stack[STEP_SLOTS] = { 0 }, used;
+	smlm_frames_t frames = { .stack = stack, .words = STEP_SLOTS };
+	smlm_room_outcome_t outcome = SMLM_ROOM_BOUNDS;
+	smlm_sched_collector_step_t phase = SMLM_SCHED_COLLECTOR_STEP_MARK;
+	smlm_label_t collects, callee;
+	smlm_asm_t p = { .size = 0 };
+	maps_t m = { .count = 0 };
+	fixture_t *f;
+
+	collects = smlm_asm_here(&p);
+	map_here(&m, &p, 1u << 3);
+	smlm_op_reserve(&p, 1);
+	smlm_op_halt(&p, 3);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);				/* function 1 */
+	frames.pc = smlm_asm_pc(&p, collects);
+	f = two_function_fixture(unit, &p, callee, 1, &m);
+	memset(block, 0xA5, sizeof(block));
+	SMLM_CHECK(unit, smlm_objects_init(&f->storage, block,
+	    sizeof(block) / sizeof(block[0]), &layout, f->code, &f->objects));
+	smlm_objects_bind(f->objects, f->code, f->region_state);
+	smlm_objects_collect_always(f->objects);
+	for (uint32_t i = 1; i <= 3; i++) {
+		filler(unit, f, gap);
+		stack[3] = pair(unit, f, i, stack[3]);
+	}
+	SMLM_CHECK(unit, smlm_collection_begin(f->objects, TEST_COLLECTOR,
+	    &frames, 1, &outcome));
+	do {
+		SMLM_CHECK(unit, smlm_collection_phase(f->objects, &phase));
+		units[phase]++;
+	} while (!smlm_collection_step(f->objects, TEST_COLLECTOR, 1, &used,
+	    &outcome));
+	SMLM_CHECK(unit, outcome == SMLM_ROOM_THERE);
+	/* The three, slid to the heap's start. */
+	SMLM_CHECK(unit, stack[3] == 4 * 7 && holds_pair(f, 4 * 7, 3, 4 * 4) &&
+	    holds_pair(f, 4 * 4, 2, 4 * 1) && holds_pair(f, 4 * 1, 1, 0));
+	release(f);
+}
+
+/*
+ * A dead stretch of the heap takes units in the measure of its length, one
+ * for each run of SMLM_SCHED_BITMAP_STRETCH words of the bitmap: more to
+ * clear, to update across and to slide across than short gaps take, and far
+ * fewer than one for each word of the bitmap.
+ */
+static void
+test_collect_sparse(smlm_unit_t *unit)
+{
+	const uint32_t run = 32 * SMLM_SCHED_BITMAP_STRETCH, gap = 2 * run + 33;
+	const smlm_sched_collector_step_t phases[] = {
+	    SMLM_SCHED_COLLECTOR_STEP_MARK, SMLM_SCHED_COLLECTOR_STEP_UPDATE,
+	    SMLM_SCHED_COLLECTOR_STEP_SLIDE };
+	uint32_t near[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1] = { 0 };
+	uint32_t far[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1] = { 0 };
+	uint32_t more;
+
+	SMLM_CHECK(unit, 3 * (gap + 3) <= SPARSE_HEAP);
+	collect_sparse(unit, 2, near);
+	collect_sparse(unit, gap, far);
+	for (size_t i = 0; i < sizeof(phases) / sizeof(phases[0]); i++) {
+		more = far[phases[i]] - near[phases[i]];
+		SMLM_CHECK(unit, more >= 3 * (gap / run) - 1 &&
+		    more <= 3 * (gap / run + 1));
+	}
 }
 
 /*
@@ -6099,6 +6181,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_closure_call_stack_limit),
 	SMLM_UNIT_CASE(test_collect_in_steps),
 	SMLM_UNIT_CASE(test_collect_units_bounded),
+	SMLM_UNIT_CASE(test_collect_sparse),
 	SMLM_UNIT_CASE(test_collect_no_heap),
 	SMLM_UNIT_CASE(test_collection_contract),
 	SMLM_UNIT_CASE(test_collect_survivors),

@@ -3,22 +3,14 @@ item(id: :collector_marking_units_interim, title: "Sliced marking's units differ
   body(text: """
     M5.7a (runtime/src/object.c, collect_unit and the units below it) slices marking into units
     of a fixed bound. M5.7c1 settled three of its differences from design 6: a unit crosses a
-    stretch of a payload without references of up to spec/sched's payload_stretch (stretch_end,
+    stretch of a payload without references of up to spec/sched's payload_stretch (next_reference,
     in tracing, the scratch and heap field visits of marking and the update), describing the
     shape once per stretch, and the slide moves up to move_chunk words per unit; both figures
     come from the generated smlm_sched.h. Open:
-    (2) An object whose shape may hold references by its kind (a bitmap shape, an array of a run
-    of slots) takes a stack entry even when its bitmap lists none, until tracing finds no
-    reference and gives it up; design 6 gives an entry only to a shape with reference words. The
-    final heap is the same; the stack holds at most one entry more at a time, and a full stack
-    can owe a walk that finds nothing. Closing it needs a per-description fact "holds a
-    reference" (collector_review_followups M3).
-    Also: stretch_end still reads the shape's bitmap word through smlm_code_shape_bitmap for each
-    payload word of a stretch (the description is read once); and smlm_code_function_at and
-    smlm_code_root_bits, each called within one unit, search the code's tables. Whether these
+    (1) smlm_code_function_at and smlm_code_root_bits, each called within one unit, search the code's tables. Whether these
     are bounded by a fixed figure is not yet settled: the phase prices of spec/sched assume
     a unit of a fixed bound, and these searches grow with the code's tables.
-    Settled: (3), one pending operation (none, a construction or a collection) in
+    Settled: (2), an object whose shape's bitmap lists no reference takes no stack entry; (3), one pending operation (none, a construction or a collection) in
     smlm_objects_t, and (6), a step of at most its phase's units that stops at its phase's end.
   """).
 }

@@ -7,5 +7,6 @@ item(id: :tick_beside_collection, title: "A tick of 1 ms is lost beside a proces
     does not change the longest delay (1.44 ms with a heap of 40 KB, 1.47 to 1.73 ms with
     16 KB), so it is not the whole of a collection, whose length is not measured here.
     """).
-  idea(name: :collection_units_too_long, claim: "The delay is the grant's fuel spent on units of a collection, which cost several times the cycles of a step's unit on the Cortex-M0+; settled by the cycles between two polls while the process beside collects, and by a run with a third of the grant", verdict: :untested, evidence: "").
+  idea(name: :collection_units_too_long, claim: "The delay is the grant's fuel spent on units of a collection, which cost several times the cycles of a step's unit on the Cortex-M0+; settled by the cycles between two polls while the process beside collects, and by a run with a third of the grant", verdict: :confirmed, evidence: "records:measurements/2026-12-25-collector-cost.md@b3e84a0").
+  closed(as: :done, note: "A step of a collection took up to 7,000 cycles for its 16 fuel, and a turn is 32 of them. A unit now reads the object's shape once and a step holds 3, 16, 4 and 4 units: beside a process that allocates the longest delay falls from 1.43 to 1.51 ms to 0.65 to 0.71 ms, and no tick of 1 ms is lost where 320 to 550 of 6,500 were; records:measurements/2026-12-25-collector-cost.md@b3e84a0.").
 }

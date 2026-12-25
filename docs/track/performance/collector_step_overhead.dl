@@ -1,0 +1,9 @@
+item(id: :collector_step_overhead, title: "A fifth to a quarter of a collection is the entry and exit of its steps", severity: :low) {
+  idea(name: :collector_steps_batched_per_dispatch, claim: "Each collector step re-enters the instruction, checks the pending operation, finds its phase's row, sets up the cursor and charges fuel for 3 to 16 units; letting one dispatch run several consecutive priced steps while the turn's fuel covers the next step's price gives identical units, fuel and stop points with fewer dispatches and setups; on QEMU AN547, binary-trees and Splay collections at 1.5 times the least heap, adopt it if the instructions outside the unit functions exceed 10% of collector instructions and batching cuts collector instructions by at least 5%, with fuel and the counting tests unchanged", verdict: :untested, evidence: "").
+  body(text: """
+    records:measurements/2026-12-25-collector-cost.md@b3e84a0: the same collections run
+    in steps take 32% more cycles than run whole on the KB2040, 30% on the nRF54L15 and 22% on the
+    Alif, where it was 4 to 5% (the sums of the record's raw data) before a step's units became
+    fewer and cheaper.
+    """).
+}

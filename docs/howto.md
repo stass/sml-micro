@@ -2881,7 +2881,7 @@ each test's comment names its seed).
   bits + trace = own units), compute (`compute_unit`, a bitmap word),
   update (`STAGE_UPDATE_*`: reuses marking's `top_frame`/`frame_unit`/
   `scratch_unit`/`field_unit`, `updating()` picks the visitor; heap by
-  `marked_in_word`), slide (`slide_unit`: header read, then one word per
+  `marked_from`), slide (`slide_unit`: header read and the first chunk, then a chunk per
   unit; move saved in `move`/`moved`, destination = heap frontier).
   Update visitors total: `destination` (no resolver), `update_field` via
   `collected()` (second `writable_t` maker). Golden heap of the run to
@@ -3411,6 +3411,10 @@ each test's comment names its seed).
   units
   mixed, run w/ `SMLM_WARNINGS` (its `-Wmissing-braces` refuses a bare
   integer in an initializer)).
+* Collector cost on a board: probe `gcbench.c` + `fit.py` (cycles per live object, slot, reference, moved word,
+  heap word, per phase) in `records:measurements/2026-12-25-collector-cost@b3e84a0`. Synthetic heaps alone
+  mislead: include heaps of trees and time binary-trees by turns before believing a gain. Bounds of a unit:
+  `test_collect_units_bounded`, `test_collect_sparse`; seeds `whole_bitmap`, `run_skips`.
 
 * `docs/design/` design: one file per section, `NN-name.md` (section 11 = `11-fuel-and-scheduling.md`); `README.md` = sections 1-3 + index. Open the section's file, not the whole directory.
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +

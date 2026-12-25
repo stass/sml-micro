@@ -1,0 +1,9 @@
+item(id: :threaded_compaction, title: "Threaded compaction would save the block table and an eighth of a collection", severity: :low) {
+  idea(name: :threads_in_steps, claim: "Compaction by reversed references, cut into steps inside a chain, keeps most of its gain over the block table; settled by a prototype in steps of bounded length on the three boards", verdict: :untested, evidence: "records:measurements/2026-12-25-collector-cost.md@b3e84a0: run whole it takes 12.2 to 15.1% fewer cycles than ours, marking included, and no table, 1/32 of the heap; not measured in steps, and it needs a free bit in the header").
+  idea(name: :smaller_block_table, claim: "A count of 16 bits for every 64 words of the heap takes a quarter of the table, for one more count of bits in half of the updated references; settled by the cycles of the update on the KB2040", verdict: :untested, evidence: "").
+  body(text: """
+    The comparison decided that the collector stays: an eighth of a collection is a small part of a
+    program, the heap is unreadable between the two passes, and the bounded step is unproven.
+    The table is 512 bytes for a heap of 16 KB.
+    """).
+}
