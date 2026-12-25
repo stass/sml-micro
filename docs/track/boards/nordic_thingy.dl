@@ -1,0 +1,12 @@
+item(id: :nordic_thingy, title: "Support for a Nordic Thingy:52", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    A Nordic Thingy is at hand, by the owner's memory a Thingy:52. Zephyr has a board for it, so its
+    firmware would be section 30's port with a table of the board's own
+    and no bare-metal port. The sensors need I2C (plan M9b) and the Bluetooth demo needs design 31.
+    To settle first, from Nordic's and Zephyr's sources: the model, its RAM (64 KB on the
+    nRF52832, unverified) against what the engine
+    and the radio take on the nRF54L15, how firmware gets onto it without a debugger, and whether
+    its color light and its button reach pins of the chip or a part on I2C. After 0.1.
+    """).
+}
