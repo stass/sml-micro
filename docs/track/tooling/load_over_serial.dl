@@ -1,4 +1,5 @@
 item(id: :load_over_serial, title: "Loading an app through the board's console, the fallback of the app slot's writer", severity: :medium) {
+  closed(as: :superseded, note: "Designed in design 28 as the firmware's load mode, for boards whose chip has no loader of its own, first the nRF54L15's (owner, 24 December 2026); plan rows Z1.N11 to Z1.N17 hold the work. The RP2040 keeps its chip's loader (app_slot_through_the_loader).").
   tag(name: :design).
   tag(name: :tooling).
   needs(on: :app_slot_through_the_loader).

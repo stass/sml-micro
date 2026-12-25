@@ -1,0 +1,13 @@
+item(id: :nordic_board_of_the_release, title: "Which Nordic board the released ready-made firmware is for", severity: :medium) {
+  serves(criterion: "release targets hold").
+  tag(name: :question).
+  asks(question: "For which Nordic board shall 0.1 carry a ready-made firmware file: the nRF54L15-PDK on hand, whose silicon is Engineering B, or the production nRF54L15 DK that a person can buy, which nobody here has measured? Recommended: build and prove loading on the PDK, and name the production DK in the release only once one was bought and its suite run, since a board is a release target once it is functional and vetted").
+  body(text: """
+    The owner decided on 24 December 2026 that the Nordic board is loaded over its serial port
+    in 0.1 (design 28). The work is built on the nRF54L15-PDK. A person who downloads 0.1 owns
+    the production DK, whose silicon, debug chip firmware and serial ports may differ from the
+    PDK's; a file named for a board that was never run here would be a release target that
+    nothing vetted. The answer decides the file's name, the page of the first installation,
+    and whether a board is bought before the release.
+    """).
+}
