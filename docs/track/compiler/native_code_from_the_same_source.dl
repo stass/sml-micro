@@ -1,0 +1,16 @@
+item(id: :native_code_from_the_same_source, title: "A program that runs as bytecode has no way to become native code", severity: :low) {
+  body(text: """
+    The owner's direction of 24 December 2026, for after 0.1: a person writes and tries a program
+    as bytecode, loaded in seconds, and builds the same source as native code when speed matters or
+    when nothing untrusted has to run. By the record of 24 December 2026 C runs the benchmark
+    programs 23 to 28 times as fast as the interpreter on the boards and ocamlopt 8.7 times on
+    x86-64 (records:measurements/2026-12-24-against-other-engines.md@548b1ce).
+    What a design has to settle: native code passes no verifier, so it is trusted as firmware is and
+    the slot of a ready-made firmware cannot take it; preemption, fuel, root maps for the collector and
+    faults that end one process must hold as in bytecode, or the difference is stated; whether one
+    app may mix both, by process or by function; code size against flash; the results of both held
+    equal by the differential suite. Until then nothing in the language or the core IR may promise
+    what only an interpreter can keep.
+    """).
+  idea(name: :native_through_c, claim: "Core IR printed as C and compiled by clang into the firmware runs the tuning set at least 5 times as fast as bytecode on the Cortex-M33 with fuel polls and root maps in place; settled by hand-made C of three programs, sieve-like, object-heavy and with processes", verdict: :untested, evidence: "").
+}
