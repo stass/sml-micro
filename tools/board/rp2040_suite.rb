@@ -179,7 +179,7 @@ module Rp2040Suite
     plain_case("PWM outputs, every pulse measured", "pwm", outcome(:passed)),
     plain_case("PWM outputs, seed: a high time one count longer", "seed_high_one_off", failed_at("board_pwm: asked, period")),
     plain_case("PWM outputs, seed: a period written under a pulse", "seed_wave_at_once",
-               failed_at("board_pwm: a pulse of neither wave, cycles")),
+               failed_at("board_pwm: a pulse of neither wave, cycles", "board_pwm: a period cut short, cycles")),
     plain_case("analog inputs at the rails", "analog", outcome(:passed)),
     plain_case("analog inputs, seed: the converter's own count", "seed_analog_count", failed_at("board_analog: a rail read as")),
     plain_case("analog inputs, seed: another board's reference", "seed_analog_reference",

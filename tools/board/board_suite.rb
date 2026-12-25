@@ -81,9 +81,13 @@ module BoardSuite
     end
   end
 
-  # A seeded firmware's own test failed, at the line this names.
-  def failed_at(line)
-    ->(r, _ = nil) { outcome(:failed).call(r) || (word(r, line) ? nil : "it failed at another line than #{line}") }
+  # A seeded firmware's own test failed, at one of the lines these name: more
+  # than one where the moment of the fault decides which check sees it first.
+  def failed_at(*lines)
+    lambda do |r, _ = nil|
+      outcome(:failed).call(r) ||
+        (lines.any? { |line| word(r, line) } ? nil : "it failed at another line than #{lines.join(' or ')}")
+    end
   end
 
   # The fault status bits the fault cases look for.
