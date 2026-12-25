@@ -284,7 +284,7 @@ An image is untrusted (section 13). Through a strip it can show any colors and a
 | `Pwm.set` | One step: a divider and two counts computed, with divisions that an Armv6-M core makes in software | The same |
 | The end of a holder | One call for each device (section 13); for a strip the frame turned off, 4 KiB at most on the KB2040, in the call or in the report of the frame that was out, and one frame with `off` | The frame alone, where a block can send an off frame without storage |
 
-Storage is the port's, outside the arenas (section 13): on the KB2040 4 KiB for the strip's frame and one word for the LED's, shown in the planning report (section 16). Each listed entry also costs the engine's record of what is bound a row (section 13, "Load and replay"); what the three kinds' entries add on the KB2040, some kilobytes by the count of its names, is shown there too. The cycles of the three kinds' calls and of a strip's reset are measured on each board as `Pin.set`'s were.
+Storage is the port's, outside the arenas (section 13): on the KB2040 4 KiB for the strip's frame and two words for the LED's, shown in the planning report (section 16). Each listed entry also costs the engine's record of what is bound a row (section 13, "Load and replay"); what the three kinds' entries add on the KB2040, some kilobytes by the count of its names, is shown there too. The cycles of the three kinds' calls and of a strip's reset are measured on each board as `Pin.set`'s were.
 
 ## Alternatives considered
 

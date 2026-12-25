@@ -63,9 +63,6 @@ enum {
 
 #define LANGUAGE_US_ENGLISH	0x0409
 
-/* The interrupt's priority. */
-#define LOWEST_PRIORITY		0xc0u
-
 /* The descriptors. */
 
 static const tusb_desc_device_t device_descriptor = {
@@ -311,7 +308,7 @@ smlm_rp2040_console_init(void)
 
 	nvic_hw->ipr[USBCTRL_IRQ / 4u] =
 	    (nvic_hw->ipr[USBCTRL_IRQ / 4u] & ~(0xffu << shift)) |
-	    LOWEST_PRIORITY << shift;
+	    SMLM_RP2040_LOWEST_PRIORITY << shift;
 	(void)tud_init(0);
 }
 

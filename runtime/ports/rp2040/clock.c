@@ -24,9 +24,9 @@
  *
  * The engine pointer is the only one the port hands to a handler, set
  * before the alarm's line is enabled and cleared only after every line but
- * the console's is disabled, so a handler that loads it finds the engine or
- * null, never a stale one.  The console's handler never touches an engine
- * or its arena, and it stays on.
+ * the console's and the color LEDs' is disabled, so a handler that loads it
+ * finds the engine or null, never a stale one.  The handlers of those lines
+ * never touch an engine or its arena, and the lines stay on.
  */
 
 #include <stdatomic.h>
@@ -42,6 +42,9 @@
 
 /* The one line that quiescence leaves on. */
 #define CONSOLE_LINE	(1u << USBCTRL_IRQ)
+
+/* The ends of the color LEDs' frames. */
+#define GENERATOR_LINES	(1u << PIO0_IRQ_0 | 1u << PIO0_IRQ_1)
 
 /* The alarms' lines, the first of the NVIC's word. */
 #define ALARM_LINES	((1u << SMLM_RP2040_ALARMS) - 1u)
@@ -228,15 +231,15 @@ smlm_rp2040_init_scripted(smlm_engine_t **out, const smlm_arena_t arenas[],
 }
 
 /*
- * Every line but the console's disabled, after which no handler that could
- * reach the engine starts; the timer's alarms and interrupts off and
- * cleared; and only then the engine forgotten.  The counter keeps
- * counting.
+ * Every line but the console's and those of the color LEDs' generators, which
+ * reach no engine, disabled, after which no handler that could reach the
+ * engine starts; the timer's alarms and interrupts off and cleared; and only
+ * then the engine forgotten.  The counter keeps counting.
  */
 void
 smlm_rp2040_quiesce(void)
 {
-	nvic_hw->icer = ~CONSOLE_LINE;
+	nvic_hw->icer = ~(CONSOLE_LINE | GENERATOR_LINES);
 	__dsb();
 	__isb();
 	timer_hw->inte = 0;

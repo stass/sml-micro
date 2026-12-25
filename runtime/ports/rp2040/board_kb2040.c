@@ -11,13 +11,17 @@
  * maker's pinout, D0 to A3; and, from TX on, under the one that the board prints
  * there where that is another: 7 for D7.
  *
+ * GPIO 17 is the data input of the board's color LED, a part whose pixel is
+ * green, red, blue: NEOPIXEL on the maker's pinout, and LED as on every board
+ * that has one.
+ *
  * Left out: GPIO 11, which the BOOT button shorts to ground and which, low,
- * pulls the flash's chip select down through a diode and a resistor; GPIO 17,
- * the data input of the color LED; and the eight that go nowhere, 14 to 16 and
- * 21 to 25.  The flash and USB, the console's connector, have pins of their own,
- * which are no GPIO.  The board has no LED that a level lights.
+ * pulls the flash's chip select down through a diode and a resistor; and the
+ * eight that go nowhere, 14 to 16 and 21 to 25.  The flash and USB, the
+ * console's connector, have pins of their own, which are no GPIO.
  */
 
+#include "generator.h"
 #include "pins.h"
 
 #define	OUTPUTS(ROW)	\
@@ -56,20 +60,39 @@
 	ROW(PRINTED_MO, "MO", 19)	\
 	ROW(PRINTED_MI, "MI", 20)
 
+/* The pins past the GPIOs: the generator of the board's LED. */
+enum {
+	GPIOS = 30,
+	LED_GENERATOR = GPIOS,
+	PINS
+};
+#define	LED_GPIO	17
+
 enum {
 	OUTPUTS(SMLM_PIN_NUMBER)
+	UNIT_LED
 };
+
+SMLM_RP2040_GENERATOR(led_generator, 0, 1);
 
 static const smlm_unit_t units[] = {
 	OUTPUTS(SMLM_PIN_UNIT)
+	SMLM_COLOR_LED_UNIT(UNIT_LED, LED_GPIO, LED_GENERATOR)
 };
+
+#define	LED_ENTRY(printed)						\
+	SMLM_COLOR_LED_ENTRY(UNIT_LED, printed, LED_GPIO, led_generator, \
+	    SMLM_KINDS_WORD_ColorLed_strip_order_grb,			\
+	    SMLM_KINDS_WORD_ColorLed_strip_order_grb)
 
 static const smlm_device_t devices[] = {
 	OUTPUTS(SMLM_PIN_ENTRY)
+	LED_ENTRY("NEOPIXEL")
+	LED_ENTRY("LED")
 };
 
 const smlm_board_t smlm_board = {
 	.devices = devices, .units = units,
 	.device_count = SMLM_PIN_COUNT(devices),
-	.unit_count = SMLM_PIN_COUNT(units), .pin_count = 30
+	.unit_count = SMLM_PIN_COUNT(units), .pin_count = PINS
 };

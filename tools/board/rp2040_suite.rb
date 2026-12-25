@@ -172,6 +172,9 @@ module Rp2040Suite
     plain_case("a blinking pin, seed: a policy that holds the level", "blink_seed_held", failed_at("board_led: changes, not")),
     plain_case("every pin of the board's table", "pins", outcome(:passed)),
     plain_case("every pin, seed: one driven in another's place", "seed_wrong_pin", failed_at("board_pins: with one high")),
+    plain_case("the color LED's signal and the rainbow", "color_led", outcome(:passed)),
+    plain_case("the color LED, seed: pulses too short", "seed_fast_pulses", failed_at("alone: a pulse out of tolerance")),
+    plain_case("the color LED, seed: a latch time cut short", "seed_short_latch", failed_at("alone: the latch cut short")),
     returning_case("compiled programs, seed: the engine hangs", "seed_engine_hang", hung_after(/\Alist ok\z/, AFTER_A_TEST)),
     *SCRIPTS.map { |name, *ends| plain_case("scripted #{name}", "script_#{name}", script(name, *ends)) },
     plain_case("scripted, seed: one record changed", "script_seed_changed", method(:script_seed))

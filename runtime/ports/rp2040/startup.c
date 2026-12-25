@@ -89,10 +89,12 @@
 #define MPU_RASR_XN	(1u << 28)
 
 /*
- * What phase 3 takes into reset and out again: the timer, and the user GPIOs
- * and their pads, which leaves each an input with the pad's own pull-down.
+ * What phase 3 takes into reset and out again: the timer; the user GPIOs and
+ * their pads, which leaves each an input with the pad's own pull-down; and the
+ * DMA and the programmable I/O block of the color LEDs' generators.
  */
 #define PERIPHERALS	(RESETS_RESET_TIMER_BITS |			\
+	RESETS_RESET_DMA_BITS | RESETS_RESET_PIO0_BITS |		\
 	RESETS_RESET_IO_BANK0_BITS | RESETS_RESET_PADS_BANK0_BITS)
 
 /* The linker script's symbols (rp2040.ld). */
@@ -120,8 +122,9 @@ typedef void (*vector_t)(void);
  * VTOR: the initial stack pointer, reset, and HardFault for every fault and
  * every exception or interrupt nothing enabled.  PendSV is the firmware's,
  * for tests that run code in a handler; the timer's first and third alarms are
- * the engine's and a test device's, and the USB controller's interrupt the
- * console's (all weak below).  The second alarm ends the idle's sleep, where
+ * the engine's and a test device's, the USB controller's interrupt the
+ * console's, and the first programmable I/O block's two the ends of the color
+ * LEDs' frames (all weak below).  The second alarm ends the idle's sleep, where
  * its handler never runs.
  */
 #define FAULT	smlm_rp2040_force_reset
@@ -134,14 +137,16 @@ static const vector_t smlm_rp2040_vectors[16 + 32] = {
 	smlm_rp2040_pendsv, FAULT,				/* 14, 15 */
 	smlm_rp2040_alarm_irq, FAULT, smlm_rp2040_device_irq,	/* IRQ 0 to 2 */
 	FAULT, FAULT, smlm_rp2040_usb,				/* 3 to 5 */
-	FAULT, FAULT,						/* 6, 7 */
-	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 8 to 15 */
+	FAULT, smlm_rp2040_generator_0,				/* 6, 7 */
+	smlm_rp2040_generator_1,				/* 8 */
+	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 9 to 15 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 16 to 23 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 24 to 31 */
 };
 #undef FAULT
 static_assert(TIMER_IRQ_0 + SMLM_RP2040_ALARM_ENGINE == 0 &&
-    TIMER_IRQ_0 + SMLM_RP2040_ALARM_DEVICE == 2 && USBCTRL_IRQ == 5,
+    TIMER_IRQ_0 + SMLM_RP2040_ALARM_DEVICE == 2 && USBCTRL_IRQ == 5 &&
+    PIO0_IRQ_0 == 7 && PIO0_IRQ_1 == 8,
     "the handlers' places in the table");
 
 /*
@@ -227,6 +232,12 @@ smlm_rp2040_reset(void)
 	}
 
 	/*
+	 * A reset of the core alone left the DMA at its work, which would read
+	 * and write what follows; it leaves reset in phase 3.
+	 */
+	hw_set_bits(&resets_hw->reset, RESETS_RESET_DMA_BITS);
+
+	/*
 	 * Phase 2: code and initialized data to SRAM, zero-initialized data
 	 * cleared.  The stores are volatile so that the compiler makes no call
 	 * of a memory function, whose code is not in SRAM yet.
@@ -270,6 +281,19 @@ smlm_rp2040_usb(void)
 /* The engine's alarm in a firmware with no engine. */
 [[gnu::weak]] void
 smlm_rp2040_alarm_irq(void)
+{
+	smlm_rp2040_force_reset();
+}
+
+/* The ends of the color LEDs' frames in a firmware with no generator. */
+[[gnu::weak]] void
+smlm_rp2040_generator_0(void)
+{
+	smlm_rp2040_force_reset();
+}
+
+[[gnu::weak]] void
+smlm_rp2040_generator_1(void)
 {
 	smlm_rp2040_force_reset();
 }
@@ -379,6 +403,10 @@ phase_three(uint32_t reason)
 	reset_block(PERIPHERALS);
 	unreset_block_wait(PERIPHERALS);
 	nvic_hw->ipr[TIMER_IRQ_0 / 4u] = SMLM_RP2040_ALARM_PRIORITIES;
+	nvic_hw->ipr[PIO0_IRQ_0 / 4u] =
+	    SMLM_RP2040_LOWEST_PRIORITY << 8u * (PIO0_IRQ_0 % 4u);
+	nvic_hw->ipr[PIO0_IRQ_1 / 4u] =
+	    SMLM_RP2040_LOWEST_PRIORITY << 8u * (PIO0_IRQ_1 % 4u);
 	start_guard();
 	witness_start(reason, early_left);
 

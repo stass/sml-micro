@@ -1,0 +1,11 @@
+item(id: :rp2040_warm_start_dma_untested, title: "No board test resets the RP2040's core alone with a DMA channel at work", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Startup puts the DMA block into reset before it writes static storage (runtime/ports/rp2040/startup.c),
+    since a reset of the core alone leaves a channel at its work. The KB2040 has no SWD, but a
+    firmware can ask for that reset itself through the core's own reset request; no test does, so
+    removing the line fails nothing. A case: a firmware that leaves a channel writing into its
+    zero-initialized data, resets the core once and finds the data clear, seeded by the line removed.
+    Mind the watchdog's mark, which such a reset may or may not leave in place.
+    """).
+}

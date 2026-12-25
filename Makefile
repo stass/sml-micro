@@ -425,7 +425,7 @@ check-cbmc:
 # a pin of the host's.
 APP_IMAGES = $(abspath $(BUILD))/app-images/app_images.c
 # The programs that the ready-made firmware of a board is tested with.
-READY_PROGRAMS = lamp spin fault crowd
+READY_PROGRAMS = lamp spin fault crowd rainbow racing
 READY_APPS = runtime/test/device_apps/ready
 
 app-images: image-tools

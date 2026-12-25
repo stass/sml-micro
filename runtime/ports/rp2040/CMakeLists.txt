@@ -208,12 +208,15 @@ smlm_need_kinds("the tables of the RP2040's boards")
 # and shared words, over the console.  The seeds: a passed time that is
 # armed with no test of the clock after, a match taken for the time itself,
 # whatever its lap, a sleep that nothing bounds before the next feed, and an
-# engine that hangs in its clock.  The last two have a test device interrupt inside the stop's exchange,
-# and the second of them has the exchange leave interrupts on.
+# engine that hangs in its clock.  The next two have a test device interrupt inside the stop's exchange,
+# and the second of them has the exchange leave interrupts on.  The last two are of
+# the color LED's generator: pulses too short, and a latch time cut.
 foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
-    engine_hang exchange_probed exchange_unmasked)
+    engine_hang exchange_probed exchange_unmasked fast_pulses short_latch)
 	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c
-	    pin.c board_kb2040.c ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c)
+	    pin.c color_led.c board_kb2040.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins)
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
@@ -391,13 +394,8 @@ if(SMLM_APP_IMAGES)
 	    "stack bound: undeclared_target: the address of unnamed_call")
 endif()
 
-# The ready-made firmware (ready.c) of a board, over the port's engine: the one
-# firmware with an app slot, and with no run deadline.  Beside the two boards', the
-# KB2040's that also counts in the witness the changes of the pin D7, and seeds: for
-# the board, one that faults; and for the link check, one that reads the console,
-# one that waits for a reader, one without an identity line, one that reaches the
-# slot, one that keeps the slot's header, and a test firmware that has the start
-# decision.
+# The decisions and words of the ready-made firmware, for the firmware below that
+# loads a program as it does.
 add_library(smlm_readymade STATIC
     ${PROJECT_SOURCE_DIR}/ports/readymade/start.c
     ${PROJECT_SOURCE_DIR}/ports/readymade/report.c)
@@ -406,6 +404,32 @@ target_compile_options(smlm_readymade PRIVATE ${SMLM_FREESTANDING}
 target_include_directories(smlm_readymade PUBLIC
     ${PROJECT_SOURCE_DIR}/ports/readymade)
 target_link_libraries(smlm_readymade PUBLIC smlm_slot smlmicro)
+
+# The signal of the board's color LED, read back from its pad, with the program
+# that shows without end, which lies beside the app test's; and its seeds: pulses
+# too short, and a frame that is reported while the line still has to rest.  The
+# samples and the engine's arena share the memory.
+function(smlm_rp2040_color_led_test name port)
+	smlm_rp2040_port_test(${name} "test_color_led.c;test_pin.c" ${port})
+	target_compile_options(rp2040_${name} PRIVATE --embed-dir=${images})
+	target_link_libraries(rp2040_${name} PRIVATE smlm_readymade)
+	set_target_properties(rp2040_${name} PROPERTIES SMLM_ARENA_BYTES 98304)
+	set_property(SOURCE test_color_led.c APPEND PROPERTY OBJECT_DEPENDS
+	    ${images}/racing.img ${images}/rainbow.img)
+endfunction()
+if(SMLM_APP_IMAGES)
+	smlm_rp2040_color_led_test(color_led engine)
+	smlm_rp2040_color_led_test(seed_fast_pulses fast_pulses)
+	smlm_rp2040_color_led_test(seed_short_latch short_latch)
+endif()
+
+# The ready-made firmware (ready.c) of a board, over the port's engine: the one
+# firmware with an app slot, and with no run deadline.  Beside the two boards', the
+# KB2040's that also counts in the witness the changes of the pin D7, and seeds: for
+# the board, one that faults; and for the link check, one that reads the console,
+# one that waits for a reader, one without an identity line, one that reaches the
+# slot, one that keeps the slot's header, and a test firmware that has the start
+# decision.
 function(smlm_rp2040_ready name table board)
 	smlm_rp2040_link(rp2040_${name} ready.c engine SMLM_NEVER
 	    "SMLM_READY_BOARD=\"${board}\""

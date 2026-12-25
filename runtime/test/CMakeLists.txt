@@ -1367,6 +1367,14 @@ add_library(smlm_blink_images OBJECT
     ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c)
 target_include_directories(smlm_blink_images PUBLIC
     ${PROJECT_SOURCE_DIR}/ports/arm-m)
+# A board whose table has a color LED needs the driver and a port of it, here the
+# scripted one, on which no frame ends.
+function(smlm_color_leds_on_host name table)
+	if(table STREQUAL "rp2040/board_kb2040")
+		target_sources(${name} PRIVATE color_led_script.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
+	endif()
+endfunction()
 function(smlm_board_program name table pin test images)
 	add_executable(${name} port_test_host.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
@@ -1375,6 +1383,7 @@ function(smlm_board_program name table pin test images)
 	    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c
 	    ${PROJECT_SOURCE_DIR}/ports/${table}.c
 	    ${images})
+	smlm_color_leds_on_host(${name} ${table})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins
 	    ${PROJECT_SOURCE_DIR}/ports/posix)
@@ -1748,6 +1757,7 @@ smlm_ready_test(test_ready_start test_ready_start)
 smlm_ready_test(test_ready_report test_ready_report)
 target_sources(test_ready_report PRIVATE
     ${PROJECT_SOURCE_DIR}/ports/rp2040/board_kb2040.c)
+smlm_color_leds_on_host(test_ready_report rp2040/board_kb2040)
 smlm_ready_test(test_ready_report_pico test_ready_report)
 target_sources(test_ready_report_pico PRIVATE
     ${PROJECT_SOURCE_DIR}/ports/rp2040/board_pico.c)
@@ -1767,6 +1777,7 @@ foreach(seed_case IN ITEMS "digest|test_ready_start|test_damaged"
 	if(test STREQUAL "test_ready_report")
 		target_sources(${name} PRIVATE
 		    ${PROJECT_SOURCE_DIR}/ports/rp2040/board_kb2040.c)
+		smlm_color_leds_on_host(${name} rp2040/board_kb2040)
 	endif()
 	add_test(NAME ${name} COMMAND ${name} ${case})
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION

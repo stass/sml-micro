@@ -28,10 +28,13 @@ unit_of(uint32_t entry)
 	return (&smlm_board.units[smlm_board.devices[entry].unit]);
 }
 
+/* An output pin that the firmware does not use itself. */
 static bool
 is_free(uint32_t entry)
 {
-	return (unit_of(entry)->firmware == 0);
+	return (smlm_board.devices[entry].kind ==
+	    &smlm_kinds_table[SMLM_KINDS_KIND_Pin_output] &&
+	    unit_of(entry)->firmware == 0);
 }
 
 static uint32_t

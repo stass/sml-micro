@@ -92,6 +92,16 @@ void	smlm_rp2040_usb(void);
 void	smlm_rp2040_alarm_irq(void);
 void	smlm_rp2040_device_irq(void);
 
+/*
+ * The ends of the frames of the color LEDs' generators (color_led.c); a stray
+ * interrupt in a firmware with none.
+ */
+void	smlm_rp2040_generator_0(void);
+void	smlm_rp2040_generator_1(void);
+
+/* The priority of an interrupt that may wait, USB's and a frame's end. */
+#define SMLM_RP2040_LOWEST_PRIORITY	0xc0u
+
 /* The timer's microseconds since reset, read race-free from its raw halves. */
 uint64_t	smlm_rp2040_now_us(void);
 
@@ -108,11 +118,13 @@ void	smlm_rp2040_progress(uint32_t mark);
  * a quiet machine and refuses with SMLM_ERR_PORT when an alarm or a line
  * other than the console's is on, or an engine has not been given up;
  * init_scripted does so in the caller's arenas and on its port, with the board's alarm off.
- * quiesce turns every alarm and every line but the console's off and gives
- * the engine up; quiet tells whether the machine is so.  post is for
- * handlers and the thread, and false with no engine or a full queue.  alarm
- * is the engine's: at has the alarm request the stop at that time, at once
- * for one that has passed.
+ * quiesce turns off every alarm and every line but the console's and those of
+ * the color LEDs' generators, and gives the engine up; quiet tells whether no
+ * alarm and no line but the console's is on.  A generator's line turns itself
+ * off once its frame is out, so the machine is quiet no sooner.  post is for
+ * handlers and the thread, and false with no engine or a full queue.  alarm is
+ * the engine's: at has the alarm request the stop at that time, at once for one
+ * that has passed.
  */
 #define SMLM_RP2040_TICK_HZ	1000000u
 smlm_err	smlm_rp2040_init(smlm_engine_t **out, const smlm_config_t *cfg);

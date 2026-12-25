@@ -3848,6 +3848,14 @@ Run from repo root.
   with such an LED links too; seeds = edits of the driver's text
   (`color_led_seeds.rb`). Rename an operation: the toml, the driver's table and the
   test's `set`/`show`.
+  RP2040: `rp2040/color_led.c` = a PIO0 machine + the DMA channel of its number
+  per generator, program ours, interrupt PIO0_IRQ_<machine> on only while a frame is
+  out (= `smlm_rp2040_quiet` false; `init` refuses); a board declares one with
+  `SMLM_RP2040_GENERATOR(name, machine, pixels)` (`rp2040/generator.h`) + a pin
+  number past the GPIOs for it. A new pulse time: the `enum` of cycles, held by a
+  static assertion. Board test `rp2040_color_led` (`test_color_led.c`): PIO1 samples
+  the pad every 8 ns, so it needs no wire and nobody to look; programs
+  `device_apps/ready/{racing,rainbow}.sml`; seeds `rp2040_seed_{fast_pulses,short_latch}`.
   **To add a kind of device:** toml in `basis/kinds/` + its line in
   `compiler/lib/basis/dune`, `Makefile` `kinds-c` (the header's copy) and
   `compiler/test/test_cli.ml` (`released`), its identification in
