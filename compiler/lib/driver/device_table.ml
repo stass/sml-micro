@@ -234,17 +234,13 @@ let refuse_repeated table =
         (List.find_opt is_same earlier))
 
 (* The devices that [classes] take. *)
-let taken_by classes ~kinds top =
-  let processes =
-    Option.value (tables top "process" ~header:"[[process]]") ~default:[]
-  in
+let taken_by classes ~kinds =
   List.concat
-    (List.mapi
-       (fun place (process_class, devices) ->
+    (List.map
+       (fun (process_class, process, devices) ->
          List.map
            (fun ({ field; kind } : Process_entry.device) ->
-             { field; kind = Device_kind.named kinds kind; process_class;
-               process = List.nth processes place })
+             { field; kind = Device_kind.named kinds kind; process_class; process })
            devices)
        classes)
 
@@ -267,7 +263,7 @@ let requests_of table taken =
 
 let requests top ~kinds classes =
   judged (fun () ->
-      let taken = taken_by classes ~kinds top in
+      let taken = taken_by classes ~kinds in
       refuse_shared_field taken;
       match (table_of top, taken) with
       | Some table, _ -> requests_of table taken

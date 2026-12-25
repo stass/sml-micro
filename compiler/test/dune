@@ -815,6 +815,12 @@
  (modules test_devices)
  (libraries app_testing basis str syntax typing code driver alcotest))
 
+; What a build writes for the keys a project file leaves out.
+(test
+ (name test_left_out)
+ (modules test_left_out)
+ (libraries app_testing syntax typing code driver alcotest))
+
 (test
  (name test_process_classes)
  (modules test_process_classes)

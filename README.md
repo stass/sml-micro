@@ -31,7 +31,7 @@ speed.
   reach, so a fault in one cannot damage another.
 - **Fair scheduling.** Every step costs fuel, so no application can keep the
   processor to itself.
-- **Bounded memory.** An application states its memory in a manifest, and all
+- **Bounded memory.** An application's image states all its memory, and all
   of it is reserved when it loads. Regions free memory without a collection,
   and the compiler checks that no reference outlives its region.
 - **Binary data by pattern.** Wire formats are matched and built directly:
@@ -91,8 +91,11 @@ fun visitor ((), inbox : int Process.mailbox) =
   the message was taken: the other mailbox may be full, for example.
 - **Waiting is free.** A process that waits for a message uses no fuel.
 
-A manifest, `app.toml`, names the processes and states the memory of each, as
-[this one](runtime/test/apps/ping_pong.toml) does. Then `smlmc build app.toml
+A project file, `app.toml`, names the processes, as
+[this one](runtime/test/apps/ping_pong.toml) does. What it leaves out, the
+memory of a process for example, `smlmc` fills in: an empty file is an
+application of one process, `main`. The option `--listing FILE` writes down every
+figure, ready to copy and change. Then `smlmc build app.toml
 counter.sml counter.img` compiles the application, and `smlm counter.img`
 runs it.
 
@@ -138,7 +141,7 @@ grow to 2048 bytes. `Array.newIn (scratch, ...)` puts the table there. At the
   ```
 
 - **The limit is checked.** Outgrowing it is a fault of that process alone. The
-  manifest says how much memory a process has for its regions.
+  project file can say how much memory a process has for its regions.
 - **Regions are optional.** What is built without one lives on the process's
   heap, and a garbage collector frees it.
 

@@ -62,11 +62,11 @@ let app ~step_bound (manifest : Manifest.t) text =
        (List.map class_of manifest.classes)
        ~number:0 ~message_limit:manifest.max_message_bytes ~tick_hz:1000 ~step_bound)
 
-let no_devices =
-  let text =
-    "[app]\nmax_message_bytes = 48\n[[process]]\nname = \"p\"\nentry = \"main\"\nstart = 1\n\
-     stack_bytes = 4\nheap_space_bytes = 4\nscratch_bytes = 0\non_fault = \"stop\"\n"
-  in
+let manifest text =
   match Manifest.read ~path:"p.toml" text with
-  | Ok { devices; _ } -> devices
-  | Error reason -> failwith reason
+  | Ok manifest -> manifest
+  | Error text -> failwith text
+
+let process_class lines = List.hd (manifest ("[[process]]\n" ^ lines)).classes
+let no_devices = (manifest "").devices
+let no_table = (manifest "").app

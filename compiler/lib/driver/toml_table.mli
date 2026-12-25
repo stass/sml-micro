@@ -67,6 +67,25 @@ val between : t -> string -> least:int -> most:int -> int
 (** An array of strings. *)
 val texts : t -> string -> string list
 
+(** {1 What a table leaves out} *)
+
+(** The table [header] of a file that has none: it states no key, and what it
+    is refused for is said of the file as a whole. *)
+val absent : t -> header:string -> t
+
+(** [without table key] says that the file does not state [key], in the words
+    of [table] or of a file without it. *)
+val without : t -> string -> string
+
+(** [adding table line] says how to state it: [line] in the table, or under a
+    new one. *)
+val adding : t -> string -> string
+
+(** [refuse_without table key ~line format] refuses what follows from a key
+    that [table] leaves out: [without], the text of [format], and [adding] of
+    [line], at the table's place. *)
+val refuse_without : t -> string -> line:string -> ('a, unit, string, 'b) format4 -> 'a
+
 (** [table t key ~header] and [tables t key ~header] are the table and the
     array of tables at [key], which a refusal calls [header]; [None] where the
     value is no such thing. *)

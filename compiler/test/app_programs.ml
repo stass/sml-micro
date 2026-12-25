@@ -19,12 +19,12 @@ let class_ ?(start = 1) ?(ring = 128) ?(heap = 4096) ?(mailbox = true) ?registra
     scratch_bytes = 1024;
     mailbox_bytes = (if mailbox then Some ring else None);
     registrations;
-    restart = None;
+    restart = None; table = App_fixture.no_table;
   }
 
 let program ?(limit = 64) ?(settled = []) ?(shows = []) name classes text =
   { name; text; settled; shows;
-    manifest = { max_message_bytes = limit; classes; devices = App_fixture.no_devices } }
+    manifest = { max_message_bytes = limit; classes; devices = App_fixture.no_devices; app = App_fixture.no_table } }
 
 (* ---- Messages of one type, there and back ---- *)
 

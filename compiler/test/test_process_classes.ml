@@ -2,28 +2,21 @@
    its messages, and the services by which one process names another.  Each
    refusal is the whole diagnostic of a build. *)
 
-let class_ ?(start = 1) ?(slots = start) ?mailbox_bytes ?registrations name entry : Manifest.process_class =
-  {
-    name;
-    entry = { qualifiers = List.tl (List.rev (String.split_on_char '.' entry)) |> List.rev;
-              name = List.hd (List.rev (String.split_on_char '.' entry)) };
-    start;
-    slots;
-    memory = Normal;
-    stack_bytes = 1024;
-    heap_space_bytes = 1024;
-    scratch_bytes = 0;
-    mailbox_bytes;
-    registrations;
-    restart = None;
-  }
+let class_ ?(start = 1) ?(slots = max 1 start) ?mailbox_bytes ?registrations name entry =
+  let count key = Option.fold ~none:"" ~some:(Printf.sprintf "%s = %d\n" key) in
+  App_fixture.process_class
+    (Printf.sprintf
+       "name = \"%s\"\nentry = \"%s\"\nstart = %d\nslots = %d\nstack_bytes = 1024\n\
+        heap_space_bytes = 1024\nscratch_bytes = 0\n%s%s"
+       name entry start slots
+       (count "mailbox_bytes" mailbox_bytes) (count "registrations" registrations))
 
 let one = [ class_ "one" "main" ]
 let two = [ class_ "sensor" "sense"; class_ "log" "Log.run" ]
 
 let build classes text =
   match
-    Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~manifest:{ max_message_bytes = 64; classes; devices = App_fixture.no_devices } ~path:"p.sml" text
+    Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~manifest:{ max_message_bytes = 64; classes; devices = App_fixture.no_devices; app = App_fixture.no_table } ~path:"p.sml" text
   with
   | Ok built -> Ok built
   | Error (Refused texts) -> Error texts

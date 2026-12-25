@@ -2,24 +2,18 @@
    listings show it, the mailbox of each class in the image, and what a build
    refuses.  What the programs mean is the evaluator's to say (test_app_run). *)
 
-let class_ ?(start = 1) ?mailbox_bytes ?registrations name entry : Manifest.process_class =
-  {
-    name;
-    entry = { qualifiers = []; name = entry };
-    start;
-    slots = max 1 start;
-    memory = Normal;
-    stack_bytes = 1024;
-    heap_space_bytes = 1024;
-    scratch_bytes = 0;
-    mailbox_bytes;
-    registrations;
-    restart = None;
-  }
+let class_ ?(start = 1) ?(slots = max 1 start) ?mailbox_bytes ?registrations name entry =
+  let count key = Option.fold ~none:"" ~some:(Printf.sprintf "%s = %d\n" key) in
+  App_fixture.process_class
+    (Printf.sprintf
+       "name = \"%s\"\nentry = \"%s\"\nstart = %d\nslots = %d\nstack_bytes = 1024\n\
+        heap_space_bytes = 1024\nscratch_bytes = 0\n%s%s"
+       name entry start slots
+       (count "mailbox_bytes" mailbox_bytes) (count "registrations" registrations))
 
 let build ?(options = Driver.chosen) classes text =
   match
-    Driver.app options ~kinds:(Kinds.release ()) ~manifest:{ max_message_bytes = 64; classes; devices = App_fixture.no_devices } ~path:"p.sml" text
+    Driver.app options ~kinds:(Kinds.release ()) ~manifest:{ max_message_bytes = 64; classes; devices = App_fixture.no_devices; app = App_fixture.no_table } ~path:"p.sml" text
   with
   | Ok built -> Ok built
   | Error (Refused texts) -> Error texts
@@ -423,24 +417,19 @@ let refusals =
     [ class_ "one" "main" ?mailbox_bytes ?registrations ]
   in
   [
-    refused "no ring for a mailbox in use" (main ()) receives
-      [ "process class one: [[process]] has no key mailbox_bytes, which a class whose mailbox \
-         the program uses states: at least 16, for its largest message" ];
+    refused "no ring stated for a mailbox in use" (main ()) receives [];
     refused "a ring below the largest record" (main ~mailbox_bytes:12 ()) receives
-      [ "process class one: [[process]] mailbox_bytes is 12, and the mailbox needs 16, for \
-         its largest message" ];
+      [ "p.toml:9:1: [[process]] mailbox_bytes is 12, and the mailbox needs 16, for its \
+         largest message" ];
     refused "a ring of the largest record" (main ~mailbox_bytes:16 ()) receives [];
     refused "a ring of the message limit, below the type's largest"
       (main ~mailbox_bytes:76 ()) receives_bytes [];
     refused "a ring below the message limit" (main ~mailbox_bytes:72 ()) receives_bytes
-      [ "process class one: [[process]] mailbox_bytes is 72, and the mailbox needs 76, for \
+      [ "p.toml:9:1: [[process]] mailbox_bytes is 72, and the mailbox needs 76, for \
          its largest message" ];
-    refused "no ring for registrations" (main ~registrations:2 ()) receives
-      [ "process class one: [[process]] has no key mailbox_bytes, which a class whose mailbox \
-         the program uses states: at least 24, for its largest message and the markers of 2 \
-         registrations" ];
+    refused "no ring stated for registrations" (main ~registrations:2 ()) receives [];
     refused "a ring a marker short" (main ~mailbox_bytes:20 ~registrations:2 ()) receives
-      [ "process class one: [[process]] mailbox_bytes is 20, and the mailbox needs 24, for \
+      [ "p.toml:9:1: [[process]] mailbox_bytes is 20, and the mailbox needs 24, for \
          its largest message and the markers of 2 registrations" ];
     refused "a ring with its markers" (main ~mailbox_bytes:24 ~registrations:2 ()) receives [];
     refused "registrations not stated where the program registers"
@@ -450,14 +439,16 @@ let refusals =
        ignore (Process.sendAfter (self, Time.fromSeconds 1, 1))\n\
        fun two ((), self : bool Process.mailbox) = ignore (Process.receive self)\n\
        fun three ((), self : int Process.mailbox) = ignore (Process.receive self)"
-      [ "process class one: [[process]] has no key registrations, which a class states where the \
-         program registers a timer or opens a reply target whose message its mailbox takes: the \
-         most of both that a process of it holds at once, or 0 where it has none" ];
+      [ "p.toml:9:1: [[process]] mailbox_bytes is 16, and the mailbox needs 32, for its largest \
+         message and the markers of 4 registrations, as many as a class has that states none: \
+         write mailbox_bytes = 32, or add registrations = COUNT, the most timers and reply \
+         targets that a process of it holds at once" ];
     refused "registrations not stated where the program opens a target" (main ~mailbox_bytes:16 ())
       "fun main ((), self : int Process.mailbox) = ignore (Reply.expect self)"
-      [ "process class one: [[process]] has no key registrations, which a class states where the \
-         program registers a timer or opens a reply target whose message its mailbox takes: the \
-         most of both that a process of it holds at once, or 0 where it has none" ];
+      [ "p.toml:9:1: [[process]] mailbox_bytes is 16, and the mailbox needs 32, for its largest \
+         message and the markers of 4 registrations, as many as a class has that states none: \
+         write mailbox_bytes = 32, or add registrations = COUNT, the most timers and reply \
+         targets that a process of it holds at once" ];
     refused "a cancellation alone" (main ~mailbox_bytes:16 ())
       "fun main ((), self : int Process.mailbox) =\n\
        let fun stop NONE = () | stop (SOME t) = Process.cancel t in\n\
@@ -465,10 +456,10 @@ let refusals =
     refused "registrations for a mailbox never used" (main ~registrations:2 ())
       "fun main ((), _ : int Process.mailbox) = ()" [];
     refused "registrations of a unit entry" (main ~registrations:1 ()) "fun main () = ()"
-      [ "process class one: [[process]] registrations: the entry of the class takes no mailbox, \
+      [ "p.toml:9:1: [[process]] registrations: the entry of the class takes no mailbox, \
          which a registration delivers to" ];
     refused "a ring for a unit entry" (main ~mailbox_bytes:16 ()) "fun main () = ()"
-      [ "process class one: [[process]] mailbox_bytes: the entry of the class takes no mailbox" ];
+      [ "p.toml:9:1: [[process]] mailbox_bytes: the entry of the class takes no mailbox" ];
     refused "a ring for a mailbox never used" (main ~mailbox_bytes:16 ())
       "fun main ((), _ : int Process.mailbox) = ()" [];
     refused "a wait where none may be" one

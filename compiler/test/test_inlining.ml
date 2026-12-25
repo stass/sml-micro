@@ -473,7 +473,7 @@ let stack_of_the_manifest () =
   in
   let app calls =
     let manifest : Manifest.t =
-      { Manifest.max_message_bytes = 64; devices = App_fixture.no_devices; classes = [ {
+      { Manifest.max_message_bytes = 64; devices = App_fixture.no_devices; app = App_fixture.no_table; classes = [ {
         name = "app";
         entry = Driver.entry;
         start = 1;
@@ -481,7 +481,7 @@ let stack_of_the_manifest () =
         memory = Normal;
         stack_bytes = 128;
         heap_space_bytes = 1024;
-        scratch_bytes = 0; mailbox_bytes = None; registrations = None; restart = None;
+        scratch_bytes = 0; mailbox_bytes = None; registrations = None; restart = None; table = App_fixture.no_table;
       } ] }
     in
     Driver.app { Driver.chosen with calls; first_tests = Test_in_callee; refs = Keep_refs } ~kinds:(Kinds.release ())

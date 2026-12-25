@@ -3,8 +3,8 @@ item(id: :manifest_reader_partial, title: "smlmc reads one part of the manifest 
   body(text: """
     compiler/lib/driver/manifest.ml takes [app] with max_message_bytes and every key of a
     [[process]] table but heartbeat_ms, and [devices], and refuses every other table and key of spec/budget's
-    manifest by its name, those of [app] that the format requires included. So no manifest
-    satisfies both, and the manifests of bench/ change when plan item M8.3d3 takes the rest of
+    manifest by its name, those of [app] that the format requires included (id, abi, weight,
+    pending_io). So no manifest satisfies both, and the manifests of bench/ change when plan item M8.3d3 takes the rest of
     the format. The rules on the sizes are also a copy: the bounds in manifest.ml, quota_rule
     in spec/image, heap_space_misaligned in spec/budget (budget_image_rules_one_source).
     So is the range of the message limit, in spec/image and spec/budget, which a test of

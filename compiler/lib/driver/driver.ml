@@ -151,11 +151,30 @@ let typed (answer : (Infer.closed, Type_error.t) result) =
 
 let typed_program program = typed (Infer.program ~basis:(Basis.declarations ()) program)
 
-(* Why the entry that [stated] names is no entry of a process class, if so. *)
+(* What a judge says of the project file, a refusal at the place it names. *)
+let placed judge =
+  match Toml_table.judged judge with Ok answer -> answer | Error reason -> refuse reason
+
+(* Why the entry that [stated] names, or that its table leaves out, is no entry
+   of a process class, if so. *)
 let entry_refusal (closed : Infer.closed) (stated : Manifest.process_class) =
   let described text =
     Printf.sprintf "process class %s: its entry %s %s" stated.name
       (Process_entry.spelled stated.entry) text
+  in
+  let is_stated = Toml_table.states stated.table "entry" in
+  let without = Toml_table.without stated.table "entry" ^ ", so the entry is main" in
+  let absent ~found ~where_stated =
+    if is_stated then Some (described where_stated)
+    else
+      match
+        Toml_table.judged (fun () ->
+            Toml_table.refuse_without stated.table "entry"
+              ~line:"entry = \"NAME\", the function that the process starts at"
+              "so the entry is main, and %s" found)
+      with
+      | Ok no_text -> no_text
+      | Error text -> Some text
   in
   let refused (var : Value_var.t) ty text =
     let shown =
@@ -163,7 +182,8 @@ let entry_refusal (closed : Infer.closed) (stated : Manifest.process_class) =
       | [ shown ] -> shown
       | _ -> Internal_error.unlocated "describe answered the wrong count"
     in
-    Some (at (Value_var.span var) (described (Printf.sprintf text shown)))
+    let text = described (Printf.sprintf text shown) in
+    Some (at (Value_var.span var) (if is_stated then text else text ^ "; " ^ without))
   in
   match Process_entry.find closed.environment closed.typed stated.entry with
   | Ok { form = Process { devices = _ :: _ as devices; message = _ }; _ } ->
@@ -189,8 +209,10 @@ let entry_refusal (closed : Infer.closed) (stated : Manifest.process_class) =
       refused var ty
         "has the polymorphic type %s; the messages of a class have one type: annotate \
          the mailbox with it, as in `mailbox : t Process.mailbox`"
-  | Error Unbound -> Some (described "names no value")
-  | Error Not_function -> Some (described "is not a function that a top-level fun declares")
+  | Error Unbound -> absent ~where_stated:"names no value" ~found:"the program has no function main"
+  | Error Not_function ->
+      let where_stated = "is not a function that a top-level fun declares" in
+      absent ~where_stated ~found:("main " ^ where_stated)
 
 (* A class with one started process has a service, and services are numbered
    through these classes in the manifest's order. *)
@@ -221,15 +243,16 @@ let written checked =
 
 (* The messages the program sends, with their descriptors, checked under the
    app's limit, as are those of each entry's mailbox.  [class_names] gives the
-   process class of each entry, in order. *)
-let sendable ~message_limit ~class_names mono =
+   process class of each entry, in order, and [on_limit] what a refusal adds
+   where another limit could admit the type. *)
+let sendable ~message_limit ~on_limit ~class_names mono =
   match App_messages.check mono ~limit:message_limit with
   | Ok messages -> messages
   | Error refusals ->
       refuse_each
         (List.map
            (fun (refusal : App_messages.refusal) ->
-             let text = App_messages.describe refusal in
+             let text = App_messages.describe refusal ^ on_limit refusal.error.refusal in
              at refusal.error.span
                (match refusal.met with
                | Operation | Registration -> text
@@ -468,6 +491,7 @@ type t = {
   messages : string;  (* what the listing says of the descriptors *)
   message_limit : int;
   classes : Container.process_class list;
+  project : string;  (* what the listing says of the project file *)
   services : string list;  (* the classes that have one, by its number *)
   gives_code : bool;  (* it is of the program with functions as code *)
   tests_at_calls : bool;  (* it has functions split at their first test *)
@@ -722,6 +746,7 @@ type prepared = {
   services : string list;
   message_limit : int;
   classes : App_messages.t -> Emit.program -> int list -> Container.process_class list;
+  project : Container.process_class list -> string;
   expansion : Combinator_expansion.t;
   accepted : Locality_check.accepted;
 }
@@ -729,28 +754,32 @@ type prepared = {
 (* The program [text], as [typed] types it, prepared to be built from
    [entries], those of the process classes [class_names], its messages under
    [message_limit], its services those of the classes [services] in the order
-   of their numbers.  [classes] gives, of the messages of the program, the
+   of their numbers.  [project] gives what the listing says of the file of
+   the program's process classes.  [classes] gives, of the messages of the program, the
    process classes of an emitted program from the function ID of each entry,
    or refuses either as a stage does.  The program as written is lowered and
    put to every check here, whatever the options, so no choice changes a
    verdict on the source. *)
-let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~classes ~path text =
+let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~on_limit ~classes ~project
+    ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
   let mono = settled (Mono.program names (written elaborated) entries) in
   let classes = classes mono in
-  let sendable = sendable ~message_limit ~class_names in
+  let sendable = sendable ~message_limit ~on_limit ~class_names in
   let messages = sendable mono in
   (* What the manifest states of the mailboxes is judged here, on the program as
      written; each build then takes its classes from its own messages. *)
   let (_ : Emit.program -> int list -> Container.process_class list) = classes messages in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted = lowered authority expansion ~services messages mono in
-  { names; mono; sendable; messages; services; message_limit; classes; expansion; accepted }
+  { names; mono; sendable; messages; services; message_limit; classes; project; expansion;
+    accepted }
 
 (* The build of a prepared program with [options]. *)
 let built options
-    { names; mono; sendable; messages; services; message_limit; classes; expansion; accepted } =
+    { names; mono; sendable; messages; services; message_limit; classes; project; expansion;
+      accepted } =
   let written = lazy (source options names mono messages accepted) in
   let coded =
     match options.closures with
@@ -791,6 +820,7 @@ let built options
       constants = Emit.constant_bytes layout constants;
       message_limit;
       classes;
+      project = project classes;
       services;
       gives_code = build.closures <> Keep_closures;
       tests_at_calls = build.first_tests <> Test_in_callee;
@@ -821,56 +851,76 @@ let caught run =
 
 let prepare_program ~path text =
   prepare_from ~typed:typed_program ~class_names:[] ~services:[] ~entries:[ entry ]
-    ~message_limit:(Manifest.message_limit None)
-    ~classes:(fun _ _ _ _ -> []) ~path text
+    ~message_limit:(Manifest.message_limit None) ~on_limit:(fun _ -> "")
+    ~classes:(fun _ _ _ _ -> []) ~project:(fun _ -> "") ~path text
 
 let program options ~path text = caught (fun () -> built options (prepare_program ~path text))
 let prepared ~path text = caught (fun () -> prepare_program ~path text)
 let build options prepared = caught (fun () -> built options prepared)
 
+(* What a refusal of a message's type adds where the file leaves out the limit
+   and another could admit the type. *)
+let limit_unstated (app : Toml_table.t) (refusal : Sendable.refusal) =
+  let key = "max_message_bytes" in
+  let so limit advice =
+    Printf.sprintf "; %s, so the limit is %d: %s" (Toml_table.without app key) limit advice
+  in
+  let stating figure = Toml_table.adding app (Printf.sprintf "%s = %s" key figure) in
+  match refusal with
+  | _ when Toml_table.states app key -> ""
+  | Beyond_limit { smallest; limit } when smallest <= Image.greatest_message_limit ->
+      so limit (stating (string_of_int smallest))
+  | Too_many_words { limit; _ } -> 
+      so limit (stating (Printf.sprintf "FIGURE, below %d, where a smaller one admits it" limit))
+  | Beyond_limit _ | Holds _ | Too_many_slots _ | Too_many_objects _ -> ""
+
 (* The mailbox of the class at the position [entry]: the descriptor of its
-   messages, and the ring that the manifest states, which holds the largest
-   that a send under [message_limit] lets through.  A mailbox that no
-   operation of the program uses takes no memory: no process sends to it.  A
-   class states its registrations where the program registers a message of its
-   type, since a count of none by default would be a fault when it runs. *)
+   messages, and the ring and registrations that its table states or the
+   defaults.  A ring holds the largest message that a send under
+   [message_limit] lets through and a marker for each registration: a default
+   that does not is raised, a stated one refused.  A mailbox that no operation
+   of the program uses takes no memory: no process sends to it.  A class has
+   registrations by default where the program registers a message of its type. *)
 let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
     Container.mailbox option =
-  let refuse text = refuse (Printf.sprintf "process class %s: [[process]] %s" stated.name text) in
-  let registrations = Option.value stated.registrations ~default:0 in
-  match (App_messages.mailbox messages ~entry, stated.mailbox_bytes) with
-  | No_mailbox, None when registrations > 0 ->
-      refuse "registrations: the entry of the class takes no mailbox, which a registration delivers to"
-  | (No_mailbox | Never_used), None | Never_used, Some _ -> None
-  | No_mailbox, Some _ -> refuse "mailbox_bytes: the entry of the class takes no mailbox"
-  | Used { registers = true; _ }, _ when Option.is_none stated.registrations ->
-      refuse
-        "has no key registrations, which a class states where the program registers a timer or \
-         opens a reply target whose message its mailbox takes: the most of both that a process of it \
-         holds at once, or 0 where it has none"
-  | Used { message = { number; figures }; registers = _ }, stated_bytes -> (
+  let refuse_key key format = Toml_table.refuse_key stated.table key format in
+  match (App_messages.mailbox messages ~entry, stated.mailbox_bytes, stated.registrations) with
+  | No_mailbox, None, Some registrations when registrations > 0 ->
+      refuse_key "registrations"
+        ": the entry of the class takes no mailbox, which a registration delivers to"
+  | No_mailbox, Some _, _ ->
+      refuse_key "mailbox_bytes" ": the entry of the class takes no mailbox"
+  | (No_mailbox | Never_used), _, _ -> None
+  | Used { message = { number; figures }; registers }, stated_bytes, stated_registrations -> (
+      let registrations =
+        Option.value stated_registrations
+          ~default:(if registers then Budget.default_registrations else 0)
+      in
       let word = (Image.word_info Image_types.Word_function).bytes in
       let largest = min figures.largest message_limit in
       let least =
         Image.record_framing_bytes + (word * ((largest + word - 1) / word))
         + (Image.marker_bytes * registrations)
       in
-      let holds =
-        if registrations = 0 then "its largest message"
-        else Printf.sprintf "its largest message and the markers of %d registrations" registrations
-      in
       match stated_bytes with
       | None ->
-          refuse
-            (Printf.sprintf
-               "has no key mailbox_bytes, which a class whose mailbox the program uses states: at \
-                least %d, for %s"
-               least holds)
-      | Some bytes when bytes < least ->
-          refuse
-            (Printf.sprintf
-               "mailbox_bytes is %d, and the mailbox needs %d, for %s" bytes least holds)
-      | Some bytes -> Some { descriptor = number; bytes; registrations })
+          Some { descriptor = number; bytes = max least Budget.default_mailbox_bytes; registrations }
+      | Some bytes when bytes >= least -> Some { descriptor = number; bytes; registrations }
+      | Some bytes when registrations = 0 ->
+          refuse_key "mailbox_bytes" " is %d, and the mailbox needs %d, for its largest message"
+            bytes least
+      | Some bytes ->
+          refuse_key "mailbox_bytes"
+            " is %d, and the mailbox needs %d, for its largest message and the markers of %d \
+             registrations%s"
+            bytes least registrations
+            (if Option.is_some stated_registrations then ""
+             else
+               Printf.sprintf
+                 ", as many as a class has that states none: write mailbox_bytes = %d, or add \
+                  registrations = COUNT, the most timers and reply targets that a process of it \
+                  holds at once"
+                 least))
 
 let app options ~kinds ~(manifest : Manifest.t) ~path text =
   let need_of requests ({ field; kind } : Process_entry.device) : Container.need =
@@ -900,13 +950,16 @@ let app options ~kinds ~(manifest : Manifest.t) ~path text =
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
   let message_limit = Manifest.message_limit (Some manifest) in
   let classes mono messages =
-    let mailboxes = List.mapi (mailbox_of messages ~message_limit) manifest.classes in
+    let mailboxes =
+      placed (fun () -> List.mapi (mailbox_of messages ~message_limit) manifest.classes)
+    in
     let taken = Mono.needs mono in
     let requests =
       match
         Device_table.requests manifest.devices ~kinds
           (List.map2
-             (fun (stated : Manifest.process_class) devices -> (stated.name, devices))
+             (fun (stated : Manifest.process_class) devices ->
+               (stated.name, stated.table, devices))
              manifest.classes taken)
       with
       | Ok requests -> requests
@@ -925,7 +978,8 @@ let app options ~kinds ~(manifest : Manifest.t) ~path text =
       built options
         (prepare_from ~typed:(typed_app ~kinds manifest.classes)
            ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
-           ~services ~entries ~message_limit ~classes ~path text))
+           ~services ~entries ~message_limit ~on_limit:(limit_unstated manifest.app) ~classes
+           ~project:(Project_listing.text manifest) ~path text))
 
 let gives_code t = t.gives_code
 
@@ -980,6 +1034,7 @@ let stop t ~pc ~continuations =
 let image t = caught (fun () -> Container.write t.sections t.shapes ~schemas:t.schemas ~constants:t.constants
     ~message_limit:t.message_limit ~classes:t.classes)
 
-let listing t =
+let listing (t : t) =
   caught (fun () ->
-      Listing.text t.choices t.assigned t.emitted t.sections ~messages:t.messages ~services:t.services)
+      t.project
+      ^ Listing.text t.choices t.assigned t.emitted t.sections ~messages:t.messages ~services:t.services)

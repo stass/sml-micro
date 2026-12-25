@@ -39,7 +39,8 @@ let file classes devices =
 
 let asked ?(classes = [ ("blink", [ pin "led" ]) ]) devices =
   Result.bind (Manifest.read ~path:"blink.toml" (file classes devices)) (fun (manifest : Manifest.t) ->
-      Device_table.requests manifest.devices ~kinds classes)
+      let given (stated : Manifest.process_class) (name, devices) = (name, stated.table, devices) in
+      Device_table.requests manifest.devices ~kinds (List.map2 given manifest.classes classes))
 
 let table lines = "[devices]\n" ^ lines ^ "\n"
 

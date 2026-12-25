@@ -219,17 +219,17 @@ add_custom_command(
         ${smlm_tables_dir}/smlm_trace.h ${smlm_tables_dir}/smlm_sched.h
         ${smlm_tables_dir}/smlm_run.h ${smlm_tables_dir}/smlm_codec.h
         ${smlm_tables_dir}/smlm_ops.h ${smlm_tables_dir}/smlm_loop.h
-        ${smlm_tables_dir}/smlm_slot.h
+        ${smlm_tables_dir}/smlm_slot.h ${smlm_tables_dir}/smlm_budget.h
     COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/gen.rb c ${smlm_tables_dir}
     DEPENDS ${smlm_tables_inputs}
-    COMMENT "Generating the C tables of spec/isa, spec/image, spec/trace, spec/sched, spec/run and spec/slot"
+    COMMENT "Generating the C tables of spec/isa, spec/image, spec/trace, spec/budget, spec/sched, spec/run and spec/slot"
     VERBATIM)
 add_library(smlm_tables INTERFACE
     ${smlm_tables_dir}/smlm_isa.h ${smlm_tables_dir}/smlm_image.h
     ${smlm_tables_dir}/smlm_trace.h ${smlm_tables_dir}/smlm_sched.h
     ${smlm_tables_dir}/smlm_run.h ${smlm_tables_dir}/smlm_codec.h
     ${smlm_tables_dir}/smlm_ops.h ${smlm_tables_dir}/smlm_loop.h
-    ${smlm_tables_dir}/smlm_slot.h)
+    ${smlm_tables_dir}/smlm_slot.h ${smlm_tables_dir}/smlm_budget.h)
 target_include_directories(smlm_tables INTERFACE ${smlm_tables_dir})
 
 # The table of the kinds of device as smlmc kinds wrote it, for what has a

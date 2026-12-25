@@ -279,6 +279,12 @@ module Gen
               EnumSource.new(relation: :refusal, name: :name)],
       layouts: false
     ),
+    # The figures that a build writes for what a project file leaves out: the
+    # compiler writes them, and a test of the runtime counts what they reserve.
+    Source.new(
+      spec: :budget, path: "spec/budget/budget.dl", uses: [], section: "defaults",
+      constants: :class_default, enums: [], layouts: false
+    ),
     # The app slot: the ready-made firmware reads its header and writes the
     # report's lines; smlm writes the header and reads the lines.
     Source.new(

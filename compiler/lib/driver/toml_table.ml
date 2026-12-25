@@ -27,7 +27,8 @@ type step = Key of string | Item of int
 
 type source = { path : string; text : string }
 
-(* [at] is the way to the table; [header] is empty for the top level alone. *)
+(* [at] is the way to the table; [header] is empty for the top level alone, and
+   [at] for the top level and a table that the file does not have. *)
 type t = {
   source : source;
   header : string;
@@ -47,8 +48,10 @@ let refuse_at source fault format =
 (* Untrusted text as a diagnostic shows it. *)
 let shown text = Source_text.escaped_path (Source_text.path text)
 
+let is_absent table = table.at = [] && table.header <> ""
+
 let after_header table text =
-  if table.header = "" then text else table.header ^ " " ^ text
+  if table.header = "" || is_absent table then text else table.header ^ " " ^ text
 
 let refuse table format =
   Printf.ksprintf
@@ -112,6 +115,22 @@ let texts table key =
   | texts -> texts
   | exception Otoml.Type_error _ ->
     refuse_key table key " is not an array of strings"
+
+let absent parent ~header = { parent with header; at = []; members = [] }
+
+let without table key =
+  if is_absent table then Printf.sprintf "the file has no %s table with a key %s" table.header key
+  else Printf.sprintf "%s has no key %s" table.header key
+
+let adding table line =
+  if is_absent table then Printf.sprintf "add %s and under it %s" table.header line
+  else "add " ^ line
+
+let refuse_without table key ~line format =
+  Printf.ksprintf
+    (fun text ->
+      refuse_at table.source (At table.at) "%s, %s: %s" (without table key) text (adding table line))
+    format
 
 let table parent key ~header =
   match Otoml.get_table (member parent key) with

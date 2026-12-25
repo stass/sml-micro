@@ -10,11 +10,11 @@ let class_ ?(start = 1) ?registrations name : Manifest.process_class =
     memory = Normal;
     stack_bytes = 1024;
     heap_space_bytes = 1024;
-    scratch_bytes = 0; mailbox_bytes = None; registrations; restart = None;
+    scratch_bytes = 0; mailbox_bytes = None; registrations; restart = None; table = App_fixture.no_table;
   }
 
 let app ?(limit = 64) ?(step_bound = Eval.step_bound) classes text =
-  App_fixture.app ~step_bound { max_message_bytes = limit; classes; devices = App_fixture.no_devices } text
+  App_fixture.app ~step_bound { max_message_bytes = limit; classes; devices = App_fixture.no_devices; app = App_fixture.no_table } text
 
 let slot slot : Value.address = { slot; generation = 0 }
 let turn ?(supplied = App_run.Nothing) n : App_run.choice = Turn { process = slot n; supplied }

@@ -34,6 +34,7 @@
 #include "object.h"
 #include "process_block.h"
 #include "scheduler.h"
+#include "smlm_budget.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "smlm_process_vectors.h"
@@ -895,6 +896,36 @@ test_block_limits(smlm_unit_t *unit)
 }
 
 /*
+ * An app whose project file states no figure: one class of the sizes that a
+ * build writes, with a mailbox, timers and a service.  What it takes of an
+ * arena is within the share of one app of four.
+ */
+static void
+test_default_class(smlm_unit_t *unit)
+{
+	const uint32_t share = 18944;
+	const smlm_class_t class = {
+		.stack_bytes = SMLM_BUDGET_DEFAULT_STACK_BYTES,
+		.heap_space_bytes = SMLM_BUDGET_DEFAULT_HEAP_SPACE_BYTES,
+		.scratch_bytes = SMLM_BUDGET_DEFAULT_SCRATCH_BYTES,
+		.mailbox = 1,
+		.mailbox_bytes = SMLM_BUDGET_DEFAULT_MAILBOX_BYTES,
+		.registrations = SMLM_BUDGET_DEFAULT_REGISTRATIONS,
+	};
+	smlm_process_block_t block;
+	smlm_block_run_t run;
+	smlm_app_layout_t l;
+
+	SMLM_CHECK(unit, smlm_process_block(&class,
+	    SMLM_BUDGET_DEFAULT_MAX_MESSAGE_BYTES, &block));
+	SMLM_CHECK(unit, smlm_app_layout(0, SMLM_BUDGET_DEFAULT_START, 1,
+	    class.registrations + 1, &l));
+	SMLM_CHECK(unit, smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL,
+	    block.bytes, SMLM_BUDGET_DEFAULT_START, &run));
+	SMLM_CHECK(unit, l.normal <= share);
+}
+
+/*
  * A load whose blocks one arena is a unit short of, FAST with an arena of its
  * own or in NORMAL's, or NORMAL, and one that fails with every process
  * started, leave every byte of the engine's tables as it was, and the next
@@ -1118,6 +1149,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_specified_processes),
 	SMLM_UNIT_CASE(test_each_as_alone),
 	SMLM_UNIT_CASE(test_block_limits),
+	SMLM_UNIT_CASE(test_default_class),
 	SMLM_UNIT_CASE(test_refused_load),
 };
 

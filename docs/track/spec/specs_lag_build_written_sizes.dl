@@ -9,4 +9,5 @@ item(id: :specs_lag_build_written_sizes, title: "spec/budget and spec/image stat
     empty file, and the rule that every figure of an image is present unchanged. Keys the reader
     does not act on yet (manifest_reader_partial) gain no meaning by this.
     """).
+  closed(as: :done, note: "spec/budget: class_default states the figures, generated for the compiler and a counting test of the runtime, with a case of a class left to them; spec/image: a figure is the image's own, stated or written by the build.").
 }

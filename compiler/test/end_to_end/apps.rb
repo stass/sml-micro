@@ -243,6 +243,58 @@ module Apps
             /refused: need_kind_unknown/, "")
     end
 
+    # The whole project file of a program that blinks a light, and one that states
+    # every figure that a build writes for it.
+    LIGHT = "[devices]\nled = \"D7\"\n"
+    LIGHT_STATED = <<~TOML
+      [devices]
+      led = "D7"
+      [app]
+      max_message_bytes = 64
+      [[process]]
+      name = "main"
+      entry = "main"
+      start = 1
+      slots = 1
+      memory = "normal"
+      stack_bytes = 4096
+      heap_space_bytes = 8192
+      scratch_bytes = 1024
+      mailbox_bytes = 512
+      registrations = 4
+      on_fault = "stop"
+      on_exit = "stop"
+    TOML
+
+    # The file of two lines builds the image of the file that states all, and that
+    # of its own two lines with the listing's tables after them; and on a
+    # board's table the program sets its pin at each of five ticks and returns.
+    def smallest_project_file
+      apps = File.expand_path("../../../runtime/test/device_apps", __dir__)
+      source = File.join(apps, "blink.sml")
+      listing = File.join(@output, "light.txt")
+      build = lambda do |name, text, *options|
+        manifest = File.join(@output, "#{name}.toml")
+        File.write(manifest, text)
+        image = File.join(@output, "#{name}.img")
+        FileUtils.rm_f(image)
+        check("#{name}: a build", Apps.run(@smlmc, "build", *options, manifest, source, image), 0, "", "")
+        image
+      end
+      light = build.("light", LIGHT, "--listing", listing)
+      tables = File.read(listing)[/\Aproject file\n(.*?)^slots$/m, 1]
+      stated = build.("light_stated", LIGHT_STATED)
+      copied = build.("light_copied", LIGHT + tables)
+      fail("the smallest project file: another image than of the file that states all") unless FileUtils.identical?(light, stated)
+      fail("the smallest project file: another image than of the listing's tables") unless FileUtils.identical?(light, copied)
+      check("the smallest project file: smlm-verify without kinds", Apps.run(tool("smlm-verify"), "app", light), 1,
+            /refused: need_kind_unknown/, "")
+      run = Apps.run(tool("test/app_runner_switch"), light, "1000", "0")
+      check("the smallest project file, run", run, 0, /^0 0 returned$/, "")
+      pin = run.stdout.scan(/^0 0 called 0 0 (\d) =$/).flatten
+      fail("the smallest project file: the pin was #{pin}") unless pin == %w[1 0 1 0 1]
+    end
+
     # A string that is no UTF-8, which only a changed image holds, ends the
     # process that sends it and never enters a mailbox.
     def text_sent_unchecked
@@ -295,6 +347,7 @@ module Apps
       several_entries
       mailboxes_unused
       device_app_built
+      smallest_project_file
       text_sent_unchecked
       several_classes
       table = Apps.class_table_at(bytes)

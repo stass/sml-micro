@@ -4805,7 +4805,10 @@ Run from repo root.
      it names.
 * **Build an app and run it on the engine**: `smlmc build bench/X/app.toml
   bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml` over `toml_table.ml` (the one TOML reader: bound, refusals w/ line), otoml:
-  `[app] max_message_bytes`, required; one `[[process]]` a class, `on_fault` required, `start`, `slots`, `memory`, `registrations`, `on_exit`, `restart_*`; writes the class table + the table of restarts,
+  every key may be left out (empty file = one class `main`); defaults = `class_default` in
+  `spec/budget/budget.dl` -> generated `Budget`, `smlm_budget.h`; ring + registrations left out: settled in
+  `Driver.mailbox_of`; refusal for a key left out: `Toml_table.refuse_without`; listing's first part = `project_listing.ml`, its
+  tables copy into the file; tests `test/test_left_out.ml`, `apps.rb` `smallest_project_file`; writes the class table + the table of restarts,
   whose image `smlm_load` refuses as unsupported;
   a new key = `app_keys`/`process_keys` there, leaving `idle_*_keys`, refusals via `refuse_key`, which finds the line), `smlm x.img` (exit 0, or 123 + the fault);
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the

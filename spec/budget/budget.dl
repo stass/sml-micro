@@ -296,10 +296,8 @@ relation need(id: symbol, app: app, name: symbol, index: 0..65535,
 relation request(need: need, name: string, identity: 0..4294967295)
   lone per need.
 
-# [[process]]. Sizes have no defaults. `memory` defaults to `normal`,
-# `registrations` to 0, `slots` to `start` and `on_exit` to `stop`;
-# `on_fault` is always written. Each column holds the value in force: the
-# tool that reads a manifest writes the default of a key that is left out.
+# [[process]]. Each column holds the value in force: the build writes the
+# value of a key that is left out ("What a project file leaves out").
 # `memory` cannot be `dma`. A class is written inside the block of its app.
 relation process(id: symbol, app: app, name: symbol, entry: string,
                  start: 0..65535, slots: 1..65535, memory: process_memory,
@@ -310,7 +308,7 @@ relation process(id: symbol, app: app, name: symbol, entry: string,
   lone per id, lone per (app, name), in app(app).
 
 # [[process]] restart_limit and restart_window_ms. These two keys and
-# heartbeat_ms have no default, so each is a row that is there or not. The
+# heartbeat_ms get no figure where they are left out, so each is a row that is there or not. The
 # columns admit any value a manifest can write; restart_limit_out_of_range
 # and restart_window_too_short hold them to the range this specification
 # owns.
@@ -324,6 +322,36 @@ relation heartbeat(process: process, ms: 1..4294967295) lone per process.
 # [[route]], written inside the block of its app.
 relation route(id: symbol, app: app, name: symbol)
   lone per id, lone per (app, name), in app(app).
+
+# ---------------------------------------------------------------------------
+# What a project file leaves out.
+# ---------------------------------------------------------------------------
+
+# The figure that the build writes for a key which the file leaves out. The
+# columns above hold the value in force, so no absence reaches them: every
+# figure of an image is one of its rows. An app whose file has no [[process]]
+# table has one class, as if the file had one empty table.
+#
+# Beside these figures: `entry` is main, `name` the last word of the entry,
+# `slots` is what `start` states, `memory` is `normal`, `on_fault` and
+# `on_exit` are `stop`. The ring is the least that holds the class's largest
+# message and the markers of its registrations where that is more than the
+# default. A class whose mailbox no operation names has no ring, and one whose
+# message type no registration has has 0 registrations.
+#
+# Lines of the form "# @section name" and "# @end name" delimit the rows that
+# the table generator reads (tools/gen).
+#
+# @section defaults
+relation class_default(name: symbol, value: integer) lone per name.
+class_default(name: :default_max_message_bytes, value: 64).
+class_default(name: :default_start, value: 1).
+class_default(name: :default_stack_bytes, value: 4096).
+class_default(name: :default_heap_space_bytes, value: 8192).
+class_default(name: :default_scratch_bytes, value: 1024).
+class_default(name: :default_mailbox_bytes, value: 512).
+class_default(name: :default_registrations, value: 4).
+# @end defaults
 
 # ---------------------------------------------------------------------------
 # Host policy: a request is not a grant.

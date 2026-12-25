@@ -221,12 +221,9 @@ let manifests_refused () =
       check_no_write outcome;
       check_outcome ~status:1 ~stdout:""
         ~stderr:("smlmc build: " ^ reason ^ "\n") outcome)
-    [ ("", "app.toml: the manifest has no [[process]] table");
-      ("process = []\n", "app.toml: the manifest has no [[process]] table");
+    [ ("process = 1\n", "app.toml:1:1: process is not a [[process]] table");
       (process_table ^ app_table ^ process_table, "app.toml:12:1: [[process]] name: two classes are named sum");
-      (process_table, "app.toml: the manifest has no [app] table");
-      ("app = 1\n" ^ process_table, "app.toml: app is not an [app] table");
-      ("[app]\n" ^ process_table, "app.toml:1:1: [app] has no key max_message_bytes, which has no default");
+      ("app = 1\n" ^ process_table, "app.toml:1:1: app is not an [app] table");
       ("[app]\nmax_message_bytes = \"64\"\n" ^ process_table,
        "app.toml:2:1: [app] max_message_bytes is not an integer");
       ("[app]\nmax_message_bytes = 0\n" ^ process_table,
@@ -243,16 +240,10 @@ let manifests_refused () =
        "app.toml:11:1: [[process]] mailbox_bytes is not a whole number of 4-byte words from 4 to 4294967292 bytes");
       (manifest ^ "\"\\u001b[2J\" = 1\n",
        "app.toml:11:1: [[process]] \\027[2J: a manifest has no such key");
-      (swapped ~from:"stack_bytes = 1024\n" ~into:"",
-       "app.toml:3:1: [[process]] has no key stack_bytes, which has no default");
-      (swapped ~from:"start = 1\n" ~into:"",
-       "app.toml:3:1: [[process]] has no key start, which has no default");
       (swapped ~from:"start = 1" ~into:"start = 65536",
        "app.toml:6:1: [[process]] start is not from 0 to 65535");
       (swapped ~from:"start = 1" ~into:"start = -1",
        "app.toml:6:1: [[process]] start is not from 0 to 65535");
-      (swapped ~from:"start = 1" ~into:"start = 0",
-       "app.toml:3:1: [[process]] has no key slots, which a class with start = 0 states");
       (swapped ~from:"start = 1" ~into:"start = 0\nslots = 0",
        "app.toml:7:1: [[process]] slots is not from 1 to 65535");
       (swapped ~from:"start = 1" ~into:"start = 1\nslots = 2",
@@ -292,8 +283,6 @@ let manifests_refused () =
        "app.toml: [[process]] a: a manifest has no such key");
       (manifest ^ "heartbeat_ms = 10\n",
        "app.toml:11:1: [[process]] heartbeat_ms: nothing in this smlmc acts on the key, so it is refused");
-      (swapped ~from:"on_fault = \"stop\"\n" ~into:"",
-       "app.toml:3:1: [[process]] has no key on_fault, which every class states: \"restart\", \"restart-app\" or \"stop\", as in on_fault = \"stop\"");
       (swapped ~from:"on_fault = \"stop\"" ~into:"on_fault = \"restart_app\"",
        "app.toml:10:1: [[process]] on_fault is not \"restart\", \"restart-app\" or \"stop\"");
       (manifest ^ "on_exit = \"restart-app\"\n",
@@ -303,9 +292,9 @@ let manifests_refused () =
       (swapped ~from:"on_fault = \"stop\"" ~into:"on_fault = \"restart\"",
        "app.toml:10:1: [[process]] on_fault is not \"stop\", and a class that restarts states how often, as in restart_limit = 3 and restart_window_ms = 60000");
       (manifest ^ "restart_limit = 1\n",
-       "app.toml:11:1: [[process]] restart_limit is stated without restart_window_ms");
+       "app.toml:11:1: [[process]] restart_limit is stated without restart_window_ms: add restart_window_ms = 60000");
       (manifest ^ "restart_window_ms = 1\n",
-       "app.toml:11:1: [[process]] restart_window_ms is stated without restart_limit");
+       "app.toml:11:1: [[process]] restart_window_ms is stated without restart_limit: add restart_limit = 3");
       (manifest ^ "restart_limit = 0\nrestart_window_ms = 1\n",
        "app.toml:11:1: [[process]] restart_limit is not from 1 to 16");
       (manifest ^ "restart_limit = 17\nrestart_window_ms = 1\n",

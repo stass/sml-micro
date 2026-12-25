@@ -1124,8 +1124,10 @@ first_figure_refusal(image: i, rule: x) if
 # section holds nothing else, so its size is that of the six. A class
 # is started, with `start` processes that start when the app does and no
 # further slot, or spawned, with `start` zero and at least one slot. Every
-# figure is the manifest's (spec/budget, `process`), with the default of
-# each key that has one and was left out written in full.
+# figure is in the image, as the project file states it or, for a key that
+# was left out, as the build wrote it (spec/budget, `process` and
+# `class_default`): nothing here tells the two apart, and no reader of an
+# image supplies or changes one.
 # ---------------------------------------------------------------------------
 
 layout(name: :app_quota, bytes: 4) {

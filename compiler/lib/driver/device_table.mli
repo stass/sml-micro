@@ -23,11 +23,11 @@ val of_top : Toml_table.t -> t
 
 (** [requests table ~kinds classes] is what the image asks for each device that
     [classes] take, by the name of its field, or why the table is refused, as
-    [Toml_table.read] says it.  [classes] are the names of the process classes in
-    the file's order, each with the devices that its entry takes, whose kinds
+    [Toml_table.read] says it.  [classes] are the process classes in the file's order,
+    each its name, its table and the devices that its entry takes, whose kinds
     [kinds] declare. *)
 val requests :
   t ->
   kinds:Device_kind.structure list ->
-  (string * Process_entry.device list) list ->
+  (string * Toml_table.t * Process_entry.device list) list ->
   ((string * Container.request) list, string) result

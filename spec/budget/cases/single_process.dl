@@ -1,17 +1,15 @@
-# The Sensitivity variant of the RAM illustration: "An app that runs as
-# a single process with an 8 KiB heap uses 15,232 bytes of the same
-# envelope, 14.9 KiB, a little less than the sum of the lines because app
-# control loses one process entry." Board and structure sizes are those of
-# the four-app illustration; the app has four devices, so as many
-# handles as each demo app.
+# The Sensitivity variant of the RAM illustration: an app that runs as a
+# single process with an 8 KiB heap uses 15,008 bytes of the envelope,
+# 14.7 KiB. Board and structure sizes are those of the four-app
+# illustration; the app has four devices, so as many handles as each demo
+# app.
 #
 # The lines of the process table come to 12,864 bytes: a heap of 8,192 and
 # its bitmap, table and mark stack of 256 each, and the other lines as in
-# the illustration. The app total of those lines is 15,232, one process
-# entry (64 bytes with these sizes) less than the 15,296 of the second
-# table. The process also holds start maps of 288 bytes, which the
-# Sensitivity figure leaves out (left open by the design), so the block is 13,152
-# and the app 15,520. Expected: no findings.
+# the illustration. App control loses one process entry and is 1,472, the
+# reserve is 384 and the process's start maps are 288. The ledger here has
+# 512 bytes more, the request metadata, which the illustration has not.
+# Expected: no findings.
 
 # --- Board ---------------------------------------------------------------
 

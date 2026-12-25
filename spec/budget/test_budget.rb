@@ -1112,15 +1112,23 @@ class BudgetTest < Minitest::Test
         restart_history: 40 },
       lines
     )
-    # "uses 15,232 bytes of the same envelope, 14.9 KiB, a little less than
-    # the sum of the lines because app control loses one process entry":
-    # the lines of the second table less one entry, without the start maps
-    # and the case's restart history of five times.
-    total = model.fetch(:app_total, app: :sensor).bytes - 40
-    assert_equal 15_520, total
-    assert_equal 15_232, total - 288
-    assert_equal 15_296, total - 288 + model.fetch(:size, name: :process_entry).bytes
-    assert_equal 14.9, ((total - 288).to_f / KIB).round(1)
+    # The illustration's figure: without the case's restart history of five
+    # times and the request metadata, which the illustration has not.
+    total = model.fetch(:app_total, app: :sensor).bytes - 40 - 512
+    assert_equal 15_008, total
+    assert_equal 14.7, (total.to_f / KIB).round(1)
+  end
+
+  # The app of a file that states no size: the build's figure in every column.
+  # It is inside the 18,944 bytes of an app of the illustration.
+  def test_a_class_left_to_the_defaults
+    app = database("single_process")
+    figure = app.check!.rows(:class_default).to_h { [_1.name.to_s.delete_prefix("default_").to_sym, _1.value] }
+    assert_equal figure[:max_message_bytes], app.check!.fetch(:app, id: :sensor).max_message_bytes
+    model = edited([[:set, :process, { id: :sensor_main }, figure.except(:max_message_bytes)]],
+                   "defaults", app).check!
+    assert_equal 13_152 - 1536 + 4096, model.fetch(:process_block, process: :sensor_main).reserved_bytes
+    assert_operator model.fetch(:app_total, app: :sensor).bytes, :<=, 18_944
   end
 
   # The bitmap and the table count "a partial last

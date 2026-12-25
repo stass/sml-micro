@@ -10,5 +10,13 @@ val kinds : Device_kind.structure list
     here: a build checks it (Driver.app). *)
 val app : step_bound:int -> Manifest.t -> string -> App_run.t
 
-(** The devices table of a project file that has none. *)
+(** The project file [text], or [Failure] with why it is refused. *)
+val manifest : string -> Manifest.t
+
+(** The class of a file of one [[process]] table with the lines [lines]. *)
+val process_class : string -> Manifest.process_class
+
+(** The devices table and the [app] table of an empty project file. *)
 val no_devices : Device_table.t
+
+val no_table : Toml_table.t
