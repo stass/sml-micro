@@ -13,4 +13,5 @@ item(id: :close_of_a_scope_answers_nothing, title: "Design 13 does not say that 
     operation that was accepted and failed, which a take answers or the next opening. If a close
     may answer a case instead, the schedule supplies it at Closed as it does at Called.
     """).
+  closed(as: :done, note: "Design 13 says that a close cannot be refused and that only the opening declines; the closing instruction and the evaluator both hold to it.").
 }
