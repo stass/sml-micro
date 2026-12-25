@@ -177,10 +177,11 @@ M0 in progress (repo + skeletons). Today:
   `smlm_quotas_stated`, which gives the limit it judged; compiler's one source
   `Manifest.t.max_message_bytes`; C test w/ hand-made sections: `least_quotas.h`; `Driver.image` = bytes `smlmc build` writes).
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
-  `Image {source; image; listing}`, stdout, stderr, exit status; reads
+  `Image {sources; image; kinds; beside}`, stdout, stderr, exit status; reads
   only via the `read` it is handed), its table = every `smlmc` subcommand:
-  `build [--listing LISTING] SOURCE IMAGE` (option anywhere,
-  once), `asm SOURCE CODE`, `dis CODE`, stubs naming
+  `build [--listing LISTING] [--places PLACES] [MANIFEST] SOURCE IMAGE`
+  (options anywhere, once; PLACES = `lib/driver/project_places.ml`, lines of the
+  project file by need + class, read by `tools/smlm/project.c`), `asm SOURCE CODE`, `dis CODE`, stubs naming
   their plan item (exit 2); exit 0 done, 1 input refused, 2 cannot carry
   out (usage, no verdict), 3 internal error (incl. the verifier refusing
   smlmc's output); `bin/smlmc.ml` = executable edge, the only file I/O
@@ -4434,11 +4435,17 @@ Run from repo root.
   `spec/slot/slot.dl` (`line_kind`, `field_of`, `follow`), then
   `state_line()` in the reader and the writer in `fuzz_slot.c`; a change
   of place, capacity, header or lines raises `format`.
-* `smlm run IMAGE`, `smlm stop` (a board's app slot): `smlm.c`
-  `run_board()` reads + judges the image, then `tools/smlm/`:
+* `smlm run [IMAGE]`, `smlm stop` (a board's app slot): `smlm.c`
+  `run_board()` -> `make_program()` (image read + judged; w/o IMAGE the
+  current directory's project: `project.{h,c}` finds the one `NAME.toml` +
+  `NAME.sml`, runs the `smlmc` beside smlm (`own_path.c`), else PATH's, reads its
+  `--places`), then `tools/smlm/`:
   `board.{h,c}` = the steps over `board_host_t` (list, tool, console,
-  clock), one end per outcome (`board_end_t`); `board_words.c` = every
-  message; `board_command.c` = this computer (lock
+  clock), one end per outcome (`board_end_t`), `stay()` = listening to a
+  project's program, sends nothing; `board_words.c` = every message but
+  `program_words.c` = what a report says of the program in the project
+  file's words (refusals, faults; rule names shared w/ the firmware:
+  `runtime/src/slot_rules.h`); `board_command.c` = this computer (lock
   `~/.smlm-board/board-rp2040`, shared w/ `tools/board/rp2040.rb`;
   signals; temporary directory); `picotool.{h,c}` = the one builder of
   `picotool` commands (range inside the slot, `--bus --address` of the one
@@ -4449,9 +4456,12 @@ Run from repo root.
   smlm's release = `project(VERSION)` in `runtime/CMakeLists.txt`. New
   end: `board_end_t`, `board_say()`, a case in `test_board`. Tests:
   `test_board` (modeled flash, firmware + `picotool`; seeds
-  `test_board_seed_*`), `test_board_tools` (real processes, a
+  `test_board_seed_*`), `test_project` (files, places, each refusal's whole
+  text from report lines; `test_project_seed_*`),
+  `compiler/test/end_to_end/board_run.rb` (real smlmc, no board),
+  `test_board_tools` (real processes, a
   pseudo-terminal, `runtime/src/sha256.c`), fuzz target
-  `fuzz_board_text`. No test may run `smlm run`/`stop` w/ a good command
+  `fuzz_board_text` (also the places). No test may run `smlm run`/`stop` w/ a good command
   line where `PATH` leads to a picotool: it would drive the board attached
   to the host. Images for a board are judged by the boards' kinds
   (`smlm_kinds`); this host's own runs have none.

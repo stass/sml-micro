@@ -12,6 +12,7 @@
 
 #include "fuzz_board_text.h"
 #include "picotool.h"
+#include "project.h"
 #include "usb_text.h"
 
 #define	REQUIRE(cond)	do {						\
@@ -67,6 +68,28 @@ run_usb(const uint8_t *text, size_t size)
 	free(copy);
 }
 
+/* The places that are taken point into their own text alone. */
+static void
+run_places(const uint8_t *text, size_t size)
+{
+	project_t project = { .text = NULL };
+	char *const copy = malloc(size + 1);
+
+	REQUIRE(copy != NULL);
+	if (size > 0)
+		memcpy(copy, text, size);
+	copy[size] = '\0';
+	if (project_take_places(&project, copy, size)) {
+		for (size_t i = 0; i < project.need_count; i++)
+			REQUIRE(project.needs[i].asked_untrusted > copy &&
+			    project.needs[i].asked_untrusted < copy + size);
+		for (size_t i = 0; i < project.class_count; i++)
+			REQUIRE(project.classes[i].name_untrusted > copy &&
+			    project.classes[i].name_untrusted < copy + size);
+	}
+	project_release(&project);
+}
+
 int
 LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
@@ -76,6 +99,9 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	    SMLM_FUZZ_BOARD_TEXT_COUNT)) {
 	case SMLM_FUZZ_BOARD_TEXT_PICOTOOL:
 		run_picotool(data + 1, size - 1);
+		break;
+	case SMLM_FUZZ_BOARD_TEXT_PLACES:
+		run_places(data + 1, size - 1);
 		break;
 	case SMLM_FUZZ_BOARD_TEXT_USB:
 	case SMLM_FUZZ_BOARD_TEXT_COUNT:

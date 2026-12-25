@@ -146,11 +146,33 @@ interrupted(void *context)
 	return (was_interrupted() != 0);
 }
 
+/*
+ * A pipe whose reader has left says so; a file never does.  macOS tells it only
+ * of a pipe that is asked for room.
+ */
+static bool
+is_read(void *context)
+{
+	struct pollfd p = { .fd = STDOUT_FILENO, .events = POLLOUT };
+
+	(void)context;
+	return (poll(&p, 1, 0) <= 0 || (p.revents & (POLLERR | POLLHUP)) == 0);
+}
+
 static void
 found(void *context, const smlm_slot_identity_t *identity)
 {
 	(void)context;
 	board_say_found(stdout, identity);
+	(void)fflush(stdout);
+}
+
+static void
+fares(void *context, const project_t *project, const smlm_slot_report_t *was,
+    const smlm_slot_report_t *report)
+{
+	(void)context;
+	board_say_fares(stdout, project, was, report);
 	(void)fflush(stdout);
 }
 
@@ -217,7 +239,8 @@ remove_directory(const char *directory)
 /*
  * A reader of smlm's words that leaves must not end it with the board half
  * way, nor at its exit, so SIGPIPE is ignored to the end of smlm.  A SIGCHLD
- * that the caller had ignored would hide how picotool ended.
+ * that the caller had ignored would hide how picotool ended.  SIGTTOU is ignored
+ * for smlmc, which writes from a process group that is not the terminal's.
  */
 static void
 catch_signals(computer_t *c)
@@ -226,6 +249,7 @@ catch_signals(computer_t *c)
 
 	(void)signal(SIGPIPE, SIG_IGN);
 	(void)signal(SIGCHLD, SIG_DFL);
+	(void)signal(SIGTTOU, SIG_IGN);
 	(void)sigemptyset(&action.sa_mask);
 	for (size_t i = 0; i < ENDING; i++) {
 		(void)sigaction(ending[i], NULL, &c->before[i]);
@@ -246,9 +270,9 @@ release(computer_t *c)
 		(void)sigaction(ending[i], &c->before[i], NULL);
 }
 
-/* The lock and the directory; false with a message when either is not had. */
+/* The board of this computer; false with a message when it is not had. */
 static bool
-hold(computer_t *c)
+hold_board(computer_t *c)
 {
 	if (!take_lock(c)) {
 		fputs("The lock of the board, ~/" LOCK_DIRECTORY "/" LOCK_NAME
@@ -262,25 +286,32 @@ hold(computer_t *c)
 			    "taken: %s.\n", strerror(errno));
 			return (false);
 		}
-		fputs("Another command is using the board. Wait for it to "
-		    "end, and run this again.\n", stderr);
-		return (false);
-	}
-	if (!make_directory(c)) {
-		fputs("No directory for temporary files could be made. "
-		    "Nothing was written.\n", stderr);
+		fputs("Another command is using the board, such as an smlm run "
+		    "in another window. End it with Ctrl-C or wait for it, and "
+		    "run this again.\n", stderr);
 		return (false);
 	}
 	return (true);
 }
 
-int
-board_command(const uint8_t *image, size_t size, int *signo)
+/* How smlm exits when a command that had the board ended so. */
+static int
+status_of(const board_outcome_t *o)
 {
-	computer_t computer = { .lock = -1, .console = -1 };
+	if (o->end == BOARD_RUNS || o->end == BOARD_CLEARED ||
+	    o->end == BOARD_LEFT || (o->end == BOARD_PROGRAM_ENDED &&
+	    !board_has_fault(&o->report)))
+		return (HOST_EXIT_SUCCESS);
+	return (o->changed ? HOST_EXIT_FAILED : HOST_EXIT_REFUSED);
+}
+
+/* The work on the board, with its words; smlm's exit status. */
+static int
+work(computer_t *c, const board_program_t *program)
+{
 	const board_host_t host = {
-		.context = &computer,
-		.directory = computer.directory,
+		.context = c,
+		.directory = c->directory,
 		.list = list_devices,
 		.tool = run_tool,
 		.open_console = open_console,
@@ -289,27 +320,45 @@ board_command(const uint8_t *image, size_t size, int *signo)
 		.now_ms = now_ms,
 		.sleep_ms = sleep_ms,
 		.interrupted = interrupted,
+		.is_read = is_read,
 		.found = found,
+		.fares = fares,
 	};
 	board_outcome_t *outcome;
+	int status;
+
+	if (!hold_board(c))
+		return (HOST_EXIT_REFUSED);
+	outcome = malloc(sizeof(*outcome));
+	if (outcome == NULL) {
+		fputs("smlm: out of memory\n", stderr);
+		return (HOST_EXIT_REFUSED);
+	}
+	board_write_slot(&host, program, outcome);
+	status = status_of(outcome);
+	board_say(status == HOST_EXIT_SUCCESS ? stdout : stderr, outcome,
+	    SMLM_RELEASE);
+	free(outcome);
+	return (status);
+}
+
+int
+board_command(board_maker_t *make, void *context, int *signo)
+{
+	computer_t computer = { .lock = -1, .console = -1 };
+	board_program_t program = { .image = NULL };
 	int status = HOST_EXIT_REFUSED;
 
 	caught = 0;
 	catch_signals(&computer);
-	outcome = malloc(sizeof(*outcome));
-	if (outcome == NULL) {
-		fputs("smlm: out of memory\n", stderr);
-	} else if (hold(&computer)) {
-		board_write_slot(&host, image, size, outcome);
-		if (outcome->end == BOARD_RUNS ||
-		    outcome->end == BOARD_CLEARED)
-			status = HOST_EXIT_SUCCESS;
-		else if (outcome->changed)
-			status = HOST_EXIT_FAILED;
-		board_say(status == HOST_EXIT_SUCCESS ? stdout : stderr,
-		    outcome, SMLM_RELEASE);
-	}
-	free(outcome);
+	if (!make_directory(&computer))
+		fputs("No directory for temporary files could be made. "
+		    "Nothing was written.\n", stderr);
+	else if (make == NULL)
+		status = work(&computer, NULL);
+	else if (make(context, computer.directory, was_interrupted, &program,
+	    &status))
+		status = work(&computer, &program);
 	release(&computer);
 	*signo = (int)caught;
 	return (status);

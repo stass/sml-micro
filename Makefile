@@ -276,18 +276,20 @@ kinds-c:
 	    '$(KINDS_C).new/smlm_kinds.h' '$(KINDS_C).new/smlm_kind_Pin_output.h' \
 	    '$(KINDS_C)'
 
-# smlmc and the plain build's smlm-verify staged side by side in $(BUILD)/bin,
-# as a release lays them out and as smlmc build looks for the verifier.
+# smlmc, smlm and the plain build's smlm-verify staged side by side in
+# $(BUILD)/bin, as a release lays them out: smlmc build looks for the verifier
+# there, and smlm run for smlmc.
 stage-smlmc: kinds-c
 	mkdir -p '$(abspath $(BUILD))/bin'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
 	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)' $(RUNTIME_FLAGS_plain)
-	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlm-verify
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlm-verify smlm
 	cp -f '$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' \
 	    '$(abspath $(BUILD))/bin/smlmc'
 	cp -f '$(BUILD)/runtime/plain/smlm-verify' '$(abspath $(BUILD))/bin/smlm-verify'
+	cp -f '$(BUILD)/runtime/plain/smlm' '$(abspath $(BUILD))/bin/smlm'
 
 # The compiler and the runtime together, staged: each program of
 # compiler/test/end_to_end/ built twice to the same bytes, which smlm-verify
@@ -312,6 +314,8 @@ check-end-to-end: stage-smlmc
 	    '$(abspath $(BUILD))/bin/smlm-verify' \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/end_to_end/root_map_fault.exe' \
 	    compiler/test/end_to_end '$(abspath $(BUILD))/end-to-end'
+	$(RUBY) compiler/test/end_to_end/board_run.rb '$(abspath $(BUILD))/bin' \
+	    '$(abspath $(BUILD))/board-run'
 	$(RUBY) compiler/test/layout_facts/admitted.rb \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/layout_facts/shape_image.exe' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' compiler/test/layout_facts \

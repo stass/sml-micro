@@ -5,6 +5,7 @@
  */
 
 #include "report.h"
+#include "slot_rules.h"
 
 /* The time after which a line that found no room is offered again, at most. */
 #define	ROOM_PAUSES	50
@@ -103,7 +104,7 @@ rule_of(smlm_err err, uint32_t rule)
 	case SMLM_RULE_NEED_UNBOUND:
 		return ("need_unbound");
 	case SMLM_RULE_REQUEST_FINDS_NO_ENTRY:
-		return ("request_finds_no_entry");
+		return (SMLM_SLOT_RULE_NO_SUCH_DEVICE);
 	case SMLM_RULE_REQUESTED_VALUE_REFUSED:
 		return ("requested_value_refused");
 	case SMLM_RULE_REQUESTED_END_REFUSED:
@@ -119,11 +120,11 @@ rule_of(smlm_err err, uint32_t rule)
 	}
 	switch (err) {
 	case SMLM_ERR_IMAGE:
-		return ("image");
+		return (SMLM_SLOT_RULE_IMAGE);
 	case SMLM_ERR_MEMORY:
-		return ("memory");
+		return (SMLM_SLOT_RULE_MEMORY);
 	case SMLM_ERR_UNSUPPORTED:
-		return ("unsupported");
+		return (SMLM_SLOT_RULE_UNSUPPORTED);
 	default:
 		return ("load");
 	}

@@ -6,9 +6,10 @@
 
 /*
  * The fuzz target of smlm's readers of text about a board: picotool's version
- * and its last line (picotool.h), and what a system says of a USB device
- * (usb_text.h).  An input's first byte chooses the reader; the rest is the
- * text.  A reader that breaks its promise ends the process by abort().
+ * and its last line (picotool.h), what a system says of a USB device
+ * (usb_text.h), and the places of a project file (project.h).  An input's first
+ * byte chooses the reader; the rest is the text.  A reader that breaks its
+ * promise ends the process by abort().
  */
 
 #ifndef SMLM_FUZZ_BOARD_TEXT_H
@@ -20,6 +21,7 @@
 typedef enum smlm_fuzz_board_text {
 	SMLM_FUZZ_BOARD_TEXT_PICOTOOL,
 	SMLM_FUZZ_BOARD_TEXT_USB,
+	SMLM_FUZZ_BOARD_TEXT_PLACES,
 	SMLM_FUZZ_BOARD_TEXT_COUNT,
 } smlm_fuzz_board_text_t;
 

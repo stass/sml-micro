@@ -89,6 +89,15 @@ typedef struct model {
 	size_t		 said;
 	bool		 was_found;
 	bool		 no_console;
+
+	/* While a project's program runs: NULL for a program of no project. */
+	const project_t	*project;
+	const char	*later;		/* a report after the first */
+	int64_t		 gone_at;	/* the board leaves the bus; 0: never */
+	bool		 falls_back;	/* and comes back in its loader */
+	bool		 is_reset;	/* and comes back running */
+	int64_t		 unread_at;	/* nobody reads on; 0: never */
+	char		 heard[1024];	/* the words of fares() */
 } model_t;
 
 static model_t	model;
@@ -132,6 +141,19 @@ start_decision(char digest[static DIGEST_TEXT])
 	    STARTS_WHOLE : STARTS_DAMAGED);
 }
 
+/* Puts the words on the console, the slot's digest for each @. */
+static void
+send(const char *says, const char *digest)
+{
+	model.said = 0;
+	model.text[0] = '\0';
+	for (size_t used = 0; *says != '\0'; says++) {
+		used += (size_t)snprintf(model.text + used,
+		    sizeof(model.text) - used, *says == '@' ? "%s" : "%.1s",
+		    *says == '@' ? digest : says);
+	}
+}
+
 /* The report of the firmware, or the case's words with the slot's digest. */
 static void
 write_report(void)
@@ -148,13 +170,7 @@ write_report(void)
 		    starts == STARTS_DAMAGED ?
 		    "\n" IDENTITY "present @\ndamaged\nend\n" :
 		    "\n" IDENTITY "present @\napp running\nend\n";
-	model.said = 0;
-	model.text[0] = '\0';
-	for (size_t used = 0; *says != '\0'; says++) {
-		used += (size_t)snprintf(model.text + used,
-		    sizeof(model.text) - used, *says == '@' ? "%s" : "%.1s",
-		    *says == '@' ? digest : says);
-	}
+	send(says, digest);
 }
 
 /* ---- the stand-in for picotool ------------------------------------------- */
@@ -387,8 +403,23 @@ read_console(void *context, uint8_t *bytes, size_t room, int wait_ms)
 	size_t count = strlen(model.text + model.said);
 
 	(void)context;
+	if (model.gone_at != 0 && model.now >= model.gone_at) {
+		restart_into(model.falls_back ? USB_PRODUCT_LOADER :
+		    USB_PRODUCT_RUNNING);
+		if (!model.falls_back && !model.is_reset)
+			model.listed_from = INT64_MAX;
+		model.gone_at = 0;
+		return (BOARD_CONSOLE_LOST);
+	}
 	if (count == 0) {
 		model.now += wait_ms;
+		if (model.openings > 1 && model.later != NULL) {
+			char digest[DIGEST_TEXT];
+
+			(void)start_decision(digest);
+			send(model.later, digest);
+			model.later = NULL;
+		}
 		return (0);
 	}
 	count = count < 7 ? count : 7;
@@ -424,6 +455,29 @@ found(void *context, const smlm_slot_identity_t *identity)
 	(void)context;
 	(void)identity;
 	model.was_found = true;
+}
+
+static bool
+is_read(void *context)
+{
+	(void)context;
+	return (model.unread_at == 0 || model.now < model.unread_at);
+}
+
+static void
+fares(void *context, const project_t *project, const smlm_slot_report_t *was,
+    const smlm_slot_report_t *report)
+{
+	const size_t used = strlen(model.heard);
+	FILE *const f = tmpfile();
+
+	(void)context;
+	if (f == NULL)
+		return;
+	board_say_fares(f, project, was, report);
+	rewind(f);
+	(void)fread(model.heard + used, 1, sizeof(model.heard) - used - 1, f);
+	fclose(f);
 }
 
 /* ---- the cases' own steps -------------------------------------------------- */
@@ -479,8 +533,12 @@ command(const uint8_t *bytes, size_t size)
 		.now_ms = now_ms,
 		.sleep_ms = sleep_ms,
 		.interrupted = interrupted,
+		.is_read = is_read,
 		.found = found,
+		.fares = fares,
 	};
+	const board_program_t program = { .image = bytes, .size = size,
+	    .project = model.project };
 	board_outcome_t outcome;
 	char path[128];
 	FILE *f;
@@ -489,7 +547,7 @@ command(const uint8_t *bytes, size_t size)
 	    "/tmp/smlm-board.XXXXXX");
 	if (mkdtemp(model.directory) == NULL)
 		return (BOARD_NO_FILE);
-	board_write_slot(&host, bytes, size, &outcome);
+	board_write_slot(&host, bytes != NULL ? &program : NULL, &outcome);
 	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		snprintf(path, sizeof(path), "%s/%s", model.directory,
 		    files[i]);
@@ -782,6 +840,173 @@ test_interrupted(smlm_unit_t *unit)
 	}
 }
 
+/* ---- a project's program that runs ----------------------------------------- */
+
+static project_need_t	stay_needs[] = {
+	{ .line = 2, .kind_untrusted = "Pin.output", .field_untrusted = "led",
+	    .asked_untrusted = "D7" },
+	{ .line = 3, .kind_untrusted = "Pin.output", .field_untrusted = "lamp",
+	    .asked_untrusted = "D8" },
+};
+static project_class_t	stay_classes[] = {
+	{ .slots = 1, .name_untrusted = "main" },
+	{ .slots = 2, .name_untrusted = "worker" },
+};
+static const project_t	stay_project = { .file_untrusted = "blink.toml",
+	.needs = stay_needs, .need_count = 2, .classes = stay_classes,
+	.class_count = 2 };
+
+#define	STAY_RUNNING	"Running. led is D7, lamp is D8. It starts by itself "	\
+	"whenever the board has power.\n"					\
+	"Ctrl-C ends this command and leaves the program running.\n"
+
+static bool
+heard(const char *text)
+{
+	if (strcmp(model.heard, text) == 0)
+		return (true);
+	fprintf(stderr, "heard: %s", model.heard);
+	return (false);
+}
+
+/* The person interrupts: nothing is sent, and the program stays as written. */
+static void
+test_left_running(smlm_unit_t *unit)
+{
+	char digest[DIGEST_TEXT];
+	int commands;
+
+	begin();
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_RUNS);
+	commands = model.commands;
+
+	begin();
+	model.project = &stay_project;
+	model.interrupt_at = 60000;
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_LEFT);
+	SMLM_CHECK(unit, says("\nThe program runs on. To stop it: smlm stop\n"));
+	SMLM_CHECK(unit, heard(STAY_RUNNING));
+	SMLM_CHECK_EQ(unit, model.changes, LOAD_CHANGES);
+	SMLM_CHECK_EQ(unit, model.commands, commands);
+	SMLM_CHECK_EQ(unit, start_decision(digest), STARTS_WHOLE);
+	SMLM_CHECK(unit, !model.strayed);
+}
+
+/* A later report's faults are said once each, and the last ends the command. */
+static void
+test_stay_faults(smlm_unit_t *unit)
+{
+	begin();
+	model.project = &stay_project;
+	model.interrupt_at = 60000;
+	model.says = "\n" IDENTITY "present @\napp running\n"
+	    "process 00000000 00000000 live 00000000\n"
+	    "process 00000001 00000001 live 00000001\n"
+	    "faulted divide_by_zero 00000010\nend\n";
+	model.later = "\n" IDENTITY "present @\napp running\n"
+	    "process 00000000 00000000 live 00000000\n"
+	    "process 00000001 00000001 stopped 00000001\n"
+	    "faulted heap_limit 00000020\nend\n";
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_LEFT);
+	SMLM_CHECK(unit, heard(STAY_RUNNING
+	    "The process worker stopped: it divided by zero (DivideByZero), at "
+	    "code offset 16. It starts again; 1 so far.\n"
+	    "The process worker stopped: it ran out of heap (HeapLimit), at "
+	    "code offset 32.\n"));
+
+	begin();
+	model.project = &stay_project;
+	model.later = "\n" IDENTITY "present @\napp stopped\n"
+	    "process 00000000 00000000 stopped 00000000\n"
+	    "faulted divide_by_zero 00000010\nend\n";
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_PROGRAM_ENDED);
+	SMLM_CHECK(unit, heard(STAY_RUNNING));
+	SMLM_CHECK(unit, says("The process main stopped: it divided by zero "
+	    "(DivideByZero), at code offset 16.\n"
+	    "The program stopped. The board is ready: fix the program and run "
+	    "it again.\n"));
+
+	begin();
+	model.project = &stay_project;
+	model.later = "\n" IDENTITY "present @\napp stopped\n"
+	    "process 00000000 00000000 stopped 00000000\nreturned\nend\n";
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_PROGRAM_ENDED);
+	SMLM_CHECK(unit, says("The program came to its end. The board is "
+	    "ready.\n"));
+}
+
+/* A board that goes away ends the command with a line, and with no command. */
+static void
+test_unplugged(smlm_unit_t *unit)
+{
+	begin();
+	model.project = &stay_project;
+	model.gone_at = 60000;
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_UNPLUGGED);
+	SMLM_CHECK(unit, says("The board was unplugged. The program starts again "
+	    "when the board has power.\n"));
+	SMLM_CHECK_EQ(unit, model.changes, LOAD_CHANGES);
+
+	begin();
+	model.project = &stay_project;
+	model.gone_at = 60000;
+	model.falls_back = true;
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_FELL_BACK);
+	SMLM_CHECK(unit, says("The board went into its loader. If nobody pressed "
+	    "a button, SMLMicro itself failed: please report it. Run this "
+	    "again.\n"));
+	SMLM_CHECK_EQ(unit, model.changes, LOAD_CHANGES);
+
+	/* An interrupt that finds no board does not say that the program runs. */
+	begin();
+	model.project = &stay_project;
+	model.gone_at = 60000;
+	model.interrupt_at = 60050;
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_UNPLUGGED);
+
+	/* Nobody reads the words any more: the command ends, not the program. */
+	begin();
+	model.project = &stay_project;
+	model.unread_at = 60000;
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_LEFT);
+	SMLM_CHECK_EQ(unit, model.changes, LOAD_CHANGES);
+}
+
+#define	STAY_FAULT	"\n" IDENTITY "present @\napp running\n"		\
+	"process 00000000 00000000 stopped 00000000\n"			\
+	"faulted divide_by_zero 00000010\nend\n"
+#define	STAY_FAULTED	"The process main stopped: it divided by zero "		\
+	"(DivideByZero), at code offset 16.\n"
+
+/*
+ * A reset is no end: the board is heard again, and the same fault is a new one.
+ * What comes back may also be another board.
+ */
+static void
+test_reset(smlm_unit_t *unit)
+{
+	begin();
+	model.project = &stay_project;
+	model.says = STAY_FAULT;
+	model.gone_at = 60000;
+	model.is_reset = true;
+	model.interrupt_at = 90000;
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_LEFT);
+	SMLM_CHECK_EQ(unit, model.openings, 3);
+	SMLM_CHECK(unit, heard(STAY_RUNNING STAY_FAULTED STAY_FAULTED));
+
+	begin();
+	model.project = &stay_project;
+	model.later = "\nsmlmicro 00000002 0.3 KB2040\n";
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_OTHER_FORMAT);
+	SMLM_CHECK_EQ(unit, model.changes, LOAD_CHANGES);
+
+	begin();
+	model.project = &stay_project;
+	model.later = "\n" IDENTITY "none\nend\n";
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_NO_PROGRAM);
+}
+
 /*
  * A report that is garbled, cut or of nothing is not believed; the console is
  * opened anew, and the firmware's next report counts.
@@ -845,7 +1070,8 @@ test_reports(smlm_unit_t *unit)
 		{ IDENTITY "present @\napp escalated\n"
 		    "process 00000000 00000001 stopped 00000004\n"
 		    "faulted Div 0000001c\nend\n", BOARD_PROGRAM_ENDED,
-		    "Process 0 of class 1 stopped: Div at code offset 28.\n"
+		    "Process 0 of class 1 stopped: it ended by the fault Div, at "
+		    "code offset 28.\n"
 		    "The program stopped. The board is ready: fix the program "
 		    "and run it again.\n" },
 		{ "smlmicro 00000002 0.3 KB2040\n", BOARD_OTHER_FORMAT,
@@ -969,6 +1195,10 @@ static const smlm_unit_case_t	cases[] = {
 	SMLM_UNIT_CASE(test_other_format),
 	SMLM_UNIT_CASE(test_no_picotool),
 	SMLM_UNIT_CASE(test_interrupted),
+	SMLM_UNIT_CASE(test_left_running),
+	SMLM_UNIT_CASE(test_stay_faults),
+	SMLM_UNIT_CASE(test_unplugged),
+	SMLM_UNIT_CASE(test_reset),
 	SMLM_UNIT_CASE(test_garbled_report),
 	SMLM_UNIT_CASE(test_reports),
 	SMLM_UNIT_CASE(test_back_in_loader),

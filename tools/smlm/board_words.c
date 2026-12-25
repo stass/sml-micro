@@ -81,53 +81,16 @@ say_devices(FILE *to, const board_outcome_t *o)
 		say_unknown(to, o);
 }
 
-/* The rule that a refused program broke, and what the board has instead. */
-static void
-say_refusal(FILE *to, const smlm_slot_report_t *report)
-{
-	fputs("The board refused the program: ", to);
-	put(to, report->rule.untrusted);
-	if (report->has_need)
-		fprintf(to, ", need %" PRIu32, report->need);
-	if (report->held_by == SMLM_SLOT_LINE_KIND_HOLDER)
-		fprintf(to, ", held by need %" PRIu32, report->holder);
-	else if (report->held_by == SMLM_SLOT_LINE_KIND_RESERVED)
-		fputs(", which the board's firmware uses itself", to);
-	fputc('.', to);
-	if (report->name_count > 0)
-		fputs(" It has:", to);
-	for (uint32_t i = 0; i < report->name_count; i++) {
-		fputc(' ', to);
-		put(to, report->names[i].untrusted);
-	}
-	fputs("\nThe board runs no program until this is put right.\n", to);
-}
-
-/* Each process that last ended by a fault. */
-static void
-say_faults(FILE *to, const smlm_slot_report_t *report)
-{
-	for (uint32_t i = 0; i < report->process_count; i++) {
-		const smlm_slot_process_t *p = &report->processes[i];
-
-		if (p->end != SMLM_SLOT_LINE_KIND_FAULTED)
-			continue;
-		fprintf(to, "Process %" PRIu32 " of class %" PRIu32
-		    " stopped: ", p->slot, p->class_number);
-		put(to, p->fault.untrusted);
-		fprintf(to, " at code offset %" PRIu32 ".\n", p->offset);
-	}
-}
-
-static void
-say_other_format(FILE *to, const board_outcome_t *o, const char *release)
+void
+board_say_releases(FILE *to, const smlm_slot_identity_t *identity,
+    const char *release)
 {
 	fputs("The board runs SMLMicro ", to);
-	put(to, o->identity.version.untrusted);
+	put(to, identity->version.untrusted);
 	fprintf(to, " and this smlm builds for %s. Drag ", release);
 	say_file(to, release);
 	fputs(" onto the board, or use smlm ", to);
-	put(to, o->identity.version.untrusted);
+	put(to, identity->version.untrusted);
 	fputs(".\n", to);
 }
 
@@ -154,8 +117,7 @@ say_end(FILE *to, const board_outcome_t *o, const char *release)
 {
 	switch (o->end) {
 	case BOARD_RUNS:
-		fputs("Running. It starts by itself whenever the board has "
-		    "power.\n", to);
+		board_say_running(to, o->project);
 		return;
 	case BOARD_CLEARED:
 		fputs("Stopped. The board has no program and starts none at "
@@ -200,7 +162,7 @@ say_end(FILE *to, const board_outcome_t *o, const char *release)
 		fputs(" onto its drive, RPI-RP2.\n", to);
 		return;
 	case BOARD_OTHER_FORMAT:
-		say_other_format(to, o, release);
+		board_say_releases(to, &o->identity, release);
 		say_may_start(to, o);
 		return;
 	case BOARD_NO_LOADER:
@@ -257,21 +219,39 @@ say_end(FILE *to, const board_outcome_t *o, const char *release)
 		    to);
 		return;
 	case BOARD_REFUSED:
-		say_refusal(to, &o->report);
+		board_say_refusal(to, o->project, &o->report, release);
 		return;
 	case BOARD_NOT_STARTED:
 		fputs("The board holds the program and has not said that it "
 		    "runs.\n", to);
-		say_faults(to, &o->report);
+		board_say_faults(to, o->project, &o->was, &o->report);
 		return;
 	case BOARD_PROGRAM_ENDED:
-		say_faults(to, &o->report);
-		fputs("The program stopped. The board is ready: fix the "
-		    "program and run it again.\n", to);
+		board_say_faults(to, o->project, &o->was, &o->report);
+		fputs(board_has_fault(&o->report) ?
+		    "The program stopped. The board is ready: fix the "
+		    "program and run it again.\n" :
+		    "The program came to its end. The board is ready.\n", to);
 		return;
 	case BOARD_STILL_HOLDS:
 		fputs("The board still holds a program. ", to);
 		say_unknown(to, o);
+		return;
+	case BOARD_LEFT:
+		fputs("\nThe program runs on. To stop it: smlm stop\n", to);
+		return;
+	case BOARD_UNPLUGGED:
+		fputs("The board was unplugged. The program starts again when "
+		    "the board has power.\n", to);
+		return;
+	case BOARD_FELL_BACK:
+		fputs("The board went into its loader. If nobody pressed a "
+		    "button, SMLMicro itself failed: please report it. Run "
+		    "this again.\n", to);
+		return;
+	case BOARD_LOST:
+		fputs("The board no longer answers. Unplug it and plug it in: "
+		    "the program starts again.\n", to);
 		return;
 	case BOARD_INTERRUPTED:
 		fputs("Interrupted. ", to);

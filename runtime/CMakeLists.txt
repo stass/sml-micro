@@ -395,8 +395,8 @@ if(NOT CMAKE_CROSSCOMPILING)
 		    "source for it")
 	endif()
 	add_library(smlm_board STATIC)
-	foreach(source IN ITEMS board.c board_words.c console.c picotool.c
-	    tool_run.c usb_text.c ${smlm_usb_devices})
+	foreach(source IN ITEMS board.c board_words.c console.c own_path.c
+	    picotool.c program_words.c project.c tool_run.c usb_text.c ${smlm_usb_devices})
 		target_sources(smlm_board PRIVATE
 		    ${smlm_root}/tools/smlm/${source})
 	endforeach()
@@ -462,6 +462,10 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	target_include_directories(test_board PRIVATE test)
 	target_link_libraries(test_board PRIVATE smlm_board smlm_unit)
 	add_test(NAME test_board COMMAND test_board)
+	add_executable(test_project ${smlm_root}/tools/smlm/test/test_project.c)
+	target_include_directories(test_project PRIVATE test)
+	target_link_libraries(test_project PRIVATE smlm_board smlm_unit)
+	add_test(NAME test_project COMMAND test_project)
 	add_executable(test_board_tools
 	    ${smlm_root}/tools/smlm/test/test_board_tools.c)
 	target_include_directories(test_board_tools PRIVATE test)
@@ -471,7 +475,7 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	    "SMLM_FUZZ_BOARD_TEXT_FINDINGS=\"${PROJECT_SOURCE_DIR}/test/fuzz/board_text\"")
 	add_test(NAME test_board_tools COMMAND test_board_tools)
 	if(SMLM_SANITIZE)
-		set_tests_properties(test_board test_board_tools PROPERTIES
+		set_tests_properties(test_board test_board_tools test_project PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 
@@ -479,13 +483,18 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	# with one, compiled in ahead of the library's, and passes only if the
 	# named case fails on the named check: the image written before the
 	# header's erase, any firmware taken for SMLMicro, a range outside the
-	# slot, a board's text printed as it came, and a process that a run
+	# slot, a board's text printed as it came, the need after the refused one
+	# taken for its line, a name of a project printed as it came, a program
+	# that an interrupt removes from the board, and a process that a run
 	# started left behind.
 	foreach(seed_case IN ITEMS
 	    "image_first|board.c|test_board|test_cut_writes|starts != STARTS_DAMAGED"
 	    "any_firmware|board.c|test_board|test_foreign_board|load_image.. is"
 	    "any_range|picotool.c|test_board|test_command_ranges|!picotool_command"
 	    "raw_text|board_words.c|test_board|test_found_words|says"
+	    "raw_name|program_words.c|test_project|test_refused_device|says"
+	    "next_need|program_words.c|test_project|test_refused_device|says"
+	    "leaves_stopped|board.c|test_board|test_left_running|model.changes is"
 	    "group_left|tool_run.c|test_board_tools|test_run_ends_all|!left")
 		string(REPLACE "|" ";" seed_case "${seed_case}")
 		list(GET seed_case 0 seed)
@@ -518,11 +527,12 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	# image file, a path printed past the escaping funnel, an idle run with
 	# a wake time taken for the end, a run that leaves intakes of its
 	# schedule untaken passed as followed, a partial trace passed as
-	# complete.
+	# complete, a build that failed followed by its board.
 	foreach(seed_case IN ITEMS
 	    "no_image_bound|smlm_refuses_large|strcmp.o.err, want."
 	    "raw_path|smlm_usage|strncmp.o.err, .smlm: -x"
 	    "idle_wake_ends|loop_decides|host_loop_next.timer, false. is 2"
+	    "build_ignored|smlm_run_ends_with_the_build|exited.&o, 3."
 	    "status_only|smlm_refuses_schedule|exited.&o, HOST_EXIT_DIVERGED."
 	    "partial_unreported|smlm_reports_partial_trace|exited.&o, HOST_EXIT_PARTIAL.")
 		string(REPLACE "|" ";" seed_case "${seed_case}")

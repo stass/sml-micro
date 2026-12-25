@@ -5,6 +5,7 @@ item(id: :load_refusal_rule_unnamed, title: "A load refused over anything but a 
     as an error code. The ready-made firmware's report therefore says "refused image" both for an
     image of another release and for one with broken bytes, and smlm cannot tell the person which
     release to use, as design 28 ("At power on") promises. An image too large for the board says
-    "refused memory" and no figure. Design 10's refusal value, with its phase, closes both.
+    "refused memory" and no figure, so smlm run names the largest size of the project file and not by
+    how much it is too much. Design 10's refusal value, with its phase, closes both.
     """).
 }

@@ -35,6 +35,8 @@ enum {
 	/* A console that says nothing whole is opened anew after this. */
 	QUIET_MS = 3000,
 	CONSOLE_READ_MS = 100,
+	/* A console that was lost, or a board gone into its loader. */
+	AGAIN_MS = 3000,
 };
 
 #define	FILE_PATH	1024
@@ -545,17 +547,166 @@ hear(board_t *b)
 	return (b->out->end == BOARD_RUNS || b->out->end == BOARD_CLEARED);
 }
 
+/* ---- a program that runs --------------------------------------------------- */
+
+/*
+ * What the list of devices says of the board that a program runs on.  A board
+ * that was reset, or unplugged and plugged in, has come back as another
+ * attachment: the only one there is taken for it, since it is only listened to
+ * and its report names the program that it holds.
+ */
+static board_end_t
+whereabouts(board_t *b)
+{
+	board_end_t end = BOARD_UNPLUGGED;
+	usb_devices_t devices;
+
+	if (!b->host->list(b->host->context, &devices))
+		return (BOARD_LOST);
+	for (size_t i = 0; i < devices.count && i < USB_DEVICES_KEPT; i++) {
+		if (devices.items[i].product == USB_PRODUCT_LOADER)
+			end = BOARD_FELL_BACK;
+		else if (devices.items[i].attachment == b->device.attachment)
+			return (BOARD_RUNS);
+	}
+	/* It is off the bus, so its processes' ends are new ones from here on. */
+	b->out->was.process_count = 0;
+	if (devices.count == 1 &&
+	    devices.items[0].product == USB_PRODUCT_RUNNING) {
+		b->device = devices.items[0];
+		return (BOARD_RUNS);
+	}
+	return (end);
+}
+
+/* Whether the command is to end, with the program left as it is. */
+static bool
+is_over(const board_t *b)
+{
+	return (b->host->interrupted(b->host->context) ||
+	    !b->host->is_read(b->host->context));
+}
+
+/*
+ * Opens the board's console, which a board that starts again gives late.  The
+ * end is known at once of a board in its loader, and of any other when the wait
+ * is over.
+ */
+static bool
+open_again(board_t *b)
+{
+	const int64_t ends = now(b) + AGAIN_MS;
+	board_end_t where;
+
+	do {
+		where = whereabouts(b);
+		if (is_over(b)) {
+			b->out->end = where == BOARD_RUNS ? BOARD_LEFT : where;
+			return (false);
+		}
+		if (where == BOARD_RUNS &&
+		    b->host->open_console(b->host->context, &b->device))
+			return (true);
+		if (where == BOARD_FELL_BACK)
+			break;
+		b->host->sleep_ms(b->host->context, POLL_MS);
+	} while (now(b) < ends);
+	b->out->end = where == BOARD_RUNS ? BOARD_LOST : where;
+	return (false);
+}
+
+/*
+ * Takes each report of the open console.  True when the console is lost and is
+ * to be opened again; out->end is otherwise why nothing more is to be heard.
+ */
+static bool
+follow(board_t *b)
+{
+	board_outcome_t *const o = b->out;
+	smlm_slot_reader_t reader;
+	uint8_t bytes[256];
+	int count;
+
+	smlm_slot_reader_begin(&reader);
+	for (;;) {
+		if (is_over(b)) {
+			o->end = BOARD_LEFT;
+			return (false);
+		}
+		count = b->host->read_console(b->host->context, bytes,
+		    sizeof(bytes), CONSOLE_READ_MS);
+		if (count == BOARD_CONSOLE_LOST)
+			return (true);
+		for (int i = 0; i < count; i++) {
+			switch (smlm_slot_reader_take(&reader, bytes[i])) {
+			case SMLM_SLOT_READING_MORE:
+			case SMLM_SLOT_READING_BROKEN:
+				continue;
+			case SMLM_SLOT_READING_OTHER_FORMAT:
+				o->identity = reader.report.identity;
+				o->end = BOARD_OTHER_FORMAT;
+				return (false);
+			case SMLM_SLOT_READING_WHOLE:
+				break;
+			}
+			o->report = reader.report;
+			o->end = judge(b, &reader.report);
+			if (o->end != BOARD_RUNS && o->end != BOARD_NOT_STARTED)
+				return (false);
+			b->host->fares(b->host->context, o->project, &o->was,
+			    &o->report);
+			o->was = o->report;
+		}
+	}
+}
+
+/*
+ * Hears of a program that runs until there is no more to hear.  Each opening
+ * of the console brings a report of what holds then, so nothing that still
+ * holds is missed between two of them.
+ */
+static void
+stay(board_t *b)
+{
+	bool again = true;
+
+	b->host->fares(b->host->context, b->out->project, &b->out->was,
+	    &b->out->report);
+	b->out->was = b->out->report;
+	while (again && open_again(b)) {
+		again = follow(b);
+		b->host->close_console(b->host->context);
+	}
+#ifdef SMLM_BOARD_SEED_LEAVES_STOPPED
+	/* Seeded fault: the program is taken away with the command. */
+	{
+		picotool_command_t erase;
+		tool_output_t answer;
+
+		if (picotool_command(&erase, PICOTOOL_ERASE_HEADER, &b->device,
+		    NULL, 0))
+			(void)b->host->tool(b->host->context, erase.argv,
+			    erase.seconds, &answer);
+	}
+#endif
+}
+
 void
-board_write_slot(const board_host_t *host, const uint8_t *image, size_t size,
+board_write_slot(const board_host_t *host, const board_program_t *program,
     board_outcome_t *out)
 {
-	board_t b = { .host = host, .image = image, .size = size,
-	    .out = out };
+	board_t b = { .host = host, .out = out };
 
-	*out = (board_outcome_t){ .stop = image == NULL };
-	(void)(prepare(&b) && check_picotool(&b) && take_the_board(&b) &&
+	*out = (board_outcome_t){ .stop = program == NULL };
+	if (program != NULL) {
+		b.image = program->image;
+		b.size = program->size;
+		out->project = program->project;
+	}
+	if (prepare(&b) && check_picotool(&b) && take_the_board(&b) &&
 	    enter_loader(&b) && identify(&b) && write_slot(&b) &&
-	    restart(&b) && hear(&b));
+	    restart(&b) && hear(&b) && out->project != NULL)
+		stay(&b);
 	if (b.ran && !out->changed &&
 	    b.device.product == USB_PRODUCT_LOADER)
 		give_back(&b);

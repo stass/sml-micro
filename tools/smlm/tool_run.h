@@ -5,7 +5,7 @@
  */
 
 /*
- * One run of another program from an argument list, under a deadline.  The
+ * A run of another program from an argument list, under a deadline.  The
  * program and every process it starts are a group of their own, and none of
  * the group is left when the run returns.
  */
@@ -44,5 +44,13 @@ struct tool_output {
  */
 tool_end_t	tool_run(char *const argv[], unsigned seconds,
     int (*interrupted)(void), tool_output_t *out);
+
+/*
+ * The same, but the program writes to the standard output and error of this
+ * one, and *status is its exit status, 128 and the number of the signal that
+ * ended it, or -1 when it did not start.
+ */
+tool_end_t	tool_run_openly(char *const argv[], unsigned seconds,
+    int (*interrupted)(void), int *status);
 
 #endif /* !SMLM_TOOL_RUN_H */

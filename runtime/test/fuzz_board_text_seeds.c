@@ -50,5 +50,8 @@ main(int argc, char **argv)
 	    "devproto=0x00 sernum=\"E0C9125B0D9B\" release=0x0100 mode=host");
 	failed |= write_seed(argv[1], "location", SMLM_FUZZ_BOARD_TEXT_USB,
 	    "bus=0 hubaddr=1 port=4 devaddr=5 interface=0 ugen=ugen0.5");
+	failed |= write_seed(argv[1], "places", SMLM_FUZZ_BOARD_TEXT_PLACES,
+	    "need 2 Pin.output led D7\nclass 0 1 main\n"
+	    "size 0 96 stack_bytes\nsize 4 8192 heap_space_bytes\n");
 	return (failed);
 }

@@ -428,7 +428,6 @@ static void
 smlm_board_refusals(smlm_unit_t *unit)
 {
 	static const char *const lines[][5] = {
-		{ "smlm", "run", NULL },
 		{ "smlm", "run", "a.img", "b.img", NULL },
 		{ "smlm", "run", "--schedule", NULL },
 		{ "smlm", "stop", "a.img", NULL },
@@ -1012,6 +1011,79 @@ second_signal_ends_at_once(smlm_unit_t *unit)
 	    SIGINT);
 }
 
+/* ---- smlm run --------------------------------------------------------------- */
+
+/* A program of the case's directory that is a shell script. */
+static void
+put_script(smlm_unit_t *unit, const char *name, const char *text)
+{
+	char path[128];
+
+	write_file(unit, name, (const uint8_t *)text, strlen(text));
+	path_of(path, name);
+	SMLM_CHECK_EQ(unit, chmod(path, 0700), 0);
+}
+
+/*
+ * Runs smlm run in the case's directory, which leads its PATH; /usr/bin is there
+ * for the sanitizers, which warn where they find no symbolizer.
+ */
+static outcome_t
+run_project(smlm_unit_t *unit)
+{
+	const char *const before = getenv("PATH");
+	char path[2048], here[sizeof(dir) + 16];
+	outcome_t o;
+
+	snprintf(here, sizeof(here), "%s:/usr/bin", dir);
+	snprintf(path, sizeof(path), "%s", before != NULL ? before : "");
+	if (setenv("PATH", here, 1) != 0 || chdir(dir) != 0)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "the directory");
+	o = run_smlm(unit, (const char *const[]){ "smlm", "run", NULL }, false);
+	if (setenv("PATH", path, 1) != 0 || chdir("/") != 0)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "the way back");
+	return (o);
+}
+
+/*
+ * A project that smlmc refuses: its words and its exit status are smlm's, and
+ * picotool is not started, though an image and its places lie there.  The two
+ * are scripts of the case's directory: no board is reached.
+ */
+static void
+smlm_run_ends_with_the_build(smlm_unit_t *unit)
+{
+	static const char *const made[] = { "blink.toml", "blink.sml", "smlmc",
+	    "picotool", "asked", "run", "image", "stdout", "stderr" };
+	char path[128];
+	outcome_t o;
+
+	dir_open(unit);
+	write_file(unit, "blink.toml", (const uint8_t *)"", 0);
+	write_file(unit, "blink.sml", (const uint8_t *)"", 0);
+	write_image(unit, "image", true, 0, NULL);
+	put_script(unit, "smlmc", "#!/bin/sh\n"
+	    "/bin/cp image \"$6\"\n: > \"$3\"\n"
+	    "echo \"$1 $2 $4 $5\" >&2\nexit 3\n");
+	put_script(unit, "picotool", "#!/bin/sh\n: > asked\nexit 1\n");
+
+	o = run_project(unit);
+	SMLM_CHECK(unit, exited(&o, 3));
+	path_of(path, "asked");
+	SMLM_CHECK(unit, access(path, F_OK) != 0);
+	SMLM_CHECK(unit, strcmp(o.err,
+	    "build --places blink.toml blink.sml\n") == 0);
+
+	/* A file that smlm run alone could mean as well. */
+	write_file(unit, "run", (const uint8_t *)"", 0);
+	o = run_project(unit);
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strcmp(o.err, "smlm: this directory has a file named "
+	    "run. To run that image on this computer: smlm ./run. To put the "
+	    "project here on a board, give the file another name\n") == 0);
+	dir_close(made, sizeof(made) / sizeof(made[0]));
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(loop_decides),
 	SMLM_UNIT_CASE(exit_statuses),
@@ -1027,6 +1099,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(smlm_usage),
 	SMLM_UNIT_CASE(smlm_board_refusals),
 	SMLM_UNIT_CASE(smlm_board_device_image),
+	SMLM_UNIT_CASE(smlm_run_ends_with_the_build),
 	SMLM_UNIT_CASE(smlm_follows_schedule),
 	SMLM_UNIT_CASE(smlm_schedule_repeats),
 	SMLM_UNIT_CASE(smlm_refuses_schedule),

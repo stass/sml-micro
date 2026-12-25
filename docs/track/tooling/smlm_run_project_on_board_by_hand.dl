@@ -1,0 +1,10 @@
+item(id: :smlm_run_project_on_board_by_hand, title: "smlm run on a project has no case of make board", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The cases of make board give smlm run an image. A run of a project, with the refusals worded
+    from its file and an interrupt while it stays, was brought about on the KB2040 by hand: a
+    terminal of its own, Ctrl-C after some seconds, and smlm stop. A case needs the suite to start
+    smlm, wait for a line, send it SIGINT and then read the board's report, which its runs of
+    smlm to the end do not offer. The unplugging of a board needs a hand.
+    """).
+}

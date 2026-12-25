@@ -11,14 +11,16 @@
  * puts an image on a board that is attached, or removes the one there:
  *
  *	smlm IMAGE...
- *	smlm run IMAGE
+ *	smlm run [IMAGE]
  *	smlm stop
  *	smlm --schedule FILE [--trace FILE]
  *	    [--limit-bytes N] [--limit-records N] [--limit-line N]
  *	    [--limit-memory N] [--limit-fuel N] [--limit-loads N]
  *
- * run and stop are commands only as the first argument; an image file of such
- * a name is given as ./run.  Their work is board.h's: smlm reads and judges
+ * run and stop are commands for a board, and only as the first argument; an
+ * image file of such a name is given as ./run.  smlm run alone builds the
+ * project of the current directory (project.h), and is refused where a file
+ * named run lies.  The work on the board is board.h's: smlm reads and judges
  * the image as it does one it runs itself, and nothing is sent to a board
  * before.
  *
@@ -93,6 +95,8 @@
 
 #define	_XOPEN_SOURCE	700
 
+#include <sys/stat.h>
+
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -109,6 +113,7 @@
 #include "board.h"
 #include "engine.h"
 #include "host_loop.h"
+#include "project.h"
 #include "schedule.h"
 #include "section_file.h"
 #include "smlm_isa.h"
@@ -125,6 +130,9 @@
  * a command line can make smlm read and keep, past the bound on one image.
  */
 #define	IMAGES_TOTAL_MAX	((size_t)256 << 20)
+
+/* The most bytes of the places that smlmc writes of a project file. */
+#define	PLACES_MAX	((size_t)1 << 20)
 
 /*
  * The defaults of the reader's limits: the bytes and
@@ -215,7 +223,7 @@ static void
 usage(void)
 {
 	fputs("usage: smlm IMAGE...\n"
-	    "       smlm run IMAGE\n"
+	    "       smlm run [IMAGE]\n"
 	    "       smlm stop\n"
 	    "       smlm --schedule FILE [--trace FILE]\n"
 	    "            [--limit-bytes N] [--limit-records N] "
@@ -867,35 +875,193 @@ take_images(held_t *h, size_t count, char *const paths[], bool for_board)
 }
 
 /*
- * smlm run IMAGE and smlm stop.  False when the command line is neither;
- * otherwise *status is the command's.
+ * What smlm run puts on the board: the image at path, or with path NULL the
+ * project of the current directory.  The images read are held's.
+ */
+typedef struct run_order {
+	held_t		*held;
+	char		*path;
+	char		built[PROJECT_PATH_BYTES];
+	project_t	project;
+} run_order_t;
+
+static bool
+take_board_image(run_order_t *order, char *path, board_program_t *program)
+{
+	const section_file_t *file;
+
+	if (!take_images(order->held, 1, &path, true))
+		return (false);
+	file = &order->held->images[0].file;
+	if (file->size > BOARD_IMAGE_BYTES) {
+		say(order->path, "the image is larger than a board holds");
+		return (false);
+	}
+	program->image = file->bytes;
+	program->size = file->size;
+	return (true);
+}
+
+/* A count of bytes with its thousands apart. */
+static void
+put_bytes(size_t bytes)
+{
+	if (bytes >= 1000)
+		printf("%zu,%03zu", bytes / 1000, bytes % 1000);
+	else
+		printf("%zu", bytes);
+}
+
+/*
+ * Why the program is not built, but for what smlmc has said itself; status is as
+ * project_build() gives it.
+ */
+static void
+say_build(tool_end_t end, int status)
+{
+	switch (end) {
+	case TOOL_DONE:
+		return;
+	case TOOL_FAILED:
+		if (status == -1)
+			say(NULL, "smlmc could not be started");
+		else if (status > 128)
+			say(NULL, "smlmc was ended by a signal");
+		return;
+	case TOOL_MISSING:
+		say(NULL, "smlmc is missing: it belongs beside smlm");
+		return;
+	case TOOL_STOPPED:
+		say(NULL, "smlmc did not end and was stopped");
+		return;
+	case TOOL_INTERRUPTED:
+		fputs("Interrupted. Nothing was written.\n", stderr);
+		return;
+	}
+}
+
+/* Builds the project; *status is smlmc's exit status when it has one. */
+static bool
+build_project(run_order_t *order, const char *places,
+    int (*interrupted)(void), int *status)
+{
+	int left;
+	const tool_end_t end = project_build(&order->project, order->built,
+	    places, interrupted, &left);
+
+#ifdef SMLM_SMLM_SEED_BUILD_IGNORED
+	/* Seeded fault: what the build said of itself is not looked at. */
+	return (true);
+#endif
+	if (end == TOOL_DONE)
+		return (true);
+	say_build(end, left);
+	if (end == TOOL_FAILED && left > 0)
+		*status = left;
+	return (false);
+}
+
+static bool
+read_places(project_t *project, const char *path)
+{
+	section_file_t file;
+	char *text;
+
+	if (!section_read(TOOL, (untrusted_text_t){ path }, PLACES_MAX,
+	    &file))
+		return (false);
+	text = realloc(file.bytes, file.size + 1);
+	if (text == NULL) {
+		free(file.bytes);
+		say(NULL, "out of memory");
+		return (false);
+	}
+	text[file.size] = '\0';
+	if (project_take_places(project, text, file.size))
+		return (true);
+	say(NULL, "smlmc is not of this smlm's release: use the two of one "
+	    "release");
+	return (false);
+}
+
+/* board_maker_t over a run_order_t. */
+static bool
+make_program(void *context, const char *directory, int (*interrupted)(void),
+    board_program_t *program, int *status)
+{
+	run_order_t *const order = context;
+	char places[PROJECT_PATH_BYTES];
+
+	*status = HOST_EXIT_REFUSED;
+	if (order->path != NULL)
+		return (take_board_image(order, order->path, program));
+	if (!project_find(&order->project, stderr))
+		return (false);
+	if (snprintf(order->built, sizeof(order->built), "%s/program.img",
+	    directory) >= (int)sizeof(order->built) ||
+	    snprintf(places, sizeof(places), "%s/places", directory) >=
+	    (int)sizeof(places)) {
+		say(NULL, "the directory for temporary files has too long a "
+		    "name");
+		return (false);
+	}
+	if (!build_project(order, places, interrupted, status) ||
+	    !read_places(&order->project, places) ||
+	    !take_board_image(order, order->built, program))
+		return (false);
+	program->project = &order->project;
+	fputs("Built ", stdout);
+	put_untrusted(stdout,
+	    (untrusted_text_t){ order->project.name_untrusted });
+	fputs(", ", stdout);
+	put_bytes(program->size);
+	fputs(" bytes.\n", stdout);
+	(void)fflush(stdout);
+	return (true);
+}
+
+/* Whether smlm run alone could mean a file of that name here. */
+static bool
+is_ambiguous(void)
+{
+	struct stat found;
+
+	if (stat("run", &found) != 0 || !S_ISREG(found.st_mode))
+		return (false);
+	say(NULL, "this directory has a file named run. To run that image on "
+	    "this computer: smlm ./run. To put the project here on a board, "
+	    "give the file another name");
+	return (true);
+}
+
+/*
+ * smlm run and smlm stop.  False when the command line is neither; otherwise
+ * *status is the command's.
  */
 static bool
 run_board(held_t *h, int argc, char *argv[], int *status)
 {
-	const section_file_t *file;
+	run_order_t order = { .held = h };
 
 	*status = HOST_EXIT_REFUSED;
 	if (argc >= 2 && strcmp(argv[1], "stop") == 0) {
 		if (argc == 2)
-			*status = board_command(NULL, 0, &h->signo);
+			*status = board_command(NULL, NULL, &h->signo);
 		else
 			usage();
 		return (true);
 	}
 	if (argc < 2 || strcmp(argv[1], "run") != 0)
 		return (false);
-	if (argc != 3 || argv[2][0] == '-') {
+	if (argc > 3 || (argc == 3 && argv[2][0] == '-')) {
 		usage();
 		return (true);
 	}
-	if (!take_images(h, 1, argv + 2, true))
+	if (argc == 2 && is_ambiguous())
 		return (true);
-	file = &h->images[0].file;
-	if (file->size > BOARD_IMAGE_BYTES)
-		say(argv[2], "the image is larger than a board holds");
-	else
-		*status = board_command(file->bytes, file->size, &h->signo);
+	order.path = argc == 3 ? argv[2] : NULL;
+	*status = board_command(make_program, &order, &h->signo);
+	project_release(&order.project);
 	return (true);
 }
 

@@ -69,11 +69,12 @@ give_signals(posix_spawnattr_t *attributes)
 }
 
 /*
- * Starts argv in a process group of its own, its output going to the pipe
- * output.  Returns 0 or the error.
+ * Starts argv in a process group of its own, its output going to the
+ * descriptor output, or with -1 where this program's goes.  Returns 0 or the
+ * error.
  */
 static int
-start(pid_t *pid, char *const argv[], const int output[static 2])
+start(pid_t *pid, char *const argv[], int output)
 {
 	posix_spawn_file_actions_t files;
 	posix_spawnattr_t attributes;
@@ -89,10 +90,11 @@ start(pid_t *pid, char *const argv[], const int output[static 2])
 	}
 	if ((rc = posix_spawn_file_actions_addopen(&files, STDIN_FILENO,
 	    "/dev/null", O_RDONLY, 0)) == 0 &&
-	    (rc = posix_spawn_file_actions_adddup2(&files, output[1],
+	    (output == -1 ||
+	    ((rc = posix_spawn_file_actions_adddup2(&files, output,
 	    STDOUT_FILENO)) == 0 &&
-	    (rc = posix_spawn_file_actions_adddup2(&files, output[1],
-	    STDERR_FILENO)) == 0 &&
+	    (rc = posix_spawn_file_actions_adddup2(&files, output,
+	    STDERR_FILENO)) == 0)) &&
 	    (rc = posix_spawnattr_setflags(&attributes,
 	    POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF)) == 0 &&
 	    (rc = give_signals(&attributes)) == 0 &&
@@ -169,6 +171,22 @@ end_group(pid_t pid)
 	return (status);
 }
 
+/* Why the wait for the program is over before its exit, or TOOL_DONE. */
+static tool_end_t
+cut_short(int64_t ends, int (*interrupted)(void))
+{
+	return (interrupted() ? TOOL_INTERRUPTED :
+	    now_ms() >= ends ? TOOL_STOPPED : TOOL_DONE);
+}
+
+/* How a program ended whose wait ended so, and which had this status. */
+static tool_end_t
+ended(tool_end_t end, int status)
+{
+	return (end == TOOL_DONE && (!WIFEXITED(status) ||
+	    WEXITSTATUS(status) != 0) ? TOOL_FAILED : end);
+}
+
 tool_end_t
 tool_run(char *const argv[], unsigned seconds, int (*interrupted)(void),
     tool_output_t *out)
@@ -184,7 +202,7 @@ tool_run(char *const argv[], unsigned seconds, int (*interrupted)(void),
 		return (TOOL_FAILED);
 	(void)fcntl(output[0], F_SETFD, FD_CLOEXEC);
 	(void)fcntl(output[1], F_SETFD, FD_CLOEXEC);
-	rc = start(&pid, argv, output);
+	rc = start(&pid, argv, output[1]);
 	(void)close(output[1]);
 	if (rc != 0) {
 		(void)close(output[0]);
@@ -194,22 +212,36 @@ tool_run(char *const argv[], unsigned seconds, int (*interrupted)(void),
 	}
 
 	while (!exited(pid)) {
-		if (interrupted()) {
-			end = TOOL_INTERRUPTED;
+		end = cut_short(ends, interrupted);
+		if (end != TOOL_DONE)
 			break;
-		}
-		if (now_ms() >= ends) {
-			end = TOOL_STOPPED;
-			break;
-		}
 		(void)drain(output[0], LOOK_MS, out);
 	}
 	status = end_group(pid);
 	for (int i = 0; i < LAST_READS && drain(output[0], 0, out); i++)
 		continue;
 	(void)close(output[0]);
-	if (end == TOOL_DONE && (!WIFEXITED(status) ||
-	    WEXITSTATUS(status) != 0))
-		end = TOOL_FAILED;
-	return (end);
+	return (ended(end, status));
+}
+
+tool_end_t
+tool_run_openly(char *const argv[], unsigned seconds,
+    int (*interrupted)(void), int *status)
+{
+	const int64_t ends = now_ms() + (int64_t)seconds * 1000;
+	tool_end_t end = TOOL_DONE;
+	int rc, how;
+	pid_t pid;
+
+	*status = -1;
+	rc = start(&pid, argv, -1);
+	if (rc != 0)
+		return (rc == ENOENT ? TOOL_MISSING : TOOL_FAILED);
+	while (end == TOOL_DONE && !exited(pid)) {
+		(void)poll(NULL, 0, LOOK_MS);
+		end = cut_short(ends, interrupted);
+	}
+	how = end_group(pid);
+	*status = WIFEXITED(how) ? WEXITSTATUS(how) : 128 + WTERMSIG(how);
+	return (ended(end, how));
 }

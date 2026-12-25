@@ -166,6 +166,33 @@ test_run_ends_all(smlm_unit_t *unit)
 	SMLM_CHECK(unit, time(NULL) - began < 40);
 }
 
+/* A run whose output is this program's own, as that of smlmc is. */
+static void
+test_run_openly(smlm_unit_t *unit)
+{
+	char sh[] = "/bin/sh", c[] = "-c", three[] = "exit 3";
+	char killed[] = "kill -9 $$", forever[] = "sleep 60";
+	char directory[] = "/", none[] = "/nonexistent/smlmc";
+	int status;
+
+	SMLM_CHECK_EQ(unit, tool_run_openly((char *[]){ sh, c, three, NULL },
+	    20, never, &status), TOOL_FAILED);
+	SMLM_CHECK_EQ(unit, status, 3);
+	SMLM_CHECK_EQ(unit, tool_run_openly((char *[]){ sh, c, killed, NULL },
+	    20, never, &status), TOOL_FAILED);
+	SMLM_CHECK_EQ(unit, status, 128 + SIGKILL);
+	SMLM_CHECK_EQ(unit, tool_run_openly((char *[]){ directory, NULL }, 20,
+	    never, &status), TOOL_FAILED);
+	SMLM_CHECK_EQ(unit, status, -1);
+	SMLM_CHECK_EQ(unit, tool_run_openly((char *[]){ none, NULL }, 20,
+	    never, &status), TOOL_MISSING);
+	SMLM_CHECK_EQ(unit, tool_run_openly((char *[]){ sh, c, forever, NULL },
+	    1, never, &status), TOOL_STOPPED);
+	asked = 0;
+	SMLM_CHECK_EQ(unit, tool_run_openly((char *[]){ sh, c, forever, NULL },
+	    20, soon, &status), TOOL_INTERRUPTED);
+}
+
 /* ---- the console ------------------------------------------------------------- */
 
 /*
@@ -359,6 +386,7 @@ test_sha256(smlm_unit_t *unit)
 static const smlm_unit_case_t	cases[] = {
 	SMLM_UNIT_CASE(test_run),
 	SMLM_UNIT_CASE(test_run_ends_all),
+	SMLM_UNIT_CASE(test_run_openly),
 	SMLM_UNIT_CASE(test_console),
 	SMLM_UNIT_CASE(test_version),
 	SMLM_UNIT_CASE(test_last_line),

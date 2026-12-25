@@ -1,0 +1,9 @@
+item(id: :device_kind_nouns, title: "smlm knows what to call an output pin, and no other kind of device", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    A name that the board lacks is worded "no output pin D77" from one comparison with Pin.output in
+    tools/smlm/program_words.c; every other kind is "device of the kind K called". The second kind
+    that a board's firmware has should bring its noun with its declaration, so that smlm and the
+    refusal's words in runtime/src/refusal_text.c, whose caller hands the nouns in, have one source.
+    """).
+}
