@@ -470,11 +470,11 @@ let any_manifest_answered () =
 (* The image an answer writes. *)
 let image (outcome : Cli.outcome) =
   match outcome.output with
-  | Image { sources; image; kinds; listing } ->
+  | Image { sources; image; kinds; beside } ->
     Alcotest.(check (list string)) "sources" [ "p.sml" ] sources;
     Alcotest.(check string) "path" "p.img" image.path;
     Alcotest.(check string) "role" "IMAGE" (Cli.role_word image.role);
-    Alcotest.(check bool) "no listing" true (Option.is_none listing);
+    Alcotest.(check bool) "nothing beside it" true (List.is_empty beside);
     Alcotest.(check bool) "no table of kinds" true (Option.is_none kinds);
     image.contents
   | Nothing | File _ | Files _ -> Alcotest.fail "no image to write"
@@ -776,6 +776,62 @@ let build_hands_over_kinds () =
     Alcotest.(check string) "operation" "\001\000\000\000\001\000\000\001" (String.sub contents 16 8)
   | Image { kinds = None; _ } | Nothing | File _ | Files _ -> Alcotest.fail "no table of kinds"
 
+(* PLACES has the needs and the classes in the image's order, the devices of a
+   class by their labels, with the lines of a file that states them otherwise;
+   0 is for what the file leaves out. *)
+let build_writes_the_places () =
+  let source =
+    "fun lamp ({red : Pin.output, green : Pin.output}, inbox : int Process.mailbox) : unit = \
+     (Pin.set (red, true); Pin.set (green, Process.receive inbox = 1))\n\
+     fun fan ({motor : Pin.output}, _ : int Process.mailbox) : unit = Pin.set (motor, true)\n"
+  in
+  let project =
+    "# Two processes.\n\
+     [[process]]\n\
+     entry = \"lamp\"\n\
+     heap_space_bytes = 4096\n\
+     mailbox_bytes = 640\n\
+     [devices]\n\
+     red = \"D7\"\n\
+     motor = { at = \"D9\", end = \"high\" }\n\
+     green = \"D8\"\n\
+     \n\
+     [[process]]\n\
+     name = \"cooling\"\n\
+     entry = \"fan\"\n\
+     stack_bytes = 512\n"
+  in
+  let places files args =
+    let { Cli.output; stderr; _ } = run files ("build" :: "--places" :: "p.places" :: args) in
+    match output with
+    | Image { beside = [ { role; path; contents } ]; _ } ->
+      Alcotest.(check string) "role" "PLACES" (Cli.role_word role);
+      Alcotest.(check string) "path" "p.places" path;
+      contents
+    | Image _ | Nothing | File _ | Files _ -> Alcotest.fail ("no places to write: " ^ stderr)
+  in
+  Alcotest.(check string) "two classes"
+    "need 9 Pin.output green D8\n\
+     need 7 Pin.output red D7\n\
+     need 8 Pin.output motor D9\n\
+     class 2 1 lamp\n\
+     size 0 20 stack_bytes\n\
+     size 4 4096 heap_space_bytes\n\
+     size 0 1024 scratch_bytes\n\
+     size 5 640 mailbox_bytes\n\
+     class 11 1 cooling\n\
+     size 14 512 stack_bytes\n\
+     size 0 8192 heap_space_bytes\n\
+     size 0 1024 scratch_bytes\n\
+     size 0 512 mailbox_bytes\n"
+    (places [ ("p.sml", source); ("app.toml", project) ] [ "app.toml"; "p.sml"; "p.img" ]);
+  Alcotest.(check string) "no project file"
+    "class 0 1 main\n\
+     size 0 4096 stack_bytes\n\
+     size 0 8192 heap_space_bytes\n\
+     size 0 1024 scratch_bytes\n"
+    (places [ ("p.sml", two_sums) ] [ "p.sml"; "p.img" ])
+
 let build_refuses_inputs () =
   let input_refused args stderr =
     check_outcome ~status:1 ~stdout:"" ~stderr (run [] args)
@@ -797,14 +853,15 @@ let build_refuses_inputs () =
   let overlap args =
     check_outcome ~status:2 ~stdout:""
       ~stderr:
-        "smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or \
+        "smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or \
          one names another's .partial file\n"
       (run [ ("p.sml", two_sums) ] ("build" :: args))
   in
   overlap [ "p.sml"; "p.sml" ];
   overlap [ "--listing"; "p.sml"; "p.sml"; "p.img" ];
   overlap [ "--listing"; "p.img"; "p.sml"; "p.img" ];
-  overlap [ "p.sml"; "p.img"; "--listing"; "p.img" ]
+  overlap [ "p.sml"; "p.img"; "--listing"; "p.img" ];
+  overlap [ "--places"; "p.lst"; "p.sml"; "p.img"; "--listing"; "p.lst" ]
 
 (* The listing of [two_sums].  Its size report
    checked by hand against the code part: main.0 is two LIs and two
@@ -877,14 +934,14 @@ let build_writes_a_listing () =
       let outcome = run [ ("p.sml", two_sums) ] ("build" :: args) in
       check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
       match outcome.output with
-      | Image { image; listing = Some listing; _ } ->
+      | Image { image; beside = [ listing ]; _ } ->
         Alcotest.(check string) "image" plain image.contents;
         Alcotest.(check string) "listing path" "p.lst" listing.path;
         Alcotest.(check string) "listing" (default_project
              "stack_bytes = 4096               # default, since nothing bounds the calls: the call at \
               p.sml:1:52 runs sum.1 again before it returns"
            ^ two_sums_listing) listing.contents
-      | Image { listing = None; _ } | Nothing | File _ | Files _ ->
+      | Image _ | Nothing | File _ | Files _ ->
         Alcotest.fail "no listing to write")
     [ [ "--listing"; "p.lst"; "p.sml"; "p.img" ];
       [ "p.sml"; "p.img"; "--listing"; "p.lst" ] ]
@@ -916,7 +973,7 @@ let placement_part ~path text =
   let outcome = run [ (path, text) ] [ "build"; "--listing"; "p.lst"; path; "p.img" ] in
   check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
   match outcome.output with
-  | Image { listing = Some listing; _ } -> (
+  | Image { beside = [ listing ]; _ } -> (
     let lines = String.split_on_char '\n' listing.contents in
     let rec after = function
       | "placement" :: rest -> rest
@@ -929,7 +986,7 @@ let placement_part ~path text =
       | [] -> Alcotest.fail "the placement part has no end"
     in
     String.concat "\n" (before [] (after lines)))
-  | Image { listing = None; _ } | Nothing | File _ | Files _ ->
+  | Image _ | Nothing | File _ | Files _ ->
     Alcotest.fail "no listing to write"
 
 (* Each allocation site and closure site of [placements] by its PC, checked
@@ -1137,7 +1194,7 @@ let unreachable_faults_at_the_use () =
   in
   check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
   match outcome.output with
-  | Image { listing = Some listing; _ } ->
+  | Image { beside = [ listing ]; _ } ->
     (* Each code line's words from its mnemonic on, when it is FAULT. *)
     let fault_words line =
       let words =
@@ -1155,7 +1212,7 @@ let unreachable_faults_at_the_use () =
       [ "FAULT 10 ; p.sml:5:14 in pick"; "FAULT 10 ; p.sml:4:10 in pick" ]
       (List.filter_map fault_words
          (String.split_on_char '\n' listing.contents))
-  | Image { listing = None; _ } | Nothing | File _ | Files _ ->
+  | Image _ | Nothing | File _ | Files _ ->
     Alcotest.fail "no listing to write"
 
 let verifier_answers () =
@@ -1255,7 +1312,8 @@ let wrong_argument_counts_get_usage () =
   usage_of [ "dis" ] "usage: smlmc dis CODE\n";
   usage_of [ "dis"; "a"; "b" ] "usage: smlmc dis CODE\n";
   let build_usage =
-    "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
+    "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [--places PLACES] [MANIFEST] SOURCE \
+     IMAGE\n"
   in
   usage_of [ "build"; "p.sml" ] build_usage;
   usage_of [ "build"; "app.toml"; "p.sml"; "p.img"; "p.code" ] build_usage;
@@ -1740,6 +1798,8 @@ let () =
           Alcotest.test_case "build hands over kinds" `Quick build_hands_over_kinds;
           Alcotest.test_case "build refuses inputs" `Quick build_refuses_inputs;
           Alcotest.test_case "build writes a listing" `Quick build_writes_a_listing;
+          Alcotest.test_case "build writes the places of the project file" `Quick
+            build_writes_the_places;
           Alcotest.test_case "listing of a switch stub" `Quick
             listing_of_a_switch_stub;
           Alcotest.test_case "unreachable faults at the use" `Quick

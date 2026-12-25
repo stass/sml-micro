@@ -361,3 +361,13 @@ let read judge ~path text =
   let source = File { path; text } in
   judged (fun () ->
       judge { source; header = ""; at = []; members = Otoml.get_table (parsed source text) })
+
+let line_at { source; _ } steps =
+  match source with
+  | File { text; _ } when steps <> [] -> line_of steps text
+  | File _ | No_file -> None
+
+let line table = line_at table table.at
+
+let line_of_key table key =
+  if states table key then line_at table (table.at @ [ Key key ]) else None

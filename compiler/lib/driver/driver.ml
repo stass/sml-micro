@@ -489,7 +489,7 @@ type t = {
   classes : Container.process_class list;
   depths : Call_depth.depth list;  (* of the calls of each class *)
   warnings : string list;
-  project : string;  (* what the listing says of the project file *)
+  manifest : Manifest.t;
   services : string list;  (* the classes that have one, by its number *)
   gives_code : bool;  (* it is of the program with functions as code *)
   tests_at_calls : bool;  (* it has functions split at their first test *)
@@ -752,7 +752,7 @@ type prepared = {
   services : string list;
   message_limit : int;
   classes : App_messages.t -> Emit.program -> Call_depth.t -> int list -> sized list;
-  project : (Container.process_class * Call_depth.depth) list -> string;
+  manifest : Manifest.t;
   expansion : Combinator_expansion.t;
   accepted : Locality_check.accepted;
 }
@@ -760,13 +760,13 @@ type prepared = {
 (* The program [text], as [typed] types it, prepared to be built from
    [entries], those of the process classes [class_names], its messages under
    [message_limit], its services those of the classes [services] in the order
-   of their numbers.  [project] gives what the listing says of the file of
-   the program's process classes.  [classes] gives, of the messages of the program, the
-   process classes of an emitted program from the function ID of each entry and
-   the depth of its calls, or refuses either as a stage does.  The program as written is lowered and
-   put to every check here, whatever the options, so no choice changes a
-   verdict on the source. *)
-let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~on_limit ~classes ~project
+   of their numbers.  [manifest] is what they were read from.  [classes] gives,
+   of the messages of the program, the process classes of an emitted program
+   from the function ID of each entry and the depth of its calls, or refuses
+   either as a stage does.  The program as written is lowered and put to every
+   check here, whatever the options, so no choice changes a verdict on the
+   source. *)
+let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~on_limit ~classes ~manifest
     ~path text =
   let names, authority = Core_name.program_names () in
   let elaborated = checked (typed (parsed ~path text)) in
@@ -779,12 +779,12 @@ let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~on_limit
   let (_ : Emit.program -> Call_depth.t -> int list -> sized list) = classes messages in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted = lowered authority expansion ~services messages mono in
-  { names; mono; sendable; messages; services; message_limit; classes; project; expansion;
+  { names; mono; sendable; messages; services; message_limit; classes; manifest; expansion;
     accepted }
 
 (* The build of a prepared program with [options]. *)
 let built options
-    { names; mono; sendable; messages; services; message_limit; classes; project; expansion;
+    { names; mono; sendable; messages; services; message_limit; classes; manifest; expansion;
       accepted } =
   let written = lazy (source options names mono messages accepted) in
   let coded =
@@ -828,7 +828,7 @@ let built options
       classes = List.map (fun { built; _ } -> built) classes;
       depths = List.map (fun { depth; _ } -> depth) classes;
       warnings = List.filter_map (fun { warning; _ } -> warning) classes;
-      project = project (List.map (fun { built; depth; _ } -> (built, depth)) classes);
+      manifest;
       services;
       gives_code = build.closures <> Keep_closures;
       tests_at_calls = build.first_tests <> Test_in_callee;
@@ -1010,7 +1010,7 @@ let prepare ~kinds ~(manifest : Manifest.t) ~path text =
   prepare_from ~typed:(typed_app ~kinds manifest.classes)
     ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
     ~services ~entries ~message_limit ~on_limit:(limit_unstated manifest.app) ~classes
-    ~project:(Project_listing.text manifest) ~path text
+    ~manifest ~path text
 
 let app options ~kinds ~manifest ~path text =
   caught (fun () -> built options (prepare ~kinds ~manifest ~path text))
@@ -1076,7 +1076,14 @@ let stop t ~pc ~continuations =
 let image t = caught (fun () -> Container.write t.sections t.shapes ~schemas:t.schemas ~constants:t.constants
     ~message_limit:t.message_limit ~classes:t.classes)
 
+let places ~kinds t =
+  let name_of (need : Container.need) =
+    let is_its ({ identification; _ } : Device_kind.t) = String.equal need.kind identification in
+    (List.find is_its (device_kinds ~kinds t)).name
+  in
+  Project_places.text t.manifest ~name_of t.classes
+
 let listing (t : t) =
   caught (fun () ->
-      t.project
+      Project_listing.text t.manifest (List.combine t.classes t.depths)
       ^ Listing.text t.choices t.assigned t.emitted t.sections ~messages:t.messages ~services:t.services)

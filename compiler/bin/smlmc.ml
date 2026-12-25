@@ -14,7 +14,7 @@
    PATH once written and closed, and removed on any failure. Several files
    of one command are renamed only once all are written and none would replace
    a directory; a rename that fails after that removes the ones before it, and
-   an older file of a later name stays. An image, and its listing when asked
+   an older file of a later name stays. An image, and the files asked
    for, are both written so, and smlm-verify, found beside this executable, a
    link to it resolved (Verifier.beside), judges the image's partial file
    before either file is renamed: a refusal or no verdict removes every
@@ -296,9 +296,9 @@ let with_partials ~sources ~overlap files apply =
       Replaced overlap
     | Some pending -> apply pending
 
-let verified_image ~sources ~image ~kinds ~listing =
+let verified_image ~sources ~image ~kinds ~beside =
   with_partials ~sources ~overlap:Cli.outputs_overlap
-    ((image :: Option.to_list kinds) @ Option.to_list listing)
+    ((image :: Option.to_list kinds) @ beside)
     (verdict_applied ~image ~kinds)
 
 (* Files that no verifier judges: all appear, or none. *)
@@ -313,7 +313,7 @@ let write_output (output : Cli.output) =
   | File file ->
     write_file file;
     Written
-  | Image { sources; image; kinds; listing } -> verified_image ~sources ~image ~kinds ~listing
+  | Image { sources; image; kinds; beside } -> verified_image ~sources ~image ~kinds ~beside
   | Files { sources; files } -> all_files ~sources files
 
 (* A partial file that exists already is named by its output's role, and

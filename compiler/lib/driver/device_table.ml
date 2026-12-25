@@ -278,3 +278,6 @@ let requests top ~kinds classes =
         let table = absent top ~header in
         refuse process "the entry of the class %s takes a device %s, and %s: %s"
           process_class field (without table field) (adding table (line first)))
+
+let line top field =
+  Option.bind (table_of top) (fun table -> Toml_table.line_of_key table field)

@@ -21,6 +21,10 @@ val key : string
     [Toml_table.read]: refused where the key holds no table. *)
 val of_top : Toml_table.t -> t
 
+(** [line table field] is the line of the device of [field], where the file
+    states it. *)
+val line : t -> string -> int option
+
 (** [requests table ~kinds classes] is what the image asks for each device that
     [classes] take, by the name of its field, or why the table is refused, as
     [Toml_table.read] says it.  [classes] are the process classes in the file's order,

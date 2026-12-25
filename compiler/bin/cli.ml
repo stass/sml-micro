@@ -26,13 +26,14 @@ type input =
   | Too_large
   | Unreadable of string
 
-type role = Image | Code | Listing | Kinds_table | Generated of string
+type role = Image | Code | Listing | Places | Kinds_table | Generated of string
 
 let role_word = function
   | Kinds_table -> "the verifier's table of kinds"
   | Image -> "IMAGE"
   | Code -> "CODE"
   | Listing -> "LISTING"
+  | Places -> "PLACES"
   | Generated name -> name
 
 type file = { role : role; path : string; contents : string }
@@ -44,7 +45,7 @@ type output =
       sources : string list;
       image : file;
       kinds : file option;
-      listing : file option;
+      beside : file list;
     }
   | Files of { sources : string list; files : file list }
 
@@ -183,7 +184,7 @@ let kinds_table ~kinds ~image compiled =
     Some
       { role = Kinds_table; path = image ^ ".kinds"; contents = Kinds_c.verifier_table needed }
 
-let image ~sources ~kinds ~image ~listing compiled =
+let image ~sources ~kinds ~image ~beside compiled =
   match Driver.image compiled with
   | Ok contents ->
     let warnings =
@@ -192,24 +193,27 @@ let image ~sources ~kinds ~image ~listing compiled =
     { (answer ~status:0 ~stdout:"" ~stderr:(String.concat "" warnings)) with
       output =
         Image { sources; image = { role = Image; path = image; contents };
-          kinds = kinds_table ~kinds ~image compiled; listing }
+          kinds = kinds_table ~kinds ~image compiled; beside }
     }
   | Error refusal -> driver_refused refusal
 
-(* The listing is made only when LISTING is given. *)
-let listed ~sources ~kinds ~image:path ~listing compiled =
-  match listing with
-  | None -> image ~sources ~kinds ~image:path ~listing:None compiled
-  | Some listing -> (
-    match Driver.listing compiled with
-    | Ok text ->
-      let listing = { role = Listing; path = listing; contents = text } in
-      image ~sources ~kinds ~image:path ~listing:(Some listing) compiled
+(* The image, once each of the files [asked] for beside it is made. *)
+let rec with_beside ~sources ~kinds ~image:path ~made asked compiled =
+  match asked with
+  | [] -> image ~sources ~kinds ~image:path ~beside:(List.rev made) compiled
+  | (role, file) :: asked -> (
+    let text =
+      if role = Places then Ok (Driver.places ~kinds compiled) else Driver.listing compiled
+    in
+    match text with
+    | Ok contents ->
+      let made = { role; path = file; contents } :: made in
+      with_beside ~sources ~kinds ~image:path ~made asked compiled
     | Error refusal -> driver_refused refusal)
 
-let compiled ~sources ~kinds ~image ~listing program =
+let compiled ~sources ~kinds ~image ~beside program =
   match program with
-  | Ok compiled -> listed ~sources ~kinds ~image ~listing compiled
+  | Ok compiled -> with_beside ~sources ~kinds ~image ~made:[] beside compiled
   | Error refusal -> driver_refused refusal
 
 (* The bytes of one input of [command], as [word] calls it, and what [next]
@@ -229,7 +233,7 @@ type build = {
   manifest : string option;
   source : string;
   image : string;
-  listing : string option;
+  beside : (role * string) list;  (* a listing or places, each once at most *)
 }
 
 let inputs { kinds; manifest; source; _ } = kinds @ Option.to_list manifest @ [ source ]
@@ -260,12 +264,12 @@ let with_manifest ~read { manifest; _ } next =
         | Error reason -> input_refused "build" reason
         | Ok manifest -> next manifest)
 
-let build_files ~read ({ source; image; listing; _ } as build) =
+let build_files ~read ({ source; image; beside; _ } as build) =
   with_kinds_judged "build" ~read build.kinds (fun kinds ->
       with_manifest ~read build (fun manifest ->
           input "build" ~read ~word:"the source" ~path:source
             ~limit:Parse.max_source_bytes (fun text ->
-              compiled ~sources:(inputs build) ~kinds ~image ~listing
+              compiled ~sources:(inputs build) ~kinds ~image ~beside
                 (Driver.app Driver.chosen ~kinds ~manifest ~path:source text))))
 
 let too_many_kinds command =
@@ -275,28 +279,32 @@ let too_many_kinds command =
 
 let outputs_overlap =
   refuse
-    "smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, \
-     or one names another's .partial file\n"
+    "smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same \
+     file, or one names another's .partial file\n"
 
-(* The words of a build: its options anywhere, [--listing LISTING] at most
-   once and [--kinds KINDS] for each file of a product's kinds, and the other
-   words in their order; [None] when the listing repeats, an option has no
-   path, or another word starts with [--]. *)
-let rec build_words ~listing ~kinds others words =
+(* The words of a build: its options anywhere, [--listing LISTING] and
+   [--places PLACES] at most once each and [--kinds KINDS] for each file of a
+   product's kinds, and the other words in their order; [None] when one of the
+   first two repeats, an option has no path, or another word starts with [--]. *)
+let rec build_words ~beside ~kinds others words =
+  let asked role path words =
+    if List.mem_assoc role beside then None
+    else build_words ~beside:((role, path) :: beside) ~kinds others words
+  in
   match words with
-  | [] -> Some (listing, List.rev kinds, List.rev others)
-  | "--listing" :: path :: words when Option.is_none listing ->
-    build_words ~listing:(Some path) ~kinds others words
-  | "--kinds" :: path :: words -> build_words ~listing ~kinds:(path :: kinds) others words
+  | [] -> Some (List.rev beside, List.rev kinds, List.rev others)
+  | "--listing" :: path :: words -> asked Listing path words
+  | "--places" :: path :: words -> asked Places path words
+  | "--kinds" :: path :: words -> build_words ~beside ~kinds:(path :: kinds) others words
   | word :: _ when String.starts_with ~prefix:"--" word -> None
-  | word :: words -> build_words ~listing ~kinds (word :: others) words
+  | word :: words -> build_words ~beside ~kinds (word :: others) words
 
 let build_asked arguments =
-  match build_words ~listing:None ~kinds:[] [] arguments with
-  | Some (listing, kinds, [ source; image ]) ->
-    Some { kinds; manifest = None; source; image; listing }
-  | Some (listing, kinds, [ manifest; source; image ]) ->
-    Some { kinds; manifest = Some manifest; source; image; listing }
+  match build_words ~beside:[] ~kinds:[] [] arguments with
+  | Some (beside, kinds, [ source; image ]) ->
+    Some { kinds; manifest = None; source; image; beside }
+  | Some (beside, kinds, [ manifest; source; image ]) ->
+    Some { kinds; manifest = Some manifest; source; image; beside }
   | Some _ | None -> None
 
 let rec spelled_twice = function
@@ -310,11 +318,12 @@ let build ~read arguments =
   match build_asked arguments with
   | None ->
     refuse
-      "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [MANIFEST] SOURCE IMAGE\n"
+      "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [--places PLACES] \
+       [MANIFEST] SOURCE IMAGE\n"
   | Some { kinds; _ } when List.length kinds > Kinds.max_files ->
     too_many_kinds "build"
   | Some build ->
-    let outputs = build.image :: Option.to_list build.listing in
+    let outputs = build.image :: List.map snd build.beside in
     if spelled_twice (inputs build @ outputs) then outputs_overlap
     else build_files ~read build
 
@@ -334,10 +343,10 @@ let kinds_files ~read ~kinds ~directory =
       })
 
 let kinds ~read arguments =
-  match build_words ~listing:None ~kinds:[] [] arguments with
-  | Some (None, kinds, [ _ ]) when List.length kinds > Kinds.max_files ->
+  match build_words ~beside:[] ~kinds:[] [] arguments with
+  | Some ([], kinds, [ _ ]) when List.length kinds > Kinds.max_files ->
     too_many_kinds "kinds"
-  | Some (None, kinds, [ directory ]) -> kinds_files ~read ~kinds ~directory
+  | Some ([], kinds, [ directory ]) -> kinds_files ~read ~kinds ~directory
   | Some _ | None -> refuse "usage: smlmc kinds [--kinds KINDS]... DIRECTORY\n"
 
 let verifier_refused refusal =

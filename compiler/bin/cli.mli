@@ -9,9 +9,10 @@ type input =
 
 (** Which output a file is, named by [role_word] in a message in place of
     its path. *)
-type role = Image | Code | Listing | Kinds_table | Generated of string
+type role = Image | Code | Listing | Places | Kinds_table | Generated of string
 
-(** [role_word role] is the usage's word for [role], IMAGE, CODE or LISTING, or
+(** [role_word role] is the usage's word for [role], IMAGE, CODE,
+    LISTING or PLACES, or
     the name that smlmc gave a file it generated, no part of its path. *)
 val role_word : role -> string
 
@@ -19,8 +20,8 @@ val role_word : role -> string
     bytes. *)
 type file = { role : role; path : string; contents : string }
 
-(** What to write.  An image, and its listing when one was asked for, are
-    written, then the image is judged by the verifier (Verifier), and both
+(** What to write.  An image, and the files asked for beside it, are
+    written, then the image is judged by the verifier (Verifier), and all
     are kept only if it admits it.  An image carries
     the path of the [source] it was compiled from, so that no output is
     written over it.  The files of smlmc kinds, with the declarations they were
@@ -34,7 +35,7 @@ type output =
       kinds : file option;
           (** the table of kinds that the verifier is handed, of an image with a
               device: written beside the image's partial file and never kept *)
-      listing : file option;
+      beside : file list;  (** the listing and the places of the project file *)
     }
   | Files of { sources : string list; files : file list }
 
@@ -60,7 +61,7 @@ val run : read:(path:string -> limit:int -> input) -> string list -> outcome
     defect of the compiler. *)
 val verifier_refused : string -> outcome
 
-(** The answer when two of SOURCE, FUNCTIONS, CODE and LISTING are one
+(** The answer when two of SOURCE, FUNCTIONS, CODE, LISTING and PLACES are one
     file, or one is another's partial file, however they are spelled. *)
 val outputs_overlap : outcome
 

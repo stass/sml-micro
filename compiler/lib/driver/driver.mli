@@ -259,3 +259,7 @@ val image : t -> (string, refusal) result
     same [t] gives the same text, and making it changes no byte of
     [sections t]. *)
 val listing : t -> (string, refusal) result
+
+(** [places ~kinds t] is where the project file of [t] states what its image
+    holds of it (Project_places); [kinds] are those [t] was built with. *)
+val places : kinds:Device_kind.structure list -> t -> string

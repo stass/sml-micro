@@ -28,6 +28,15 @@ val none : t
     refusal of them, as [read] words it. *)
 val judged : (unit -> 'a) -> ('a, string) result
 
+(** {1 Places} *)
+
+(** [line table] is the line of the header of [table], where the file has it. *)
+val line : t -> int option
+
+(** [line_of_key table key] is the line of the value of [key], where the table
+    states it. *)
+val line_of_key : t -> string -> int option
+
 (** {1 Refusals}
 
     They end the [read] or [judged] they are raised in. *)
