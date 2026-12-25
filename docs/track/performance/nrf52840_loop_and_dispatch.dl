@@ -1,0 +1,9 @@
+item(id: :nrf52840_loop_and_dispatch, title: "The nRF52840's dispatch strategy, layout and place of the loop are the Cortex-M33's guesses", severity: :medium) {
+  idea(name: :measure_on_the_dongle, claim: "computed goto with the profile's layout is the fastest of the three strategies on the Cortex-M4 too, and the loop is as fast from flash behind the chip's cache as from RAM; the tuning programs' cycles on the board under each strategy and place settle it", verdict: :untested, evidence: "").
+  body(text: """
+    The archive for the core (runtime/ports/cortex-m4f) takes the defaults that the nRF54L15 measured
+    best but runs the loop from flash, since code in RAM costs RAM and nothing shows a gain here. The
+    board has no debugger, so the figures need a way out of it: the console over its USB, or a probe
+    on the pads of its back.
+    """).
+}

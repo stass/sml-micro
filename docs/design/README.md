@@ -3,7 +3,7 @@
 **A statically typed functional language, a small bytecode machine and a host-managed runtime for several independent applications on a microcontroller.**
 
 Draft 0.7 · 15 December 2026 · supersedes "Embedded ML for Cortex-M55", draft 0.1  
-Device targets · Arm Cortex-M boards, each a port with a section of its own: the Cortex-M55 (15), the RP2040 (23), the nRF54L15 (24) · bare metal and Zephyr in 0.1; FreeRTOS later  
+Device targets · Arm Cortex-M boards, each a port with a section of its own: the Cortex-M55 (15), the RP2040 (23), the nRF54L15 (24), the nRF52840 under Zephyr (32) · bare metal and Zephyr in 0.1; FreeRTOS later  
 Host targets · macOS, Linux and FreeBSD on 64-bit processors in 0.1  
 Later targets · Espressif ESP32-S3 (Xtensa) and ESP32-P4 (RISC-V)  
 Companion · [implementation plan](../implementation-plan.md)
@@ -42,6 +42,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [29 Color LEDs, analog inputs and PWM outputs](29-color-leds-analog-pwm.md)
 - [30 The Zephyr port, with a radio stack beside the engine](30-zephyr-port.md)
 - [31 Bluetooth for programs: services, characteristics and the advertisement](31-bluetooth.md)
+- [32 nRF52840 Dongle](32-nrf52840-dongle.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)
@@ -87,6 +88,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 28 | The app slot and the ready-made firmware |
 | 30 | The Zephyr port, with a radio stack beside the engine |
 | 31 | Bluetooth for programs: services, characteristics and the advertisement |
+| 32 | nRF52840 Dongle |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope
@@ -122,7 +124,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | Scheduling | Fuel, weighted round robin across apps, period caps, rotation of processes inside an app | Priorities, deadline scheduling |
 | Devices | Devices handed to a process at its start, in a record that policy binds to the board's table; kinds declared once, with calls, bytes lent to read and to fill, watches and end policies; pins, I2C, and byte streams with one complete reference driver that receives by copy; timers; on POSIX hosts, console streams, program arguments and exit status, calendar time, and files opened beneath granted directories (section 21) | A full description language for kinds, direct loans of DMA spans, a service interface for the NPU; sockets and further file operations on POSIX hosts |
 | Firmware integration | Arenas by memory class, typed C endpoints into services, health interface for the watchdog, next-wake and sleep information, crash record and snapshot decoder, typed store interface with a file backend on POSIX hosts; the same C interface embedding the runtime in a host program, with the POSIX port as a library | A flash backend for the store, sleep modes that lose memory, independent app update, VM-level breakpoints |
-| Hosts | macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64; bare metal on QEMU `mps3-an547`; bare metal and Zephyr on one measured M55 board; Zephyr with its Bluetooth on the nRF54L15, for the example of section 30 | FreeRTOS, Zephyr on other boards, ports to the ESP32-S3 and the ESP32-P4 |
+| Hosts | macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64; bare metal on QEMU `mps3-an547`; bare metal and Zephyr on one measured M55 board; Zephyr with its Bluetooth on the nRF54L15, for the example of section 30, and on the nRF52840 Dongle, for the lamp of section 31 | FreeRTOS, Zephyr on other boards, ports to the ESP32-S3 and the ESP32-P4 |
 | Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, `smlm` to run images on a host in real time or under a schedule and to replay traces, CMake integration, prebuilt for each host platform | Automatic timing analysis, live host session |
 | Trust | Trusted compiler, structural verifier run at build time, formal specifications of the rules and protocols | Device-side typed verifier, untrusted images, updates with rollback |
 | Performance | Three dispatch strategies (`switch`, computed goto, `musttail` tail calls) from one definition of each step, with a measured default per platform; scalar C helpers; the bulk kernel family with the two `CRC` rows as its first rows, and scalar rows for `Math` and the shortest digits, each priced by measurement on the boards (section 22) | Superinstructions, the numeric bulk kernels with the `Dsp` structures and their MVE overrides, each override on a measured gain (section 22), a native Thumb-2 back end from the typed SSA program |

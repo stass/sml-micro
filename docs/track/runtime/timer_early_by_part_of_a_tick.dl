@@ -1,0 +1,12 @@
+item(id: :timer_early_by_part_of_a_tick, title: "A timer can come short of its duration on the wall by less than a tick", severity: :low) {
+  tag(name: :portability).
+  idea(name: :one_tick_more, claim: "adding one tick to the due time of a timer that comes once, as a receive's deadline already has, removes it at the cost of up to a tick more delay and of new expected instants in the schedules; the scripted schedules and the mailbox's facts settle what changes", verdict: :untested, evidence: "").
+  body(text: """
+    A timer's due time is the engine's clock value plus the duration rounded up to whole ticks. The
+    clock value is the last whole tick, so the wait on the wall can be shorter than the duration by
+    less than a tick, beside the clock value's age. With a tick of a microsecond nobody sees it; the
+    nRF52840's kernel ticks every 30.5 us. On the program's own clock no timer is early, and timers
+    that repeat must not gain a tick each time. The design states the rule for every port, so it is
+    a change of the engine's and not of a port's.
+    """).
+}
