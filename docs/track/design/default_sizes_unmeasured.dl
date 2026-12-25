@@ -3,8 +3,8 @@ item(id: :default_sizes_unmeasured, title: "The default sizes are measured on be
   tag(name: :design).
   body(text: """
     Design 16 (The default class) states the defaults and the needs of the 37 benchmark programs
-    of the tuning group that build alone and of the 16 classes of the test apps, found by bisection on a host. Left:
-    the examples and the programs of the first hour, which do not exist yet. Plan row F1.7c
+    of the tuning group that build alone and of the 16 classes of the test apps, found by bisection on a host
+    (records:measurements/2026-12-24-default-sizes-needs.md@cc13e73). Left: the examples and the programs of the first hour, which do not exist yet. Plan row F1.7c
     measures them; a default that one of them fills past half is raised in design 16 first, and
     one that every example leaves three quarters empty may be lowered.
     """).
