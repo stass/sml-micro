@@ -49,6 +49,34 @@ keep(void *ctx, const smlm_fake_event_t *event)
 	seen->count++;
 }
 
+/* A driver that lends nothing: it declines with the first case. */
+static uint64_t
+open_nothing(void *state, uint32_t first, uint32_t second, uint32_t third,
+    smlm_lent_t *lent)
+{
+	(void)state;
+	(void)first;
+	(void)second;
+	(void)third;
+	(void)lent;
+	return (1);
+}
+
+static void
+close_nothing(void *state, uint32_t taken)
+{
+	(void)state;
+	(void)taken;
+}
+
+/* The functions of the bus's operations that lend bytes. */
+static const smlm_scope_t bus_scopes[SMLM_KINDS_OPERATIONS_Bus_device] = {
+	[SMLM_KINDS_OPERATION_Bus_device_drain] =
+	    { open_nothing, close_nothing },
+	[SMLM_KINDS_OPERATION_Bus_device_some] =
+	    { open_nothing, close_nothing },
+};
+
 /*
  * An entry of the kind of a mangled name, which admits what its kind does of
  * each parameter and the first end policy.
@@ -72,7 +100,7 @@ test_table(void)
 	const smlm_device_t devices[] = {
 		{ DEVICE(A_b__c) },
 		{ DEVICE(A__b_c) },
-		{ DEVICE(Bus_device) },
+		{ DEVICE(Bus_device), .scopes = bus_scopes },
 		{ DEVICE(Analog_input) },
 		{ DEVICE(Pin_input) },
 		{ DEVICE(ColorLed_strip) },
