@@ -943,6 +943,62 @@ smlm_health(const smlm_engine_t *e, smlm_health_report_t *out)
 	*out = (smlm_health_report_t){ .refusal = e->refusal };
 }
 
+bool
+smlm_health_app(const smlm_engine_t *e, uint32_t app, smlm_app_health_t *out)
+{
+	smlm_app_health_t health = { .state = SMLM_APP_ADMITTED };
+
+	if (smlm_engine_app(e, app) == NULL)
+		return (false);
+	health.processes = smlm_engine_processes(e, app);
+	if (e->started) {
+		health.state = SMLM_APP_STOPPED;
+		for (uint32_t i = 0; i < health.processes; i++)
+			if (e->apps[app].peers->slots[i].process != NULL)
+				health.state = SMLM_APP_RUNNING;
+	}
+	*out = health;
+	return (true);
+}
+
+/* The fault's name, as the instruction set has it. */
+static const char *
+fault_name(smlm_isa_fault_t fault)
+{
+#define FAULT_NAME(enumerator, name)	case enumerator: return (#name);
+	switch (fault) {
+	SMLM_ISA_FAULT_LIST(FAULT_NAME)
+	}
+#undef FAULT_NAME
+	__builtin_trap();
+}
+
+bool
+smlm_health_process(const smlm_engine_t *e, uint32_t app, uint32_t process,
+    smlm_process_health_t *out)
+{
+	const smlm_process_slot_t *s;
+
+	if (process >= smlm_engine_processes(e, app))
+		return (false);
+	s = &e->apps[app].peers->slots[process];
+	*out = (smlm_process_health_t){ .class_index = s->class_index,
+	    .state = SMLM_PROCESS_LIVE };
+	if (s->process != NULL)
+		return (true);
+	out->state = SMLM_PROCESS_STOPPED;
+	out->end = SMLM_END_RETURNED;
+	if (s->end.result == SMLM_ISA_RESULT_FAULTED) {
+		out->end = SMLM_END_FAULTED;
+		out->fault = fault_name(s->end.fault);
+#ifndef SMLM_ENGINE_SEED_FAULT_PLACE
+		/* Seeded fault: without this, every fault is at the start. */
+		out->fault_at = s->end_pc;
+#endif
+	}
+	return (true);
+}
+
 /* Hands the driver of each device that a loaded app holds its binding's values. */
 static void
 configure_devices(const smlm_engine_t *e)

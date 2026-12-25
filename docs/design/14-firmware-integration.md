@@ -23,6 +23,8 @@ bool          smlm_post_isr(smlm_engine_t *e, uint32_t queue,
 smlm_err      smlm_stop(smlm_engine_t *e, smlm_app_id_t app);
 void          smlm_reset_devices(const smlm_engine_t *e);
 void          smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
+bool          smlm_health_app(const smlm_engine_t *e, uint32_t app, smlm_app_health_t *out);
+bool          smlm_health_process(const smlm_engine_t *e, uint32_t app, uint32_t process, smlm_process_health_t *out);
 size_t        smlm_snapshot(const smlm_engine_t *e, void *buffer, size_t bytes);
 ```
 
@@ -217,7 +219,7 @@ The arenas must be quiet before `smlm_init`, which holds at power-on, after a wa
 
 The host owns the watchdog and the recovery decision. An engine that keeps returning from `smlm_run` is not thereby healthy: a parser may be receiving nothing, a service may be restarting in a loop, a process may be spinning. So the engine reports facts and the host decides.
 
-`smlm_health` reports:
+An app and a process are each read by a call of their own, `smlm_health_app` and `smlm_health_process`, since their count is the image's and a report of fixed size cannot hold them; `smlm_health` gives what the engine has once. Together they report:
 
 - scheduler progress: counters of dispatched turns and completed rounds, and whether any app is ready;
 - service progress: the age of the oldest reset that is not done, of the oldest open scope, of the oldest signal not yet served, and of the oldest outcome that nobody has taken; each device that is unavailable, with the reason, and for each device the last failure of its end policy, kept across later resets (section 13);

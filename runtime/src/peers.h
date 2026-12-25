@@ -74,7 +74,9 @@ struct smlm_inbox {
  * past the number of its last timer entry in the app, which with a mailbox is
  * the deadline of its receive; those of its registrations come before it.
  * held is the devices of whichever process the slot has, the first of their rows
- * in the engine's record, or NULL.
+ * in the engine's record, or NULL.  class_index is the class of a slot whose
+ * process the load started, and end_pc the place of the instruction by which the
+ * last process ended.
  */
 typedef struct smlm_process_slot smlm_process_slot_t;
 
@@ -86,6 +88,8 @@ struct smlm_process_slot {
 	uint64_t	 serial;
 	uint32_t	 generation;
 	uint32_t	 timers_end;
+	uint32_t	 class_index;
+	uint32_t	 end_pc;
 	smlm_call_t	 end;
 };
 
@@ -178,6 +182,7 @@ smlm_peer_of_service(const smlm_peers_t *peers, uint32_t service)
 static inline void
 smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
 {
+	s->end_pc = smlm_process_pc(s->process).raw;
 	s->process = NULL;
 	s->end = end;
 #ifndef SMLM_PEERS_SEED_GENERATION_KEPT

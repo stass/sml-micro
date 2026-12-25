@@ -355,6 +355,7 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 			    0).started)
 #endif
 				return (SMLM_ERR_IMAGE);
+			peers->slots[next].class_index = i;
 			timers += smlm_class_timers(&p.class);
 			peers->slots[next].timers_end = timers;
 			next++;

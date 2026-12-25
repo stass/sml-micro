@@ -335,6 +335,32 @@ test_several_classes(smlm_unit_t *unit)
 }
 
 /*
+ * Whether the engine reports the app of test_classes_of_slots in state app,
+ * with each of its five processes in state process: two of the image's second
+ * class and three of its third.  Nothing is told of what there is not.
+ */
+static bool
+tells(const fixture_t *f, uint32_t app, uint32_t process)
+{
+	smlm_app_health_t a = { .state = 0 };
+	smlm_process_health_t p;
+
+	if (!smlm_health_app(f->e, 0, &a) || a.state != app ||
+	    a.processes != 5 || smlm_health_app(f->e, 1, &a) ||
+	    smlm_health_process(f->e, 0, 5, &p) ||
+	    smlm_health_process(f->e, 1, 0, &p))
+		return (false);
+	for (uint32_t i = 0; i < 5; i++)
+		if (!smlm_health_process(f->e, 0, i, &p) ||
+		    p.state != process || p.class_index != (i < 2 ? 1 : 2) ||
+		    p.restarts != 0 || p.fault != NULL ||
+		    p.end != (process == SMLM_PROCESS_LIVE ? SMLM_END_NONE :
+		    SMLM_END_RETURNED))
+			return (false);
+	return (true);
+}
+
+/*
  * Classes of several slots: the started ones have their processes numbered
  * first, each in a block of its class's memory, and all run to their ends; the
  * slots of the spawned one are reserved, and the scheduler has none of them.
@@ -380,7 +406,9 @@ test_classes_of_slots(smlm_unit_t *unit)
 	SMLM_CHECK(unit, demand.fast == 6 * stride);
 	SMLM_CHECK_EQ(unit, load(&f, &image), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_engine_processes(f.e, 0), 5);
+	SMLM_CHECK(unit, tells(&f, SMLM_APP_ADMITTED, SMLM_PROCESS_LIVE));
 	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+	SMLM_CHECK(unit, tells(&f, SMLM_APP_RUNNING, SMLM_PROCESS_LIVE));
 	rotation = &smlm_engine_scheduler(f.e)->apps[0].slots;
 	SMLM_CHECK_EQ(unit, rotation->count, 5);
 	SMLM_CHECK_EQ(unit, rotation->ready_count, 5);
@@ -401,6 +429,7 @@ test_classes_of_slots(smlm_unit_t *unit)
 			    (const uint8_t *)stack < f.normal + ARENA_BYTES);
 	}
 	SMLM_CHECK(unit, !smlm_engine_ended(f.e, 0, 5, &end, &stack));
+	SMLM_CHECK(unit, tells(&f, SMLM_APP_STOPPED, SMLM_PROCESS_STOPPED));
 	fixture_free(&f);
 	free(image.bytes);
 }

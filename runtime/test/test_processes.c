@@ -86,6 +86,7 @@ typedef struct {
 	smlm_call_t	end;
 	uint32_t	spent;
 	uint32_t	stack[WORDS_MAX];
+	smlm_process_health_t health;
 } fate_t;
 
 /*
@@ -399,6 +400,10 @@ read_fates(smlm_unit_t *unit, const host_t *h, const crew_t crews[],
 			sum += f->spent;
 			f->ended = smlm_engine_ended(h->e, a, p, &f->end,
 			    &stack);
+			SMLM_CHECK(unit, smlm_health_process(h->e, a, p,
+			    &f->health));
+			SMLM_CHECK(unit, (f->health.state ==
+			    SMLM_PROCESS_STOPPED) == f->ended);
 			if (!f->ended)
 				continue;
 			f->end.left = smlm_fuel(0);
@@ -838,6 +843,14 @@ test_each_as_alone(smlm_unit_t *unit)
 	    want[0][2].stack[0] == SPIN_ROUNDS * (SPIN_ROUNDS + 1) / 2);
 	SMLM_CHECK(unit, want[0][3].end.result == SMLM_ISA_RESULT_FAULTED &&
 	    want[0][3].end.fault != SMLM_ISA_FAULT_HEAP_LIMIT);
+	/* What a host is told of them: the fault, and the DIVU that made it. */
+	SMLM_CHECK_EQ(unit, want[0][0].health.end, SMLM_END_RETURNED);
+	SMLM_CHECK(unit, want[0][0].health.fault == NULL);
+	SMLM_CHECK(unit, strcmp(want[0][1].health.fault, "heap_limit") == 0);
+	SMLM_CHECK(unit, strcmp(want[0][3].health.fault,
+	    "divide_by_zero") == 0);
+	SMLM_CHECK_EQ(unit, crews[0].sections.code[want[0][3].health.fault_at],
+	    SMLM_ISA_OPCODE_DIVU);
 
 	SMLM_CHECK(unit, beside(unit, crews, 1, want, 0, GRANT, NO_STOP,
 	    &spent));

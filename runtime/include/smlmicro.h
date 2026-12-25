@@ -493,6 +493,58 @@ struct smlm_health_report {
 	smlm_device_refusal_t	refusal;
 };
 
+/* The states of an app and of a process slot. */
+enum {
+	/* The app is loaded, and smlm_start() has not been called. */
+	SMLM_APP_ADMITTED = 1,
+	SMLM_APP_RUNNING,
+	/* Each of its processes has ended. */
+	SMLM_APP_STOPPED,
+};
+
+enum {
+	/* The process runs or waits. */
+	SMLM_PROCESS_LIVE = 1,
+	SMLM_PROCESS_STOPPED,
+};
+
+/* How a process ended. */
+enum {
+	SMLM_END_NONE = 0,
+	SMLM_END_RETURNED,
+	SMLM_END_FAULTED,
+};
+
+/*
+ * An app: its state, an SMLM_APP_ constant, and its processes, whose numbers are
+ * those below the count, class by class in the order of its image's classes.
+ */
+typedef struct smlm_app_health smlm_app_health_t;
+
+struct smlm_app_health {
+	uint32_t	state;
+	uint32_t	processes;
+};
+
+/*
+ * A process: its class, by its number among the image's; its state, an
+ * SMLM_PROCESS_ constant; how often it was started again; and how its last
+ * incarnation ended, an SMLM_END_ constant.  Of a fault, its name, a string of
+ * the runtime's own, and the place in the image's code section of the
+ * instruction that faulted; else null and 0.
+ */
+typedef struct smlm_process_health smlm_process_health_t;
+
+struct smlm_process_health {
+	const char	*fault;
+	uint32_t	 class_index;
+	uint32_t	 state;
+	uint32_t	 restarts;
+	uint32_t	 end;
+	uint32_t	 fault_at;
+	uint32_t	 unused;	/* 0; no padding depends on the target */
+};
+
 /*
  * A fixed-size event record that an interrupt handler posts with
  * smlm_post_isr().  The event is a stopgap
@@ -555,6 +607,8 @@ SMLM_LAYOUT_CHECK(policy_count,
 SMLM_LAYOUT_CHECK(policy_size, sizeof(smlm_policy_t) == 2 * SMLM_PTR + 8);
 SMLM_LAYOUT_CHECK(name_size, sizeof(smlm_name_t) == 36);
 SMLM_LAYOUT_CHECK(refusal_size, sizeof(smlm_device_refusal_t) == 144);
+SMLM_LAYOUT_CHECK(process_health_size,
+    sizeof(smlm_process_health_t) == SMLM_PTR + 24);
 SMLM_LAYOUT_CHECK(port_now, offsetof(smlm_port_t, now) == SMLM_PTR);
 SMLM_LAYOUT_CHECK(port_poll, offsetof(smlm_port_t, poll) == 4 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(port_tick_hz,
@@ -686,6 +740,16 @@ smlm_err	smlm_stop(smlm_engine_t *e, smlm_app_id app);
 
 /* Fills *out with what the engine reports. */
 void		smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
+
+/*
+ * What the engine reports of the app in slot app, counted from 0 in the order of
+ * the loads, and of one of its processes; false, with *out unchanged, for an app
+ * or a process that there is not.  Each looks at one thing alone.
+ */
+bool		smlm_health_app(const smlm_engine_t *e, uint32_t app,
+    smlm_app_health_t *out);
+bool		smlm_health_process(const smlm_engine_t *e, uint32_t app,
+    uint32_t process, smlm_process_health_t *out);
 
 /*
  * Writes a bounded, self-describing snapshot of the engine's state into

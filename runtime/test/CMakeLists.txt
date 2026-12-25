@@ -1959,13 +1959,14 @@ endif()
 
 # The seeded faults of several processes, each a runtime archive compiled with
 # one: a block that overlaps its neighbor by a word, an end charged to another
-# process, a process that goes on with another's state, and a
-# refused load that keeps its blocks.  Each passes only if its case fails on a
+# process, a process that goes on with another's state, a fault told without
+# its place, and a refused load that keeps its blocks.  Each passes only if its case fails on a
 # check of test_processes.c.
 foreach(seed_case IN ITEMS
     "PROCESS_BLOCK_SEED_OVERLAP|test_layout"
     "ENGINE_SEED_OTHER_END|test_each_as_alone"
     "ENGINE_SEED_OTHER_STATE|test_each_as_alone"
+    "ENGINE_SEED_FAULT_PLACE|test_each_as_alone"
     "ENGINE_SEED_KEEP_MARKS|test_refused_load")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed_macro)
