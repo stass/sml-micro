@@ -21,10 +21,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "container.h"
 #include "engine.h"
 #include "port_test.h"
-#include "smlm_image.h"
+#include "test_program.h"
 #include "smlm_isa.h"
 
 #include "tick_images.h"
@@ -33,8 +32,11 @@ enum {
 	GRANT = 10000,
 	SLICE_MS = 5,
 	STRETCH_MS = 20,
-	/* Of ten thousand parts, the most that a sleep alone may be awake. */
-	SLEEP_AWAKE = 200,
+	/*
+	 * Of ten thousand parts, the most that a sleep alone may be awake: an
+	 * event of a radio's falls into it.
+	 */
+	SLEEP_AWAKE = 1500,
 	WHOLE = 10000,
 };
 
@@ -120,55 +122,13 @@ awake_rate(void)
 	    awake : 0);
 }
 
-static uint32_t
-round_up(size_t bytes)
-{
-	return ((uint32_t)((bytes + SMLM_ARENA_ALIGN - 1) &
-	    ~(size_t)(SMLM_ARENA_ALIGN - 1)));
-}
-
-/* An engine with the program loaded and started, or NULL. */
-static smlm_engine_t *
-start(const smlm_tick_program_t *program)
-{
-	const smlm_image_t image = { .bytes = program->image,
-	    .size = program->bytes };
-	smlm_config_t config = { .apps = 1 };
-	smlm_container_t container;
-	smlm_sections_t sections;
-	smlm_engine_t *engine;
-	smlm_demand_t demand;
-	smlm_err err;
-
-	if (smlm_container_read(program->image, program->bytes, &container) !=
-	    SMLM_CONTAINER_ACCEPTED) {
-		(void)smlm_port_test_fail(program->name, "container", 0);
-		return (NULL);
-	}
-	sections = smlm_image_sections(&container);
-	err = smlm_load_demand(&sections, &demand);
-	config.fast_bytes = round_up(demand.fast);
-	config.normal_bytes = round_up(demand.normal) +
-	    round_up(demand.scratch);
-	if (err != SMLM_OK ||
-	    (engine = smlm_port_test_engine(&config)) == NULL)
-		return (NULL);
-	err = smlm_load(engine, &image, NULL, NULL);
-	if (err == SMLM_OK)
-		err = smlm_start(engine);
-	if (err != SMLM_OK) {
-		(void)smlm_port_test_fail(program->name, "start", err);
-		return (NULL);
-	}
-	return (engine);
-}
-
 static bool
 test_ticks(const smlm_tick_program_t *program, uint32_t rate)
 {
 	const char *name = program->name;
 	figure_t woken = { 0 }, served = { 0 };
-	smlm_engine_t *engine = start(program);
+	smlm_engine_t *engine = smlm_port_test_program(name,
+	    program->image, program->bytes);
 	const uint32_t *stack;
 	const uint32_t least_us = program->ticks * program->period_us;
 	uint32_t awake, us;

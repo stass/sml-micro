@@ -27,7 +27,7 @@
 #define	BOUND	(100 * smlm_port_test_ms)
 
 /* The time by which the kernel has run the handler of a time it was given. */
-#define	LATE	smlm_zephyr_ticks_of(128)
+#define	LATE	smlm_zephyr_ticks_of(128 + SMLM_ZEPHYR_TEST_LATER_US)
 
 static smlm_engine_t *engine;
 
@@ -179,7 +179,8 @@ test_replaced(void)
 {
 	const char *name = "replaced";
 	uint32_t key = smlm_zephyr_mask();
-	uint64_t at = smlm_zephyr_now() + 2;
+	/* Long enough that the call below still finds it to come. */
+	uint64_t at = smlm_zephyr_now() + smlm_zephyr_ticks_of(32);
 	bool stopped;
 
 	smlm_zephyr_alarm(at);

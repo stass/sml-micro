@@ -37,6 +37,16 @@ void	smlm_zephyr_source_off(void);
 uint32_t	smlm_zephyr_mask(void);
 void		smlm_zephyr_unmask(uint32_t key);
 
+/*
+ * How much later a test may see a time than it would alone: the radio's
+ * handlers and the threads above the engine's come first.
+ */
+#ifdef SMLM_ZEPHYR_RADIO
+#define	SMLM_ZEPHYR_TEST_LATER_US	1000
+#else
+#define	SMLM_ZEPHYR_TEST_LATER_US	0
+#endif
+
 /* The kernel's whole ticks in a millisecond, under port_test.h's name. */
 extern const uint32_t	smlm_port_test_ms;
 
@@ -77,10 +87,53 @@ void			smlm_zephyr_disturb(uintptr_t from, uintptr_t to);
 smlm_zephyr_disturbed_t	smlm_zephyr_disturbed(void);
 smlm_zephyr_disturbed_t	smlm_zephyr_disturb_off(void);
 
+/* When the core last went to sleep, by its cycle counter. */
+uint32_t	smlm_zephyr_asleep_at(void);
+
+/*
+ * Keeps the core busy above the engine thread once, for so many microseconds
+ * from a time on: by the handler of a kernel timer, or by the source's thread,
+ * which the handler wakes.
+ */
+void	smlm_zephyr_burden_at(uint64_t at, uint32_t us, bool by_thread);
+
+/*
+ * The radio, in a firmware that has one.  The main thread starts it at boot, or
+ * behind radio_go where the firmware's code says that it waits, and radio_stop
+ * ends it.  started is
+ * positive until the start has ended, and then zero or its error.  sent counts
+ * the packets behind each of which the radio's interrupt came, latest_us is
+ * the longest that one took from the packet's end to where the controller has
+ * told the radio what comes next, since it was last asked, and allows_us how
+ * long the controller gives it.
+ */
+extern const bool	smlm_zephyr_radio_waits;
+
+void		smlm_zephyr_radio_go(void);
+void		smlm_zephyr_radio_stop(void);
+int32_t		smlm_zephyr_radio_started(void);
+uint32_t	smlm_zephyr_radio_sent(void);
+uint32_t	smlm_zephyr_radio_latest_us(void);
+uint32_t	smlm_zephyr_radio_allows_us(void);
+
+/* Where Zephyr's settings are written, and its storage, as offsets in flash. */
+typedef struct smlm_zephyr_span {
+	uint32_t	from;
+	uint32_t	to;
+} smlm_zephyr_span_t;
+
+smlm_zephyr_span_t	smlm_zephyr_settings_span(void);
+smlm_zephyr_span_t	smlm_zephyr_storage_span(void);
+
 /* The most bytes of the engine thread's stack that were ever written. */
 uint32_t	smlm_zephyr_stack_deepest(void);
 
-/* The core's own cycle counter, which wraps at 32 bits, and its start. */
+/*
+ * The core's own cycle counter, which wraps at 32 bits, and its start.  A sleep
+ * of the core can lose it: start it again behind one.
+ */
+#define	SMLM_ZEPHYR_TEST_CYCLES_PER_US	128
+
 void		smlm_zephyr_cycles_start(void);
 uint32_t	smlm_zephyr_cycles(void);
 

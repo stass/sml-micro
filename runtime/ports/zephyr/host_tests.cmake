@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The Zephyr port's checks that need no Zephyr: its clock over a fake of the
-# kernel, and which sources include Zephyr's headers and a device's
-# (chokepoint_check.rb).  Each rule's seed tree holds
+# kernel, and which sources include Zephyr's headers and a device's,
+# and which name its flash
+# interface (chokepoint_check.rb).  Each rule's seed tree holds
 # the allowed source beside one that breaks it.
 add_executable(zephyr_clock ${CMAKE_CURRENT_LIST_DIR}/host/test_clock.c
     ${CMAKE_CURRENT_LIST_DIR}/glue/clock.c)
@@ -51,9 +52,15 @@ set_tests_properties(zephyr_chokepoint_seed_refused PROPERTIES
     "run.c: includes zephyr/kernel.h")
 add_test(NAME zephyr_device_chokepoint COMMAND ${smlm_check} zephyr_device
     ${PROJECT_SOURCE_DIR}/ports/zephyr
-    glue/boards/nrf54l15.c,firmware/source.c,firmware/pad.c,firmware/seed_unprotected.c,measure/measure_port.h)
+    glue/boards/nrf54l15.c,firmware/source.c,firmware/pad.c,firmware/seed_unprotected.c,firmware/seed_domain.c,firmware/radio.c,measure/measure_port.h)
 add_test(NAME zephyr_device_chokepoint_seed_refused COMMAND ${smlm_check}
     zephyr_device ${smlm_seeds} glue/board.c)
 set_tests_properties(zephyr_device_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "glue/thread.c: includes hal/nrf_grtc.h")
+add_test(NAME zephyr_flash_chokepoint COMMAND ${smlm_check} zephyr_flash
+    ${PROJECT_SOURCE_DIR}/ports/zephyr firmware/radio.c)
+add_test(NAME zephyr_flash_chokepoint_seed_refused COMMAND ${smlm_check}
+    zephyr_flash ${smlm_seeds} glue/board.c)
+set_tests_properties(zephyr_flash_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION "glue/store.c: names flash_area_write")

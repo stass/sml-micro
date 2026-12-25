@@ -20,6 +20,7 @@
 #include "smlm_zephyr.h"
 #include "smlm_zephyr_port.h"
 #include "smlm_zephyr_run.h"
+#include "test_radio.h"
 
 static const uint8_t schedule[] = {
 #embed SMLM_ZEPHYR_SCHEDULE
@@ -65,10 +66,16 @@ smlm_scripted_quiesce(void)
 void
 smlm_zephyr_main(void)
 {
-	int status;
+	int status = 0;
+	bool passed;
 
 	smlm_zephyr_run_begin(SMLM_ZEPHYR_BUILD);
-	status = smlm_scripted(schedule, sizeof(schedule));
-	smlm_zephyr_run_end(status == SMLM_SCRIPTED_FOLLOWED ?
+	passed = smlm_zephyr_on_air();
+	if (passed)
+		status = smlm_scripted(schedule, sizeof(schedule));
+	passed = passed && smlm_zephyr_stayed_on_air() &&
+	    status == SMLM_SCRIPTED_FOLLOWED;
+	smlm_zephyr_off_air();
+	smlm_zephyr_run_end(passed ?
 	    SMLM_RUN_RESULT_PASSED : SMLM_RUN_RESULT_FAILED, (uint32_t)status);
 }

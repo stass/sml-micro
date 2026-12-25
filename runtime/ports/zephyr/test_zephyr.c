@@ -19,14 +19,16 @@
 #include <stdint.h>
 
 #include "smlm_zephyr.h"
+#include "smlm_zephyr_port.h"
 #include "smlm_zephyr_run.h"
+#include "test_radio.h"
 
 #ifdef SMLM_ZEPHYR_CASE_APP
 #include "port_test.h"
 #include "test_source.h"
 #define	SMLM_ZEPHYR_CASE_WRITES_VALUES
 
-/* The threads of a firmware without a radio, main having ended. */
+/* The threads of the firmware; main has ended unless it holds a radio. */
 static const struct {
 	const char	*name;
 	int32_t		 priority;
@@ -34,6 +36,16 @@ static const struct {
 	{ "idle", 15 },
 	{ SMLM_ZEPHYR_THREAD, 14 },
 	{ SMLM_ZEPHYR_TEST_THREAD, SMLM_ZEPHYR_TEST_PRIORITY },
+#ifdef SMLM_ZEPHYR_RADIO
+	{ "main", 0 },
+	/* The controller's two, the host's three, and the kernel's work queue. */
+	{ "BT CTLR RX pri", -10 },
+	{ "BT CTLR RX", -8 },
+	{ "BT RX WQ", -8 },
+	{ "bt_tx_processor", -1 },
+	{ "sysworkq", -1 },
+	{ "BT LW WQ", 10 },
+#endif
 };
 
 enum { THREADS = sizeof(threads) / sizeof(threads[0]) };
@@ -146,11 +158,22 @@ smlm_zephyr_main(void)
 	bool passed;
 
 	smlm_zephyr_run_begin(SMLM_ZEPHYR_BUILD);
+#ifdef SMLM_ZEPHYR_RADIO_WAITS
 	passed = run_case();
+#else
+	/* Again and again beside a radio, whose events are far apart. */
+	passed = smlm_zephyr_on_air();
+	do {
+		passed = passed && run_case();
+		smlm_zephyr_quiesce();
+	} while (passed && smlm_zephyr_too_short());
+	passed = passed && smlm_zephyr_stayed_on_air();
+#endif
 #ifdef SMLM_ZEPHYR_CASE_WRITES_VALUES
 	smlm_port_test_value("stack", "deepest",
 	    smlm_zephyr_stack_deepest());
 #endif
+	smlm_zephyr_off_air();
 	smlm_zephyr_run_end(passed ? SMLM_RUN_RESULT_PASSED :
 	    SMLM_RUN_RESULT_FAILED, 0);
 }

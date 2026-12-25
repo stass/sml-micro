@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Seed: a loaded program's range that goes on into the storage. */
+&slot1_partition {
+	reg = <0xc2000 DT_SIZE_K(716)>;
+};

@@ -76,12 +76,27 @@ module ZephyrNrf54l15Suite
   # A seed in what the runtime's compiler builds, not in the firmware around it.
   def broken(name, firmware, check) = S.plain_case("seed: #{name}", firmware, check, seconds: 60)
 
+  # The same cases in firmwares that advertise while each runs.
+  RADIO = [
+    plain("radio_clock"), plain("radio_wake"), plain("radio_post"), plain("radio_tick"),
+    bounded("radio_app", seconds: S::APP_SECONDS), bounded("radio_float", seconds: 60),
+    *S::SCRIPTS.map { |name, *ends| S.plain_case("scripted #{name}, on air", "radio_script_#{name}", S.script(name, *ends)) },
+    plain("radio_masked", seconds: 90), plain("radio_stop", seconds: 320),
+    S.plain_case("an undefined instruction, on air", "radio_fault", faulted(0x24)),
+    S.plain_case("seed: a clock that masks interrupts for longer than the radio allows", "radio_seed_lock", faulted(3), seconds: 10),
+    S.plain_case("seed: a clock that leaves the radio too little", "radio_seed_hold",
+                 failed_by(/\Amasked: longer than the radio allows/), seconds: 90),
+    S.plain_case("seed: settings in a loaded program's range", "radio_seed_settings",
+                 failed_by(/\Aradio: settings outside of the storage/), seconds: 10)
+  ].freeze
+
   CASES = [
     plain("clock"), plain("wake"), plain("post"), plain("tick"), bounded("app", seconds: S::APP_SECONDS),
     bounded("float", seconds: 60),
     *S::SCRIPTS.map { |name, *ends| S.plain_case("scripted #{name}", "script_#{name}", S.script(name, *ends)) },
     S.plain_case("scripted, seed: one record changed", "script_seed_changed", S.method(:script_seed)),
     S.plain_case("an undefined instruction", "fault", faulted(0x24)),
+    *RADIO,
     S.plain_case("a stack overrun", "stack", faulted(2)),
     S.plain_case("a store into the loop", "loop_store", faulted(0x13)),
     S.plain_case("a call of data", "data_run", faulted(0x14)),

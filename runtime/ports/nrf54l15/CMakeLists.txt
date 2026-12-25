@@ -263,6 +263,7 @@ if(SMLM_APP_IMAGES)
 	smlm_nrf54l15_port_test(tick tick)
 	target_sources(nrf54l15_tick PRIVATE tick_nrf54l15.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_dwt.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_program.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/tick_images.c)
 	target_compile_options(nrf54l15_tick PRIVATE --embed-dir=${images})
 	target_compile_definitions(nrf54l15_tick PRIVATE

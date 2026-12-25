@@ -54,6 +54,9 @@ ZEPHYR_CASES = app fault stack loop_store data_run clock wake post tick float \
 	seed_thread seed_priority seed_idle seed_window seed_alarm seed_post \
 	$(ZEPHYR_LIGHTS)
 ZEPHYR_LIGHTS = lights lights_exchanged lights_level_short lights_period_at_once
+ZEPHYR_CASES += $(addprefix radio_,app fault clock wake post tick float \
+	$(filter-out script_seed_changed,$(ZEPHYR_SCRIPTS:%=script_%)) \
+	stop masked seed_lock seed_hold seed_settings)
 ZEPHYR_SCRIPTS = $(basename $(notdir $(wildcard runtime/ports/scripted/schedules/*.sched))) seed_changed
 empty =
 space = $(empty) $(empty)
@@ -473,6 +476,9 @@ app-images: image-tools
 	    runtime/test/device_apps/fade.sml '$(dir $(APP_IMAGES))led1_fade.img'
 	'$(abspath $(BUILD))/bin/smlmc' build runtime/test/device_apps/led1/blink.toml \
 	    runtime/test/device_apps/led1/blink.sml '$(dir $(APP_IMAGES))led1_blink.img'
+	set -e; for program in busy_alone busy_turns; do \
+	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/busy/$$program.toml" \
+	    runtime/test/device_apps/busy/busy.sml '$(dir $(APP_IMAGES))'"$$program.img"; done
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
@@ -657,7 +663,7 @@ zephyr-app:
 # for each case, as $(BUILD)/zephyr/zephyr_<case>.elf for the board's runner:
 # the archives of the bare-metal port's build, linked by Zephyr's.
 zephyr-nrf54l15: $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused \
-    zephyr-nrf54l15-unnamed
+    zephyr-nrf54l15-unnamed zephyr-nrf54l15-flash
 
 zephyr-nrf54l15-archives: configure-nrf54l15
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15' --target smlmicro \
@@ -671,15 +677,22 @@ zephyr_firmware = $(ZEPHYR_BUILD) --app runtime/ports/zephyr/firmware \
 
 $(ZEPHYR_CASES:%=zephyr-nrf54l15-%): zephyr-nrf54l15-%: zephyr-nrf54l15-archives
 	$(call zephyr_firmware,$*,$*) $(ZEPHYR_SEED) $(ZEPHYR_ARENA) $(ZEPHYR_CONF)
-	$(if $(filter app float lights,$*),$(call zephyr_stack,$*))
+	$(if $(filter app float lights radio_app radio_float,$*),$(call zephyr_stack,$*))
 
-# The firmware of the lights has the PWM units' driver beside the rest.
-ZEPHYR_CONF = $(if $(filter $(ZEPHYR_LIGHTS),$*),-DEXTRA_CONF_FILE=lights.conf)
+# The firmware of the lights has the PWM units' driver beside the rest, and the
+# radio's has Zephyr's Bluetooth.
+ZEPHYR_CONF = $(if $(filter $(ZEPHYR_LIGHTS),$*),-DEXTRA_CONF_FILE=lights.conf)$(if \
+    $(filter radio_%,$*),-DEXTRA_CONF_FILE=radio.conf)
 
 # What a case's firmware has in place of the port's.
 ZEPHYR_SEED = $(patsubst seed_%,-DSMLM_SEED=%,$(filter seed_%,$*))
 zephyr-nrf54l15-seed_unprotected_loop_store zephyr-nrf54l15-seed_unprotected_data_run: \
     ZEPHYR_SEED = -DSMLM_SEED=unprotected
+zephyr-nrf54l15-radio_seed_lock: ZEPHYR_SEED = -DSMLM_SEED=lock
+zephyr-nrf54l15-radio_seed_hold: ZEPHYR_SEED = -DSMLM_SEED=hold
+
+zephyr-nrf54l15-radio_seed_settings: \
+    ZEPHYR_CONF += -DEXTRA_DTC_OVERLAY_FILE=seed_settings.overlay
 
 # The bound of the engine thread's stack in the firmware zephyr_$(1), beside
 # it as zephyr_$(1).elf.stack; one above the stack's size fails.  The archive
@@ -694,23 +707,48 @@ zephyr_stack = $(RUBY) runtime/ports/zephyr/thread_stack.rb \
 	--report '$(BUILD)/zephyr/zephyr_$(1).elf.stack' '$(BUILD)/zephyr/zephyr_$(1).elf' \
 	$$(find '$(BUILD)/runtime/nrf54l15' -path '*/smlmicro_stack_ir.dir/*' -name '*.o*')
 
-# The cycles of the tuning programs under Zephyr, from the build of
-# nrf54l15-programs: a firmware for the board's runner alone (tools/board/
+# The cycles of the tuning programs under Zephyr, without the radio and beside
+# it, from the build of nrf54l15-programs: a firmware for the board's runner alone (tools/board/
 # nrf54l15.rb), to hold beside nrf54l15_programs_goto of the same build.
 zephyr-nrf54l15-programs: nrf54l15-programs
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15-programs' --target smlmicro \
-	    smlm_run_lines smlm_trace_readers smlm_zephyr_programs
+	    smlm_run_lines smlm_trace_readers smlm_zephyr_programs \
+	    smlm_zephyr_radio_programs
 	$(subst /runtime/nrf54l15/,/runtime/nrf54l15-programs/,$(call zephyr_firmware,programs,programs)) \
 	    -DCONFIG_SMLMICRO_ARENA_BYTES=4096
+	$(subst /runtime/nrf54l15/,/runtime/nrf54l15-programs/,$(call zephyr_firmware,radio_programs,radio_programs)) \
+	    -DCONFIG_SMLMICRO_ARENA_BYTES=4096 -DEXTRA_CONF_FILE=radio.conf \
+	    -DEXTRA_DTC_OVERLAY_FILE=programs.overlay
+
+# Most of an hour of sleeps beside the radio, with the board's workaround and
+# without: firmwares for the board's runner alone, with its longest deadline.
+zephyr-nrf54l15-hours: zephyr-nrf54l15-archives
+	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15' --target \
+	    smlm_zephyr_radio_sleep smlm_zephyr_radio_seed_domain
+	$(call zephyr_firmware,radio_sleep,radio_sleep) -DEXTRA_CONF_FILE=radio.conf
+	$(call zephyr_firmware,radio_seed_domain,radio_seed_domain) \
+	    -DEXTRA_CONF_FILE=radio.conf -DSMLM_SEED=domain
 
 # Room for the largest of the shared test's compiled programs.
-zephyr-nrf54l15-app: ZEPHYR_ARENA = -DCONFIG_SMLMICRO_ARENA_BYTES=131072
+zephyr-nrf54l15-app zephyr-nrf54l15-radio_app: ZEPHYR_ARENA = -DCONFIG_SMLMICRO_ARENA_BYTES=131072
 
 # The seed of the port's check of its options: with the stack's limit turned
 # off the build fails and names the option.
 zephyr-nrf54l15-refused: zephyr-nrf54l15-archives
 	$(call zephyr_firmware,fault,refused) -DCONFIG_HW_STACK_PROTECTION=n 2>&1 | \
 	    grep 'SMLMicro needs CONFIG_HW_STACK_PROTECTION,'
+
+# The seeds of the three ranges of flash, none of which links: a firmware that
+# goes on into the range of a loaded program, an image placed in the storage, and
+# a loaded program's range declared over the storage.
+zephyr-nrf54l15-flash: zephyr-nrf54l15-archives
+	$(call zephyr_firmware,fault,reach) -DSMLM_SEED=reach 2>&1 | \
+	    grep 'region .FLASH. overflowed'
+	$(call zephyr_firmware,fault,storage) -DSMLM_SEED=storage 2>&1 | \
+	    grep 'smlm_seed_storage. .*not within region .FLASH.'
+	$(call zephyr_firmware,fault,overlap) \
+	    -DEXTRA_DTC_OVERLAY_FILE=seed_overlap.overlay 2>&1 | \
+	    grep 'SMLMicro: a loaded program.*range shares flash with the storage'
 
 # The seed of the stack's bound: without the line that names a function of the
 # port among its caller's targets, no bound is given.

@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Seed: settings kept in the range of a loaded program. */
+/ {
+	chosen {
+		zephyr,settings-partition = &slot1_partition;
+	};
+};

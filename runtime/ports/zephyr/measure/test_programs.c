@@ -9,12 +9,14 @@
  * thread and without an engine, as the bare-metal port measures them.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "measure.h"
 #include "measure_programs.h"
 #include "smlm_zephyr.h"
 #include "smlm_zephyr_run.h"
+#include "test_radio.h"
 
 uint32_t smlm_zephyr_no_stack_limit[1];
 
@@ -68,12 +70,28 @@ smlm_measure_event_stop(void)
 	return (0);
 }
 
+/*
+ * The figures of every program; in a firmware with a radio twice, before it
+ * is started and beside it, so that both are of one link.
+ */
 void
 smlm_zephyr_main(void)
 {
+	bool passed = true;
+
 	smlm_zephyr_run_begin(SMLM_ZEPHYR_BUILD);
 	smlm_zephyr_cycles_start();
 	smlm_measure_wait("wait_1ms", smlm_port_test_ms);
 	smlm_measure_run_programs();
-	smlm_zephyr_run_end(SMLM_RUN_RESULT_PASSED, 0);
+#ifdef SMLM_ZEPHYR_RADIO
+	passed = smlm_zephyr_on_air();
+	/* The wait for the radio slept, which stops the counter. */
+	smlm_zephyr_cycles_start();
+	if (passed)
+		smlm_measure_run_programs();
+	passed = passed && smlm_zephyr_stayed_on_air();
+	smlm_zephyr_off_air();
+#endif
+	smlm_zephyr_run_end(passed ? SMLM_RUN_RESULT_PASSED :
+	    SMLM_RUN_RESULT_FAILED, 0);
 }

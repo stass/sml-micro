@@ -128,6 +128,12 @@ smlm_zephyr_run_begin(uint32_t build)
 	smlm_run_text_t text;
 
 	smlm_zephyr_discard();
+	/*
+	 * The probe's reset can cut off a line of the boot before: the probe
+	 * holds the core for it, and a radio that this makes late ends in the
+	 * record of a fault.
+	 */
+	put("\n", 1);
 	send(smlm_run_make_ready(&text, build, boot.reset_reasons,
 	    boot.watchdog_running, SMLM_RUN_TOKEN_PLACEHOLDER), &text);
 	smlm_zephyr_get(line, sizeof(line));
@@ -155,13 +161,13 @@ smlm_zephyr_run_end(smlm_run_result_t result, uint32_t status)
 	smlm_zephyr_wait_for_good();
 }
 
-/* Writes "fault NAME VALUE". */
-static void
-fault_word(const char *name, uint32_t value)
+/* A name too long for the line is cut. */
+void
+smlm_zephyr_run_value(const char *name, uint32_t value)
 {
 	static const char digits[] = "0123456789abcdef";
-	char text[32] = "fault ";
-	size_t at = 6;
+	char text[48];
+	size_t at = 0;
 
 	for (const char *c = name; *c != '\0' && at < sizeof(text) - 10; c++)
 		text[at++] = *c;
@@ -183,23 +189,23 @@ smlm_zephyr_fault_record(const smlm_zephyr_fault_t *fault)
 	/* A line that the fault cut off is ended, as part of its block. */
 	if (smlm_zephyr_run.mid_line)
 		put("\n", 1);
-	fault_word("reason", fault->reason);
+	smlm_zephyr_run_value("fault reason", fault->reason);
 	smlm_zephyr_run_say("fault exception missing");
 	smlm_zephyr_run_say("fault sfsr missing");
 	if (fault->status) {
-		fault_word("cfsr", fault->cfsr);
-		fault_word("hfsr", fault->hfsr);
+		smlm_zephyr_run_value("fault cfsr", fault->cfsr);
+		smlm_zephyr_run_value("fault hfsr", fault->hfsr);
 		if ((fault->cfsr & 1u << 7) != 0)
-			fault_word("mmfar", fault->mmfar);
+			smlm_zephyr_run_value("fault mmfar", fault->mmfar);
 		if ((fault->cfsr & 1u << 15) != 0)
-			fault_word("bfar", fault->bfar);
+			smlm_zephyr_run_value("fault bfar", fault->bfar);
 	} else {
 		smlm_zephyr_run_say("fault status missing");
 	}
 	if (fault->frame) {
-		fault_word("pc", fault->pc);
-		fault_word("lr", fault->lr);
-		fault_word("xpsr", fault->xpsr);
+		smlm_zephyr_run_value("fault pc", fault->pc);
+		smlm_zephyr_run_value("fault lr", fault->lr);
+		smlm_zephyr_run_value("fault xpsr", fault->xpsr);
 	} else {
 		smlm_zephyr_run_say("fault frame missing");
 	}

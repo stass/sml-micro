@@ -4343,6 +4343,16 @@ Run from repo root.
   (`nrf54l15_tick`, `zephyr_tick`); fails when ticks take over a period too long.
   Kernel tick there = 1 us (`firmware/boards/*.conf`); tests state times by
   `smlm_zephyr_ticks_of(US)`. Trap: at one cycle a tick no reading is free of an edge.
+  Radio: a case `radio_<name>` = the same test in a firmware w/ `firmware/radio.conf` +
+  `radio.c` (Zephyr's host + open controller; advertises "SMLMicro test", empty accept list ->
+  answers nobody), run again until 10 s on air; `test_radio.c` waits for the first packet and
+  fails when packets stop (`radio: packets`, `latest us` = the controller's interrupt from a
+  packet's end to its own deadline check, `allows us` = that deadline, from its headers).
+  Bluetooth needs the settings, `CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE` (2 KB is enough here).
+  A missed deadline = fault reason 3 (kernel oops). Case that measures w/o the radio first:
+  `SMLM_ZEPHYR_RADIO_WAITS`. Flash: firmware's range = `slot0_partition` of `firmware/boards/`'s
+  overlay, `glue/flash.c` = the ranges are apart, `zephyr-nrf54l15-flash` = its seeds, rule
+  `zephyr_flash` = no source of the port names the flash interface.
   Floats: case `float` (`test_float.c`; pass = `arm-m/float_steps.c`; what
   disturbs = `firmware/source.c` + `registers.c`). Engine thread's stack:
   `thread_stack.rb` (rules of `arm-m/stack_bound.rb` over what `engine_thread`

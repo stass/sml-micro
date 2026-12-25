@@ -1,0 +1,24 @@
+[app]
+max_message_bytes = 48
+
+[[process]]
+name = "compute"
+entry = "compute"
+start = 1
+stack_bytes = 1024
+heap_space_bytes = 1024
+scratch_bytes = 1024
+mailbox_bytes = 128
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "wait"
+entry = "wait"
+start = 1
+stack_bytes = 1024
+heap_space_bytes = 1024
+scratch_bytes = 1024
+mailbox_bytes = 128
+registrations = 1
+on_fault = "stop"

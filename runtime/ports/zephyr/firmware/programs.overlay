@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+
+/*
+ * RAM for the programs' heap beside a radio: past the 192 KB of the other
+ * firmwares, in what the coprocessor could use, which nothing here starts.
+ */
+&cpuapp_sram_app {
+	reg = <0x60 (DT_SIZE_K(240) - 0x60)>;
+};

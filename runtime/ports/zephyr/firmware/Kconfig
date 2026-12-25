@@ -7,4 +7,10 @@ config SMLMICRO_TEST_SLEEP
 	default y
 	select SYS_IDLE_HOOKS
 
+config SMLMICRO_TEST_RADIO
+	bool "A radio that advertises beside the test"
+	help
+	  Turned on by radio.conf, with the options of Zephyr's Bluetooth that
+	  it needs.
+
 source "Kconfig.zephyr"

@@ -57,6 +57,11 @@
 # a device's ready flag: a driver sets it through the one function there, and an
 # observation clears it in the one exchange.
 #
+# zephyr_flash, over that port alone: no source of the port names a function or a
+# header of Zephyr's flash interface or of what stores by it, since the bytes lent
+# to an engine lie in flash.  The test firmware's radio is named, which has Zephyr
+# load its settings and reads where they are kept.
+#
 # window: only the window's module (runtime/src/fuel_window.h) names the members
 # of the window and of the reserve behind it: fuel leaves a call only
 # through the module's one operation that pays, and the window is filled
@@ -151,6 +156,13 @@ module ChokepointCheck
                 (?<name>(?:[\w.-]+\/)*(?:nrf|soc|cmsis|core_c)\w*(?:\.h|\/[^>"\n]*))/x,
       verb: "includes",
       guards: "include a device's headers"
+    ),
+    "zephyr_flash" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: %r{\b(?<name>(?:flash|nvs|zms|fcb|fs|settings|stream_flash)_\w+(?=[ \t]*\()|
+                  zephyr/(?:drivers/flash|storage/|fs/|kvss/|settings/)[\w./]*)}x,
+      verb: "names",
+      guards: "reach Zephyr's flash interface"
     ),
     "shape_table" => Rule.new(
       files: OPENING_FILES,

@@ -36,7 +36,7 @@ enum {
 	ROUNDS = 64,
 	ENOUGH = 4,
 	/* The most that an idle may end behind its wake time. */
-	LATE_US = 64,
+	LATE_US = 64 + SMLM_ZEPHYR_TEST_LATER_US,
 	POSTS = 200,
 };
 

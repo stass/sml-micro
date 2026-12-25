@@ -12,7 +12,7 @@ if(CONFIG_SMLMICRO)
 	# nothing later would show it.
 	foreach(option IN ITEMS MULTITHREADING FPU FPU_SHARING FP_HARDABI ARM_MPU
 	    HW_STACK_PROTECTION BUILTIN_STACK_GUARD EXTRA_EXCEPTION_INFO REBOOT
-	    UART_CONSOLE TIMEOUT_64BIT TICKLESS_KERNEL)
+	    UART_CONSOLE TIMEOUT_64BIT TICKLESS_KERNEL USE_DT_CODE_PARTITION)
 		if(NOT CONFIG_${option})
 			message(FATAL_ERROR "SMLMicro needs CONFIG_${option}, "
 			    "which the resolved configuration leaves off")
@@ -36,8 +36,8 @@ if(CONFIG_SMLMICRO)
 	endforeach()
 
 	zephyr_library_named(smlmicro_glue)
-	zephyr_library_sources(glue/clock.c glue/console.c glue/fatal.c glue/memory.c
-	    glue/thread.c)
+	zephyr_library_sources(glue/clock.c glue/console.c glue/fatal.c glue/flash.c
+	    glue/memory.c glue/thread.c)
 	if(CONFIG_PWM)
 		# Without it the driver stops a unit for a level that is high, and
 		# the port would not know.

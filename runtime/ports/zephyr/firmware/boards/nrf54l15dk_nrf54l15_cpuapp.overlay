@@ -37,3 +37,21 @@
 	pinctrl-1 = <&pwm21_sleep>;
 	pinctrl-names = "default", "sleep";
 };
+
+/*
+ * Flash holds the firmware with its images, a loaded program and the storage.
+ * No boot loader precedes the firmware, so its range begins where flash does,
+ * and ends where the loaded program's begins.
+ */
+/delete-node/ &boot_partition;
+/delete-node/ &slot0_partition;
+
+&cpuapp_rram {
+	partitions {
+		slot0_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			label = "image-0";
+			reg = <0x0 0xc2000>;
+		};
+	};
+};

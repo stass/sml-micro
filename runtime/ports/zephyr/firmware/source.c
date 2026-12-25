@@ -19,6 +19,8 @@ static K_SEM_DEFINE(asked, 0, 1);
 /* Written while the timer is stopped. */
 static bool by_thread;
 static void (*called)(void);
+/* What the thread does when it is asked. */
+static void (*thread_does)(void);
 
 static void
 source_expired(struct k_timer *timer)
@@ -40,7 +42,7 @@ publish(void *a, void *b, void *c)
 	ARG_UNUSED(c);
 	for (;;) {
 		(void)k_sem_take(&asked, K_FOREVER);
-		called();
+		thread_does();
 	}
 }
 
@@ -53,6 +55,8 @@ smlm_zephyr_source_at(uint64_t at, bool thread, void (*fired)(void))
 	k_timer_stop(&source);
 	by_thread = thread;
 	called = fired;
+	if (thread)
+		thread_does = fired;
 	k_timer_start(&source, K_TIMEOUT_ABS_TICKS((int64_t)at), K_NO_WAIT);
 }
 
@@ -108,7 +112,7 @@ void
 smlm_zephyr_disturb(uintptr_t from, uintptr_t to)
 {
 	k_timer_stop(&source);
-	called = thread_disturbs;
+	thread_does = thread_disturbs;
 	disturbance.from = from;
 	disturbance.to = to;
 	(void)atomic_clear(&disturbance.handlers);
@@ -199,11 +203,13 @@ smlm_zephyr_us_since(uint64_t tick)
  */
 static uint32_t slept;
 static uint32_t fell_asleep;
+static uint32_t asleep_at;
 
 void
 sys_trace_idle(void)
 {
 	fell_asleep = k_cycle_get_32();
+	asleep_at = DWT->CYCCNT;
 }
 
 void
@@ -216,4 +222,47 @@ uint32_t
 smlm_zephyr_awake(void)
 {
 	return (k_cycle_get_32() - slept);
+}
+
+uint32_t
+smlm_zephyr_asleep_at(void)
+{
+	return (asleep_at);
+}
+
+/* Written while the timer is stopped. */
+static uint32_t burden_cycles;
+static bool burden_by_thread;
+
+/* By the core's own counter, at the rate that the crystal gives it. */
+static void
+bear(void)
+{
+	uint32_t start = DWT->CYCCNT;
+
+	while (DWT->CYCCNT - start < burden_cycles)
+		;
+}
+
+static void
+burden_expired(struct k_timer *timer)
+{
+	ARG_UNUSED(timer);
+	if (burden_by_thread)
+		k_sem_give(&asked);
+	else
+		bear();
+}
+
+static K_TIMER_DEFINE(burden, burden_expired, NULL);
+
+void
+smlm_zephyr_burden_at(uint64_t at, uint32_t us, bool thread)
+{
+	k_timer_stop(&burden);
+	burden_cycles = us * SMLM_ZEPHYR_TEST_CYCLES_PER_US;
+	burden_by_thread = thread;
+	if (thread)
+		thread_does = bear;
+	k_timer_start(&burden, K_TIMEOUT_ABS_TICKS((int64_t)at), K_NO_WAIT);
 }
