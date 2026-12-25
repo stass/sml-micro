@@ -1,0 +1,22 @@
+item(id: :callback_judged_by_type, title: "A callback that waits on no path is refused, by the type of a function value it calls or has", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Effect_summary joins every call through a function value with each closure code of the value's
+    type, and the check of a scoped call's callback reads those summaries. So this is refused:
+
+      List.app (fn i => Process.sleep (Time.fromSeconds i)) [1, 2];
+      Stream.take (d, fn b =>
+        let val sum = ref 0 in List.app (fn i => sum := !sum + i) [1, 2]; !sum end)
+
+    One sleeping `int -> unit` makes List.app at that type wait for every caller, and the path the
+    diagnostic prints from the callback never runs. A function of the callback's own type that waits
+    and that no operation is given is refused too. An annotated function is judged in the same way,
+    but its author chose the annotation; no program can leave this check off. No scoped call has code
+    yet, so no program is refused that would run. Settle before plan row M9b.6. Options: (a) keep it,
+    as design 5 states it; (b) summaries that say which of its function parameters a function calls,
+    so that a call of List.app waits only where its own argument does, for the annotations too;
+    (c) a wait with a scope open faults at run time, which gives up the check at compile time.
+    Recommended: (b).
+    """).
+  idea(name: :summaries_over_function_parameters, claim: "With a summary per function of its own waits and of the parameters it calls, resolved at each direct call by the closure codes of the arguments and by the type only for a value of unknown origin, the program above is accepted, every negative test of test_devices.ml still refuses, and the edges stay linear in the calls: settled by building it and the counting test of test_effects.ml.", verdict: :untested, evidence: "").
+}
