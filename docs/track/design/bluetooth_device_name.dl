@@ -1,8 +1,7 @@
 item(id: :bluetooth_device_name, title: "The name under which a board is seen on Bluetooth", severity: :medium) {
   tag(name: :design).
-  tag(name: :question).
-  asks(question: "What is the board called on the air? (1) The firmware's own name followed by four characters of the board's address, as SMLMicro-3F2A; the loading tool prints it, and the characters tell boards in a room apart as a convenience, since two boards can share them. (2) The app's name with those characters, as lamp-3F2A, for which an image must keep a name that is admitted and bounded: an image keeps none, so a board that lost power could not say it. (3) A name stated in the project file, with the same cost. Recommended: (1) in 0.1.").
   body(text: """
-    The review found that neither the image nor the slot keeps an app's name (design 10 and 28), which is why (1) replaced the app's name as the recommendation. CircuitPython names a board with characters of its address by default; ArduinoBLE and MicroPython take the name from the program.
+    The options were the firmware's own name with four characters of the board's address, the app's name, and a name stated in the project file, for which an image must carry a name that is admitted and bounded.
     """).
+  closed(as: :done, note: "The project file states it, name in [bluetooth], as in the sketch that the owner accepted on 25 December 2026 (design 20); it travels in the image as a parameter of the advertisement's need, at most 29 bytes (design 31, How the lines reach the board). Where none is stated the board is SMLMicro- and four characters of its address, the default the owner was told.").
 }

@@ -1,13 +1,11 @@
 item(id: :chip_temperature_kind, title: "The chip's temperature needs a kind of its own", severity: :low) {
-tag(name: :design).
-asks(question: "May the chip's own temperature be a kind in 0.1, so that design 31's sensor example runs on an nRF54L15 board with nothing wired to it? (1) Yes: a kind whose one read answers thousandths of a degree Celsius, over Zephyr's sensor interface on the nRF54L15 and with the datasheet's formula in the RP2040's driver; its names are yours. (2) No: the sensor example is built as written, on an analog input at P1.12, and the person buys a probe that works at the board's 1.8 V and wires it. Recommended: (1).").
+  tag(name: :design).
   body(text: """
-    Design 29, Analog inputs: not in 0.1, and no entry of Analog.input. On the RP2040 the
-    temperature is a voltage on the converter's fifth input with a formula of the datasheet; on the
-    nRF54L15 it is a peripheral of its own. An entry TEMP of the analog kind would put one chip's
-    formula into the program. When a consumer asks for it, as a first example on a board with
-    nothing wired: a kind of its own whose read answers thousandths of a degree Celsius, with the
-    formula in the RP2040's driver, and a contract that says it is the chip's temperature and not
-    the room's.
+    On the RP2040 the temperature is a voltage on the converter's fifth input with a formula of the
+    datasheet; on the nRF54L15 it is a peripheral of its own. An entry TEMP of the analog kind would
+    put one chip's formula into the program. The options were a kind of its own, whose read answers
+    thousandths of a degree Celsius, and design 31's sensor example on an analog input at P1.12
+    with a probe that the person buys and that works at the board's 1.8 V.
     """).
+  closed(as: :done, note: "The owner answered on 25 December 2026 (design 20): the kind is in 0.1, read with Temperature.read. Design 29, Analog inputs, has it as Temperature.sensor, one call that answers thousandths of a degree Celsius, at a board's entry TEMPERATURE; design 31's sensor and broadcaster use it and need no part; plan row Z1.N8e builds it on the nRF54L15 under Zephyr. The names of the type and of the entry were not shown to the owner and are the design's own choice (bluetooth_surface_names); the other boards' drivers are chip_temperature_on_other_boards.").
 }

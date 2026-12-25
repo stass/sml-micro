@@ -1,11 +1,18 @@
 item(id: :bluetooth_after_the_two_examples, title: "What Bluetooth for programs leaves out of 0.1", severity: :low) {
   tag(name: :design).
   body(text: """
-    Design 31, "Left out of 0.1", in the order a hobbyist is likely to miss them: a value kept
-    over an end and a first value other than 0, so that a lamp is lit before a phone connects;
-    a unit and a scale beside a format; pairing; values longer than a word and a serial line;
-    connection and disconnection as a device that signals; standard services as words of the
-    format; several phones; a name stated in the project file. Each is weighed when a program needs it; none is promised to leave
-    a program of 0.1 unchanged.
+    Design 31, "Left out of 0.1, and how each fits", in the order a hobbyist is likely to miss
+    them: a value kept over an end, so that a lamp comes back in its color after a fault (a first
+    value stated in the project file is in 0.1); a stream of bytes, and with it writes that must
+    all arrive in order; values longer than 20 bytes; encryption, which the owner left out of 0.1
+    (design 20); that a phone connected or left (bluetooth_link_events); advertising that goes on
+    beside a connection, so that a reading stays on the air while a phone is connected; how often
+    a board advertises; telling with an answer and writes without one; a read and a write that
+    lend the bytes to a function of the program's, which the library is made of and one binding in
+    the Basis makes public; a written value that its service wants refused, and descriptors of
+    one's own, which some of Bluetooth's services require; two characteristics of one identifier
+    in a service; several phones; connecting out to other boards. Each is weighed when a program
+    needs it. The section shows that each fits the surface of 0.1; none is promised to leave an
+    image of 0.1 unchanged, since a kind that gains a parameter is another kind.
     """).
 }

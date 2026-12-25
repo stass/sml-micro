@@ -13,5 +13,7 @@ item(id: :unit_wide_parameters, title: "A request cannot state what a whole unit
     counter is refused at load: seven outputs at a time on a KB2040, three on an nRF54L15. A period
     that every binding of a counter states alike would admit them, and a tone, whose period changes
     while the program runs, would still need the counter alone.
+    Design 13's setting, a need of the app that no process is handed, is the form in which a
+    project file would state such a thing of a unit; design 31's advertisement is its first use.
     """).
 }

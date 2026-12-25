@@ -1,0 +1,6 @@
+item(id: :bluetooth_link_events, title: "Bluetooth link events: a program told that a phone connected or left", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Work after 0.1. The owner answered on 25 December 2026 (design 20) that a program of 0.1 is not told that a phone connected or left. Design 31, Left out of 0.1, and how each fits, shows the addition: one more device, with a watch that tells a change and one call that answers whether a phone is connected, for a light that shows it or a sensor that measures only while somebody listens; it costs a kind, a line of the project file and their tests, and changes no operation of a characteristic. The surveyed libraries all show the connection to the program, and a disconnect that is not seen is among their most discussed troubles (records:research/2026-12-24-bluetooth-surface-prior-art.md); here the firmware holds the link, so nothing of a program depends on seeing it.
+    """).
+}

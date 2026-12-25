@@ -14,6 +14,9 @@ item(id: :trace_spec_lags_devices, title: "spec/trace lags design 13: the two ta
     reader checks the order of a device's records, an opening before its closing and no outcome
     before a start, beside each size and status, and a replayed lend stays in force through nested
     calls and preemption. How a policy record names a binding is trace_policy_item_names. Align
-    first in plan row M9a.8, before the records are written.
+    first in plan row M9a.8, before the records are written. A binding of policy may hold strings
+    of bytes, and a need may be a setting, which is bound and never reset by a process's end
+    (specs_lag_parameter_of_bytes_and_setting): the trace has them in whichever of M9a.8 and
+    Z1.N7a lands second.
     """).
 }

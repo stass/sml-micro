@@ -1,9 +1,8 @@
 item(id: :bluetooth_what_a_restart_finds, title: "What a restarted process finds in its Bluetooth values", severity: :medium) {
   serves(criterion: "inputs for Z1").
   tag(name: :design).
-  tag(name: :question).
-  asks(question: "When the lamp's process faults and is started again, what does it find? (1) Nothing but what the phone wrote since the old process ended: otherwise a color or an input is 0 and an output has no reading, so the lamp is dark until the phone writes again, and a value that made the process fault is not handed to the next one. (2) The last value: the lamp comes back in its color, and a value that faults the process faults it again until its restarts run out. (3) The line's choice, an end policy keep beside the default of (1). Recommended: (1) in 0.1, with (3) as the next step.").
   body(text: """
-    Design 30 requires that the next holder receives nothing of the old one's, and design 13 gives every kind end policies, of which hold for a pin is the precedent for (3). In every option the phone stays connected and the table is untouched.
+    The options were: nothing but what the phone wrote since the old process ended; the last value; or the line's choice, as an end policy. Design 30 requires that the next holder receives nothing of the old one's. In every option the phone stays connected and the table is untouched.
     """).
+  closed(as: :done, note: "Nothing of the old holder's: after every end a characteristic holds the first value that its line states, no bytes where it states none, and its count is zero; data that the process advertised is withdrawn from what is wanted at once and leaves the air when the radio has taken the change (design 31, Ends and restart, and Changing it while the program runs). The owner was told this default with the proposal of 25 December 2026, as a lamp that is dark after a crash until the phone writes again (design 20), and may change it. A value kept over an end is an end policy that design 31 leaves out of 0.1 (bluetooth_after_the_two_examples).").
 }

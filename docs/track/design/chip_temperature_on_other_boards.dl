@@ -1,0 +1,10 @@
+item(id: :chip_temperature_on_other_boards, title: "Temperature.sensor has a plan row for the nRF54L15 under Zephyr alone", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 29 has the kind for every board whose port serves the chip's own sensor, and plan row
+    Z1.N8e builds it on the nRF54L15 under Zephyr. The RP2040 (the converter's fifth input with the
+    datasheet's formula), the Alif boards (an input of a converter) and the nRF54L15's bare-metal
+    port have no row, so there a program that names TEMPERATURE is refused at load with the line of
+    every missing name. Each is a driver and a row of its board's table, with design 29's cases.
+    """).
+}

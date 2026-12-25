@@ -10,5 +10,8 @@ item(id: :zephyr_bluetooth_connection_nrf54l15, title: "Whether Zephyr's open Bl
     advertises; no other device was seen to receive its advertisements or to connect.
     records:measurements/2026-12-24-zephyr-bluetooth-on-the-nrf54l15.md
     If it does not hold a connection, a production nRF54L15 DK settles whether the silicon is why.
+    Plan row Z1.N2 records what the peer tool can do, a scan that asks and shows every
+    advertisement among it, apart from whether a connection holds: the broadcaster's row needs
+    the first and not the second.
     """).
 }

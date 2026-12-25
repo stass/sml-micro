@@ -1,8 +1,7 @@
 item(id: :bluetooth_one_phone_or_several, title: "One phone or several at a time", severity: :medium) {
   tag(name: :design).
-  tag(name: :question).
-  asks(question: "How many phones may be connected at once in 0.1? (1) One: while it is connected the board does not advertise, so a second phone does not see the board. (2) Several: each reads and writes the same values, the last write wins, and each that asked is told. Recommended: (1) in 0.1. A program never names a phone, so going to (2) later changes a number of the firmware and no program.").
   body(text: """
-    Zephyr's default is one connection (subsys/bluetooth/Kconfig lines 105 to 110 of v4.5.0). What a second connection costs in RAM is unmeasured.
+    Zephyr's default is one connection (subsys/bluetooth/Kconfig lines 105 to 110 of v4.5.0). What a second connection costs in RAM is unmeasured. A program never names a phone, so several later change a number of the firmware and no program.
     """).
+  closed(as: :done, note: "One in 0.1: while it is connected the board does not advertise (design 31, The firmware's part). The owner was told this default with the proposal of 25 December 2026 (design 20) and may change it; several phones are in design 31's list of what 0.1 leaves out, with how they fit.").
 }

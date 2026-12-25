@@ -13,6 +13,9 @@ item(id: :zephyr_firmware_watchdog, title: "The Nordic board's Zephyr firmware s
     under the radio. (3) The same fed by a Zephyr thread, which misses the stuck engine and is
     not recommended. The owner chose option 2 on 24 December 2026: in 0.1, a small step after the
     lamp works, with a limit of about 8 seconds. It needs host_loop_wakes_for_watchdog settled
-    first.
+    first. Where no connection holds on this board's silicon there is no lamp to wait for: the
+    watchdog is then proved for the firmware that only advertises, its limit held above design
+    24's stop while advertising and the broadcaster as its program, and its cases are run again
+    under a connection when one holds (plan row Z1.N9a).
     """).
 }

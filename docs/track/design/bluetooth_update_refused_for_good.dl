@@ -1,0 +1,13 @@
+item(id: :bluetooth_update_refused_for_good, title: "A radio that refuses every update of the advertisement leaves old data on the air", severity: :medium) {
+  tag(name: :design).
+  idea(name: :stop_after_refusals, claim: "Stopping the advertising after a stated count of refused updates, and starting it anew with what is wanted, takes old data off the air where the radio's stack still accepts a stop; the store's cases with a fake that refuses every update settle whether that is worth its states", verdict: :untested, evidence: "").
+  body(text: """
+    Design 31, Changing it while the program runs: an update that Zephyr refuses stays outstanding,
+    is tried again after a pause and is said in the report, and nothing more is done in 0.1. So
+    after a reset that withdrew a reading, a radio's stack that refuses for good goes on sending
+    the old reading for as long as it advertises. It is a recovery from failing native code, which
+    no example needs; weighed when a board shows a refused update at all. The broadcaster's board
+    case looks for the withdrawal only after the report shows no update outstanding and the
+    advertisement then under way has passed, so a correct driver cannot fail it.
+    """).
+}

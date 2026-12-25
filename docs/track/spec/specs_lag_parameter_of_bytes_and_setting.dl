@@ -1,0 +1,20 @@
+item(id: :specs_lag_parameter_of_bytes_and_setting, title: "Specs lag: parameter of bytes, setting and a unit's check, in spec/image and spec/budget", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :spec).
+  body(text: """
+    Design 13 has these, and the specifications do not: a parameter of a kind that is a string of
+    bytes, with a least and a greatest length, which a request and a binding of policy state with
+    its length and which the load compares by length and, for the identity, by its bytes; a need's
+    owner, a class's field or the app, the second being a setting, which is bound and configured as
+    a field's need, adds no argument, is never reset by a process's end, is bound only by a binding
+    that names the app as its owner, and is admitted only for a kind that says so; and a unit's
+    check in admission, a function of the unit's effective bindings across its kinds, those of the
+    admitted apps and of the app being judged, which leaves out a place that policy keeps for an
+    app that is not admitted. spec/image has a request's values as numbers of 64 bits and needs as
+    entries of classes alone; spec/budget has the rules on bindings and their refusals. Design 31
+    is the first consumer of all three. Plan row Z1.N7a aligns the two specifications and
+    Z1.N7d writes spec/bluetooth; Z1.N7b, Z1.N7c and Z1.N7e build them. spec/trace takes policy's
+    strings of bytes and a setting in whichever of Z1.N7a and M9a.8 lands second
+    (trace_spec_lags_devices).
+    """).
+}
