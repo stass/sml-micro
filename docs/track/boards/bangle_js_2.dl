@@ -1,0 +1,13 @@
+item(id: :bangle_js_2, title: "Support for the Bangle.js 2 watch", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    A Bangle.js 2 is at hand with the owner: a watch with a screen, a button, motion and heart rate
+    sensors and Bluetooth, said to have the nRF52840 of the nRF52840 Dongle (unverified). So the
+    dongle's core build and Zephyr port would serve, with a table of the watch's own. To settle
+    first, from its maker's sources: the chip, the pins and the screen's controller, whether Zephyr
+    has a driver for the screen, how firmware gets onto it over Bluetooth, and whether its own
+    firmware and its loader can always be put back without opening the case. Nothing is loaded on the
+    watch before the last is certain. The screen and the sensors need design (a kind for a screen,
+    SPI, I2C). After 0.1.
+    """).
+}
