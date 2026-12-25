@@ -3,8 +3,8 @@ item(id: :design_sections_lag_devices, title: "Design sections 6, 8, 9, 10, 12, 
   body(text: """
     The revisions of design 13 changed sections 4, 5, 7 to 12, 14, 16, 17, 19, 20, 21 and the
     README where they stated a contract of devices. These still name what is gone, and are aligned
-    in one pass, with no change of substance: section 6 (the loan descriptor "in a pool block" with
-    a block index and generation, the generation check of section 13, "host I/O"); section 8 (the
+    in one pass, with no change of substance: section 6 (the
+    generation of a loan, in its resolver and its tests, and "host I/O"); section 8 (the
     board import manifest read as a signature, and every import of it in the allow-list of
     primitives); section 9 (a process that calls imports, the argument or result of an import, the
     native import in the table of instruction families); section 10 (the import ABI field of the
