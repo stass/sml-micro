@@ -58,4 +58,22 @@ void	k_timer_start(struct k_timer *timer, k_timeout_t at,
 void	k_timer_stop(struct k_timer *timer);
 int64_t	k_timer_remaining_ticks(const struct k_timer *timer);
 
+#define	ARRAY_SIZE(a)	(sizeof(a) / sizeof((a)[0]))
+
+/* What the kernel runs before the engine thread; the test runs it. */
+#define	SYS_INIT(function, level, priority)	\
+	int (*const smlm_fake_init)(void) = (function)
+extern int	(*const smlm_fake_init)(void);
+
+[[noreturn]] void	k_panic(void);
+
+struct device {
+	uint32_t	number;
+};
+
+/* The devicetree's one node; a property's elements are its driver's fake's. */
+#define	DT_PATH(node)		node
+#define	DT_FOREACH_PROP_ELEM(node, property, each)	\
+	SMLM_FAKE_EACH_##property(node, each)
+
 #endif /* SMLM_FAKE_KERNEL_H */

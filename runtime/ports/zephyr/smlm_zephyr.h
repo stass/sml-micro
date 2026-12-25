@@ -63,6 +63,22 @@ void	smlm_zephyr_pwm_set(uint32_t output, uint32_t period, uint32_t pulse,
 	    bool inverted);
 void	smlm_zephyr_pwm_later(uint32_t output, uint64_t at);
 
+/*
+ * The plain pins, 32 numbers to a port of the firmware's devicetree.  release
+ * leaves a pin not driven and with no pull, whatever it was; drive makes it an
+ * output whose level is there before; claim makes it an input with one pull or
+ * none, for which nothing is asked.  high answers the pin's own level, driven or
+ * not.  ask has smlm_zephyr_pin_changed called once, for a claimed pin, when it is
+ * high, or low, at once if it is so already; a new asking replaces the one before,
+ * and forget takes it back.  On a port without interrupts both do nothing.
+ */
+void	smlm_zephyr_pin_release(uint32_t pin);
+void	smlm_zephyr_pin_drive(uint32_t pin, bool high);
+void	smlm_zephyr_pin_claim(uint32_t pin, bool up, bool down);
+bool	smlm_zephyr_pin_high(uint32_t pin);
+void	smlm_zephyr_pin_ask(uint32_t pin, bool high);
+void	smlm_zephyr_pin_forget(uint32_t pin);
+
 /* The range that Zephyr's link reserves for the arenas, of undefined bytes. */
 typedef struct smlm_zephyr_range {
 	uint8_t	*base;
@@ -123,6 +139,9 @@ void	smlm_zephyr_alarm_fired(void);
 
 /* The time of smlm_zephyr_pwm_later, in a thread of the kernel's. */
 void	smlm_zephyr_pwm_due(uint32_t output);
+
+/* A pin has the level asked for, which is asked for no more: from a handler. */
+void	smlm_zephyr_pin_changed(uint32_t pin);
 
 /*
  * What the kernel handed its hook for a fatal error: its reason, and each

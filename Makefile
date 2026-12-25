@@ -52,7 +52,8 @@ ZEPHYR_CASES = app fault stack loop_store data_run clock wake post tick float \
 	$(ZEPHYR_SCRIPTS:%=script_%) seed_registers seed_helper \
 	seed_unprotected_loop_store seed_unprotected_data_run \
 	seed_thread seed_priority seed_idle seed_window seed_alarm seed_post \
-	$(ZEPHYR_LIGHTS)
+	$(ZEPHYR_LIGHTS) $(ZEPHYR_PINS)
+ZEPHYR_PINS = pins radio_pins pins_change_untold pins_reset_keeps pins_unrung
 ZEPHYR_LIGHTS = lights radio_lights lights_exchanged lights_level_short lights_period_at_once
 ZEPHYR_CASES += $(addprefix radio_,app fault clock wake post tick float \
 	$(filter-out script_seed_changed,$(ZEPHYR_SCRIPTS:%=script_%)) \
@@ -480,6 +481,8 @@ app-images: image-tools
 	    mkdir -p '$(dir $(APP_IMAGES))'"$$board"; \
 	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/$$board/button.toml" \
 	    $(READY_APPS)/button.sml '$(dir $(APP_IMAGES))'"$$board/button.img"; done
+	'$(abspath $(BUILD))/bin/smlmc' build runtime/test/device_apps/pdk/button.toml \
+	    $(READY_APPS)/button.sml '$(dir $(APP_IMAGES))pdk_button.img'
 	set -e; for program in busy_alone busy_turns; do \
 	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/busy/$$program.toml" \
 	    runtime/test/device_apps/busy/busy.sml '$(dir $(APP_IMAGES))'"$$program.img"; done
@@ -677,15 +680,15 @@ zephyr-nrf54l15-archives: configure-nrf54l15
 # The firmware of case $(1), named zephyr_$(2).
 zephyr_firmware = $(ZEPHYR_BUILD) --app runtime/ports/zephyr/firmware \
 	--module runtime/ports/zephyr --out '$(abspath $(BUILD))/zephyr/zephyr_$(2)' \
-	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(foreach archive,ports/nrf54l15/libsmlm_zephyr_$(1) libsmlm_run_lines libsmlm_trace_readers $(if $(filter $(ZEPHYR_LIGHTS),$(1)),libsmlm_kinds) libsmlmicro,$(abspath $(BUILD))/runtime/nrf54l15/$(archive).a))'
+	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(foreach archive,ports/nrf54l15/libsmlm_zephyr_$(1) libsmlm_run_lines libsmlm_trace_readers $(if $(filter $(ZEPHYR_LIGHTS) $(ZEPHYR_PINS),$(1)),libsmlm_kinds) libsmlmicro,$(abspath $(BUILD))/runtime/nrf54l15/$(archive).a))'
 
 $(ZEPHYR_CASES:%=zephyr-nrf54l15-%): zephyr-nrf54l15-%: zephyr-nrf54l15-archives
 	$(call zephyr_firmware,$*,$*) $(ZEPHYR_SEED) $(ZEPHYR_ARENA) $(ZEPHYR_CONF)
-	$(if $(filter app float lights radio_app radio_float radio_lights,$*),$(call zephyr_stack,$*))
+	$(if $(filter app float lights pins radio_app radio_float radio_lights radio_pins,$*),$(call zephyr_stack,$*))
 
-# The firmware of the lights has the PWM units' driver beside the rest, and the
-# radio's has Zephyr's Bluetooth.
-ZEPHYR_CONFS = $(strip $(if $(filter $(ZEPHYR_LIGHTS),$*),lights.conf) \
+# The firmware of the lights and of the pins has the drivers of the board's table
+# beside the rest, and the radio's has Zephyr's Bluetooth.
+ZEPHYR_CONFS = $(strip $(if $(filter $(ZEPHYR_LIGHTS) $(ZEPHYR_PINS),$*),table.conf) \
     $(if $(filter radio_%,$*),radio.conf))
 ZEPHYR_CONF = $(if $(ZEPHYR_CONFS),'-DEXTRA_CONF_FILE=$(subst $(space),;,$(ZEPHYR_CONFS))')
 

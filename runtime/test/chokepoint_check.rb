@@ -53,9 +53,9 @@
 # test firmware are named beside it, which read the core's own counter and stack
 # pointer, and turn its memory protection off as a seed.
 #
-# ready_flag: only the watches' module (runtime/src/watches.c) names the word of
-# a device's ready flag: a driver sets it through the one function there, and an
-# observation clears it in the one exchange.
+# ready_flag: only the watches' module (runtime/src/watches.c), and tests of the
+# drivers, name the word of a device's ready flag: a driver sets it through the one
+# function there, and an observation clears it in the one exchange.
 #
 # zephyr_flash, over that port alone: no source of the port names a function or a
 # header of Zephyr's flash interface or of what stores by it, since the bytes lent

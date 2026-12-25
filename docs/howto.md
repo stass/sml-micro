@@ -3885,6 +3885,17 @@ Run from repo root.
   firmware `{alif_hp,nrf54l15}_input`, `_seed_input_unrung`. An entry's pull range =
   the pulls that move that pad on that board: check w/ the case `pulls` before
   listing a pin. Alif port 15 (joystick) = 32 kHz APB, 65,000+ cycles a read.
+  Zephyr: `zephyr/pins.c` (both kinds; a PWM channel's pad -> `pwm.c`) over
+  `glue/pins.c` (GPIO interface; ports = `zephyr,user` `ports` of the board's overlay,
+  32 numbers each; one callback a port, whose mask = the claimed pins). Host test
+  `zephyr_pins` (`host/test_pins.c` over `host/fake_gpio.h`); board case `pins`
+  (`test_plain_pins.c`; `firmware/pads.c` = a pad's own output as the button at it;
+  program = `device_apps/ready/button.sml` w/ `device_apps/pdk/button.toml`). Traps:
+  the nRF54L15's P2 has no pin interrupt (entries with no ready flag); its other ports
+  need `latch-detect` in the overlay (erratum 114);
+  `gpio_pin_configure` on an input takes its trigger but leaves its sense on, so a test
+  turns the output on in the register; GPIO_DISCONNECTED leaves alone a pin that
+  Zephyr's driver never configured.
   A table of a host build takes its inputs from `posix/pin.c`.
   `Pwm.output` alike: `ports/pins/pwm_driver.c` over `smlm_pwm_release`,
   `smlm_pwm_level` + `smlm_pwm_wave` (contract in `pwm.h`; host tests script the
@@ -3904,7 +3915,7 @@ Run from repo root.
   that would wait); board case `lights` (`test_lights.c`; `firmware/pad.c`: GPIOTE
   -> DPPI -> a timer's capture of every edge of LED1 on its own input; programs =
   `runtime/test/device_apps/led1/`, project files naming LED1). A firmware has the
-  outputs only w/ `CONFIG_PWM` (`firmware/lights.conf`), which brings the kernel's
+  outputs only w/ `CONFIG_PWM` (`firmware/table.conf`, w/ `CONFIG_SMLMICRO_PINS` for the plain pins), which brings the kernel's
   `sysworkq` thread. Traps: Zephyr's driver spins on a start after a stop until
   the old period ends, for good in a handler that keeps the unit's own interrupt out;
   a pulse of the period or more leaves the unit's period as it is. Two apps on one
@@ -4391,7 +4402,7 @@ Run from repo root.
   disturbs = `firmware/source.c` + `registers.c`). Engine thread's stack:
   `thread_stack.rb` (rules of `arm-m/stack_bound.rb` over what `engine_thread`
   reaches; kernel's pointer calls -> `zephyr/stack_targets.txt`) writes
-  `zephyr_<app|float|lights>.elf.stack`; every port test says `stack: deepest`. A shared-file change that
+  `zephyr_<app|float|lights|pins>.elf.stack`; every port test says `stack: deepest`. A shared-file change that
   renames a target: `zephyr-nrf54l15-unnamed` is its seed. Cycles of the tuning programs:
   `make zephyr-nrf54l15-programs`, then the runner on `zephyr_programs.elf` and, for
   bare metal, `runtime/nrf54l15-programs/ports/nrf54l15/nrf54l15_programs_goto.elf`.

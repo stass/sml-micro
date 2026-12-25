@@ -108,6 +108,54 @@ k_work_cancel_delayable(struct k_work_delayable *work)
 	return (0);
 }
 
+/* No plain pin is asked for here. */
+void
+smlm_zephyr_pin_release(uint32_t pin)
+{
+	CHECK(pin != pin);
+}
+
+void
+smlm_zephyr_pin_drive(uint32_t pin, bool high)
+{
+	(void)high;
+	CHECK(pin != pin);
+}
+
+void
+smlm_zephyr_pin_claim(uint32_t pin, bool up, bool down)
+{
+	(void)up;
+	(void)down;
+	CHECK(pin != pin);
+}
+
+bool
+smlm_zephyr_pin_high(uint32_t pin)
+{
+	CHECK(pin != pin);
+	return (false);
+}
+
+void
+smlm_zephyr_pin_ask(uint32_t pin, bool high)
+{
+	(void)high;
+	CHECK(pin != pin);
+}
+
+void
+smlm_zephyr_pin_forget(uint32_t pin)
+{
+	CHECK(pin != pin);
+}
+
+void
+smlm_zephyr_doorbell_ring(void)
+{
+	CHECK(false);
+}
+
 /* The periods of a unit that end by now. */
 static void
 turn(unit_t *unit)

@@ -21,11 +21,24 @@
 #include "board.h"
 #include "smlm_zephyr.h"
 
-#ifdef CONFIG_PWM
 #include <zephyr/devicetree.h>
 #include <zephyr/dt-bindings/pinctrl/nrf-pinctrl.h>
 #include <zephyr/sys/util.h>
 
+#ifdef CONFIG_SMLMICRO_PINS
+/*
+ * The devicetree's ports are in the order of the pads' numbers, and those with
+ * interrupts take them from the latch, erratum 114's workaround.
+ */
+#define	PORT(n)		DT_PHANDLE_BY_IDX(DT_PATH(zephyr_user), ports, n)
+BUILD_ASSERT(DT_PROP_LEN(DT_PATH(zephyr_user), ports) == 3 &&
+    DT_PROP(PORT(0), port) == 0 && DT_PROP(PORT(1), port) == 1 &&
+    DT_PROP(PORT(2), port) == 2, "the devicetree's ports");
+BUILD_ASSERT(DT_PROP(PORT(0), latch_detect) && DT_PROP(PORT(1), latch_detect),
+    "the ports' latch");
+#endif
+
+#ifdef CONFIG_PWM
 /* The devicetree's channels are the outputs of the board's table, in its order. */
 #define	CHANNEL_PAD(n)							\
 	(DT_PROP_BY_IDX(DT_CHILD(DT_PINCTRL_BY_IDX(DT_PWMS_CTLR_BY_IDX(	\

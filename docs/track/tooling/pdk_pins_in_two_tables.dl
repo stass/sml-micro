@@ -1,0 +1,10 @@
+item(id: :pdk_pins_in_two_tables, title: "The nRF54L15-PDK's pins are written in the bare-metal table and in Zephyr's", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    runtime/ports/nrf54l15/board_pdk.c and runtime/ports/zephyr/nrf54l15/board.c each write the names
+    and numbers of the same contacts, LEDs and buttons, and what is left out. One header of the board's
+    rows (plain outputs, LEDs on a PWM unit, contacts, contacts without an interrupt, buttons), of which
+    each table takes what its drivers serve, keeps the two apart no more. After plan row M9a.9b, which
+    writes the bare-metal inputs.
+    """).
+}

@@ -84,19 +84,31 @@ On two of them a few pins need care:
   contacts named `C` and `CK` pass through a part that keeps the last level, so most
   of them take `"none"` alone. On the PDK, `P2.07` admits no `"up"`.
 * The pins of these two boards work at 1.8 V as the boards are delivered, not at 3.3 V.
+* On the PDK, firmware built with Zephyr has no inputs on `P1.10` and `P1.14`, which are its
+  dimmable LEDs there.
 
 The Alif's joystick cannot be read: the chip needs too long to look at its pins.
 
 ## A button without wiring
-
-The nRF54L15-PDK has four buttons for programs: `button = { at = "BUTTON0", pull = "up" }`,
-and so on to `BUTTON3`.
 
 The KB2040's own button, printed `BOOT`, is one that your program can read, with
 `button = { at = "BOOT", pull = "up" }`. The boards allow their buttons no other pull. If you
 hold `BOOT` down while the board starts, the board waits for new firmware instead of running
 your program. [`examples/button`](../../examples/button/button.sml) is written for this
 board: each press lights its own color LED or puts it out.
+
+The Nordic board prints `BUTTON 0` to `BUTTON 3` beside its four. In the project file they
+have no space, and the pull is `"up"` here too:
+
+```toml
+[devices]
+button = { at = "BUTTON0", pull = "up" }
+led = "LED0"
+```
+
+Each button's pin is on the header as well: `P1.13`, `P1.09`, `P1.08` and `P0.04`, in the
+order of the buttons. Under those names a pin takes any pull, for a part of your own; a
+press still joins it to ground, so the board lets no program drive one.
 
 ## When the board says no
 

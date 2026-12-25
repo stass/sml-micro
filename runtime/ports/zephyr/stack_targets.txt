@@ -25,3 +25,10 @@ arch_busy_wait:
 smlm_zephyr_pwm_set: pwm_nrfx_set_cycles
 smlm_port_test_run: smlm_pin_configure smlm_pwm_configure smlm_pin_reset smlm_pwm_reset pin_set pwm_set
 test_ends: smlm_pwm_configure smlm_pwm_reset pwm_set
+
+# Zephyr's driver of the GPIO ports, the one that the glue asks, and the calls
+# whose cycles the plain pins' test takes.
+configure_pin: gpio_nrfx_pin_configure
+configure_interrupt: gpio_nrfx_pin_interrupt_configure
+smlm_zephyr_pin_high: gpio_nrfx_port_get_raw
+most_cycles: call_nothing call_read call_forget call_set call_end

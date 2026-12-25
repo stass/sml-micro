@@ -26,6 +26,13 @@ enum {
 	SMLM_ZEPHYR_PWM_OUTPUTS = 2,
 };
 
+/* Whether a pad is a PWM channel's, and which. */
+static inline bool
+smlm_zephyr_has_channel(uint32_t pad)
+{
+	return (pad == SMLM_ZEPHYR_LED1 || pad == SMLM_ZEPHYR_LED3);
+}
+
 #define	SMLM_ZEPHYR_PWM_OUTPUT_OF(pad)	((pad) == SMLM_ZEPHYR_LED1 ? 0u : 1u)
 
 /*

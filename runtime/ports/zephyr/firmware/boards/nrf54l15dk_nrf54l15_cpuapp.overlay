@@ -8,12 +8,27 @@
 /*
  * A unit has one period, so each pad has a unit of its own: LED1 the board's
  * own PWM20, and LED3 PWM21.  The outputs are in the order of the board's table.
+ * A plain pin's number is its port's place in ports times 32, and its own there.
  */
 / {
 	zephyr,user {
 		pwms = <&pwm20 0 PWM_MSEC(1) PWM_POLARITY_NORMAL>,
 		    <&pwm21 0 PWM_MSEC(1) PWM_POLARITY_NORMAL>;
+		ports = <&gpio0 &gpio1 &gpio2>;
 	};
+};
+
+/*
+ * On this silicon two levels within half a microsecond can leave the chip drawing
+ * some 300 uA more while it idles, unless the ports' interrupts come from the latch
+ * of the pins' levels (erratum 114).
+ */
+&gpio0 {
+	latch-detect;
+};
+
+&gpio1 {
+	latch-detect;
 };
 
 &pinctrl {

@@ -26,16 +26,15 @@ What works today:
 | QEMU `mps3-an547` | the tests; no devices |
 | Adafruit KB2040 (RP2040, Cortex-M0+) | your own programs, loaded over USB with `smlm run`; input and output pins, the color LED, PWM, analog inputs |
 | Raspberry Pi Pico (RP2040) | built like the KB2040's firmware, without the color LED; not tried on a Pico |
-| Nordic nRF54L15-PDK (Cortex-M33) | output pins, in test firmware only |
-| the same board under Zephyr | test firmware only; two LEDs, as pins or PWM; the runtime runs beside a Bluetooth radio that advertises |
-| Alif Ensemble DevKit (Cortex-M55) | output pins, in test firmware only |
+| Nordic nRF54L15-PDK (Cortex-M33) | input and output pins, its four buttons among them, in test firmware only |
+| the same board under Zephyr | test firmware only; input and output pins, its four buttons among them, and two LEDs as PWM; the runtime runs beside a Bluetooth radio that advertises |
+| Alif Ensemble DevKit (Cortex-M55) | input and output pins, in test firmware only |
 
 What is not there yet:
 
 - a release or a download: you build `smlm` and the firmware from this
   repository;
-- input pins on the Nordic and the Alif board, where a program cannot read a
-  button yet, and serial lines, I2C and SPI on any board;
+- serial lines, I2C and SPI on any board;
 - printing, files, storage and networks for programs;
 - a command that loads your own program onto the Nordic or the Alif board;
 - Bluetooth for programs: under Zephyr the radio advertises and accepts no

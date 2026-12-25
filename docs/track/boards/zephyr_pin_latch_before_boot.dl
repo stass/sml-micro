@@ -1,0 +1,13 @@
+item(id: :zephyr_pin_latch_before_boot, title: "A pad's latched level from before a reset of the core could interrupt under Zephyr at each edge", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    Review of the pins under Zephyr, from the source, not seen: nrfx's handler takes a latched pin that
+    has no trigger for one of edges and turns its sense on for the other level, so it interrupts at each
+    edge until the pin is asked for or forgotten. A claim turns the sense off and leaves the latch. It
+    needs a reset that keeps PIN_CNF and LATCH, as a debugger's of the core alone might; the datasheet's
+    table 22 has every reset but the wake from System OFF clear them (to be checked in the PDF, and
+    erratum 63 can leave parts unreset). With the latch as the source of the port's event a bit left in
+    it is worse: the event has no new edge, and no input of the port is told of anything. Fix, with the
+    first use of System OFF: the board's file clears both at boot.
+    """).
+}

@@ -80,6 +80,7 @@ module ZephyrNrf54l15Suite
   RADIO = [
     plain("radio_clock"), plain("radio_wake"), plain("radio_post"), plain("radio_tick"),
     bounded("radio_app", seconds: S::APP_SECONDS), bounded("radio_float", seconds: 60), bounded("radio_lights", seconds: 60),
+    bounded("radio_pins", seconds: 60),
     *S::SCRIPTS.map { |name, *ends| S.plain_case("scripted #{name}, on air", "radio_script_#{name}", S.script(name, *ends)) },
     plain("radio_masked", seconds: 90), plain("radio_stop", seconds: 320),
     S.plain_case("an undefined instruction, on air", "radio_fault", faulted(0x24)),
@@ -113,6 +114,10 @@ module ZephyrNrf54l15Suite
     broken("a wave's period and pulse exchanged", "lights_exchanged", faulted(4)),
     broken("a level one step short of its period", "lights_level_short", failed_by(/\A(beat|levels): an edge lost/)),
     broken("a new period written under a wave", "lights_period_at_once", failed_by(/\Aperiod_sweep: /)),
+    bounded("pins", seconds: 60),
+    broken("a change behind the look, not told", "pins_change_untold", failed_by(/\Achange_in_a_read: not told/)),
+    broken("an input's end that leaves its asking", "pins_reset_keeps", failed_by(/\Asignals: asked after the end/)),
+    broken("a report that rings no doorbell", "pins_unrung", failed_by(/\Afollows: woken late/)),
     seed("a thread at the engine's priority", "thread", failed_by(/\Athread not in the list: seed/)),
     seed("the engine at another priority", "priority", failed_by(/\Athread not in the list: smlmicro/))
   ].freeze

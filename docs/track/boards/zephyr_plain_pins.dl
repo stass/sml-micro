@@ -1,4 +1,5 @@
 item(id: :zephyr_plain_pins, title: "The Zephyr port's board table has LED1 and LED3 and no other pin of the PDK", severity: :medium) {
+  closed(as: :done, note: "Plan row M9a.9c: 9 names of plain output pins and 15 of inputs, the four buttons among them, over Zephyr's GPIO interface; the board cases pins and radio_pins").
   serves(criterion: "inputs for Z1").
   tag(name: :portability).
   body(text: """

@@ -1,0 +1,14 @@
+item(id: :watch_without_an_interrupt, title: "A program that watches an input without an interrupt waits for good and is told nothing", severity: :medium) {
+  tag(name: :portability).
+  body(text: """
+    Design 13, An input pin: an entry whose pad has no interrupt names no ready flag, its watch gives
+    the first message and no other, and the board's documentation names the pin. The nRF54L15's P2 has
+    none (P2.06 to P2.10 of the PDK), so examples/button with a button there compiles, loads,
+    follows the first level and then nothing, and only docs/language/buttons.md says why. Ways out:
+    (1) as it is; (2) the load refuses such an entry to an app whose image uses Process.watch, which
+    also refuses an app that watches another device alone; (3) smlm run and the firmware's report of a
+    load say it of each binding without a flag, and refuse nothing; (4) the port reads such pins at its
+    alarm, some hundred times a second while one is asked for, which wakes the core and can miss a
+    short press. (3) costs a line and no mechanism in the engine.
+    """).
+}

@@ -4,4 +4,4 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include "../fake_pwm.h"
+#include "../fake_kernel.h"

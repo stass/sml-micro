@@ -1478,6 +1478,7 @@ smlm_board_program(test_blink_asked posix/board_desk D7 test_blink
 set_target_properties(test_blink_asked PROPERTIES EXCLUDE_FROM_ALL TRUE)
 foreach(row IN ITEMS "kb2040|rp2040/board_kb2040|D7"
     "pico|rp2040/board_pico|LED" "pdk|nrf54l15/board_pdk|LED0"
+    "pdk_zephyr|zephyr/nrf54l15/board|LED0"
     "devkit|alif-hp/board_devkit|D11_R" "desk|posix/board_desk|D7")
 	string(REPLACE "|" ";" row "${row}")
 	list(GET row 0 board)
@@ -2932,7 +2933,8 @@ set_tests_properties(window_chokepoint_seed_refused PROPERTIES
     "window/debits_window.c: names window_only.*window/fills_window.c: names")
 add_test(NAME ready_flag_chokepoint COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb ready_flag ${smlm_root}
-    runtime/src/watches.c runtime/test)
+    runtime/src/watches.c,runtime/ports/zephyr/host/test_pins.c,runtime/ports/zephyr/test_plain_pins.c
+    runtime/test)
 add_test(NAME ready_flag_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb ready_flag
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds window/window.h)

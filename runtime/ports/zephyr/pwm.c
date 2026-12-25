@@ -21,7 +21,6 @@
  */
 
 #include "board.h"
-#include "pins.h"
 #include "pwm.h"
 #include "smlm_zephyr.h"
 
@@ -156,17 +155,4 @@ smlm_pwm_wave(uint32_t pad, uint32_t period, uint32_t high)
 	else if (outputs[n].runs)
 		make(n, (smlm_zephyr_wave_t){ outputs[n].period, 0 });
 	return (true);
-}
-
-/* A level is held by the pad's channel, which has the pad for good. */
-void
-smlm_pin_release(uint32_t pin)
-{
-	smlm_pwm_release(pin);
-}
-
-void
-smlm_pin_drive(uint32_t pin, bool high)
-{
-	smlm_pwm_level(pin, high);
 }

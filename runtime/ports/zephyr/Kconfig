@@ -16,4 +16,11 @@ config SMLMICRO_ARENA_BYTES
 	int "Bytes of RAM for the engine's arenas"
 	default 65536
 
+config SMLMICRO_PINS
+	bool "Plain pins for programs"
+	select GPIO
+	help
+	  The glue of the board's table's plain pins, over the GPIO ports that
+	  the property ports of the devicetree's node zephyr,user lists.
+
 endif

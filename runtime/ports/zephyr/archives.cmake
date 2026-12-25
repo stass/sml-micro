@@ -126,26 +126,43 @@ if(SMLM_APP_IMAGES)
 		target_compile_options(smlm_zephyr_${name} PRIVATE
 		    --embed-dir=${images})
 	endforeach()
+	# A test of the devices of the board's table.  Port P2, the last, has 11 pins.
+	function(smlm_zephyr_device_test name test seed)
+		smlm_zephyr_port_test(${name} TEST ${smlm_zephyr}/${test}
+		    ${smlm_zephyr}/pins.c ${smlm_zephyr}/pwm.c
+		    ${smlm_zephyr}/nrf54l15/board.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c ${ARGN})
+		target_include_directories(smlm_zephyr_${name} PRIVATE
+		    ${smlm_zephyr}/nrf54l15 ${PROJECT_SOURCE_DIR}/ports/pins)
+		target_compile_options(smlm_zephyr_${name} PRIVATE
+		    --embed-dir=${images})
+		target_compile_definitions(smlm_zephyr_${name} PRIVATE ${seed}
+		    SMLM_PINS=75)
+		target_link_libraries(smlm_zephyr_${name} PRIVATE smlm_kinds)
+	endfunction()
 	# The outputs on PWM channels.  The seeds: a wave whose period and pulse
 	# are exchanged; a level that is a wave one step short of its period; and a
 	# new period written under a wave.
 	foreach(name IN ITEMS lights radio_lights lights_exchanged
 	    lights_level_short lights_period_at_once)
-		string(REPLACE lights seed seed ${name})
+		string(REPLACE lights SMLM_ZEPHYR_SEED seed ${name})
 		string(TOUPPER ${seed} seed)
-		smlm_zephyr_port_test(${name} TEST ${smlm_zephyr}/test_lights.c
-		    ${smlm_zephyr}/led1_images.c ${smlm_zephyr}/pwm.c
-		    ${smlm_zephyr}/nrf54l15/board.c
-		    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
-		    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c)
-		target_include_directories(smlm_zephyr_${name} PRIVATE
-		    ${smlm_zephyr}/nrf54l15 ${PROJECT_SOURCE_DIR}/ports/pins)
-		target_compile_options(smlm_zephyr_${name} PRIVATE
-		    --embed-dir=${images})
-		target_compile_definitions(smlm_zephyr_${name} PRIVATE
-		    SMLM_ZEPHYR_${seed})
-		target_link_libraries(smlm_zephyr_${name} PRIVATE smlm_kinds)
+		smlm_zephyr_device_test(${name} test_lights.c ${seed}
+		    ${smlm_zephyr}/led1_images.c)
 	endforeach()
+	# The plain pins, with a program that follows one of them.  The seeds: a
+	# change behind the look that is not told, an end that leaves its asking,
+	# and a report that rings no doorbell.
+	smlm_zephyr_device_test(pins test_plain_pins.c "")
+	smlm_zephyr_device_test(radio_pins test_plain_pins.c "")
+	smlm_zephyr_device_test(pins_change_untold test_plain_pins.c
+	    SMLM_INPUT_SEED_CHANGE_UNTOLD)
+	smlm_zephyr_device_test(pins_reset_keeps test_plain_pins.c
+	    SMLM_INPUT_SEED_RESET_KEEPS)
+	smlm_zephyr_device_test(pins_unrung test_plain_pins.c
+	    SMLM_ZEPHYR_SEED_UNRUNG)
 	# Each starts the radio itself, behind what it takes without one.
 	foreach(name IN ITEMS stop masked seed_hold)
 		set(test ${name})
