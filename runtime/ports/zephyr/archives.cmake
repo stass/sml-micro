@@ -7,6 +7,8 @@
 # archive needs nothing of Zephyr, and none is built unless a Zephyr target
 # asks for it.
 include(${PROJECT_SOURCE_DIR}/ports/scripted/schedules.cmake)
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/float_steps.cmake)
+include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
 set(smlm_zephyr ${CMAKE_CURRENT_LIST_DIR})
 set(smlm_arm_m ${PROJECT_SOURCE_DIR}/ports/arm-m)
 
@@ -45,7 +47,18 @@ function(smlm_zephyr_script name schedule)
 	    SMLM_ZEPHYR_SCHEDULE="${schedule}")
 endfunction()
 
-smlm_zephyr_case(fault FAULT)
+# A fault of arm-m/fault_cases.c.
+function(smlm_zephyr_fault name case)
+	smlm_zephyr_case(${name} FAULT ${smlm_arm_m}/fault_cases.c)
+	target_compile_definitions(smlm_zephyr_${name} PRIVATE
+	    SMLM_FAULT_CASE_${case})
+endfunction()
+
+smlm_zephyr_fault(fault undefined)
+foreach(case IN ITEMS loop_store data_run)
+	smlm_zephyr_fault(${case} ${case})
+	smlm_zephyr_fault(seed_unprotected_${case} ${case})
+endforeach()
 smlm_zephyr_case(stack STACK)
 # Each seed runs the test that must fail it, over what the firmware's build
 # puts in place of a function of the port.
@@ -56,10 +69,31 @@ foreach(name IN ITEMS wake seed_idle seed_window seed_post)
 	smlm_zephyr_port_test(${name} TEST ${smlm_zephyr}/test_wake.c)
 endforeach()
 smlm_zephyr_port_test(post TEST ${smlm_arm_m}/test_post.c)
+foreach(name IN ITEMS float seed_registers seed_helper)
+	smlm_zephyr_port_test(${name} TEST ${smlm_zephyr}/test_float.c
+	    ${smlm_float_step_pass})
+	target_include_directories(smlm_zephyr_${name} PRIVATE
+	    ${smlm_float_step_dir})
+endforeach()
 foreach(name IN LISTS smlm_schedules)
 	smlm_zephyr_script(${name} ${smlm_scripted}/schedules/${name}.sched)
 endforeach()
 smlm_zephyr_script(seed_changed ${smlm_changed_schedule})
+# The compiled programs' cycles, with a heap and a stack as large as the
+# bare-metal port's.
+if(SMLM_BENCH_PROGRAMS)
+	smlm_zephyr_archive(programs ${smlm_zephyr}/measure/test_programs.c
+	    ${smlm_arm_m}/measure.c ${smlm_arm_m}/measure_programs.c
+	    ${SMLM_BENCH_PROGRAMS})
+	target_compile_definitions(smlm_zephyr_programs PRIVATE
+	    SMLM_MEASURE_HEAP_WORDS=32768 SMLM_MEASURE_PROCESS_WORDS=2048)
+	target_include_directories(smlm_zephyr_programs PRIVATE
+	    ${smlm_zephyr}/measure ${PROJECT_SOURCE_DIR}/test)
+	target_include_directories(smlm_zephyr_programs SYSTEM PRIVATE
+	    ${SMLM_CMSIS}/CMSIS/Core/Include)
+endif()
+# The evidence of the bound of the engine thread's stack.
+smlm_stack_ir(smlmicro)
 if(SMLM_APP_IMAGES)
 	foreach(name IN ITEMS app seed_thread seed_priority)
 		smlm_zephyr_port_test(${name} APP ${smlm_arm_m}/test_app.c

@@ -1,0 +1,15 @@
+item(id: :zephyr_stack_bound_residuals, title: "What the bound of the engine thread's stack under Zephyr takes on trust", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :bound_in_every_firmware, claim: "The bound can be computed for every case's firmware and not only for the compiled programs' and the float vectors', once the tests' own calls through pointers are in the target file; a build that does so without a refusal settles it", verdict: :untested, evidence: "").
+  body(text: """
+    Found in review of runtime/ports/zephyr/thread_stack.rb. The targets of the kernel's own
+    calls through pointers are read by hand from its source at the pinned version; a new Zephyr
+    release needs them read again, and nothing refuses a stale one. A stale name on one line of
+    the runtime's target file passes when another line still names the function, and the first
+    line's caller then calls nothing; refusing a line that resolves to nothing needs a word for
+    the callers that have no driver to call in a firmware. The board's reset is left
+    out because its one caller runs before an engine exists, which only a comment says. That
+    nothing below the stack is written by an overrun rests on the core's stack limit and is not
+    checked by a case.
+    """).
+}

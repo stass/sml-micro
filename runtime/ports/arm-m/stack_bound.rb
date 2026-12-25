@@ -450,7 +450,7 @@ module StackBound
       when /\Amov/
         register << :goto if insn.operands.match?(/\Apc,(?! lr\z)/)
       when /\A(?:ldr|add)/
-        register << :jump if insn.operands.start_with?("pc,") && !insn.operands.match?(/\Apc, \[sp\], #(?:0x)?4\z/) &&
+        register << :jump if insn.operands.start_with?("pc,") && !insn.operands.match?(/\Apc, \[sp\], #(?:0x)?[48]\z/) &&
                              !(armv6m && switch?(instructions, at))
       when /\Atb[bh]/
         register << :jump unless insn.operands.start_with?("[pc,")
@@ -509,11 +509,11 @@ module StackBound
             when /\Astmdb(?:\.w)?\z/ then 4 * registers(ops) if ops.start_with?("sp!")
             when /\Avpush\z/ then registers(ops) * (ops.include?("{d") ? 8 : 4)
             when /\Asub(?:w|\.w)?\z/ then ops[/\Asp, (?:sp, )?#0x(\h+)\z/, 1]&.to_i(16)
-            when /\Astr/ then ops[/, \[sp, #-0x(\h+)\]!\z/, 1]&.to_i(16)
+            when /\Astr/ then ops[/, \[sp, #-(0x\h+|\d+)\]!\z/, 1]&.then { Integer(_1) }
             end
     return taken if taken
 
-    findings << stack_write(function, insn) if writes_sp?(insn)
+    findings << stack_write(function, insn) if writes_sp?(insn) || insn.mnemonic.match?(/\Av?push/)
     0
   end
 

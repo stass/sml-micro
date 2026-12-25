@@ -23,10 +23,12 @@ if(CONFIG_SMLMICRO)
 	# handler that runs while the kernel masks interrupts; a walk of the
 	# faulted stack before the fault is recorded; a core that may not write
 	# the board's registers; a second core, on which a handler could still run
-	# once the port is quiet; a clock that stops in a long sleep.
+	# once the port is quiet; a clock that stops in a long sleep; memory of a
+	# thread's stack that its size does not show, and a switch that saves
+	# registers there.
 	foreach(option IN ITEMS LOG PRINTK BOOT_BANNER UART_ASYNC_API
 	    ZERO_LATENCY_IRQS EXCEPTION_STACK_TRACE TRUSTED_EXECUTION_NONSECURE
-	    SMP SYSTEM_CLOCK_SLOPPY_IDLE)
+	    SMP SYSTEM_CLOCK_SLOPPY_IDLE THREAD_LOCAL_STORAGE USE_SWITCH)
 		if(CONFIG_${option})
 			message(FATAL_ERROR "SMLMicro needs CONFIG_${option} off, "
 			    "which the resolved configuration turns on")

@@ -49,7 +49,9 @@
 # include a header of Zephyr's, so no other source sees its data model.
 # zephyr_device, over that port alone: only a board's file includes a header of
 # the device's vendor or of CMSIS, since the port is a guest of the kernel and
-# touches no hardware beside what a board's errata ask for.
+# touches no hardware beside what a board's errata ask for.  Three files of its
+# test firmware are named beside it, which read the core's own counter and stack
+# pointer, and turn its memory protection off as a seed.
 #
 # window: only the window's module (runtime/src/fuel_window.h) names the members
 # of the window and of the reserve behind it: fuel leaves a call only

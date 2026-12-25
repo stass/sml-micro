@@ -49,14 +49,44 @@ module ZephyrNrf54l15Suite
   end
 
   def plain(name, seconds: 20) = S.plain_case(name, name, S.outcome(:passed), seconds:)
+
+  # Passed, and the engine thread's stack never deeper than the bound that the
+  # build wrote beside the firmware.
+  def bounded(name, seconds: 20)
+    check = lambda do |report, context|
+      wrong = S.outcome(:passed).call(report)
+      next wrong if wrong
+
+      stack = "#{context.elf}.stack"
+      bound = File.file?(stack) && File.read(stack)[/bound (\d+) bytes/, 1]
+      deepest = S.outs(report).filter_map { _1[/\Astack: deepest (\h{8})\z/, 1] }.first
+      next "no bound or no mark of the stack" unless bound && deepest
+
+      deepest.hex <= bound.to_i ? nil : "the stack went #{deepest.hex} bytes deep, past its bound of #{bound}"
+    end
+    S.plain_case(name, name, check, seconds:)
+  end
+
+  # The run says that the core let it, and did not fault.
+  def let_pass(line)
+    ->(report, _context) { S.outcome(:failed).call(report) || (S.outs(report).include?(line) ? nil : "no line #{line.inspect}") }
+  end
   def seed(name, firmware, check) = S.plain_case("seed: #{name}", "seed_#{firmware}", check, seconds: 10)
 
   CASES = [
-    plain("clock"), plain("wake"), plain("post"), plain("tick"), plain("app", seconds: S::APP_SECONDS),
+    plain("clock"), plain("wake"), plain("post"), plain("tick"), bounded("app", seconds: S::APP_SECONDS),
+    bounded("float", seconds: 60),
     *S::SCRIPTS.map { |name, *ends| S.plain_case("scripted #{name}", "script_#{name}", S.script(name, *ends)) },
     S.plain_case("scripted, seed: one record changed", "script_seed_changed", S.method(:script_seed)),
     S.plain_case("an undefined instruction", "fault", faulted(0x24)),
     S.plain_case("a stack overrun", "stack", faulted(2)),
+    S.plain_case("a store into the loop", "loop_store", faulted(0x13)),
+    S.plain_case("a call of data", "data_run", faulted(0x14)),
+    S.plain_case("seed: a store into the loop, no protection", "seed_unprotected_loop_store",
+                 let_pass("the code in RAM was written"), seconds: 10),
+    S.plain_case("seed: a call of data, no protection", "seed_unprotected_data_run", let_pass("data was run"), seconds: 10),
+    seed("a handler that changes a register", "registers", failed_by(/\Aregisters_hold: changed, register 00000014/)),
+    seed("a routine of the library that flushes", "helper", failed_by(/\Afloat_steps: holds/)),
     seed("an idle that never sees the doorbell", "idle", stuck_behind(nil)),
     seed("an idle that tests the doorbell and sleeps in two steps", "window", stuck_behind("thread_in_the_window")),
     seed("a handler's post dropped", "post", stuck_behind(nil)),

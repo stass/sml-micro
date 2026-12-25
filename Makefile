@@ -48,7 +48,9 @@ endif
 
 .DELETE_ON_ERROR:
 # The cases of the Zephyr port's test firmware.
-ZEPHYR_CASES = app fault stack clock wake post tick $(ZEPHYR_SCRIPTS:%=script_%) \
+ZEPHYR_CASES = app fault stack loop_store data_run clock wake post tick float \
+	$(ZEPHYR_SCRIPTS:%=script_%) seed_registers seed_helper \
+	seed_unprotected_loop_store seed_unprotected_data_run \
 	seed_thread seed_priority seed_idle seed_window seed_alarm seed_post
 ZEPHYR_SCRIPTS = $(basename $(notdir $(wildcard runtime/ports/scripted/schedules/*.sched))) seed_changed
 empty =
@@ -59,7 +61,7 @@ space = $(empty) $(empty)
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 build-rp2040 firmware configure-nrf54l15 check-nrf54l15 check-alif-hp \
 	check-comments \
-	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app zephyr-nrf54l15 board-zephyr-nrf54l15 zephyr-nrf54l15-archives $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused \
+	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app zephyr-nrf54l15 board-zephyr-nrf54l15 zephyr-nrf54l15-archives $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused zephyr-nrf54l15-unnamed zephyr-nrf54l15-programs \
 	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
 	app-images image-tools runtime-profile alif-hp-programs measure-alif-hp \
 	nrf54l15-programs measure-nrf54l15 rp2040-programs measure-rp2040
@@ -643,11 +645,13 @@ zephyr-app:
 # The Zephyr port's test firmware for the nRF54L15 (runtime/ports/zephyr), one
 # for each case, as $(BUILD)/zephyr/zephyr_<case>.elf for the board's runner:
 # the archives of the bare-metal port's build, linked by Zephyr's.
-zephyr-nrf54l15: $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused
+zephyr-nrf54l15: $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused \
+    zephyr-nrf54l15-unnamed
 
 zephyr-nrf54l15-archives: configure-nrf54l15
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15' --target smlmicro \
-	    smlm_run_lines smlm_trace_readers $(ZEPHYR_CASES:%=smlm_zephyr_%)
+	    smlm_run_lines smlm_trace_readers $(ZEPHYR_CASES:%=smlm_zephyr_%) \
+	    smlmicro_stack_ir
 
 # The firmware of case $(1), named zephyr_$(2).
 zephyr_firmware = $(ZEPHYR_BUILD) --app runtime/ports/zephyr/firmware \
@@ -655,7 +659,35 @@ zephyr_firmware = $(ZEPHYR_BUILD) --app runtime/ports/zephyr/firmware \
 	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(foreach archive,ports/nrf54l15/libsmlm_zephyr_$(1) libsmlm_run_lines libsmlm_trace_readers libsmlmicro,$(abspath $(BUILD))/runtime/nrf54l15/$(archive).a))'
 
 $(ZEPHYR_CASES:%=zephyr-nrf54l15-%): zephyr-nrf54l15-%: zephyr-nrf54l15-archives
-	$(call zephyr_firmware,$*,$*) $(patsubst seed_%,-DSMLM_SEED=%,$(filter seed_%,$*)) $(ZEPHYR_ARENA)
+	$(call zephyr_firmware,$*,$*) $(ZEPHYR_SEED) $(ZEPHYR_ARENA)
+	$(if $(filter app float,$*),$(call zephyr_stack,$*))
+
+# What a case's firmware has in place of the port's.
+ZEPHYR_SEED = $(patsubst seed_%,-DSMLM_SEED=%,$(filter seed_%,$*))
+zephyr-nrf54l15-seed_unprotected_loop_store zephyr-nrf54l15-seed_unprotected_data_run: \
+    ZEPHYR_SEED = -DSMLM_SEED=unprotected
+
+# The bound of the engine thread's stack in the firmware zephyr_$(1), beside
+# it as zephyr_$(1).elf.stack; one above the stack's size fails.  The archive
+# named is the library whose routines share code.
+ZEPHYR_GCC = $(wildcard $(abspath $(BUILD))/external/arm-gnu-toolchain-*)
+zephyr_stack = $(RUBY) runtime/ports/zephyr/thread_stack.rb \
+	--objdump '$(dir $(CC))llvm-objdump' --nm '$(dir $(CC))llvm-nm' \
+	--mcpu cortex-m33 --code text,.ramfunc \
+	--archive '$(wildcard $(ZEPHYR_GCC)/lib/gcc/arm-none-eabi/*/thumb/v8-m.main+fp/hard/libgcc.a)' \
+	--targets runtime/ports/arm-m/stack_targets.txt \
+	--targets runtime/ports/zephyr/stack_targets.txt \
+	--report '$(BUILD)/zephyr/zephyr_$(1).elf.stack' '$(BUILD)/zephyr/zephyr_$(1).elf' \
+	$$(find '$(BUILD)/runtime/nrf54l15' -path '*/smlmicro_stack_ir.dir/*' -name '*.o*')
+
+# The cycles of the tuning programs under Zephyr, from the build of
+# nrf54l15-programs: a firmware for the board's runner alone (tools/board/
+# nrf54l15.rb), to hold beside nrf54l15_programs_goto of the same build.
+zephyr-nrf54l15-programs: nrf54l15-programs
+	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15-programs' --target smlmicro \
+	    smlm_run_lines smlm_trace_readers smlm_zephyr_programs
+	$(subst /runtime/nrf54l15/,/runtime/nrf54l15-programs/,$(call zephyr_firmware,programs,programs)) \
+	    -DCONFIG_SMLMICRO_ARENA_BYTES=4096
 
 # Room for the largest of the shared test's compiled programs.
 zephyr-nrf54l15-app: ZEPHYR_ARENA = -DCONFIG_SMLMICRO_ARENA_BYTES=131072
@@ -665,6 +697,14 @@ zephyr-nrf54l15-app: ZEPHYR_ARENA = -DCONFIG_SMLMICRO_ARENA_BYTES=131072
 zephyr-nrf54l15-refused: zephyr-nrf54l15-archives
 	$(call zephyr_firmware,fault,refused) -DCONFIG_HW_STACK_PROTECTION=n 2>&1 | \
 	    grep 'SMLMicro needs CONFIG_HW_STACK_PROTECTION,'
+
+# The seed of the stack's bound: without the line that names a function of the
+# port among its caller's targets, no bound is given.
+zephyr-nrf54l15-unnamed: zephyr-nrf54l15-app
+	sed 's/ port_now / gone /' runtime/ports/arm-m/stack_targets.txt \
+	    > '$(BUILD)/zephyr/unnamed_targets.txt'
+	$(subst zephyr_app.elf.stack,unnamed.stack,$(subst runtime/ports/arm-m/stack_targets.txt,'$(BUILD)/zephyr/unnamed_targets.txt',$(call zephyr_stack,app))) 2>&1 | \
+	    grep 'undeclared_target: the address of port_now '
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
 # set to a clang with libFuzzer): each fuzz target under libFuzzer

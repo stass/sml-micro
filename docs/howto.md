@@ -4304,6 +4304,14 @@ Run from repo root.
   (`nrf54l15_tick`, `zephyr_tick`); fails when ticks take over a period too long.
   Kernel tick there = 1 us (`firmware/boards/*.conf`); tests state times by
   `smlm_zephyr_ticks_of(US)`. Trap: at one cycle a tick no reading is free of an edge.
+  Floats: case `float` (`test_float.c`; pass = `arm-m/float_steps.c`; what
+  disturbs = `firmware/source.c` + `registers.c`). Engine thread's stack:
+  `thread_stack.rb` (rules of `arm-m/stack_bound.rb` over what `engine_thread`
+  reaches; kernel's pointer calls -> `zephyr/stack_targets.txt`) writes
+  `zephyr_<app|float>.elf.stack`; every port test says `stack: deepest`. A shared-file change that
+  renames a target: `zephyr-nrf54l15-unnamed` is its seed. Cycles of the tuning programs:
+  `make zephyr-nrf54l15-programs`, then the runner on `zephyr_programs.elf` and, for
+  bare metal, `runtime/nrf54l15-programs/ports/nrf54l15/nrf54l15_programs_goto.elf`.
 * nRF54L15 runner (`tools/board/nrf54l15.rb`, one run; `--config FILE
   --elf ELF --logs DIR [--deadline S]`, default 20 s from the reset):
   config = three lines `probe VID:PID:SERIAL`, `device <16 hex>` (FICR

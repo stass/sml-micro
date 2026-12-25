@@ -10,7 +10,7 @@
  *   SMLM_ZEPHYR_CASE_APP    the firmware's threads and their priorities are
  *                           those of the list below, and then the linked test
  *   SMLM_ZEPHYR_CASE_TEST   the linked test alone, one that port_test.h names
- *   SMLM_ZEPHYR_CASE_FAULT  an undefined instruction on the engine thread
+ *   SMLM_ZEPHYR_CASE_FAULT  one of the faults of fault_cases.h
  *   SMLM_ZEPHYR_CASE_STACK  a recursion past the engine thread's stack
  */
 
@@ -24,6 +24,7 @@
 #ifdef SMLM_ZEPHYR_CASE_APP
 #include "port_test.h"
 #include "test_source.h"
+#define	SMLM_ZEPHYR_CASE_WRITES_VALUES
 
 /* The threads of a firmware without a radio, main having ended. */
 static const struct {
@@ -91,6 +92,8 @@ run_case(void)
 
 #ifdef SMLM_ZEPHYR_CASE_TEST
 #include "port_test.h"
+#include "test_source.h"
+#define	SMLM_ZEPHYR_CASE_WRITES_VALUES
 
 static bool
 run_case(void)
@@ -100,10 +103,19 @@ run_case(void)
 #endif
 
 #ifdef SMLM_ZEPHYR_CASE_FAULT
+#include "fault.h"
+#include "fault_cases.h"
+
+void
+smlm_fault_say(const char *text)
+{
+	smlm_zephyr_run_say(text);
+}
+
 static bool
 run_case(void)
 {
-	__asm__ volatile ("udf #0");
+	smlm_fault_provoke();
 	return (false);
 }
 #endif
@@ -131,7 +143,14 @@ run_case(void)
 void
 smlm_zephyr_main(void)
 {
+	bool passed;
+
 	smlm_zephyr_run_begin(SMLM_ZEPHYR_BUILD);
-	smlm_zephyr_run_end(run_case() ? SMLM_RUN_RESULT_PASSED :
+	passed = run_case();
+#ifdef SMLM_ZEPHYR_CASE_WRITES_VALUES
+	smlm_port_test_value("stack", "deepest",
+	    smlm_zephyr_stack_deepest());
+#endif
+	smlm_zephyr_run_end(passed ? SMLM_RUN_RESULT_PASSED :
 	    SMLM_RUN_RESULT_FAILED, 0);
 }

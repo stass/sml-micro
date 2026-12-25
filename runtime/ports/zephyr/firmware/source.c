@@ -9,6 +9,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/tracing/tracing.h>
 
+#include <cmsis_core.h>
+
 #include "test_source.h"
 
 const uint32_t smlm_port_test_ms = CONFIG_SYS_CLOCK_TICKS_PER_SEC / 1000;
@@ -58,6 +60,103 @@ void
 smlm_zephyr_source_off(void)
 {
 	k_timer_stop(&source);
+}
+
+/* Moves over the engine's steps, being no multiple of what repeats there. */
+#define	DISTURBED_US	97
+
+extern const k_tid_t smlmicro;
+
+/* Written by the handler while the timer runs, by the engine thread before. */
+static struct {
+	uintptr_t	from;
+	uintptr_t	to;
+	uint32_t	fired;
+	atomic_t	handlers;
+	atomic_t	threads;
+	atomic_t	inside;
+} disturbance;
+
+static void
+thread_disturbs(void)
+{
+	smlm_zephyr_write_registers();
+	(void)atomic_inc(&disturbance.threads);
+}
+
+static void
+handler_disturbs(struct k_timer *timer)
+{
+	ARG_UNUSED(timer);
+	if (k_current_get() == smlmicro) {
+		const struct arch_esf *frame =
+		    (const struct arch_esf *)__get_PSP();
+		uintptr_t at = frame->basic.pc;
+
+		(void)atomic_inc(&disturbance.handlers);
+		if (at >= disturbance.from && at < disturbance.to)
+			(void)atomic_inc(&disturbance.inside);
+	}
+	if (disturbance.fired++ % 2 != 0)
+		k_sem_give(&asked);
+	smlm_zephyr_write_registers();
+}
+
+static K_TIMER_DEFINE(disturber, handler_disturbs, NULL);
+
+void
+smlm_zephyr_disturb(uintptr_t from, uintptr_t to)
+{
+	k_timer_stop(&source);
+	called = thread_disturbs;
+	disturbance.from = from;
+	disturbance.to = to;
+	(void)atomic_clear(&disturbance.handlers);
+	(void)atomic_clear(&disturbance.threads);
+	(void)atomic_clear(&disturbance.inside);
+	k_timer_start(&disturber, K_USEC(DISTURBED_US), K_USEC(DISTURBED_US));
+}
+
+smlm_zephyr_disturbed_t
+smlm_zephyr_disturbed(void)
+{
+	return ((smlm_zephyr_disturbed_t){
+	    .handlers = (uint32_t)atomic_get(&disturbance.handlers),
+	    .threads = (uint32_t)atomic_get(&disturbance.threads),
+	    .inside = (uint32_t)atomic_get(&disturbance.inside) });
+}
+
+smlm_zephyr_disturbed_t
+smlm_zephyr_disturb_off(void)
+{
+	k_timer_stop(&disturber);
+	return (smlm_zephyr_disturbed());
+}
+
+/* The kernel fills a stack with one byte before its thread starts. */
+uint32_t
+smlm_zephyr_stack_deepest(void)
+{
+	size_t unused = 0;
+
+	(void)k_thread_stack_space_get(smlmicro, &unused);
+	return ((uint32_t)(smlmicro->stack_info.size - unused));
+}
+
+void
+smlm_zephyr_cycles_start(void)
+{
+	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+	DWT->CTRL = (DWT->CTRL & ~DWT_CTRL_CYCDISS_Msk) |
+	    DWT_CTRL_CYCCNTENA_Msk;
+	__DSB();
+	__ISB();
+}
+
+uint32_t
+smlm_zephyr_cycles(void)
+{
+	return (DWT->CYCCNT);
 }
 
 uint32_t

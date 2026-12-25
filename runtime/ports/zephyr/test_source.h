@@ -56,4 +56,32 @@ uint64_t	smlm_zephyr_us_since(uint64_t tick);
  */
 uint32_t	smlm_zephyr_awake(void);
 
+/*
+ * Interrupts the engine thread again and again: by the handler of a kernel
+ * timer, and at every other time by the source's thread too, which the handler
+ * wakes.  Each writes all of the FPU's registers and its modes, the registers
+ * by code that its compiler saves them for.  disturbed counts the times that
+ * the engine thread was the one interrupted, those that the thread followed, and
+ * those interrupted at a place from from to below to.
+ */
+typedef struct smlm_zephyr_disturbed {
+	uint32_t	handlers;
+	uint32_t	threads;
+	uint32_t	inside;
+} smlm_zephyr_disturbed_t;
+
+/* Writes all of the FPU's registers and its modes, telling the compiler. */
+void			smlm_zephyr_write_registers(void);
+
+void			smlm_zephyr_disturb(uintptr_t from, uintptr_t to);
+smlm_zephyr_disturbed_t	smlm_zephyr_disturbed(void);
+smlm_zephyr_disturbed_t	smlm_zephyr_disturb_off(void);
+
+/* The most bytes of the engine thread's stack that were ever written. */
+uint32_t	smlm_zephyr_stack_deepest(void);
+
+/* The core's own cycle counter, which wraps at 32 bits, and its start. */
+void		smlm_zephyr_cycles_start(void);
+uint32_t	smlm_zephyr_cycles(void);
+
 #endif /* SMLM_ZEPHYR_TEST_SOURCE_H */

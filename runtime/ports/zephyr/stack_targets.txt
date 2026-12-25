@@ -1,0 +1,21 @@
+# The targets of the calls through a pointer that the engine thread makes in
+# Zephyr's code and in the port's glue, for the bound of its stack
+# (thread_stack.rb), in the form of arm-m/stack_targets.txt.  A caller with no
+# target runs nothing that takes stack, for the reason above its line.
+
+# The UART driver's polled functions.
+smlm_zephyr_put: uarte_nrfx_poll_out
+smlm_zephyr_get: uarte_nrfx_poll_in
+smlm_zephyr_discard: uarte_nrfx_poll_in
+
+# The walk over the firmware's threads, and what the test does with each.
+k_thread_foreach_unlocked: see_thread
+see_thread: see
+# What the shared tests' device does when the source fires, in a handler.
+source_expired: device_fires
+
+# No timer of the port or of its test has a function for its stop.
+z_impl_k_timer_stop:
+
+# Three instructions of the vendor's, an array that counts down and returns.
+arch_busy_wait:

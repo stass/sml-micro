@@ -20,7 +20,8 @@ set_tests_properties(zephyr_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "run.c: includes zephyr/kernel.h")
 add_test(NAME zephyr_device_chokepoint COMMAND ${smlm_check} zephyr_device
-    ${PROJECT_SOURCE_DIR}/ports/zephyr glue/boards/nrf54l15.c)
+    ${PROJECT_SOURCE_DIR}/ports/zephyr
+    glue/boards/nrf54l15.c,firmware/source.c,firmware/seed_unprotected.c,measure/measure_port.h)
 add_test(NAME zephyr_device_chokepoint_seed_refused COMMAND ${smlm_check}
     zephyr_device ${smlm_seeds} glue/board.c)
 set_tests_properties(zephyr_device_chokepoint_seed_refused PROPERTIES
