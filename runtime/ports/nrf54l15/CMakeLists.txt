@@ -92,11 +92,12 @@ foreach(variant IN ITEMS plain seed_frame_range seed_frame_own_stack
 		set(runtime smlmicro_${variant})
 	endif()
 	add_library(smlm_nrf54l15_${variant} STATIC startup.c console.c run.c
-	    clock.c counter.c idle.c pin.c board_pdk.c
+	    clock.c counter.c idle.c pin.c input.c board_pdk.c
 	    ${smlm_nrfx_mdk}/nrf54l/system_nrf54l.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/memory.c
-	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c)
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c)
 	target_compile_options(smlm_nrf54l15_${variant} PRIVATE
 	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
 	target_compile_definitions(smlm_nrf54l15_${variant} PRIVATE
@@ -286,6 +287,32 @@ if(SMLM_APP_IMAGES)
 		    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
 		    ${SMLM_CMSIS}/CMSIS/Core/Include)
 	endforeach()
+	# The input pins, whose pads the test drives itself, with a program that
+	# follows one of them (arm-m/test_input.c); and its seeds, a handler that
+	# rings no doorbell, whose loop sleeps on, and one pin of a port served as
+	# if the others were not there.
+	foreach(name IN ITEMS input seed_input_unrung seed_input_alone)
+		smlm_nrf54l15_port_test(${name} input)
+		target_sources(nrf54l15_${name} PRIVATE input.c test_pin.c
+		    test_input_pad.c
+		    ${PROJECT_SOURCE_DIR}/ports/readymade/start.c)
+		target_compile_options(nrf54l15_${name} PRIVATE
+		    --embed-dir=${images}/nrf54l15)
+		target_compile_definitions(nrf54l15_${name} PRIVATE
+		    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
+		target_include_directories(nrf54l15_${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/ports/readymade)
+		target_include_directories(nrf54l15_${name} SYSTEM PRIVATE
+		    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
+		    ${SMLM_CMSIS}/CMSIS/Core/Include)
+		target_link_libraries(nrf54l15_${name} PRIVATE smlm_slot)
+	endforeach()
+	target_compile_definitions(nrf54l15_seed_input_unrung PRIVATE
+	    SMLM_NRF54L15_SEED_INPUT_UNRUNG)
+	target_compile_definitions(nrf54l15_seed_input_alone PRIVATE
+	    SMLM_NRF54L15_SEED_INPUT_ALONE)
+	set_property(SOURCE ${PROJECT_SOURCE_DIR}/ports/arm-m/test_input.c
+	    APPEND PROPERTY OBJECT_DEPENDS ${images}/nrf54l15/button.img)
 	target_compile_definitions(nrf54l15_seed_wrong_pin PRIVATE
 	    SMLM_PINS_SEED_WRONG_PIN)
 	target_compile_definitions(nrf54l15_blink_seed_held PRIVATE

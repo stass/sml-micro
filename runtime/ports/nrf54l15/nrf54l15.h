@@ -183,9 +183,9 @@ enum {
  * SMLM_ERR_PORT while one is served or while any GRTC channel, GRTC
  * interrupt or NVIC line is enabled or pending.  init serves it in real
  * time, the alarm's interrupt enabled; init_scripted on the port given,
- * with no interrupt.  quiesce disables every GRTC channel and interrupt
- * and every NVIC line, clears what is pending, and only then forgets the
- * engine; the counter keeps counting.
+ * with no interrupt.  quiesce disables every GRTC channel and interrupt,
+ * the input pins' two interrupts and every NVIC line, clears what is pending,
+ * and only then forgets the engine; the counter keeps counting.
  */
 smlm_err	smlm_nrf54l15_init(smlm_engine_t **out,
 		    const smlm_arena_t arenas[], size_t count,
@@ -233,6 +233,13 @@ void		smlm_nrf54l15_idle_until(uint64_t wake);
 /* The handlers the vector table names for the alarm and the wake. */
 void		smlm_nrf54l15_alarm_irq(void);
 void		smlm_nrf54l15_wake_irq(void);
+
+/* The handlers of a level that an input pin of P0 or P1 was asked for (input.c). */
+void		smlm_nrf54l15_input_p0_irq(void);
+void		smlm_nrf54l15_input_p1_irq(void);
+
+/* The input pins' interrupts disabled at their devices, in any firmware. */
+void		smlm_nrf54l15_inputs_quiesce(void);
 
 /* The firmware's code, run by the reset path once the machine is ready. */
 [[noreturn]] void	smlm_nrf54l15_main(void);

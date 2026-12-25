@@ -71,6 +71,10 @@ void	smlm_nrf54l15_reset(void);
 /* The test device's, the fault record's entry unless a firmware has one. */
 void	smlm_nrf54l15_device_irq(void);
 
+/* The input pins', which the table does not bring into a firmware with none. */
+[[gnu::weak]] void	smlm_nrf54l15_input_p0_irq(void);
+[[gnu::weak]] void	smlm_nrf54l15_input_p1_irq(void);
+
 /*
  * The register that keeps the peripheral power domain on, erratum 38's
  * workaround, which the device headers do not name.
@@ -108,8 +112,9 @@ typedef void (*smlm_nrf54l15_vector)(void);
  * The vector table: the initial stack pointer, the fifteen system
  * exceptions of Armv8-M, then one entry for each of the device's
  * interrupts: the GRTC lines of the alarm, the idle's wake and the test
- * firmware's device.  An entry left zero sends a stray interrupt to
- * address 0 without the Thumb bit, which faults, and the fault reports it.
+ * firmware's device, and the events of the ports that have input pins.
+ * An entry left zero sends a stray interrupt to address 0 without the Thumb
+ * bit, which faults, and the fault reports it.
  */
 [[gnu::section(".vectors"), gnu::used]]
 static const smlm_nrf54l15_vector smlm_nrf54l15_vectors[16 + GPIOTE30_1_IRQn + 1] = {
@@ -125,6 +130,8 @@ static const smlm_nrf54l15_vector smlm_nrf54l15_vectors[16 + GPIOTE30_1_IRQn + 1
 	[12] = smlm_hard_fault,	/* DebugMonitor */
 	[14] = smlm_hard_fault,	/* PendSV */
 	[15] = smlm_hard_fault,	/* SysTick */
+	[16 + GPIOTE20_0_IRQn] = smlm_nrf54l15_input_p1_irq,
+	[16 + GPIOTE30_0_IRQn] = smlm_nrf54l15_input_p0_irq,
 	[16 + SMLM_NRF54L15_IRQ_DEVICE] = smlm_nrf54l15_device_irq,
 	[16 + SMLM_NRF54L15_IRQ_ALARM] = smlm_nrf54l15_alarm_irq,
 	[16 + SMLM_NRF54L15_IRQ_WAKE] = smlm_nrf54l15_wake_irq,
@@ -165,7 +172,8 @@ wait_event(volatile uint32_t *event, uint32_t bound)
 /*
  * The devices a life of this firmware starts made quiet: every GRTC
  * channel and interrupt disabled with its events cleared, the counter left
- * counting, and UARTE20 stopped and disabled; then every interrupt line
+ * counting, the input pins' interrupts disabled, and UARTE20 stopped and
+ * disabled; then every interrupt line
  * disabled, and only after that what is pending cleared, so no source
  * still driving a line pends it again.
  */
@@ -173,6 +181,7 @@ static void
 quiesce(void)
 {
 	smlm_nrf54l15_grtc_quiesce();
+	smlm_nrf54l15_inputs_quiesce();
 	NRF_UARTE20_S->INTENCLR = 0xffffffffu;
 #ifndef SMLM_NRF54L15_SEED_KEEP_RECEIVE
 	smlm_nrf54l15_console_stop();

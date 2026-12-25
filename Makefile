@@ -476,7 +476,7 @@ app-images: image-tools
 	    runtime/test/device_apps/fade.sml '$(dir $(APP_IMAGES))led1_fade.img'
 	'$(abspath $(BUILD))/bin/smlmc' build runtime/test/device_apps/led1/blink.toml \
 	    runtime/test/device_apps/led1/blink.sml '$(dir $(APP_IMAGES))led1_blink.img'
-	set -e; for board in alif-hp; do \
+	set -e; for board in alif-hp nrf54l15; do \
 	    mkdir -p '$(dir $(APP_IMAGES))'"$$board"; \
 	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/$$board/button.toml" \
 	    $(READY_APPS)/button.sml '$(dir $(APP_IMAGES))'"$$board/button.img"; done

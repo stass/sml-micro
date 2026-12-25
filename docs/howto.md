@@ -3875,6 +3875,16 @@ Run from repo root.
   `runtime/test/input_pin.c` (the pin changes at any point of the driver's calls);
   RP2040: `rp2040/input.c` (level interrupts of the bank, IRQ 13), board test
   `rp2040_input` (`test_input.c`: the pad drives itself through its own output).
+  nRF54L15: `nrf54l15/input.c` (sense + latch + GPIOTE port event, lines
+  GPIOTE30_0 = P0, GPIOTE20_0 = P1; P2 = no interrupt, entry w/ `NULL` flag).
+  Alif: `alif-hp/input.c` (one NVIC line a pin, 179 + pin; asked = line enabled;
+  polarity register kept in RAM since an APB read = 70 cycles). Both boards' test
+  = `arm-m/test_input.c` over `test_input.h` (`<port>/test_input_pad.c` puts a pad at
+  a level: an Alif output reads as its data register + raises no interrupt, so
+  there a pull holds it), program `device_apps/<port>/button.toml` + `ready/button.sml`,
+  firmware `{alif_hp,nrf54l15}_input`, `_seed_input_unrung`. An entry's pull range =
+  the pulls that move that pad on that board: check w/ the case `pulls` before
+  listing a pin. Alif port 15 (joystick) = 32 kHz APB, 65,000+ cycles a read.
   A table of a host build takes its inputs from `posix/pin.c`.
   `Pwm.output` alike: `ports/pins/pwm_driver.c` over `smlm_pwm_release`,
   `smlm_pwm_level` + `smlm_pwm_wave` (contract in `pwm.h`; host tests script the

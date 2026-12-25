@@ -17,8 +17,8 @@
  *          bits have passed, and SMLM_NEVER never fire; a firing between
  *          runs costs one run; the port holds one engine;
  *   quiet  quiescence at a re-entry of the reset path: a first life leaves
- *          the device's compare pending, a receive and a transmit
- *          running, and enters the reset path again; the second life
+ *          the device's compare and an input pin's level pending, a receive
+ *          and a transmit running, and enters the reset path again; the second life
  *          finds every source quiet and ends the block the first opened.
  *
  * The test plays the engine where it must: it arms the alarm before every
@@ -36,6 +36,7 @@
 #if defined(SMLM_NRF54L15_CASE_quiet)
 #include "nrf.h"
 #include "nrf54l15_grtc.h"
+#include "input.h"
 #include "test_device.h"
 #endif
 
@@ -389,6 +390,9 @@ enum {
 
 #define	QUIET_SEND	"quiet send"
 
+/* P1.11, with nothing wired to it. */
+enum { INPUT = 1 * 32 + 11 };
+
 extern uint32_t smlm_nrf54l15_stack_top[];
 void	smlm_nrf54l15_reset(void);
 
@@ -450,9 +454,9 @@ uarte_running(void)
 }
 
 /*
- * The first life: the device's compare pending under the mask with its
- * interrupt and line enabled, the UARTE's receive and transmit running;
- * then the reset path again.  A source it cannot leave running fails the
+ * The first life: the device's compare and an input pin's level pending under
+ * the mask with their interrupts and lines enabled, the UARTE's receive
+ * and transmit running; then the reset path again.  A source it cannot leave running fails the
  * case in this life.
  */
 static void
@@ -470,6 +474,15 @@ leave_sources_running(void)
 		;
 	if (!NVIC_GetPendingIRQ(SMLM_NRF54L15_IRQ_DEVICE)) {
 		(void)test_fail(name, "device not pending", 0);
+		return;
+	}
+	/* An input pin that is high and asked for that level, reported under the mask. */
+	smlm_input_claim(INPUT, SMLM_KINDS_WORD_Pin_input_pull_up);
+	smlm_input_ask(INPUT, true);
+	for (uint32_t i = 0; i < WAIT && !NVIC_GetPendingIRQ(GPIOTE20_0_IRQn); i++)
+		;
+	if (!NVIC_GetPendingIRQ(GPIOTE20_0_IRQn)) {
+		(void)test_fail(name, "input not pending", 0);
 		return;
 	}
 	(void)test_report(name, true);

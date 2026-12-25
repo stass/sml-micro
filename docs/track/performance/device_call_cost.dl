@@ -35,7 +35,12 @@ item(id: :device_call_cost, title: "The cycles of a device call are not measured
 
     The RP2040's board table lies in flash since: a call and a reset read the held device's entry
     through the cache, where the figures above read SRAM. A call with that line cold is to be
-    measured; Pin.read of the driver alone takes 105 cycles on the KB2040. If it matters, a row of
+    measured; Pin.read of the driver alone takes 105 cycles on the KB2040, and
+    at most 268 on the nRF54L15 and 291 on the Alif (1,000 reads of a still pin with interrupts
+    masked, runtime/ports/arm-m/test_input.c, clang 23 -O2, the figures that each board's suite
+    prints; no record of its own). On the Alif most of it is one write and two reads of a port's
+    registers, some 70 cycles for a read. Four units at that board's R0 are 392 cycles, which leaves
+    101 for the rest of the call, so a whole Pin.read there is owed a measurement before others. If it matters, a row of
     the record can hold the calls and the kind, as it holds the flag.
     """).
 }

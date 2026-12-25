@@ -221,6 +221,17 @@ smlm_nrf54l15_grtc_quiesce(void)
 	__DSB();
 }
 
+/* An event that came while its interrupt was on keeps the line high until here. */
+void
+smlm_nrf54l15_inputs_quiesce(void)
+{
+	NRF_GPIOTE20_S->INTENCLR0 = 0xffffffffu;
+	NRF_GPIOTE30_S->INTENCLR0 = 0xffffffffu;
+	(void)NRF_GPIOTE20_S->INTENSET0;
+	(void)NRF_GPIOTE30_S->INTENSET0;
+	__DSB();
+}
+
 /*
  * The one way to an engine, in either time: on a quiet machine with no
  * engine served, the engine on port, stored for the port's handlers, and
@@ -277,7 +288,8 @@ smlm_nrf54l15_init_scripted(smlm_engine_t **out, const smlm_arena_t arenas[],
 /*
  * The port's share of making the arenas quiet: every GRTC channel and its
  * interrupts disabled at the device with its events cleared, so none fires
- * when a line is next enabled; every NVIC line disabled, after which no
+ * when a line is next enabled; the input pins' interrupts disabled at their
+ * devices; every NVIC line disabled, after which no
  * handler can start on this core; what is pending cleared; and only then
  * the engine forgotten.  The counter keeps counting.  Transfers and
  * sources the port does not know are the firmware's to quiet first.
@@ -286,6 +298,7 @@ void
 smlm_nrf54l15_quiesce(void)
 {
 	smlm_nrf54l15_grtc_quiesce();
+	smlm_nrf54l15_inputs_quiesce();
 	for (size_t w = 0; w < NVIC_WORDS; w++)
 		NVIC->ICER[w] = 0xffffffffu;
 	__DSB();
