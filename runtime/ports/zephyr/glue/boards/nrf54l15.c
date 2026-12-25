@@ -18,7 +18,24 @@
 #include <nrfx.h>
 #include <zephyr/init.h>
 
+#include "board.h"
 #include "smlm_zephyr.h"
+
+#ifdef CONFIG_PWM
+#include <zephyr/devicetree.h>
+#include <zephyr/dt-bindings/pinctrl/nrf-pinctrl.h>
+#include <zephyr/sys/util.h>
+
+/* The devicetree's channels are the outputs of the board's table, in its order. */
+#define	CHANNEL_PAD(n)							\
+	(DT_PROP_BY_IDX(DT_CHILD(DT_PINCTRL_BY_IDX(DT_PWMS_CTLR_BY_IDX(	\
+	DT_PATH(zephyr_user), n), 0, 0), group1), psels, 0) & NRF_PIN_MSK)
+
+BUILD_ASSERT(DT_PROP_LEN(DT_PATH(zephyr_user), pwms) ==
+    SMLM_ZEPHYR_PWM_OUTPUTS, "the devicetree's PWM channels");
+BUILD_ASSERT(CHANNEL_PAD(0) == SMLM_ZEPHYR_LED1, "the first PWM channel");
+BUILD_ASSERT(CHANNEL_PAD(1) == SMLM_ZEPHYR_LED3, "the second PWM channel");
+#endif
 
 /*
  * The register that keeps the peripheral power domain on, erratum 38's

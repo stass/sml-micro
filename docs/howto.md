@@ -3856,6 +3856,19 @@ Run from repo root.
   machine + DMA hand over the length of every high + low time of a pad, 2 cycles
   a step, nothing wired; another slice cannot count the pad: a GPIO reaches its
   own slice alone.
+  Zephyr: `zephyr/pwm.c` (when a call may be made; both kinds of a pad) over
+  `glue/pwm.c` (`pwm_set_cycles`, the shared work queue); pads, counters +
+  rounding = `zephyr/nrf54l15/board.h`, table = `board.c` there, units =
+  `zephyr,user` `pwms` of the board's overlay in the same order. Host test
+  `zephyr_pwm` (`host/test_pwm.c` over `host/fake_pwm.h`, which fails on a call
+  that would wait); board case `lights` (`test_lights.c`; `firmware/pad.c`: GPIOTE
+  -> DPPI -> a timer's capture of every edge of LED1 on its own input; programs =
+  `runtime/test/device_apps/led1/`, project files naming LED1). A firmware has the
+  outputs only w/ `CONFIG_PWM` (`firmware/lights.conf`), which brings the kernel's
+  `sysworkq` thread. Traps: Zephyr's driver spins on a start after a stop until
+  the old period ends, for good in a handler that keeps the unit's own interrupt out;
+  a pulse of the period or more leaves the unit's period as it is. Two apps on one
+  entry: `runtime/test/load_two.h`.
   `Analog.input`: `ports/pins/analog_driver.c` (both scales = one function,
   `smlm_analog_scaled`) over `smlm_analog_claim`, `smlm_analog_count` +
   `smlm_analog_greatest`; a board's file has its reference,
@@ -4312,7 +4325,7 @@ Run from repo root.
   disturbs = `firmware/source.c` + `registers.c`). Engine thread's stack:
   `thread_stack.rb` (rules of `arm-m/stack_bound.rb` over what `engine_thread`
   reaches; kernel's pointer calls -> `zephyr/stack_targets.txt`) writes
-  `zephyr_<app|float>.elf.stack`; every port test says `stack: deepest`. A shared-file change that
+  `zephyr_<app|float|lights>.elf.stack`; every port test says `stack: deepest`. A shared-file change that
   renames a target: `zephyr-nrf54l15-unnamed` is its seed. Cycles of the tuning programs:
   `make zephyr-nrf54l15-programs`, then the runner on `zephyr_programs.elf` and, for
   bare metal, `runtime/nrf54l15-programs/ports/nrf54l15/nrf54l15_programs_goto.elf`.

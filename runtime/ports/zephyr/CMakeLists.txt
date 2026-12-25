@@ -38,6 +38,16 @@ if(CONFIG_SMLMICRO)
 	zephyr_library_named(smlmicro_glue)
 	zephyr_library_sources(glue/clock.c glue/console.c glue/fatal.c glue/memory.c
 	    glue/thread.c)
+	if(CONFIG_PWM)
+		# Without it the driver stops a unit for a level that is high, and
+		# the port would not know.
+		if(CONFIG_PWM_NRFX AND NOT CONFIG_PWM_NRFX_NO_GLITCH_DUTY_100)
+			message(FATAL_ERROR "SMLMicro needs "
+			    "CONFIG_PWM_NRFX_NO_GLITCH_DUTY_100, which the "
+			    "resolved configuration leaves off")
+		endif()
+		zephyr_library_sources(glue/pwm.c)
+	endif()
 	if(CONFIG_SOC_NRF54L15)
 		if(NOT CONFIG_NRF_SYS_EVENT)
 			message(FATAL_ERROR "SMLMicro needs CONFIG_NRF_SYS_EVENT "
@@ -53,7 +63,8 @@ if(CONFIG_SMLMICRO)
 	# read and executed and not written.
 	zephyr_linker_sources(RAMFUNC_SECTION glue/loop.ld)
 	zephyr_linker_sources(SECTIONS glue/stack_sizes.ld)
-	zephyr_library_include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+	zephyr_library_include_directories(${CMAKE_CURRENT_SOURCE_DIR}
+	    ${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15)
 
 	if(NOT SMLMICRO_ARCHIVES)
 		message(FATAL_ERROR "Set SMLMICRO_ARCHIVES to the runtime's "

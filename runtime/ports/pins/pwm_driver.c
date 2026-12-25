@@ -32,8 +32,11 @@ pwm_set(void *state, uint32_t first, uint32_t second, uint32_t third)
 	const int32_t period = (int32_t)first, high = (int32_t)second;
 
 	(void)third;
-	if (high < 0 || high > period || !smlm_pwm_wave(pad_of(state),
-	    (uint32_t)period, (uint32_t)high))
+#ifndef SMLM_PWM_SEED_PASSED_ON
+	if (high < 0 || high > period)
+		return (SMLM_KINDS_ERROR_Pwm_output_set_Range);
+#endif
+	if (!smlm_pwm_wave(pad_of(state), (uint32_t)period, (uint32_t)high))
 		return (SMLM_KINDS_ERROR_Pwm_output_set_Range);
 	return (0);
 }

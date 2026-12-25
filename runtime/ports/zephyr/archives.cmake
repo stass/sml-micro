@@ -103,4 +103,24 @@ if(SMLM_APP_IMAGES)
 	smlm_zephyr_port_test(tick TEST ${smlm_arm_m}/test_tick.c
 	    ${smlm_arm_m}/tick_images.c)
 	target_compile_options(smlm_zephyr_tick PRIVATE --embed-dir=${images})
+	# The outputs on PWM channels.  The seeds: a wave whose period and pulse
+	# are exchanged; a level that is a wave one step short of its period; and a
+	# new period written under a wave.
+	foreach(name IN ITEMS lights lights_exchanged lights_level_short
+	    lights_period_at_once)
+		string(REPLACE lights seed seed ${name})
+		string(TOUPPER ${seed} seed)
+		smlm_zephyr_port_test(${name} TEST ${smlm_zephyr}/test_lights.c
+		    ${smlm_zephyr}/led1_images.c ${smlm_zephyr}/pwm.c
+		    ${smlm_zephyr}/nrf54l15/board.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c)
+		target_include_directories(smlm_zephyr_${name} PRIVATE
+		    ${smlm_zephyr}/nrf54l15 ${PROJECT_SOURCE_DIR}/ports/pins)
+		target_compile_options(smlm_zephyr_${name} PRIVATE
+		    --embed-dir=${images})
+		target_compile_definitions(smlm_zephyr_${name} PRIVATE
+		    SMLM_ZEPHYR_${seed})
+		target_link_libraries(smlm_zephyr_${name} PRIVATE smlm_kinds)
+	endforeach()
 endif()

@@ -9,6 +9,36 @@ add_executable(zephyr_clock ${CMAKE_CURRENT_LIST_DIR}/host/test_clock.c
 target_include_directories(zephyr_clock PRIVATE ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/host)
 add_test(NAME zephyr_clock COMMAND zephyr_clock)
+# The outputs, from the board's table to Zephyr's interface.  The seeds: a high
+# time above the period passed on; a start that does not wait until the unit is
+# still; and a new period written under a wave.
+function(smlm_zephyr_pwm_test name)
+	add_executable(${name} ${smlm_zephyr_dir}/host/test_pwm.c
+	    ${smlm_zephyr_dir}/glue/pwm.c ${smlm_zephyr_dir}/pwm.c
+	    ${smlm_zephyr_dir}/nrf54l15/board.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c)
+	target_include_directories(${name} PRIVATE ${smlm_zephyr_dir}
+	    ${smlm_zephyr_dir}/host ${smlm_zephyr_dir}/nrf54l15
+	    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/test)
+	target_link_libraries(${name} PRIVATE smlm_container_samples
+	    smlm_test_base smlmicro smlm_tables smlm_kinds)
+	target_compile_definitions(${name} PRIVATE ${ARGN})
+	add_test(NAME ${name} COMMAND ${name})
+endfunction()
+set(smlm_zephyr_dir ${CMAKE_CURRENT_LIST_DIR})
+smlm_zephyr_pwm_test(zephyr_pwm)
+smlm_zephyr_pwm_test(zephyr_pwm_seed_passed_on SMLM_PWM_SEED_PASSED_ON)
+smlm_zephyr_pwm_test(zephyr_pwm_seed_not_still SMLM_ZEPHYR_SEED_NOT_STILL)
+smlm_zephyr_pwm_test(zephyr_pwm_seed_period_at_once
+    SMLM_ZEPHYR_SEED_PERIOD_AT_ONCE)
+set_tests_properties(zephyr_pwm_seed_passed_on PROPERTIES
+    PASS_REGULAR_EXPRESSION "the driver refused a wave")
+set_tests_properties(zephyr_pwm_seed_not_still PROPERTIES
+    PASS_REGULAR_EXPRESSION "the call waits for the stop")
+set_tests_properties(zephyr_pwm_seed_period_at_once PROPERTIES
+    PASS_REGULAR_EXPRESSION "a new period under a wave")
 set(smlm_check ${SMLM_RUBY} ${PROJECT_SOURCE_DIR}/test/chokepoint_check.rb)
 set(smlm_seeds ${PROJECT_SOURCE_DIR}/test/chokepoint_seeds/zephyr)
 add_test(NAME zephyr_chokepoint COMMAND ${smlm_check} zephyr
@@ -21,7 +51,7 @@ set_tests_properties(zephyr_chokepoint_seed_refused PROPERTIES
     "run.c: includes zephyr/kernel.h")
 add_test(NAME zephyr_device_chokepoint COMMAND ${smlm_check} zephyr_device
     ${PROJECT_SOURCE_DIR}/ports/zephyr
-    glue/boards/nrf54l15.c,firmware/source.c,firmware/seed_unprotected.c,measure/measure_port.h)
+    glue/boards/nrf54l15.c,firmware/source.c,firmware/pad.c,firmware/seed_unprotected.c,measure/measure_port.h)
 add_test(NAME zephyr_device_chokepoint_seed_refused COMMAND ${smlm_check}
     zephyr_device ${smlm_seeds} glue/board.c)
 set_tests_properties(zephyr_device_chokepoint_seed_refused PROPERTIES

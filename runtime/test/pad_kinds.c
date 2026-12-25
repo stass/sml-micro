@@ -19,6 +19,7 @@
 #include "board.h"
 #include "container_samples.h"
 #include "defs.h"
+#include "load_two.h"
 #include "refusal_text.h"
 #include "unit.h"
 
@@ -264,77 +265,6 @@ test_analog_scaled_widest(smlm_unit_t *unit)
 
 /* ---- two entries at once ---- */
 
-static uint64_t
-now(void *ctx SMLM_UNUSED)
-{
-	return (0);
-}
-
-static void
-alarm_at(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
-{
-}
-
-/*
- * Loads an app that asks for two entries, on an engine of its own, and says what it
- * answers; line has the refusal, if there is one.
- */
-static smlm_err
-load_two(smlm_unit_t *unit, uint32_t kind, const char *first, uint32_t other,
-    const char *second, char line[], size_t size)
-{
-	/* One function at 0, of the last slot 15. */
-	static const uint8_t table[] = { 0, 0, 0, 15 };
-	static const smlm_port_t times = { .now = now, .alarm = alarm_at,
-	    .tick_hz = 1000000 };
-	static const smlm_policy_t any = { .entry_count = SMLM_EVERY_ENTRY };
-	const smlm_config_t with = { .apps = 1, .normal_bytes = 1u << 15,
-	    .kinds = smlm_kinds_table, .kind_count = SMLM_KINDS_COUNT,
-	    .board = &smlm_board };
-	const smlm_class_t class = { .stack_bytes = 64, .heap_space_bytes = 64,
-	    SMLM_STARTS(1), .needs = 2 };
-	const smlm_refusal_words_t words = { .kinds = smlm_kinds_table,
-	    .board = &smlm_board, .app = "lamp" };
-	/* release, the last end of every kind of these in the order of names. */
-	smlm_sample_need_t needs[] = {
-		{ .field = "red",
-		    .asked = first,
-		    .end = (uint8_t)smlm_kinds_table[kind].end_count },
-		{ .field = "blue", .asked = second,
-		    .end = (uint8_t)smlm_kinds_table[other].end_count } };
-	uint8_t image[SMLM_SAMPLE_MAX];
-	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
-	smlm_asm_t code = { .size = 0 };
-	smlm_health_report_t report;
-	smlm_engine_t *engine;
-	size_t bytes;
-	smlm_err err;
-
-	line[0] = 0;
-	memcpy(needs[0].kind, smlm_kinds_table[kind].identification,
-	    sizeof(needs[0].kind));
-	memcpy(needs[1].kind, smlm_kinds_table[other].identification,
-	    sizeof(needs[1].kind));
-	smlm_op_ret(&code, 0, 0);
-	bytes = smlm_sample_devices_app(code.bytes, smlm_asm_finish(&code), table,
-	    sizeof(table), &class, 1, needs, image);
-	if (bytes == 0 || smlm_size_arenas(&arena, 1, &with) != SMLM_OK) {
-		smlm_unit_fail(unit, __FILE__, __LINE__, "an engine's size");
-		return (SMLM_ERR_APPS);
-	}
-	arena.base = smlm_unit_alloc(arena.bytes);
-	err = smlm_init(&engine, &arena, 1, &with, &times);
-	if (err == SMLM_OK)
-		err = smlm_load(engine, &(smlm_image_t){ .bytes = image,
-		    .size = bytes }, &any, NULL);
-	if (err != SMLM_OK) {
-		smlm_health(engine, &report);
-		smlm_refusal_put(&report.refusal, &words, line, size);
-	}
-	free(arena.base);
-	return (err);
-}
-
 /* The second pad of a counter is refused with the name of the first. */
 static void
 test_two_at_once(smlm_unit_t *unit)
@@ -344,24 +274,24 @@ test_two_at_once(smlm_unit_t *unit)
 	const uint32_t analog = SMLM_KINDS_KIND_Analog_input;
 	char line[256];
 
-	SMLM_CHECK_EQ(unit, load_two(unit, pwm, FIRST, pwm, SECOND, line,
+	SMLM_CHECK_EQ(unit, smlm_load_two(unit, pwm, FIRST, pwm, SECOND, line,
 	    sizeof(line)), SMLM_ERR_CATALOG);
 	SMLM_CHECK(unit, strcmp(line, "lamp: blue = \"" SECOND "\": " SECOND
 	    " shares a part of the chip with " FIRST ", which this app itself "
 	    "uses (red)") == 0);
-	SMLM_CHECK_EQ(unit, load_two(unit, pwm, FIRST, pin, FIRST, line,
+	SMLM_CHECK_EQ(unit, smlm_load_two(unit, pwm, FIRST, pin, FIRST, line,
 	    sizeof(line)), SMLM_ERR_CATALOG);
 	SMLM_CHECK(unit, strcmp(line, "lamp: blue = \"" FIRST "\": " FIRST
 	    " shares a pin with " FIRST ", which this app itself uses (red)") ==
 	    0);
-	SMLM_CHECK_EQ(unit, load_two(unit, pwm, FIRST, pwm, OTHER, line,
+	SMLM_CHECK_EQ(unit, smlm_load_two(unit, pwm, FIRST, pwm, OTHER, line,
 	    sizeof(line)), SMLM_OK);
-	SMLM_CHECK_EQ(unit, load_two(unit, pwm, FIRST, pin, SECOND, line,
+	SMLM_CHECK_EQ(unit, smlm_load_two(unit, pwm, FIRST, pin, SECOND, line,
 	    sizeof(line)), SMLM_OK);
 	/* A pad is an input or an output; two inputs share no more than a call. */
-	SMLM_CHECK_EQ(unit, load_two(unit, analog, "A0", pin, "A0", line,
+	SMLM_CHECK_EQ(unit, smlm_load_two(unit, analog, "A0", pin, "A0", line,
 	    sizeof(line)), SMLM_ERR_CATALOG);
-	SMLM_CHECK_EQ(unit, load_two(unit, analog, "A0", analog, "A1", line,
+	SMLM_CHECK_EQ(unit, smlm_load_two(unit, analog, "A0", analog, "A1", line,
 	    sizeof(line)), SMLM_OK);
 }
 

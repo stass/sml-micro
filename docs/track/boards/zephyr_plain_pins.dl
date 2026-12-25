@@ -1,0 +1,10 @@
+item(id: :zephyr_plain_pins, title: "The Zephyr port's board table has LED1 and LED3 and no other pin of the PDK", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :portability).
+  body(text: """
+    The bare-metal port lists P1.11, P1.12, P2.06, P2.08, P2.10, LED0 and LED2 as Pin.output too.
+    Under Zephyr a program that names one of them is refused at its load. They need a driver over
+    Zephyr's GPIO interface, two functions of runtime/ports/pins/pins.h, and rows in
+    runtime/ports/zephyr/nrf54l15/board.c, whose pads of PWM channels stay as they are.
+    """).
+}

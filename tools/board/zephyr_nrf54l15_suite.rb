@@ -73,6 +73,9 @@ module ZephyrNrf54l15Suite
   end
   def seed(name, firmware, check) = S.plain_case("seed: #{name}", "seed_#{firmware}", check, seconds: 10)
 
+  # A seed in what the runtime's compiler builds, not in the firmware around it.
+  def broken(name, firmware, check) = S.plain_case("seed: #{name}", firmware, check, seconds: 60)
+
   CASES = [
     plain("clock"), plain("wake"), plain("post"), plain("tick"), bounded("app", seconds: S::APP_SECONDS),
     bounded("float", seconds: 60),
@@ -91,6 +94,10 @@ module ZephyrNrf54l15Suite
     seed("an idle that tests the doorbell and sleeps in two steps", "window", stuck_behind("thread_in_the_window")),
     seed("a handler's post dropped", "post", stuck_behind(nil)),
     seed("an alarm that drops a passed time", "alarm", failed_by(/\Apassed_time_stops: no stop/)),
+    bounded("lights", seconds: 60),
+    broken("a wave's period and pulse exchanged", "lights_exchanged", faulted(4)),
+    broken("a level one step short of its period", "lights_level_short", failed_by(/\A(beat|levels): an edge lost/)),
+    broken("a new period written under a wave", "lights_period_at_once", failed_by(/\Aperiod_sweep: /)),
     seed("a thread at the engine's priority", "thread", failed_by(/\Athread not in the list: seed/)),
     seed("the engine at another priority", "priority", failed_by(/\Athread not in the list: smlmicro/))
   ].freeze

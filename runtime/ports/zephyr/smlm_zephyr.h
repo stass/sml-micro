@@ -49,6 +49,20 @@ void	smlm_zephyr_doorbell_ring(void);
 void	smlm_zephyr_doorbell_clear(void);
 void	smlm_zephyr_idle_until(uint64_t wake);
 
+/*
+ * The PWM channels, by their places in the firmware's devicetree.  set asks
+ * for a wave in steps of the unit's clock: one whose pulse is the period holds
+ * the pad high, or low if the wave is inverted, and one whose pulse is 0 stops
+ * the unit, with the pad low.  Each takes effect at the end of the running
+ * period, but a new period, which is written at once; and the set after a stop
+ * waits in a loop until the unit has stopped.  later has smlm_zephyr_pwm_due
+ * called at a tick, in a thread above the engine's; a new time replaces the one
+ * before, and UINT64_MAX never comes.
+ */
+void	smlm_zephyr_pwm_set(uint32_t output, uint32_t period, uint32_t pulse,
+	    bool inverted);
+void	smlm_zephyr_pwm_later(uint32_t output, uint64_t at);
+
 /* The range that Zephyr's link reserves for the arenas, of undefined bytes. */
 typedef struct smlm_zephyr_range {
 	uint8_t	*base;
@@ -106,6 +120,9 @@ void	smlm_zephyr_threads(void (*see)(const char *name, int32_t priority,
 
 /* The alarm's time has come: from the kernel's clock interrupt, or alarm. */
 void	smlm_zephyr_alarm_fired(void);
+
+/* The time of smlm_zephyr_pwm_later, in a thread of the kernel's. */
+void	smlm_zephyr_pwm_due(uint32_t output);
 
 /*
  * What the kernel handed its hook for a fatal error: its reason, and each

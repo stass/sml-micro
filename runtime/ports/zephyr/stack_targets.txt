@@ -19,3 +19,9 @@ z_impl_k_timer_stop:
 
 # Three instructions of the vendor's, an array that counts down and returns.
 arch_busy_wait:
+
+# Zephyr's driver of the PWM units, the one that the glue asks, and the calls of
+# the lights' test through the entry of the pad's table.
+smlm_zephyr_pwm_set: pwm_nrfx_set_cycles
+smlm_port_test_run: smlm_pin_configure smlm_pwm_configure smlm_pin_reset smlm_pwm_reset pin_set pwm_set
+test_ends: smlm_pwm_configure smlm_pwm_reset pwm_set

@@ -51,7 +51,9 @@ endif
 ZEPHYR_CASES = app fault stack loop_store data_run clock wake post tick float \
 	$(ZEPHYR_SCRIPTS:%=script_%) seed_registers seed_helper \
 	seed_unprotected_loop_store seed_unprotected_data_run \
-	seed_thread seed_priority seed_idle seed_window seed_alarm seed_post
+	seed_thread seed_priority seed_idle seed_window seed_alarm seed_post \
+	$(ZEPHYR_LIGHTS)
+ZEPHYR_LIGHTS = lights lights_exchanged lights_level_short lights_period_at_once
 ZEPHYR_SCRIPTS = $(basename $(notdir $(wildcard runtime/ports/scripted/schedules/*.sched))) seed_changed
 empty =
 space = $(empty) $(empty)
@@ -467,6 +469,10 @@ app-images: image-tools
 	set -e; for program in tick_every1 tick_every20; do \
 	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/ticks/$$program.toml" \
 	    runtime/test/device_apps/ticks/tick.sml '$(dir $(APP_IMAGES))'"$$program.img"; done
+	'$(abspath $(BUILD))/bin/smlmc' build runtime/test/device_apps/led1/fade.toml \
+	    runtime/test/device_apps/fade.sml '$(dir $(APP_IMAGES))led1_fade.img'
+	'$(abspath $(BUILD))/bin/smlmc' build runtime/test/device_apps/led1/blink.toml \
+	    runtime/test/device_apps/led1/blink.sml '$(dir $(APP_IMAGES))led1_blink.img'
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
@@ -661,11 +667,14 @@ zephyr-nrf54l15-archives: configure-nrf54l15
 # The firmware of case $(1), named zephyr_$(2).
 zephyr_firmware = $(ZEPHYR_BUILD) --app runtime/ports/zephyr/firmware \
 	--module runtime/ports/zephyr --out '$(abspath $(BUILD))/zephyr/zephyr_$(2)' \
-	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(foreach archive,ports/nrf54l15/libsmlm_zephyr_$(1) libsmlm_run_lines libsmlm_trace_readers libsmlmicro,$(abspath $(BUILD))/runtime/nrf54l15/$(archive).a))'
+	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(foreach archive,ports/nrf54l15/libsmlm_zephyr_$(1) libsmlm_run_lines libsmlm_trace_readers $(if $(filter $(ZEPHYR_LIGHTS),$(1)),libsmlm_kinds) libsmlmicro,$(abspath $(BUILD))/runtime/nrf54l15/$(archive).a))'
 
 $(ZEPHYR_CASES:%=zephyr-nrf54l15-%): zephyr-nrf54l15-%: zephyr-nrf54l15-archives
-	$(call zephyr_firmware,$*,$*) $(ZEPHYR_SEED) $(ZEPHYR_ARENA)
-	$(if $(filter app float,$*),$(call zephyr_stack,$*))
+	$(call zephyr_firmware,$*,$*) $(ZEPHYR_SEED) $(ZEPHYR_ARENA) $(ZEPHYR_CONF)
+	$(if $(filter app float lights,$*),$(call zephyr_stack,$*))
+
+# The firmware of the lights has the PWM units' driver beside the rest.
+ZEPHYR_CONF = $(if $(filter $(ZEPHYR_LIGHTS),$*),-DEXTRA_CONF_FILE=lights.conf)
 
 # What a case's firmware has in place of the port's.
 ZEPHYR_SEED = $(patsubst seed_%,-DSMLM_SEED=%,$(filter seed_%,$*))
