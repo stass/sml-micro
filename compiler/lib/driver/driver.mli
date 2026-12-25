@@ -18,11 +18,6 @@ type refusal = Refused of string list | Internal of string
     count, all of them. *)
 val max_path_bytes : int
 
-(** The name of the app's entry: a top-level [fun main ()] of type
-    [unit -> t], for a program built without a manifest, whose image has no
-    process class (tracker [interim_unit_entry]). *)
-val entry : Ast.long_name
-
 (** A compiled program: its sections, and what its listing is made of. *)
 type t
 
@@ -150,8 +145,9 @@ val choices_given_up : (options -> options) list
     {!choices_given_up} make of them. *)
 val plainest : options -> options
 
-(** [program options ~path text] is the program [text] spells, compiled
-    after the Basis with [entry] as its one entry, or its refusal.
+(** [program options ~path text] is the program [text] spells, built with no
+    project file: [app] of {!Manifest.none} and the release's kinds, compiled
+    after the Basis with [main] as its one entry, or its refusal.
     A program that match compilation or a later stage refuses is built
     again: without each of {!choices_given_up} alone, then the same of the
     build without the first of them, and so on to {!plainest}.  The program

@@ -46,7 +46,7 @@ type service = { class_name : string; entry : Ast.long_name }
     whose mailbox has messages of another type is refused at its name, and so is
     one that takes no mailbox where the program names the service; an entry
     that the program lacks is left to Process_entry.  A top-level structure [Services] of the program is
-    refused where [services] has one. *)
+    refused, also where [services] is empty. *)
 val app :
   basis:Ast.program ->
   kinds:Device_kind.structure list ->

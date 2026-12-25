@@ -249,13 +249,13 @@ let with_kinds_judged command ~read kinds next =
 
 let with_manifest ~read { manifest; _ } next =
   match manifest with
-  | None -> next None
+  | None -> next Manifest.none
   | Some path ->
     input "build" ~read ~word:"the manifest" ~path
       ~limit:Toml_table.max_bytes (fun text ->
         match Manifest.read ~path text with
         | Error reason -> input_refused "build" reason
-        | Ok manifest -> next (Some manifest))
+        | Ok manifest -> next manifest)
 
 let build_files ~read ({ source; image; listing; _ } as build) =
   with_kinds_judged "build" ~read build.kinds (fun kinds ->
@@ -263,10 +263,7 @@ let build_files ~read ({ source; image; listing; _ } as build) =
           input "build" ~read ~word:"the source" ~path:source
             ~limit:Parse.max_source_bytes (fun text ->
               compiled ~sources:(inputs build) ~kinds ~image ~listing
-                (match manifest with
-                | None -> Driver.program Driver.chosen ~path:source text
-                | Some manifest ->
-                  Driver.app Driver.chosen ~kinds ~manifest ~path:source text))))
+                (Driver.app Driver.chosen ~kinds ~manifest ~path:source text))))
 
 let too_many_kinds command =
   refuse

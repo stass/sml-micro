@@ -344,7 +344,7 @@ let of_a_build () =
   check "one of the Basis" (Error "l.toml: structure List: the Basis has a structure List")
     [ ("l.toml", swapped "\"Bus\"" "\"List\"") ];
   check "that of an app's services"
-    (Error "s.toml: structure Services: an app with a service has a structure Services")
+    (Error "s.toml: structure Services: every app has a structure Services")
     [ ("s.toml", swapped "\"Bus\"" "\"Services\"") ];
   check "one but for the case of letters"
     (Error "p.toml: structure PIN: this smlmc's release has a structure Pin")

@@ -62,8 +62,6 @@ exception Stopped of refusal
 
 let max_path_bytes = 4096
 
-let entry = { Ast.qualifiers = []; name = "main" }
-
 type options = {
   search : Emit.switch_search;
   order : Emit.block_order;
@@ -148,8 +146,6 @@ let typed (answer : (Infer.closed, Type_error.t) result) =
   match answer with
   | Ok closed -> closed
   | Error error -> refuse (Type_error.describe error)
-
-let typed_program program = typed (Infer.program ~basis:(Basis.declarations ()) program)
 
 (* What a judge says of the project file, a refusal at the place it names. *)
 let placed judge =
@@ -849,15 +845,6 @@ let caught run =
   | exception Internal_error.Stop { span = None; what } ->
       Error (Internal what)
 
-let prepare_program ~path text =
-  prepare_from ~typed:typed_program ~class_names:[] ~services:[] ~entries:[ entry ]
-    ~message_limit:(Manifest.message_limit None) ~on_limit:(fun _ -> "")
-    ~classes:(fun _ _ _ _ -> []) ~project:(fun _ -> "") ~path text
-
-let program options ~path text = caught (fun () -> built options (prepare_program ~path text))
-let prepared ~path text = caught (fun () -> prepare_program ~path text)
-let build options prepared = caught (fun () -> built options prepared)
-
 (* What a refusal of a message's type adds where the file leaves out the limit
    and another could admit the type. *)
 let limit_unstated (app : Toml_table.t) (refusal : Sendable.refusal) =
@@ -922,7 +909,8 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
                   holds at once"
                  least))
 
-let app options ~kinds ~(manifest : Manifest.t) ~path text =
+(* The app of the source [text] and of [manifest], prepared to be built. *)
+let prepare ~kinds ~(manifest : Manifest.t) ~path text =
   let need_of requests ({ field; kind } : Process_entry.device) : Container.need =
     { kind = (Device_kind.named kinds kind).identification; name = field;
       request = Some (List.assoc field requests) }
@@ -948,7 +936,7 @@ let app options ~kinds ~(manifest : Manifest.t) ~path text =
     }
   in
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
-  let message_limit = Manifest.message_limit (Some manifest) in
+  let message_limit = manifest.max_message_bytes in
   let classes mono messages =
     let mailboxes =
       placed (fun () -> List.mapi (mailbox_of messages ~message_limit) manifest.classes)
@@ -974,12 +962,19 @@ let app options ~kinds ~(manifest : Manifest.t) ~path text =
     List.map (fun (service : Infer.service) -> service.class_name)
       (List.filter_map service_of manifest.classes)
   in
-  caught (fun () ->
-      built options
-        (prepare_from ~typed:(typed_app ~kinds manifest.classes)
-           ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
-           ~services ~entries ~message_limit ~on_limit:(limit_unstated manifest.app) ~classes
-           ~project:(Project_listing.text manifest) ~path text))
+  prepare_from ~typed:(typed_app ~kinds manifest.classes)
+    ~class_names:(List.map (fun (stated : Manifest.process_class) -> stated.name) manifest.classes)
+    ~services ~entries ~message_limit ~on_limit:(limit_unstated manifest.app) ~classes
+    ~project:(Project_listing.text manifest) ~path text
+
+let app options ~kinds ~manifest ~path text =
+  caught (fun () -> built options (prepare ~kinds ~manifest ~path text))
+
+let prepared ~path text =
+  caught (fun () -> prepare ~kinds:(Kinds.release ()) ~manifest:Manifest.none ~path text)
+
+let build options prepared = caught (fun () -> built options prepared)
+let program options ~path text = Result.bind (prepared ~path text) (build options)
 
 let gives_code t = t.gives_code
 

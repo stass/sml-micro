@@ -3751,16 +3751,14 @@ let check_mailbox cx environment class_ =
 (* An item of the program itself, which alone can declare an entry. *)
 let infer_program_item cx env (dec : Ast.dec) =
   let typed, bindings = infer_item cx env dec in
-  if cx.classes <> [] then begin
-    let bound = Env.extend Env.empty bindings in
-    if Option.is_some (Env.find_structure bound [ services_structure ]) then
-      fail dec.span Services_declared;
-    List.iter (settle_messages cx (Env.extend env bindings)) cx.classes
-  end;
+  let bound = Env.extend Env.empty bindings in
+  if Option.is_some (Env.find_structure bound [ services_structure ]) then
+    fail dec.span Services_declared;
+  if cx.classes <> [] then
+    List.iter (settle_messages cx (Env.extend env bindings)) cx.classes;
   (typed, bindings)
 
-(* The structure of the services: none where no class has one, so the name is
-   then the program's. *)
+(* The structure of the services: none where no class has one. *)
 let services_bindings = function
   | [] -> []
   | _ :: _ as classes ->

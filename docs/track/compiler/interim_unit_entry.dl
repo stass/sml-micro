@@ -10,7 +10,7 @@ item(id: :interim_unit_entry, title: "A unit function is an entry beside the one
     M4.8, compiler/test/end_to_end/apps.rb and the board suites (runtime/ports/arm-m/app_images.rb).
     Such a class has no mailbox and no message type; a program that names its service is
     refused. Drop the form once those programs send their result as a message (M8.6).
-    `smlmc build SOURCE IMAGE` without a manifest takes `main` (Driver.entry) and writes an
-    image with no process class, for the private runners.
+    A program built with no project file has the class of an empty one, whose entry `main`
+    may have either type.
     """).
 }

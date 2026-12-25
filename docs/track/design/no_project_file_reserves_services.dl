@@ -20,7 +20,7 @@ item(id: :no_project_file_reserves_services, title: "A program built with no pro
     runners.
     Answer of the owner, 24 December 2026: yes, option (1). A build with no project file gets
     class main with the defaults, and a program that declares its own structure Services is
-    refused with a plain diagnostic. Plan row F1.7a2 builds it; until then such a build makes no
-    class.
+    refused with a plain diagnostic.
     """).
+  closed(as: :done, note: "Such a build is that of an empty project file; the name Services is refused in every program, one without a service among them.").
 }

@@ -678,9 +678,8 @@ let problem_text ~here = function
          `Services.%s` has the messages of this type at %s"
         class_name (Process_entry.spelled entry) found expected class_name (Span.describe fixed_at)
   | Services_declared ->
-      "the structure Services is the app's: it holds the service of each process \
-       class that [[process]] name in the manifest names; give the program's \
-       structure another name"
+      "the name Services is taken: it is kept for the structure that holds the \
+       service of each process class of the app; give this structure another name"
   | Unbound_type_name -> "this type name is not bound"
   | Type_arity { takes; given } ->
       Printf.sprintf

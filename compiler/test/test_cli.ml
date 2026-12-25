@@ -139,7 +139,7 @@ let app_states_its_restarts () =
          [ 1 lor (3 lsl 16) lor (1 lsl 24); 16; 1; 2 lor (1 lsl 16) lor (2 lsl 24); 1; 0xFFFFFFFF ]);
   build_restarts [ class_ "a" "stop" "on_exit = \"stop\"\n" ] (little_endian [ 200 ] ^ row)
 
-(* Each end of the range, and the limit of a program with no manifest. *)
+(* Each end of the range, and the limit of a program with no project file. *)
 let app_states_its_message_limit () =
   let table = row ~entry:0 ~stack:1024 ~start:1 ~slots:1 ~memory:2 in
   List.iter
@@ -163,7 +163,7 @@ let app_states_its_message_limit () =
     (Driver.app Driver.chosen ~kinds:(Kinds.release ()) ~path:"p.sml" source
        ~manifest:(Result.get_ok (Manifest.read ~path:"M" manifest)))
     "message limit 200 bytes\n";
-  listed "no manifest"
+  listed "no project file"
     (Driver.program Driver.chosen ~path:"p.sml" source)
     "message limit 64 bytes\n"
 
@@ -479,6 +479,40 @@ let image (outcome : Cli.outcome) =
     image.contents
   | Nothing | File _ | Files _ -> Alcotest.fail "no image to write"
 
+(* The class of a program built with no project file, whose [main] takes a unit. *)
+let default_class : Container.process_class =
+  { entry = 0; start = 1; slots = 1; memory = Normal; mailbox = None; restart = None;
+    stack_bytes = Budget.default_stack_bytes; heap_space_bytes = Budget.default_heap_space_bytes;
+    scratch_bytes = Budget.default_scratch_bytes; needs = [] }
+
+(* What a listing opens with for such a program. *)
+let default_project =
+  "project file\n\
+   [app]\n\
+   max_message_bytes = 64           # default\n\
+   \n\
+   [[process]]\n\
+   name = \"main\"                    # default\n\
+   entry = \"main\"                   # default\n\
+   start = 1                        # default\n\
+   slots = 1                        # default\n\
+   memory = \"normal\"                # default\n\
+   stack_bytes = 4096               # default\n\
+   heap_space_bytes = 8192          # default\n\
+   scratch_bytes = 1024             # default\n\
+   # mailbox_bytes: none, since no operation of the program uses a mailbox of the class\n\
+   # registrations: none, since no operation of the program uses a mailbox of the class\n\
+   on_fault = \"stop\"                # default\n\
+   on_exit = \"stop\"                 # default\n\
+   # restart_limit, restart_window_ms: none, since the class never restarts\n\
+   \n"
+
+(* The refusal of a program without [main]. *)
+let no_main =
+  "the build has no project file, so the entry is main, and the program has no function main: \
+   write a project file with [[process]] and under it entry = \"NAME\", the function that the \
+   process starts at"
+
 (* The function table and the code section of the image smlmc build
    writes of [text]: the driver's, which that image holds in their
    container. *)
@@ -489,7 +523,7 @@ let sections text =
     let sections = Driver.sections compiled in
     Alcotest.(check string)
       "the image is the sections in their container"
-      (Container.write sections (Result.get_ok (Shape_section.write [])) ~schemas:Schema_section.empty ~constants:"" ~message_limit:64 ~classes:[])
+      (Container.write sections (Result.get_ok (Shape_section.write [])) ~schemas:Schema_section.empty ~constants:"" ~message_limit:64 ~classes:[ default_class ])
       (image (build_text text));
     (sections.function_table, sections.code_section)
 
@@ -556,7 +590,7 @@ let region_programs_pass_lowering () =
     (fun (name, expected, text) ->
       Alcotest.(check string) name expected (refusal text))
     [ ( "no entry",
-        "the entry main names no value",
+        no_main,
         "fun f (x : int) = region r limit 64 in x end" );
       ( "a constructor of a unit payload",
         "p.sml:2:41: " ^ no_object "Sentinel" "s",
@@ -714,7 +748,7 @@ let refusals =
      "p.sml:1:5: the type 'a -> 'a of this top-level binding is not fixed by its \
       declaration; an annotation is needed, or a function written `fun f x = ...`, \
       which generalizes");
-    ("entry", "fun f () = 1\n", "the entry main names no value");
+    ("entry", "fun f () = 1\n", no_main);
     ("frame limit", wide_text, "f.1 needs more than the 256 slots a frame holds");
     ("branch limit", far_branch_text,
      "p.sml:1:5: f.1 is too large: a branch of its code reaches past the \
@@ -843,7 +877,7 @@ let build_writes_a_listing () =
       | Image { image; listing = Some listing; _ } ->
         Alcotest.(check string) "image" plain image.contents;
         Alcotest.(check string) "listing path" "p.lst" listing.path;
-        Alcotest.(check string) "listing" two_sums_listing listing.contents
+        Alcotest.(check string) "listing" (default_project ^ two_sums_listing) listing.contents
       | Image { listing = None; _ } | Nothing | File _ | Files _ ->
         Alcotest.fail "no listing to write")
     [ [ "--listing"; "p.lst"; "p.sml"; "p.img" ];
@@ -1072,7 +1106,7 @@ let listing_of_a_switch_stub () =
     { Driver.chosen with calls = Keep_calls; first_tests = Test_in_callee }
   in
   match Result.bind (Driver.program kept ~path:"p.sml" switch_stub) Driver.listing with
-  | Ok listing -> Alcotest.(check string) "listing" switch_stub_listing listing
+  | Ok listing -> Alcotest.(check string) "listing" (default_project ^ switch_stub_listing) listing
   | Error _ -> Alcotest.fail "no listing"
 
 (* The deliberate fault: the image's FAULTs are FAULT 10,

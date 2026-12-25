@@ -70,15 +70,17 @@ type process_class = {
 
 type t = {
   max_message_bytes : int;
+      (** the app's message limit, under which the figures of its messages are
+          derived *)
   classes : process_class list;  (** in the order the manifest lists them *)
   devices : Device_table.t;
   app : Toml_table.t;  (** the [app] table *)
 }
 
-(** The app's message limit, under which its image is made and the figures of
-    its messages are derived: the manifest's, or the default for a
-    program compiled without a manifest. *)
-val message_limit : t option -> int
+(** What a program built with no project file is built with: that of an empty
+    file, but for a refusal that follows from what it leaves out, which says that
+    the build has no project file. *)
+val none : t
 
 (** [read ~path text] is the manifest that [text], the file at [path], spells,
     or why it is refused, as [Toml_table.read] says it.  A text of more than

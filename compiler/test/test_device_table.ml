@@ -109,10 +109,10 @@ let refusals =
       "1:1: [devices] has no line for led', which the program takes: add \"led'\" = \"NAME\", " ^ where );
     ( "no table", None, "",
       "3:1: [[process]] the entry of the class blink takes a device led, and the file has no [devices] \
-       table: add it, and under it " ^ led_line );
+       table with a key led: add [devices] and under it " ^ led_line );
     ( "no table, for the second class", Some [ ("a", []); ("b", [ pin "led" ]) ], "",
       "11:1: [[process]] the entry of the class b takes a device led, and the file has no [devices] \
-       table: add it, and under it " ^ led_line );
+       table with a key led: add [devices] and under it " ^ led_line );
     ("the table is a value", None, "devices = 7\n", "1:1: devices is not a [devices] table");
     ( "a number for a name", None, table "led = 7",
       "2:1: [devices] led is not the name of a device: write " ^ led_line );

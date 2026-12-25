@@ -25,7 +25,7 @@ let max_bytes = 8192
 (* The way from the top level to a value. *)
 type step = Key of string | Item of int
 
-type source = { path : string; text : string }
+type source = File of { path : string; text : string } | No_file
 
 (* [at] is the way to the table; [header] is empty for the top level alone, and
    [at] for the top level and a table that the file does not have. *)
@@ -47,6 +47,8 @@ let refuse_at source fault format =
 
 (* Untrusted text as a diagnostic shows it. *)
 let shown text = Source_text.escaped_path (Source_text.path text)
+
+let none = { source = No_file; header = ""; at = []; members = [] }
 
 let is_absent table = table.at = [] && table.header <> ""
 
@@ -119,11 +121,14 @@ let texts table key =
 let absent parent ~header = { parent with header; at = []; members = [] }
 
 let without table key =
-  if is_absent table then Printf.sprintf "the file has no %s table with a key %s" table.header key
+  if table.source = No_file then "the build has no project file"
+  else if is_absent table then Printf.sprintf "the file has no %s table with a key %s" table.header key
   else Printf.sprintf "%s has no key %s" table.header key
 
 let adding table line =
-  if is_absent table then Printf.sprintf "add %s and under it %s" table.header line
+  if table.source = No_file then
+    Printf.sprintf "write a project file with %s and under it %s" table.header line
+  else if is_absent table then Printf.sprintf "add %s and under it %s" table.header line
   else "add " ^ line
 
 let refuse_without table key ~line format =
@@ -190,7 +195,7 @@ let counts_lines text =
   in
   not (List.exists is_long (List.init (max 0 (String.length text - 2)) Fun.id))
 
-let parsed ({ text; _ } as source) =
+let parsed source text =
   match tree text with
   | Ok toml -> toml
   | Error (`Contradicts message) ->
@@ -328,7 +333,7 @@ let column_of line steps =
   let place = if is_header then None else last_key 0 steps in
   1 + Option.value place ~default:start
 
-let position { text; _ } fault =
+let position text fault =
   let at_line steps line =
     (line, column_of (List.nth (lines_of text) (line - 1)) steps)
   in
@@ -344,14 +349,15 @@ let position { text; _ } fault =
 let judged judge =
   match judge () with
   | judged -> Ok judged
-  | exception Refused { source; fault; reason } ->
-    let path = shown source.path in
+  | exception Refused { source = No_file; reason; _ } -> Error reason
+  | exception Refused { source = File { path; text }; fault; reason } ->
+    let path = shown path in
     Error
-      (match position source fault with
+      (match position text fault with
       | Some (line, column) -> Printf.sprintf "%s:%d:%d: %s" path line column reason
       | None -> Printf.sprintf "%s: %s" path reason)
 
 let read judge ~path text =
-  let source = { path; text } in
+  let source = File { path; text } in
   judged (fun () ->
-      judge { source; header = ""; at = []; members = Otoml.get_table (parsed source) })
+      judge { source; header = ""; at = []; members = Otoml.get_table (parsed source text) })

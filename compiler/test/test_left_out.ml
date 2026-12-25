@@ -202,10 +202,45 @@ let refusals =
     refused "a type past a stated limit" "[app]\nmax_message_bytes = 64\n" (takes tuple)
       (too_long "");
     refused "a device and no table at all" "" ticks
-      "p.toml: the entry of the class main takes a device led, and the file has no [devices] table: \
-       add it, and under it led = \"NAME\", where NAME is the name that the board prints beside it, \
+      "p.toml: the entry of the class main takes a device led, and the file has no [devices] table \
+       with a key led: add [devices] and under it led = \"NAME\", where NAME is the name that the board prints beside it, \
        such as D7 or I2C0";
   ]
 
+(* A build with no project file, against one with an empty file. *)
+let no_file =
+  let compiled text = Driver.program Driver.chosen ~path:"p.sml" text in
+  let same name text =
+    Alcotest.test_case name `Quick (fun () ->
+        let built = done_ (compiled text) in
+        Alcotest.(check bool) "one image" true
+          (String.equal (image "" text) (done_ (Driver.image built)));
+        Alcotest.(check string) "one listing"
+          (done_ (Driver.listing (accepted "" text))) (done_ (Driver.listing built)))
+  in
+  let refused name text expected =
+    Alcotest.test_case name `Quick (fun () ->
+        match compiled text with
+        | Error (Refused texts) -> Alcotest.(check (list string)) "the refusal" [ expected ] texts
+        | Ok _ | Error (Internal _) -> Alcotest.fail "not refused")
+  in
+  [
+    same "a unit main" unit_main;
+    same "a main with a mailbox" receives;
+    refused "no main" "fun go () = ()"
+      "the build has no project file, so the entry is main, and the program has no function main: \
+       write a project file with [[process]] and under it entry = \"NAME\", the function that the \
+       process starts at";
+    refused "a main of another type" "fun main (n : int) = n"
+      "p.sml:1:5: process class main: its entry main has type int -> int; expected unit * t mailbox \
+       -> unit, where t is the type of the process's messages, or with a record of the devices of \
+       the process in the place of unit, each field of the type of a kind of device, such as \
+       Pin.output; the build has no project file, so the entry is main";
+    refused "a device" ticks
+      "the entry of the class main takes a device led, and the build has no project file: write a \
+       project file with [devices] and under it led = \"NAME\", where NAME is the name that the \
+       board prints beside it, such as D7 or I2C0";
+  ]
+
 let () =
-  Alcotest.run "left_out" [ ("written", written); ("listing", listing); ("refusals", refusals) ]
+  Alcotest.run "left_out" [ ("written", written); ("listing", listing); ("refusals", refusals); ("no project file", no_file) ]

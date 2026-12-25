@@ -18,7 +18,7 @@
  * test compares the two; exits 0 when the process ended, 2 when the image was
  * not loaded, with the error's number, and 4 for any other failure, among
  * them a run that spends nothing before the process has ended, since the next
- * would spend nothing either: an image built with no manifest holds no process
+ * would spend nothing either: an image without a class holds no process
  * class, so it loads as an app without a process and has nothing to run.
  */
 

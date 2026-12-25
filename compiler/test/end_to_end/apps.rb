@@ -81,6 +81,23 @@ module Apps
     u32(bytes, records(bytes).find { bytes[_1, 2].unpack1("v") == KIND_CLASSES } + 4) + 4
   end
 
+  # The image [bytes] without its process classes: the section that holds them
+  # keeps its first word, the message limit, and the sections after it move up.
+  def without_classes(bytes)
+    section = records(bytes).find { bytes[_1, 2].unpack1("v") == KIND_CLASSES }
+    first = class_table_at(bytes)
+    size = u32(bytes, section + 8) - 4
+    cut = bytes[0...first] + bytes[(first + size)..]
+    words = { section + 8 => 4, TOTAL_AT => cut.bytesize }
+    records(bytes).each do |record|
+      at = u32(bytes, record + 4)
+      words[record + 4] = at - size if at >= first
+    end
+    words.each { |at, value| cut = with_u32(cut, at, value) }
+    cut[CLASS_COUNT_AT, 2] = "\0\0"
+    sealed(cut)
+  end
+
   class Suite
     def initialize(smlmc, runtime, bench, output)
       @smlmc = smlmc
@@ -154,15 +171,16 @@ module Apps
     end
 
     # The engine runner ends with the reason where a run spends nothing: over
-    # an image built with no manifest, which has no process, and on a grant
-    # below the cost of a step.
+    # an image without a class, which no build writes, and on a grant below the
+    # cost of a step.
     def no_progress(good)
-      bare = File.join(@output, "bare.img")
-      FileUtils.rm_f(bare)
-      source = File.join(@bench, "list", "list.sml")
-      check("a build with no manifest", Apps.run(@smlmc, "build", source, bare), 0, "", "")
+      bare = written("bare", Apps.without_classes(File.binread(good)))
       stuck = "not run to its end: a run spent nothing:"
       check("no process", Apps.run(tool("test/engine_runner"), bare, "1000", "0"), 4, /\A#{stuck} the image has no process/, "")
+      hosted = File.join(@output, "hosted.img")
+      FileUtils.rm_f(hosted)
+      check("no project file: a build", Apps.run(@smlmc, "build", File.join(__dir__, "sum_loop.sml"), hosted), 0, "", "")
+      returns_the_same(hosted)
       check("a grant of 1", Apps.run(tool("test/engine_runner"), good, "1", "0"), 4, /\A#{stuck} a step costs more/, "")
     end
 

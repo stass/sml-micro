@@ -275,7 +275,6 @@ let requests top ~kinds classes =
       | Some table, _ -> requests_of table taken
       | None, [] -> []
       | None, ({ process; process_class; field; _ } as first) :: _ ->
-        refuse process
-          "the entry of the class %s takes a device %s, and the file has no %s \
-           table: add it, and under it %s"
-          process_class field header (line first))
+        let table = absent top ~header in
+        refuse process "the entry of the class %s takes a device %s, and %s: %s"
+          process_class field (without table field) (adding table (line first)))

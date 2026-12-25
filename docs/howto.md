@@ -175,7 +175,7 @@ M0 in progress (repo + skeletons). Today:
   (always there), then the class table, the restarts, the needs of devices and their
   names (`smlm_need_at`; fixture `spec/bytes/devices_every.hex`): `quota_rule` in spec/image, judge
   `smlm_quotas_stated`, which gives the limit it judged; compiler's one source
-  `Manifest.message_limit`; C test w/ hand-made sections: `least_quotas.h`; `Driver.image` = bytes `smlmc build` writes).
+  `Manifest.t.max_message_bytes`; C test w/ hand-made sections: `least_quotas.h`; `Driver.image` = bytes `smlmc build` writes).
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
   `Image {source; image; listing}`, stdout, stderr, exit status; reads
   only via the `read` it is handed), its table = every `smlmc` subcommand:
@@ -4807,16 +4807,16 @@ Run from repo root.
      it names.
 * **Build an app and run it on the engine**: `smlmc build bench/X/app.toml
   bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml` over `toml_table.ml` (the one TOML reader: bound, refusals w/ line), otoml:
-  every key may be left out (empty file = one class `main`); defaults = `class_default` in
+  every key may be left out (empty file = one class `main`; no file = `Manifest.none`, the same image, refusals say there is no file); defaults = `class_default` in
   `spec/budget/budget.dl` -> generated `Budget`, `smlm_budget.h`; ring + registrations left out: settled in
   `Driver.mailbox_of`; refusal for a key left out: `Toml_table.refuse_without`; listing's first part = `project_listing.ml`, its
   tables copy into the file; tests `test/test_left_out.ml`, `apps.rb` `smallest_project_file`; writes the class table + the table of restarts,
   whose image `smlm_load` refuses as unsupported;
   a new key = `app_keys`/`process_keys` there, leaving `idle_*_keys`, refusals via `refuse_key`, which finds the line), `smlm x.img` (exit 0, or 123 + the fault);
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the
-  process returned (exit 4 + the reason once a run spends nothing: an image
-  built w/o a manifest, as `bench/images.rb` + `bench/run.rb` build theirs,
-  has no process, only `bench_runner_*` runs it); `engine_runner_collects` = archive w/
+  process returned (exit 4 + the reason once a run spends nothing); `bench/images.rb`
+  + `bench/run.rb` build w/o a project file, so on the default sizes, and `bench_runner_*`
+  runs `main` on its own memory, not the class's; `engine_runner_collects` = archive w/
   `SMLM_STRESS_COLLECT`, a collection at every point. Test:
   `compiler/test/end_to_end/apps.rb` (`make check-end-to-end`); QEMU +
   both boards: `arm-m/test_app.c`. Trap: a sanitizer-built `smlm-verify` beside `smlmc`

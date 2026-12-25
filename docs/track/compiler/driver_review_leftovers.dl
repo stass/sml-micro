@@ -9,7 +9,7 @@ item(id: :driver_review_leftovers, title: "Driver: internal-error detail, the ch
     Mono.enclosing (Call_limits.max_argument_words and max_result_words are derived from
     Isa.call_words and read by Slots: drift review 3,
     records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11, finding 7),
-    Lower.max_constant_nodes, Driver.entry, Verifier.tool. (5) Emit and Code_sections both check the code-size and
+    Lower.max_constant_nodes, Verifier.tool. (5) Emit and Code_sections both check the code-size and
     function-count bounds; the total-size refusal names no function and has no span: state each
     bound once (extends emit_review_residuals (3)). Found by drift review 2
     (records:reviews/2026-12-17-opus-drift-review-2.md).

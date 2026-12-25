@@ -126,6 +126,10 @@ let unfixed at name entry =
      nor by the class's entry %s before it; an annotation is needed, as in `(Services.%s : t Service.service)`"
     at name entry name
 
+let services_taken =
+  "p.sml:1:1: the name Services is taken: it is kept for the structure that holds the service of \
+   each process class of the app; give this structure another name"
+
 let services =
   [
     checked "each process names the other" two
@@ -206,24 +210,25 @@ let services =
       [ "p.sml:2:30: this name is not bound" ];
     diagnostics "the program's own structure of the name" one
       "structure Services = struct end\nfun main () = ()"
-      [ "p.sml:1:1: the structure Services is the app's: it holds the service of each process \
-         class that [[process]] name in the manifest names; give the program's structure \
-         another name" ];
-    builds "that structure where no class has a service"
+      [ services_taken ];
+    diagnostics "that structure where no class has a service"
       [ class_ "pair" "main" ~start:2 ]
-      "structure Services = struct val x = 1 end\nfun main () = Services.x";
+      "structure Services = struct val x = 1 end\nfun main () = Services.x" [ services_taken ];
     diagnostics "services have no comparison" two
       (log ^ "fun sense () = Services.log = Services.log")
       [ "p.sml:2:16: `=` does not apply to services, which have no comparison; a program \
          knows each by its name" ];
   ]
 
-(* A service without its class: a program with no manifest has none. *)
-let without_a_manifest () =
-  match Driver.program Driver.chosen ~path:"p.sml" "fun main () = Services.log" with
-  | Error (Refused texts) ->
-      Alcotest.(check (list string)) "refused" [ "p.sml:1:15: this structure name is not bound" ] texts
-  | Ok _ | Error (Internal _) -> Alcotest.fail "not refused"
+(* A program built with no project file has the one class main. *)
+let without_a_project_file () =
+  let refused text expected =
+    match Driver.program Driver.chosen ~path:"p.sml" text with
+    | Error (Refused texts) -> Alcotest.(check (list string)) "refused" [ expected ] texts
+    | Ok _ | Error (Internal _) -> Alcotest.fail "not refused"
+  in
+  refused "fun main () = Services.log" "p.sml:1:15: this name is not bound";
+  refused "structure Services = struct end\nfun main () = ()" services_taken
 
 (* A mailbox takes no slot, so an entry's code is that of a unit entry. *)
 let no_slot () =
@@ -245,7 +250,7 @@ let () =
       ("services", services);
       ( "programs",
         [
-          Alcotest.test_case "no manifest, no services" `Quick without_a_manifest;
+          Alcotest.test_case "no project file" `Quick without_a_project_file;
           Alcotest.test_case "a mailbox takes no slot" `Quick no_slot;
         ] );
     ]

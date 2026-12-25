@@ -35,10 +35,6 @@ let size_end = 1 lsl 32
 (* A class's counts are two bytes each in an image. *)
 let max_count = 0xFFFF
 
-let message_limit = function
-  | Some { max_message_bytes; _ } -> max_message_bytes
-  | None -> Budget.default_max_message_bytes
-
 let app_keys = [ "max_message_bytes" ]
 
 let process_keys =
@@ -283,3 +279,4 @@ let judged top =
     app }
 
 let read = Toml_table.read judged
+let none = judged Toml_table.none

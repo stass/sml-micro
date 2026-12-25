@@ -475,7 +475,7 @@ let stack_of_the_manifest () =
     let manifest : Manifest.t =
       { Manifest.max_message_bytes = 64; devices = App_fixture.no_devices; app = App_fixture.no_table; classes = [ {
         name = "app";
-        entry = Driver.entry;
+        entry = { qualifiers = []; name = "main" };
         start = 1;
         slots = 1;
         memory = Normal;

@@ -39,7 +39,7 @@ let with_product files =
   in
   let taken =
     owned_by "the Basis" (structures_of (Basis.declarations ()))
-    @ owned_by "an app with a service" [ Infer.services_structure ]
+    @ owned_by "every app" [ Infer.services_structure ]
     @ owned_by "this smlmc's release"
         (List.map (fun { Kind.structure; _ } -> structure) release)
   in

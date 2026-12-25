@@ -273,7 +273,9 @@ let direct =
       [
         refusal ~at:"4:15" "big"
           "its smallest value takes 68 bytes, more than the message limit of 64"
-          "main.0";
+          "main.0"
+        ^ "; the build has no project file, so the limit is 64: write a project file with [app] \
+           and under it max_message_bytes = 68";
       ];
     diagnostics "a region is no message"
       "fun main () = region r limit 64 in Process.send (none (), r) end"
