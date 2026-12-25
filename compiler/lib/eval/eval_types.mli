@@ -133,6 +133,12 @@ type process =
       resume : Mailbox.token -> process;
       abandon : unit -> unit;
     }  (** a timer into its own mailbox *)
+  | Watches of {
+      device : int;
+      message : Value.t;
+      resume : Mailbox.token -> process;
+      abandon : unit -> unit;
+    }  (** the watch of the device in this place among those of the process *)
   | Expects of {
       resume : Mailbox.token * Value.reply_address -> process;
       abandon : unit -> unit;

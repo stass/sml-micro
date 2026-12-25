@@ -82,6 +82,11 @@ let act_of_line classes line =
           Fired
             { process = address slot generation; token = number token; count = number count };
         found_no_room = None }
+  | [ "signaled"; slot; generation; device; token ] ->
+      { event =
+          Signaled
+            { process = address slot generation; device = number device; token = number token };
+        found_no_room = None }
   | slot :: generation :: words ->
       let act =
         match words with
@@ -106,9 +111,15 @@ let act_of_line classes line =
             match bytes_of_hex hex with
             | Some bytes -> Received_answer { token = number token; bytes }
             | None -> bad ())
+        | [ "signal"; token; hex ] -> (
+            match bytes_of_hex hex with
+            | Some bytes -> Received_signal { token = number token; bytes }
+            | None -> bad ())
         | [ "removed" ] -> Removed_marker
         | [ "registered"; token; due ] ->
             Registered { token = number token; due = number due }
+        | [ "watched"; device; token ] ->
+            Watched { device = number device; token = number token }
         | [ "canceled"; token ] -> Canceled (number token)
         | [ "gave_up" ] -> Gave_up
         | [ "slept" ] -> Slept
@@ -254,7 +265,7 @@ let mailboxes_hold ({ manifest = { classes; _ }; _ } : App_programs.t) lines =
     | Received _ -> ignore (Queue.pop queues.(process.slot))
     | Returned | Faulted _ -> Queue.clear queues.(process.slot)
     | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Slept | Called _ | Made_instant _
-    | Received_from_timer _ | Received_answer _ | Expected _ | Replied _ | Removed_marker
+    | Received_from_timer _ | Received_answer _ | Received_signal _ | Watched _ | Expected _ | Replied _ | Removed_marker
     | Registered _ | Canceled _ ->
         ()
   in
@@ -262,13 +273,14 @@ let mailboxes_hold ({ manifest = { classes; _ }; _ } : App_programs.t) lines =
     (fun index { event; found_no_room } ->
       match event with
       | Acted { process; act } -> step index process act found_no_room
-      | Observed _ | Fired _ -> ())
+      | Observed _ | Fired _ | Signaled _ -> ())
     lines
 
 let acts_of slot (events : App_run.event list) =
   List.filter
     (function
-      | App_run.Acted { process; _ } | Fired { process; _ } -> process.slot = slot
+      | App_run.Acted { process; _ } | Fired { process; _ } | Signaled { process; _ } ->
+          process.slot = slot
       | Observed _ -> false)
     events
 
@@ -292,7 +304,7 @@ let orders (events : App_run.event list) =
         (clock, limit, None, Option.to_list (Option.map order arrived) @ said)
     | Called _ | Made_instant _ | Slept | Gave_up | Received _
     | Sent { destination = To_process _ | To_service _; sent = Delivered _ | Refused _ }
-    | Received_from_timer _ | Received_answer _ | Expected _ | Replied _ | Removed_marker
+    | Received_from_timer _ | Received_answer _ | Received_signal _ | Watched _ | Expected _ | Replied _ | Removed_marker
     | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->
         (clock, limit, arrived, said)
   in
@@ -300,7 +312,7 @@ let orders (events : App_run.event list) =
     match event with
     | Observed clock -> (clock, limit, arrived, said)
     | Acted { process; act } -> acted state process.slot act
-    | Fired _ -> state
+    | Fired _ | Signaled _ -> state
   in
   let _, _, _, said = List.fold_left step (0, 0, None, []) events in
   said
@@ -408,7 +420,7 @@ let seeds =
   [ "outcomes_exchanged"; "fields_exchanged"; "no_wake"; "origin_over_message";
     "origin_parts_exchanged";
     "exact_refused"; "outcome_unwritten"; "token_kept"; "firing_lost"; "canceled_live";
-    "timeout_leaves_target"; "any_serial" ]
+    "timeout_leaves_target"; "any_serial"; "watch_owes_nothing" ]
 
 (* The first program whose comparison finds the runner's fault, and what it
    finds.  One that the fault keeps from its end says nothing. *)

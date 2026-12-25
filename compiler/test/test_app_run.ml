@@ -40,6 +40,7 @@ let ending_text : App_run.ending -> string = function
         | Not_a_send -> "not a send"
         | Not_a_resource_fault -> "not a resource fault"
         | Not_due -> "not due"
+        | Not_watched -> "not watched"
         | Not_a_call -> "not a call"
         | Not_a_reading -> "not a reading")
   | Evaluation_stopped { process; stopped } ->
@@ -192,14 +193,15 @@ type seen =
 let seen : App_run.event -> seen = function
   | Observed clock -> Clock clock
   | Fired { count; _ } -> Arrives { from = None; bytes = String.make count '\001' }
+  | Signaled _ -> Arrives { from = None; bytes = "\001" }
   | Acted { process; act } -> (
       match act with
       | Sent { sent = Delivered bytes; _ } -> Arrives { from = Some process.slot; bytes }
       | Received bytes -> Takes { from_timer = false; bytes }
-      | Received_from_timer { bytes; _ } -> Takes { from_timer = true; bytes }
+      | Received_from_timer { bytes; _ } | Received_signal { bytes; _ } -> Takes { from_timer = true; bytes }
       | Gave_up -> Gives_up
       | Sent { sent = Refused _; _ }
-      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _ | Slept | Called _
+      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _ | Slept | Called _ | Watched _
       | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->
           Other)
 
@@ -464,7 +466,7 @@ let replaced number act events =
     (fun i (event : App_run.event) : App_run.event ->
       match event with
       | Acted { process; act = _ } when i = number -> Acted { process; act }
-      | Acted _ | Observed _ | Fired _ -> event)
+      | Acted _ | Observed _ | Fired _ | Signaled _ -> event)
     events
 
 let endless = "fun loop () : unit = loop ()\nfun first () = loop ()\nfun second () = ()"

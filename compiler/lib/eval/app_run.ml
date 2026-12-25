@@ -119,12 +119,14 @@ type act =
   | Expected of { target : Value.reply_address; token : Mailbox.token }
   | Replied of { target : Value.reply_address; sent : sent }
   | Received_answer of { token : Mailbox.token; bytes : string }
+  | Received_signal of { token : Mailbox.token; bytes : string }
   | Gave_up
   | Removed_marker
   | Made_instant of Logical_time.ticks
   | Slept
   | Called of { device : int; operation : int; arguments : Exact.t list; answers : Exact.t list }
   | Registered of { token : Mailbox.token; due : Logical_time.ticks }
+  | Watched of { device : int; token : Mailbox.token }
   | Canceled of Mailbox.token
   | Looked_up of { class_name : string; found : Value.address option }
   | Returned
@@ -134,6 +136,7 @@ type event =
   | Acted of { process : Value.address; act : act }
   | Observed of Logical_time.ticks
   | Fired of { process : Value.address; token : Mailbox.token; count : int }
+  | Signaled of { process : Value.address; device : int; token : Mailbox.token }
 
 type supplied = Nothing | Answers of Exact.t list | Mailbox_full | Resource_fault of Eval_types.fault
 
@@ -141,6 +144,7 @@ type choice =
   | Turn of { process : Value.address; supplied : supplied }
   | Observe of Logical_time.ticks
   | Fire of { process : Value.address; token : Mailbox.token }
+  | Signal of { process : Value.address; device : int }
 
 type misfit =
   | No_process
@@ -148,6 +152,7 @@ type misfit =
   | Not_a_send
   | Not_a_resource_fault
   | Not_due
+  | Not_watched
   | Not_a_call
   | Not_a_reading
 
@@ -205,7 +210,7 @@ let waits { clock; _ } { next; mailbox; _ } =
       | Dead_marker _ | Item _ -> false
       | Empty -> clock < deadline_of deadline)
   | Sleeps_past { instant; _ } -> clock <= instant
-  | Sends _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Expects _ | Replies _ | Cancels _
+  | Sends _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Watches _ | Expects _ | Replies _ | Cancels _
   | Returned | Stopped _ ->
       false
 
@@ -217,12 +222,21 @@ let bytes_of t { messages; _ } message =
   | Some messages -> Message_codec.encode t.codec messages message
   | None -> Internal_error.unlocated "App_run: a message to a process without a mailbox"
 
-(* The bytes that a registration keeps, or none where it ends its process: its
-   message is above the limit, or no slot is free. *)
-let accepted t live message =
+(* The registration of [message] that [register] makes, or none where it ends its
+   process: its message is above the limit, or no slot is free. *)
+let registered t live message register =
   let bytes = bytes_of t live message in
-  if String.length bytes <= t.message_limit && Mailbox.has_free_slot live.mailbox then Some bytes
-  else None
+  if String.length bytes <= t.message_limit then register bytes else None
+
+(* The token of a timer and the mailbox behind it, if any, and when it is due. *)
+let timer t state live ~microseconds ~repeats message =
+  let period = Logical_time.period ~hz:t.tick_hz microseconds in
+  let due = Logical_time.after state.clock period in
+  let period = if repeats then Some period else None in
+  (registered t live message (Mailbox.register live.mailbox ~due ~period), due)
+
+(* The token of a watch and the mailbox behind it, if any. *)
+let watching t live ~device message = registered t live message (Mailbox.watch live.mailbox ~device)
 
 (* What a send comes to, its reasons for a refusal looked for in the order of
    [Eval_types.refusal], with the bytes and the receiver of one that is
@@ -248,6 +262,7 @@ let abandon live =
   | Sleeps_past { abandon; _ }
   | Calls_device { abandon; _ }
   | Registers { abandon; _ }
+  | Watches { abandon; _ }
   | Expects { abandon; _ }
   | Replies { abandon; _ }
   | Cancels { abandon; _ } ->
@@ -301,6 +316,8 @@ let receive state live deadline closes resume =
           took mailbox item (Received_from_timer { token; missed; bytes })
       | Takes, Item ((Answer { token; bytes } as item), mailbox) ->
           took mailbox item (Received_answer { token; bytes })
+      | Takes, Item ((Signal { token; bytes } as item), mailbox) ->
+          took mailbox item (Received_signal { token; bytes })
       | Waits, _ -> Misfits Waits
       | Times_out, _ ->
           let mailbox = Option.fold ~none:live.mailbox ~some:(Mailbox.close live.mailbox) closes in
@@ -332,17 +349,18 @@ let cut_short state live fault =
   abandon live;
   ended state live (Faulted fault)
 
-let register t state live ~microseconds ~repeats message resume =
-  let period = Logical_time.period ~hz:t.tick_hz microseconds in
-  let due = Logical_time.after state.clock period in
-  let period = if repeats then Some period else None in
-  let registered =
-    Option.bind (accepted t live message) (Mailbox.register live.mailbox ~due ~period)
-  in
+(* The act of a registration, or the end of its process where it is none. *)
+let enroll state live resume registered act =
   match registered with
-  | Some (token, mailbox) ->
-      acted state { live with mailbox; next = resume token } (Registered { token; due })
+  | Some (token, mailbox) -> acted state { live with mailbox; next = resume token } (act token)
   | None -> cut_short state live Quota
+
+let register t state live ~microseconds ~repeats message resume =
+  let registered, due = timer t state live ~microseconds ~repeats message in
+  enroll state live resume registered (fun token -> Registered { token; due })
+
+let watch t state live ~device message resume =
+  enroll state live resume (watching t live ~device message) (fun token -> Watched { device; token })
 
 let expect t state live resume =
   match Mailbox.expect live.mailbox with
@@ -397,12 +415,16 @@ let cancel state live token resume =
    finds no slot is no such reason: it follows from the program. *)
 let end_from_outside t state live (fault : Eval_types.fault) =
   match live.next with
-  | Registers { message; _ } when fault = Quota && Option.is_some (accepted t live message) ->
+  | Registers { microseconds; repeats; message; _ }
+    when fault = Quota && Option.is_some (fst (timer t state live ~microseconds ~repeats message)) ->
+      Misfits Not_a_resource_fault
+  | Watches { device; message; _ }
+    when fault = Quota && Option.is_some (watching t live ~device message) ->
       Misfits Not_a_resource_fault
   | Expects _ when fault = Quota && Mailbox.has_free_slot live.mailbox ->
       Misfits Not_a_resource_fault
   | Replies _ when fault = Quota -> Misfits Not_a_resource_fault
-  | Registers _ | Expects _ | Replies _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _
+  | Registers _ | Watches _ | Expects _ | Replies _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _
   | Cancels _ | Returned | Stopped _ ->
       cut_short state live fault
 
@@ -418,7 +440,7 @@ let act t state process supplied =
           send t state supplied live destination message resume
       | (Nothing | Mailbox_full), Stopped stopped -> stop state supplied live stopped
       | ( Mailbox_full,
-          ( Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Registers _ | Expects _ | Replies _
+          ( Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Registers _ | Watches _ | Expects _ | Replies _
           | Cancels _ | Returned ) ) ->
           Misfits Not_a_send
       | Nothing, Makes_instant { microseconds; resume; abandon = _ } ->
@@ -439,6 +461,8 @@ let act t state process supplied =
       | Answers _, _ -> Misfits Not_a_call
       | Nothing, Registers { microseconds; repeats; message; resume; abandon = _ } ->
           register t state live ~microseconds ~repeats message resume
+      | Nothing, Watches { device; message; resume; abandon = _ } ->
+          watch t state live ~device message resume
       | Nothing, Expects { resume; abandon = _ } -> expect t state live resume
       | Nothing, Replies { target; message; resume; abandon = _ } ->
           reply t state live target message resume
@@ -463,10 +487,21 @@ let fire state process token =
       | Some (count, mailbox) ->
           Happened (Fired { process; token; count }, with_live state { live with mailbox }))
 
+(* A signal of a device, which comes when its driver has it come. *)
+let signal state process device =
+  match live_at state process with
+  | None -> Misfits No_process
+  | Some live -> (
+      match Mailbox.signal live.mailbox ~device with
+      | None -> Misfits Not_watched
+      | Some (token, mailbox) ->
+          Happened (Signaled { process; device; token }, with_live state { live with mailbox }))
+
 let step t state = function
   | Turn { process; supplied } -> act t state process supplied
   | Observe clock -> observe state clock
   | Fire { process; token } -> fire state process token
+  | Signal { process; device } -> signal state process device
 
 (* ---- A run under a schedule ---- *)
 
@@ -497,7 +532,7 @@ let wakes live =
     | Receives { deadline = Some deadline; _ } when deadline < Logical_time.time_end ->
         Some deadline
     | Sleeps_past { instant; _ } when instant < Logical_time.time_end - 1 -> Some (instant + 1)
-    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Registers _ | Expects _ | Replies _
+    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Registers _ | Watches _ | Expects _ | Replies _
     | Cancels _ | Returned | Stopped _ ->
         None
   in
@@ -522,7 +557,7 @@ let rest state =
 
 (* Whom a choice is about, for a stop of its evaluation. *)
 let chosen = function
-  | Turn { process; _ } | Fire { process; _ } -> process
+  | Turn { process; _ } | Fire { process; _ } | Signal { process; _ } -> process
   | Observe _ -> Internal_error.unlocated "App_run: an observation that evaluates"
 
 let run t choices =
@@ -569,7 +604,7 @@ let supplied_at : act -> supplied = function
   | Called { answers; _ } -> Answers answers
   | Faulted fault when is_resource_fault fault -> Resource_fault fault
   | Sent { sent = Refused (Closed | Too_large) | Delivered _; _ }
-  | Expected _ | Replied _ | Received_answer _
+  | Expected _ | Replied _ | Received_answer _ | Received_signal _ | Watched _
   | Received _ | Received_from_timer _ | Gave_up | Removed_marker | Made_instant _ | Slept | Registered _ | Canceled _
   | Looked_up _ | Returned | Faulted _ ->
       Nothing
@@ -579,10 +614,11 @@ let choice_of = function
   | Acted { process; act } -> Turn { process; supplied = supplied_at act }
   | Observed clock -> Observe clock
   | Fired { process; token; _ } -> Fire { process; token }
+  | Signaled { process; device; _ } -> Signal { process; device }
 
 let registers live =
   match live.next with
-  | Registers _ | Expects _ -> true
+  | Registers _ | Watches _ | Expects _ -> true
   | Sends _ | Receives _ | Replies _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Cancels _ | Returned
   | Stopped _ ->
       false
@@ -590,7 +626,7 @@ let registers live =
 (* Whether the recorded event ends a process for a reason that the evaluator
    cannot see.  It sees whether a registration is allowed. *)
 let ends_early state = function
-  | Observed _ | Fired _ -> false
+  | Observed _ | Fired _ | Signaled _ -> false
   | Acted { process; act } -> (
       match supplied_at act with
       | Nothing | Answers _ | Mailbox_full -> false
@@ -654,7 +690,7 @@ let rec compared t state number ~cut ~whole events =
       let cut = cut || ends_early state recorded in
       let without_supply = function
         | Turn { process; supplied = _ } -> Turn { process; supplied = Nothing }
-        | (Observe _ | Fire _) as choice -> choice
+        | (Observe _ | Fire _ | Signal _) as choice -> choice
       in
       let rec against choice =
         match step t state choice with
@@ -665,7 +701,7 @@ let rec compared t state number ~cut ~whole events =
            another act: the difference is that act. *)
         | Misfits Not_a_send -> against (without_supply choice)
         | Misfits
-            ((No_process | Waits | Not_a_resource_fault | Not_due | Not_a_reading
+            ((No_process | Waits | Not_a_resource_fault | Not_due | Not_watched | Not_a_reading
             | Not_a_call) as misfit) ->
             (differs (Cannot_act misfit), state)
         | Gives_no_act stopped ->
@@ -719,6 +755,8 @@ let act_text = function
         (Eval.refusal_name refusal)
   | Received_answer { token; bytes } ->
       Printf.sprintf "receives %s as the answer of token %d" (bytes_text bytes) token
+  | Received_signal { token; bytes } ->
+      Printf.sprintf "receives %s from watch %d" (bytes_text bytes) token
   | Gave_up -> "receives nothing by its deadline"
   | Removed_marker -> "removes the place of a canceled registration"
   | Called { device; operation; arguments; answers } ->
@@ -728,6 +766,7 @@ let act_text = function
   | Made_instant instant -> Printf.sprintf "makes the instant %d" instant
   | Slept -> "ends a sleep"
   | Registered { token; due } -> Printf.sprintf "registers timer %d, due at %d" token due
+  | Watched { device; token } -> Printf.sprintf "watches device %d by token %d" device token
   | Canceled token -> Printf.sprintf "cancels registration %d" token
   | Looked_up { class_name; found } ->
       Printf.sprintf "looks up %s: %s"
@@ -741,6 +780,8 @@ let describe_event = function
   | Observed clock -> Printf.sprintf "the clock is read: %d" clock
   | Fired { process; token; count } ->
       Printf.sprintf "timer %d of %s fires %d times" token (address_text process) count
+  | Signaled { process; device; token } ->
+      Printf.sprintf "device %d of %s signals its watch %d" device (address_text process) token
 
 let misfit_text = function
   | No_process -> "the process has ended or never was"
@@ -748,6 +789,7 @@ let misfit_text = function
   | Not_a_send -> "the process does not send"
   | Not_a_resource_fault -> "the process has no such fault from outside"
   | Not_due -> "the process has no such timer that is due"
+  | Not_watched -> "the process has no watch of the device"
   | Not_a_call -> "the process calls no device that answers in so many parts"
   | Not_a_reading -> "the clock has not gone back, nor is it at its end"
 

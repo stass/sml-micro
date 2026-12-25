@@ -17,19 +17,23 @@
  * waits for, the clock moves to it.  A reading that moves the clock is the line
  * "clock" and its value, and a timer that is served the line "fired", its
  * process's slot and generation, its token and the count of its due times that it
- * was served for.  Each act is a line, which starts with the slot and the
- * generation of the process that acted:
+ * was served for.  A device that signals its process, whose watch then fires, is
+ * the line "signaled", its process's slot and generation, its place among those
+ * of the process and the watch's token.  Each act is a line, which starts with
+ * the slot and the generation of the process that acted:
  *
  *	S G send process S G ANSWER
  *	S G send service N ANSWER
  *	S G receive BYTES
  *	S G tick TOKEN MISSED BYTES
  *	S G answer TOKEN BYTES
+ *	S G signal TOKEN BYTES
  *	S G removed
  *	S G gave_up
  *	S G registered TOKEN TICKS
  *	S G expected WORD SERIAL TOKEN
  *	S G reply WORD SERIAL ANSWER
+ *	S G watched DEVICE TOKEN
  *	S G canceled TOKEN
  *	S G instant TICKS
  *	S G slept
@@ -42,9 +46,9 @@
  * message as the receiver's ring or the target has them; "full"
  * and the count of the bytes that found no room; closed; or too_large.  BYTES are
  * hexadecimal digits, a hyphen for none; a tick is a receive of a timer's message,
- * which stands for MISSED firings beyond the first; removed is a receive that
- * found a canceled registration's place.  TICKS are the instant made, or when a timer that
- * was registered is due.  W is the word a look-up writes before the
+ * which stands for MISSED firings beyond the first, and a signal one of a
+ * watch's; removed is a receive that found a canceled registration's place.
+ * TICKS are the instant made, or when a timer that was registered is due.  W is the word a look-up writes before the
  * address, 1 when a process was found.
  * The last line is "quiet" when no process can act again, or "cut" when the
  * runs reached the most fuel that a program may take.  Exits as engine_start.h

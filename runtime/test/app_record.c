@@ -29,8 +29,8 @@ static uint32_t		service_named;
 /*
  * The bytes of a message, which its ring or its registration may overwrite once
  * it is taken.  Where a registration delivers it, token is that one's, missed
- * counts the firings that the message stands for beyond the first, and answers
- * says that it answers a reply target.
+ * counts the firings that the message stands for beyond the first, answers says
+ * that it answers a reply target, and signals that a device's watch gave it.
  */
 typedef struct message_copy message_copy_t;
 struct message_copy {
@@ -38,6 +38,7 @@ struct message_copy {
 	uint32_t	count;
 	bool		fired;
 	bool		answers;
+	bool		signals;
 	uint32_t	token;
 	uint32_t	missed;
 };
@@ -206,6 +207,8 @@ waiting_message(const smlm_peers_t *peers, uint32_t slot)
 		copy_record(&firing.record, &copy);
 		copy.fired = true;
 		copy.answers = firing.reply;
+		copy.signals = smlm_registrations_watched(&inbox->registrations,
+		    head.slot) != SMLM_REGISTRATION_NONE;
 		copy.token = firing.token;
 		copy.missed = firing.missed;
 	}
@@ -225,6 +228,8 @@ print_receipt(const smlm_peers_t *peers, uint32_t slot,
 		print_actor(peers, slot);
 		if (message->answers)
 			printf("answer %" PRIu32 " ", message->token);
+		else if (message->signals)
+			printf("signal %" PRIu32 " ", message->token);
 		else if (message->fired)
 			printf("tick %" PRIu32 " %" PRIu32 " ", message->token,
 			    message->missed);
@@ -340,6 +345,22 @@ recorded_timer(const smlm_peers_t *peers, uint32_t slot,
 	return (how);
 }
 
+smlm_enrollment_t
+recorded_watch(const smlm_peers_t *peers, uint32_t slot,
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at)
+{
+	const uint32_t device = *at;
+	const smlm_enrollment_t how = smlm_peers_watch(peers, slot, objects, pc,
+	    descriptor, message, at);
+
+	if (how == SMLM_ENROLLED) {
+		print_actor(peers, slot);
+		printf("watched %" PRIu32 " %" PRIu32 "\n", device, *at);
+	}
+	return (how);
+}
+
 bool
 recorded_expect(const smlm_peers_t *peers, uint32_t slot, uint32_t *to)
 {
@@ -433,6 +454,19 @@ recorded_serve_timer(const smlm_peers_t *peers, uint32_t slot, uint32_t number)
 		printf("fired %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
 		    "\n", slot, s->generation, registration->token,
 		    registration->firings - before);
+}
+
+void
+recorded_serve_watch(const smlm_peers_t *peers, const smlm_held_t *held)
+{
+	const smlm_process_slot_t *s = &peers->slots[held->process];
+
+	if (s->process != NULL)
+		printf("signaled %" PRIu32 " %" PRIu32 " %td %" PRIu32 "\n",
+		    (uint32_t)held->process, s->generation, held - s->held,
+		    smlm_registrations_token(&s->inbox->registrations,
+		    held->watch - 1u));
+	smlm_peers_serve_watch(peers, held);
 }
 
 void

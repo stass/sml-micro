@@ -348,8 +348,14 @@ type t =
     a primitive with a body (Body_only_check). *)
 val body_only : named -> bool
 
-(** Whether a primitive registers a delivery of a message to the process itself. *)
+(** Whether a primitive registers a delivery of a message to the process itself,
+    as often as it is applied: a timer or a reply target, and not a watch, of
+    which a device has one. *)
 val registers : t -> bool
+
+(** [watched_type primitive ty]: where [primitive] sets the watch of a device, the
+    type of that device in a use of it at the function type [ty]. *)
+val watched_type : t -> Types.t -> Types.t option
 
 (** [message_type primitive ty]: where [primitive] is a message operation,
     the type of its message in a use of it at the function type [ty]: the

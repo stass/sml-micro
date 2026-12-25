@@ -352,6 +352,13 @@ type message_step = private
           of the process, names, with [arguments] of the types [takes] for the driver, and defines
           what it answers, the leaves [answers], of whole words; one past the
           last that the operation has is a word that nothing reads *)
+  | Watch of { device : operand; message : message; value : operand list }
+      (** sets the watch of the device that this [u32], its place among those of
+          the process, names: it delivers a copy of [value], the leaves of
+          [message], to the process itself now and after each signal of the
+          device, and ends the watch that the device had; defines the token of
+          the registration, a [u32]; it faults with Quota as [Timer] does, but
+          for want of a free one only where the device had none *)
   | Cancel of operand
       (** ends the registration whose token this [u32] is, if it is one, and
           defines nothing *)
@@ -910,6 +917,9 @@ val sleep : Core_name.authority -> instant:operand -> computation
 val timer :
   Core_name.authority ->
   duration:operand -> repeats:bool -> message:message -> value:operand list -> computation
+
+val watch :
+  Core_name.authority -> device:operand -> message:message -> value:operand list -> computation
 
 val cancel : Core_name.authority -> token:operand -> computation
 val expect : Core_name.authority -> computation

@@ -77,6 +77,14 @@ let admits =
       "fun same (d : 'k Process.device) = d\n"
       ^ entry "{d : Probe.device, led : Pin.output}"
           "(Probe.drop (same d); Pin.set (same led, true))" );
+    ( "the watches of two devices of two kinds with one message",
+      entry "{d : Probe.device, led : Pin.output}"
+        "( Process.watch (d, self, M); Process.watch (led, self, M)\n\
+         ; case Process.receive self of M => Pin.set (led, true) )" );
+    ( "a watch set by a function that takes a device of any kind",
+      "fun told (device, self) = Process.watch (device, self, M)\n"
+      ^ entry "{d : Probe.device, led : Pin.output}"
+          "(Process.cancel (told (d, self)); ignore (told (led, self)))" );
     ("an empty list of devices at top level", "val none : Pin.output list = []\n" ^ with_probe "()");
     ("no devices", entry "()" "()");
     ("an operation named as a function of the Basis", with_probe "Probe.stringEqual d") ]
@@ -96,9 +104,12 @@ let refusals =
     ( "a prefix whose callback counts nothing",
       with_probe "ignore (Probe.part (d, fn _ => ()))",
       "type mismatch" );
-    ( "a watch",
-      with_probe "ignore (Process.watch (d, self, M))",
-      "Process.watch is not compiled yet: the engine has no watch of a device" );
+    ( "a watch of something that is no device",
+      with_probe "ignore (Process.watch (3, self, M))",
+      "expected 'a device * 'b mailbox * 'b, found int * msg mailbox * msg" );
+    ( "a watch with a message of another type",
+      with_probe "ignore (Process.watch (d, self, \"M\"))",
+      "expected Probe.device * msg mailbox * msg, found Probe.device * msg mailbox * string" );
     ( "a device of another kind",
       with_probe "Pin.set (d, true)",
       "expected Pin.output * bool, found Probe.device * bool" );
@@ -187,6 +198,49 @@ let requested () =
       text
   | Ok _ | Error (Refused _ | Internal _) -> Alcotest.fail "a line of no field"
 
+(* The registrations of a class: as many as the project file states, or else one
+   for each device whose watch the program can set, and four for its timers and
+   reply targets where it has any. *)
+let two_watches = "Process.watch (d, self, M); Process.watch (led, self, M); ignore (Process.receive self)"
+
+let of_two = entry "{d : Probe.device, led : Pin.output, spare : Pin.output}"
+
+let settled_from stated body =
+  let ({ classes; _ } : Manifest.t) as manifest = manifest (lines_of body) in
+  let manifest =
+    { manifest with
+      classes =
+        List.map
+          (fun (c : Manifest.process_class) ->
+            { c with registrations = stated; mailbox_bytes = None })
+          classes }
+  in
+  match
+    Driver.app Driver.chosen ~kinds:App_fixture.kinds ~manifest ~path:"p.sml" ("datatype msg = M\n" ^ body)
+  with
+  | Ok built -> built
+  | Error (Refused texts) -> Alcotest.fail (String.concat "\n" texts)
+  | Error (Internal text) -> Alcotest.fail text
+
+let counted body expected () =
+  let listing = Result.get_ok (Driver.listing (settled_from None body)) in
+  let line = Str.regexp "registrations = \\([0-9]+\\)" in
+  ignore (Str.search_forward line listing 0 : int);
+  Alcotest.(check int) "the registrations" expected (int_of_string (Str.matched_group 1 listing))
+
+let few () =
+  let body = of_two ("(" ^ two_watches ^ ")") in
+  Alcotest.(check (list string)) "enough" [] (Driver.warnings (settled_from (Some 3) body));
+  match Driver.warnings (settled_from (Some 1) body) with
+  | [ text ] ->
+      Alcotest.(check string) "the warning"
+        "p.toml:11:1: [[process]] registrations is 1, and the class is handed 3 of a kind of device \
+         that the program watches, each watch taking one: a process that watches them all stops with \
+         Quota; write registrations = 3, and one more for each timer and reply target, or remove \
+         the line and the build writes it"
+        text
+  | texts -> Alcotest.failf "%d warnings" (List.length texts)
+
 let () =
   let case (name, body) = Alcotest.test_case name `Quick (admitted body) in
   let refusal (name, body, reason) = Alcotest.test_case name `Quick (refused body reason) in
@@ -197,5 +251,16 @@ let () =
           (refused ~start:2 (with_probe "()")
              "so the class states start = 1 and slots = 1")
         :: List.map refusal refusals );
+      ( "registrations",
+        [ Alcotest.test_case "one for each device of a watched kind" `Quick
+            (counted (of_two ("(" ^ two_watches ^ ")")) 3);
+          Alcotest.test_case "none for a device of another kind" `Quick
+            (counted (of_two "(ignore (Process.watch (d, self, M)); ignore (Process.receive self))") 1);
+          Alcotest.test_case "beside those of timers" `Quick
+            (counted
+               (of_two
+                  ("(ignore (Process.sendAfter (self, Time.fromSeconds 1, M)); " ^ two_watches ^ ")"))
+               7);
+          Alcotest.test_case "fewer stated than watches" `Quick few ] );
       ("requests", [ Alcotest.test_case "in the image" `Quick requested ]);
       ("operations", [ Alcotest.test_case "no form carries an address" `Quick no_address ]) ]

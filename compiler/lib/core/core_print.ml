@@ -366,6 +366,11 @@ let leaf_text cx (computation : Core_ir.computation) =
         (Printf.sprintf "operation %d of need %d on device %s" operation need
            (operand_text cx device))
         (List.map (operand_text cx) arguments)
+  | Message_step (Watch { device; message; value }) ->
+      applied
+        (Printf.sprintf "watch device %s by descriptor %d" (operand_text cx device)
+           message.descriptor)
+        (List.map (operand_text cx) value)
   | Message_step (Cancel token) -> applied "cancel" [ operand_text cx token ]
   | Message_step Expect -> "open a reply target"
   | Message_step (Reply { target; serial; message; value }) ->

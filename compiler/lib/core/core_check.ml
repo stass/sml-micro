@@ -393,6 +393,8 @@ let message_step_types (step : Core_ir.message_step) : Core_type.leaf list * def
       (Integer U32 :: takes, Leaves answers)
   | Timer { duration = _; repeats = _; message; value = _ } ->
       (Integer U64 :: message.leaves, Leaves [ Integer U32 ])
+  | Watch { device = _; message; value = _ } ->
+      (Integer U32 :: message.leaves, Leaves [ Integer U32 ])
   | Cancel _ -> ([ Integer U32 ], Leaves [])
   | Expect -> ([], Leaves (Core_ir.reply_address_leaves @ [ Integer U32 ]))
   | Reply { target = _; serial = _; message; value = _ } ->
@@ -1054,7 +1056,7 @@ and check_computation cx scope span ~result_types
           check_origin origin
       | Receive_by { origin; deadline = _; closes = _; message = _; given = _ } ->
           check_origin origin
-      | Send _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Cancel _ | Expect | Reply _ | Own_address
+      | Send _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Watch _ | Cancel _ | Expect | Reply _ | Own_address
       | Service_address _ ->
           ());
       let operands, defined = message_step_types step in

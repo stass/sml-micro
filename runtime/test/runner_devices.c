@@ -80,22 +80,39 @@ print_call(void *state, uint32_t operation)
 	    device->place, operation);
 }
 
-/* A strip of one LED, whose frame is never out when the program asks. */
+/*
+ * A strip of one LED.  A frame that was shown is on the wire until a call asks for
+ * it, which is refused: the wire then has it whole, and the strip signals.  It is
+ * over too when the program asks the length, so a program can see one end unasked.
+ */
 static uint64_t
 strip_length(void *state, uint32_t a, uint32_t b, uint32_t c)
 {
+	runner_device_state_t *device = state;
+
 	(void)a;
 	(void)b;
 	(void)c;
+	device->out = false;
 	print_call(state, 0);
 	puts(" = 1");
 	return (1);
 }
 
+static bool
+strip_refuses(runner_device_state_t *device)
+{
+	if (!device->out)
+		return (false);
+	device->out = false;
+	smlm_device_ready(device->ready);
+	return (true);
+}
+
 static uint64_t
 strip_set(void *state, uint32_t index, uint32_t color, uint32_t c)
 {
-	const uint32_t status = index == 0 ? 0 : 2;
+	const uint32_t status = strip_refuses(state) ? 1 : index == 0 ? 0 : 2;
 
 	(void)c;
 	print_call(state, 1);
@@ -107,12 +124,17 @@ strip_set(void *state, uint32_t index, uint32_t color, uint32_t c)
 static uint64_t
 strip_show(void *state, uint32_t a, uint32_t b, uint32_t c)
 {
+	runner_device_state_t *device = state;
+	const uint32_t status = strip_refuses(device) ? 1 : 0;
+
 	(void)a;
 	(void)b;
 	(void)c;
+	if (status == 0)
+		device->out = true;
 	print_call(state, 2);
-	puts(" = 0");
-	return (0);
+	printf(" = %" PRIu32 "\n", status);
+	return (status);
 }
 
 static uint64_t
@@ -173,14 +195,18 @@ pwm_set(void *state, uint32_t first, uint32_t second, uint32_t c)
 	return (status);
 }
 
+/* The probe signals. */
 static uint64_t
 probe_drop(void *state, uint32_t a, uint32_t b, uint32_t c)
 {
+	const runner_device_state_t *device = state;
+
 	(void)a;
 	(void)b;
 	(void)c;
 	print_call(state, 0);
 	puts(" =");
+	smlm_device_ready(device->ready);
 	return (0);
 }
 
@@ -326,12 +352,14 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 				return (false);
 			memset(d->fields[at], 0, sizeof(d->fields[at]));
 			memcpy(d->fields[at], need.name, need.name_bytes);
+			d->ready[at] = (smlm_ready_t){ 0 };
 			d->states[at] = (runner_device_state_t){ .slot = slot,
-			    .place = place };
+			    .place = place, .ready = &d->ready[at] };
 			d->devices[at] = (smlm_device_t){ .kind = kind,
 			    .calls = runner_calls[kind - runner_kinds],
 			    .reset = reset, .configure = configure,
-			    .state = &d->states[at], .name = d->names[at],
+			    .state = &d->states[at], .ready = &d->ready[at],
+			    .name = d->names[at],
 			    .admits = strip ? strip_admits : NULL,
 			    .ends = first_end, .end_count = 1, .places = 1 };
 			(void)snprintf(d->names[at], sizeof(d->names[at]),

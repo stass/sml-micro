@@ -123,7 +123,9 @@ type form =
   | Sleep  (** the wait until the clock is later than an instant *)
   | Device_operation of Device_kind.call
       (** a call is one step; the other forms are not compiled *)
-  | Device_watch  (** not compiled *)
+  | Device_watch
+      (** one registration, the watch of a device, which delivers the message to
+          the process itself and gives its token *)
   | Timer of { repeats : bool }
       (** one registration of a timer that delivers the message to the process
           itself, which gives its token *)

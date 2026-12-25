@@ -76,6 +76,8 @@ type act =
   | Replied of { target : Value.reply_address; sent : sent }
   | Received_answer of { token : Mailbox.token; bytes : string }
       (** the message that answered a reply target *)
+  | Received_signal of { token : Mailbox.token; bytes : string }
+      (** the message of a device's watch *)
   | Gave_up
       (** a receive whose deadline had come, with nothing to take, and which
           closed the reply target it named *)
@@ -88,6 +90,9 @@ type act =
       (** an operation, by its number, of the device in this place among those of
           the process, with what crossed and what the driver answered *)
   | Registered of { token : Mailbox.token; due : Logical_time.ticks }
+  | Watched of { device : int; token : Mailbox.token }
+      (** the watch of the device in this place among those of the process was set,
+          and fired *)
   | Canceled of Mailbox.token
   | Looked_up of { class_name : string; found : Value.address option }
       (** the process that a service had, if one was live *)
@@ -99,6 +104,8 @@ type event =
   | Observed of Logical_time.ticks  (** the clock was read, with this value *)
   | Fired of { process : Value.address; token : Mailbox.token; count : int }
       (** a timer of the process was served, for [count] of its due times *)
+  | Signaled of { process : Value.address; device : int; token : Mailbox.token }
+      (** a device of the process signaled, which fired its watch *)
 
 (** [describe_event event] is one line of printable ASCII, whatever a
     recorded event holds. *)
@@ -128,6 +135,9 @@ type choice =
   | Fire of { process : Value.address; token : Mailbox.token }
       (** a timer that is due is served.  An engine serves the due timers in one
           order; a schedule may take any. *)
+  | Signal of { process : Value.address; device : int }
+      (** the driver of the device signals, which it may at any time.  A signal of
+          a device without a watch is owed to nobody and is no choice. *)
 
 (** Why a choice cannot be. *)
 type misfit =
@@ -138,6 +148,7 @@ type misfit =
   | Not_a_send  (** [Mailbox_full] for another act *)
   | Not_a_resource_fault  (** a fault that only the program can cause *)
   | Not_due  (** the process has no timer of this token that is due *)
+  | Not_watched  (** the process has no watch of the device *)
   | Not_a_call
       (** [Answers] for another act, or of another count of parts *)
   | Not_a_reading

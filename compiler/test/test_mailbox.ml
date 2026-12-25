@@ -128,7 +128,7 @@ let head mailbox =
   | Item (Message bytes, rest) -> ("message " ^ bytes, rest)
   | Item (Firing { missed; _ }, rest) ->
       ("firing " ^ string_of_int (counted (missed + 1)), rest)
-  | Item (Answer _, rest) -> ("firing 1", rest)
+  | Item ((Answer _ | Signal _), rest) -> ("firing 1", rest)
 
 (* The mailbox after a step of the kind [kind] on the slot [src], none for 0. *)
 let after mailbox ~kind ~src ~serial ~size ~count =

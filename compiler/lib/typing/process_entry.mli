@@ -10,6 +10,10 @@
     its kind with its structure's. *)
 type device = { field : string; kind : string }
 
+(** The name of the kind that devices of the type [ty] are of; [None] for a type
+    of none, and for one that leaves the kind open. *)
+val kind_of : Types.t -> string option
+
 (** What an entry's type makes of it. *)
 type form =
   | Process of { devices : device list; message : Types.t }

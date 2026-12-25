@@ -1,0 +1,5 @@
+[devices]
+led = "NEOPIXEL"
+
+[[process]]
+entry = "main"

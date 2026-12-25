@@ -31,7 +31,6 @@
 type reason =
   | Constant_too_large
   | Scoped_operation of Device_kind.call
-  | Device_watch
   | Kind_not_handed of Device_kind.call
   | Ref_pattern
   | Function_constant
@@ -58,8 +57,6 @@ let describe_error error =
         "%s is not compiled yet: the engine has no instruction for an operation \
          whose driver lends memory to a callback, only for one of the form call"
         (Device_kind.spelled call)
-  | Device_watch ->
-      "Process.watch is not compiled yet: the engine has no watch of a device"
   | Kind_not_handed call ->
       Printf.sprintf
         "%s can never run: no process class of the app is handed a device of the kind \
@@ -1939,7 +1936,10 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
                ~takes ~answers:(answers @ kept))
           |> List.filteri (fun index _ -> index < count))
   | Device_operation call, _ -> refuse (Scoped_operation call) exp.span
-  | Device_watch, _ -> refuse Device_watch exp.span
+  | Device_watch, device :: value ->
+      let message = message_of cx exp primitive ~arg_ty in
+      define cx builder name exp.span result
+        (Core_ir.watch cx.state.authority ~device ~message ~value)
   | Instant_after, [ duration ] ->
       compute builder (Core_ir.instant_after cx.state.authority ~duration)
   | Sleep, [ instant ] -> compute builder (Core_ir.sleep cx.state.authority ~instant)
@@ -2068,7 +2068,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Bytes_seal | Bytes_seal_in
       | Expect | Reply
       | Receive { form = Waiting | Into_region | Until_instant | Closing_target; origin = _ }
-      | Instant_after | Sleep | Timer _ | Cancel | Own_address | Service_address
+      | Instant_after | Sleep | Timer _ | Device_watch | Cancel | Own_address | Service_address
       | Service_number _ ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"

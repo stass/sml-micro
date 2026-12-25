@@ -1,10 +1,11 @@
-item(id: :ready_arena_margin_after_watches, title: "The ready-made firmware of the KB2040 leaves its arena 552 bytes above the floor", severity: :medium) {
+item(id: :ready_arena_margin_after_watches, title: "The ready-made firmware of the KB2040 leaves its arena 336 bytes above the floor", severity: :medium) {
   tag(name: :simplify).
   body(text: """
     The watches of devices took 1,656 bytes of the arena of the ready-made firmware of the RP2040, all
-    but some words of them code in SRAM: it is 167,464 bytes of the KB2040's firmware, 169,120 before,
-    against a floor of 166,912 that design 23 promises to programs. The next feature with code that a
-    run reaches meets the floor and fails the link. The Pico's firmware has 1,616 bytes more.
+    but some words of them code in SRAM, and the signal of a strip of color LEDs 216 more: it is 167,248
+    bytes of the KB2040's firmware, 169,120 before both, against a floor of 166,912 that design 23
+    promises to programs. The next feature with code that a run reaches meets the floor and fails the
+    link. The Pico's firmware has 1,832 bytes more.
     """).
   idea(name: :one_enrolling_step, claim: "One out-of-line step for TIMER and WATCH, told apart by a value, and an observation's walk of the rows in flash give back more than 400 bytes, by the link map before and after, with step_code_* unchanged", verdict: :untested, evidence: "").
 }

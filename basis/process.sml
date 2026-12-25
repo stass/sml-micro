@@ -90,9 +90,13 @@
    process is handed its devices when it starts; nothing else makes one, and no
    message holds one.  `watch (device, mailbox, message)` has a copy of the
    message arrive whenever an operation of the device that found nothing to do
-   is worth another attempt.  It proves nothing: the operation says what there
-   is.  A second watch of a device takes the place of the first.  The compiler
-   refuses a use of it as not compiled yet.
+   is worth another attempt, and once when the watch is set.  It proves nothing:
+   the operation says what there is, and messages that wait are one.  A second
+   watch of a device takes the place of the first.  A watch holds a registration
+   as a timer does, until `cancel token`, and ends the process as a timer does
+   where none is free or the message is too long; a class whose project file
+   states no `registrations` has one for each of its devices of a kind that the
+   program watches, beside those for timers and reply targets.
 
    `Reply.expect mailbox` opens a reply target, the place of one answer to this
    process: `replyTo`, which goes to another process of the app in the question,

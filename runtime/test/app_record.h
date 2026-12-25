@@ -55,6 +55,10 @@ uint64_t	recorded_instant(const smlm_peers_t *peers, uint32_t slot,
     uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
     const uint32_t *message, uint32_t *at);
 
+[[nodiscard]] smlm_enrollment_t	recorded_watch(const smlm_peers_t *peers,
+    uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at);
+
 [[nodiscard]] bool	recorded_expect(const smlm_peers_t *peers, uint32_t slot,
     uint32_t *to);
 
@@ -68,6 +72,10 @@ void		recorded_cancel(const smlm_peers_t *peers, uint32_t slot,
 /* Of a timer that is served, its firing; of a receive's deadline, nothing. */
 void		recorded_serve_timer(const smlm_peers_t *peers, uint32_t slot,
     uint32_t number);
+
+/* A signal that fires the watch of the device in the row held. */
+void		recorded_serve_watch(const smlm_peers_t *peers,
+    const smlm_held_t *held);
 
 /* Ends the process of the slot numbered slot. */
 void		recorded_end(uint32_t slot, smlm_process_slot_t *s,

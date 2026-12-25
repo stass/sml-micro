@@ -182,9 +182,11 @@ module Rp2040Ready
     running = says(present(lamp), "app running", LIVE)
     empty = says("none")
     path = ->(name) { File.join(images, "#{name}.img") }
-    # Programs that state no size, and fault under the least heap: each runs to its end.
-    ending = %w[numbers words].map do |name|
-      Case.new(name: "smlm run, #{name} in a shared heap", smlm: [["run", path[name]], /^The program came to its end\. The board is ready\.$/, true],
+    # Programs that state no size: two that fault under the least heap, and one that is
+    # refused its last color and faults if the color LED does not say when to try again.  Each runs to its end.
+    ending = { "numbers" => "numbers in a shared heap", "words" => "words in a shared heap",
+               "event" => "a color sent while the LED is busy" }.map do |name, does|
+      Case.new(name: "smlm run, #{does}", smlm: [["run", path[name]], /^The program came to its end\. The board is ready\.$/, true],
                expect: says(present(File.binread(path[name])), *STOPPED, "returned"))
     end
     [

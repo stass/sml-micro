@@ -108,7 +108,7 @@ let timers =
     accepted "a cancellation" (box ^ "fn t => Process.cancel t\n");
     refused "a function in a timer's message"
       "fn (b : (int -> int) Process.mailbox) => Process.sendAfter (b, Time.fromSeconds 1, fn n => n)"
-      "basis/process.sml:170:7: a value of type int -> int cannot be a message: it holds a function; send the data the function would be applied to or a constructor that \
+      "basis/process.sml:174:7: a value of type int -> int cannot be a message: it holds a function; send the data the function would be applied to or a constructor that \
        names what to do, and let the receiver apply its own function; \
        instantiation path: main.0 -> sendAfter.1 (used at m.sml:4:56)";
     refused "a token sent" "fn (p : Process.token Process.pid, t) => Process.send (p, t)"
@@ -196,10 +196,10 @@ let timers =
     refused "a deadline made at build time" "1\nval limit = Time.deadline (Time.fromSeconds 1)"
       "unsupported: reading the clock, which build-time evaluation may not run (create \
        the state in the process that uses it; for a table, a vector built by \
-       Vector.tabulate or Vector.fromList) at basis/process.sml:134:29, in the \
+       Vector.tabulate or Vector.fromList) at basis/process.sml:138:29, in the \
        declaration at m.sml:5:1";
     refused "a negative duration made at build time" "1\nval back = Time.fromSeconds ~5"
-      "fault Overflow at basis/process.sml:198:40, in the declaration at m.sml:5:1";
+      "fault Overflow at basis/process.sml:202:40, in the declaration at m.sml:5:1";
     refused "the time of day" "Time.now ()"
       "m.sml:4:15: this name is not bound; `Time.now` is not offered, since SML's \
        reads the calendar and `Time` counts on the engine's clock: write \

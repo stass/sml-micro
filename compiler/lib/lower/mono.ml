@@ -532,7 +532,11 @@ type registry = {
 
 (* A message operation a walk met: where it stands, the type of its message,
    closed, the place that type is of and the instance whose walk met it. *)
-type met = Operation | Registration | Mailbox of { entry : int }
+type met =
+  | Operation
+  | Registration
+  | Watch of { kind : string option }
+  | Mailbox of { entry : int }
 
 type message = {
   operation : Span.t;
@@ -552,11 +556,15 @@ module Message_set = Set.Make (struct
         | 0 -> (
             (* An entry's position is not negative. *)
             let rank = function
-              | Operation -> -2
-              | Registration -> -1
-              | Mailbox { entry } -> entry
+              | Operation -> (-3, None)
+              | Registration -> (-2, None)
+              | Watch { kind } -> (-1, kind)
+              | Mailbox { entry } -> (entry, None)
             in
-            Int.compare (rank met) (rank met'))
+            let place, kind = rank met and place', kind' = rank met' in
+            match Int.compare place place' with
+            | 0 -> Option.compare String.compare kind kind'
+            | order -> order)
         | order -> order)
     | order -> order
 end)
@@ -1999,7 +2007,16 @@ let note_message cx span message met =
 (* A use of a primitive, applied or as a value: a message operation is noted
    with the type it sends. *)
 let walk_operation cx (exp : Typed_tree.exp) primitive =
-  let met = if Primitive.registers primitive then Registration else Operation in
+  let watched device =
+    let assignment = place_assignment cx.place in
+    let device = Closed_type.ty (closed (maker cx) assignment exp.span device) in
+    Watch { kind = Process_entry.kind_of device }
+  in
+  let met =
+    match Primitive.watched_type primitive exp.ty with
+    | Some device -> watched device
+    | None -> if Primitive.registers primitive then Registration else Operation
+  in
   Option.iter
     (fun message -> note_message cx exp.span message met)
     (Primitive.message_type primitive exp.ty)

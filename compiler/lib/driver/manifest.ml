@@ -232,8 +232,9 @@ let distinct_names tables classes =
 
 (* One word names a process slot of the app and a registration slot of it, in
    which every slot has as many numbers as the class of the most registrations.
-   The default is far below what the slots of a text of [Toml_table.max_bytes]
-   could make too many, so the count that a table states decides. *)
+   What the build writes where a table states no count, a few and one for each
+   device of a process, is far below what the slots of a text of
+   [Toml_table.max_bytes] could make too many, so a stated count decides. *)
 let slots_told_apart tables classes =
   let registrations { registrations; _ } = Option.value registrations ~default:0 in
   let slots = List.fold_left (fun sum { slots; _ } -> sum + slots) 0 classes in

@@ -1,7 +1,8 @@
 (** Mailbox: the ring and the registration slots of one process, as values.
 
     The ring holds its records in arrival order: a peer's message, or the marker
-    of a registration slot whose timer fired or whose reply target was answered.
+    of a registration slot whose timer fired, whose reply target was answered or
+    whose device signaled.
     A slot has one marker at most, and the marker of a registration that ended
     stays, dead, until a receive meets it or a later registration of the slot
     fires in its place.  A mailbox has no limit of its own: that a peer's message
@@ -50,6 +51,16 @@ val cancel : t -> token -> t
     where the token names no timer that is due. *)
 val serve : t -> clock:Logical_time.ticks -> token -> (int * t) option
 
+(** [watch mailbox ~device bytes] sets the watch of the process's device [device],
+    which delivers [bytes] now and after each signal, in the slot of the watch that
+    the device has, which ends, or in the lowest free one.  [None] where the
+    device has no watch and no slot is free. *)
+val watch : t -> device:int -> string -> (token * t) option
+
+(** A signal of [device], and the token of the watch that it fires.  [None] where
+    the device has no watch. *)
+val signal : t -> device:int -> (token * t) option
+
 (** The earliest time at which a timer is due, if one ever is. *)
 val first_due : t -> Logical_time.ticks option
 
@@ -61,6 +72,7 @@ type item =
   | Firing of { token : token; missed : int; bytes : string }
       (** [missed] is the firings it stands for beyond the first *)
   | Answer of { token : token; bytes : string }  (** that of a reply target *)
+  | Signal of { token : token; bytes : string }  (** that of a device's watch *)
 
 (** What a receive meets at the head of the ring, and the mailbox without it.
     Taking an answer or the firing of a timer that fires once ends its

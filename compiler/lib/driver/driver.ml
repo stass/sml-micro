@@ -255,7 +255,7 @@ let sendable ~message_limit ~on_limit ~class_names mono =
              let text = App_messages.describe refusal ^ on_limit refusal.error.refusal in
              at refusal.error.span
                (match refusal.met with
-               | Operation | Registration -> text
+               | Operation | Registration | Watch _ -> text
                | Mailbox { entry } -> (
                    match List.nth_opt class_names entry with
                    | Some name ->
@@ -743,7 +743,7 @@ let choices_of options instances first ~built ~in_guards ~refused : Listing.choi
 type sized = {
   built : Container.process_class;
   depth : Call_depth.depth;
-  warning : string option;
+  cautions : string list;
 }
 
 (* A program as every build of it starts: checked, instantiated and lowered,
@@ -832,7 +832,7 @@ let built options
       message_limit;
       classes = List.map (fun { built; _ } -> built) classes;
       depths = List.map (fun { depth; _ } -> depth) classes;
-      warnings = List.filter_map (fun { warning; _ } -> warning) classes;
+      warnings = List.concat_map (fun { cautions; _ } -> cautions) classes;
       manifest;
       services;
       gives_code = build.closures <> Keep_closures;
@@ -884,9 +884,11 @@ let limit_unstated (app : Toml_table.t) (refusal : Sendable.refusal) =
    [message_limit] lets through and a marker for each registration: a default
    that does not is raised, a stated one refused.  A mailbox that no operation
    of the program uses takes no memory: no process sends to it.  A class has
-   registrations by default where the program registers a message of its type. *)
-let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
-    Container.mailbox option =
+   registrations by default where the program registers a message of its type, and
+   one more for each of its [devices] whose watch the program sets with one, since
+   a device has one watch however often it is set.  With it, the count of those. *)
+let mailbox_of messages ~message_limit entry (stated : Manifest.process_class)
+    (devices : Process_entry.device list) : Container.mailbox option * int =
   let refuse_key key format = Toml_table.refuse_key stated.table key format in
   match (App_messages.mailbox messages ~entry, stated.mailbox_bytes, stated.registrations) with
   | No_mailbox, None, Some registrations when registrations > 0 ->
@@ -894,21 +896,28 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
         ": the entry of the class takes no mailbox, which a registration delivers to"
   | No_mailbox, Some _, _ ->
       refuse_key "mailbox_bytes" ": the entry of the class takes no mailbox"
-  | (No_mailbox | Never_used), _, _ -> None
-  | Used { message = { number; figures }; registers }, stated_bytes, stated_registrations -> (
+  | (No_mailbox | Never_used), _, _ -> (None, 0)
+  | Used { message = { number; figures }; registers; watched }, stated_bytes, stated_registrations
+    ->
+      let watches =
+        List.length
+          (List.filter (fun ({ kind; _ } : Process_entry.device) -> List.mem kind watched) devices)
+      in
       let registrations =
         Option.value stated_registrations
-          ~default:(if registers then Budget.default_registrations else 0)
+          ~default:((if registers then Budget.default_registrations else 0) + watches)
       in
       let largest = min figures.largest message_limit in
       let least =
         Image.record_framing_bytes + (Image.word_bytes * ((largest + Image.word_bytes - 1) / Image.word_bytes))
         + (Image.marker_bytes * registrations)
       in
-      match stated_bytes with
-      | None ->
-          Some { descriptor = number; bytes = max least Budget.default_mailbox_bytes; registrations }
-      | Some bytes when bytes >= least -> Some { descriptor = number; bytes; registrations }
+      let of_bytes bytes : Container.mailbox option * int =
+        (Some { descriptor = number; bytes; registrations }, watches)
+      in
+      (match stated_bytes with
+      | None -> of_bytes (max least Budget.default_mailbox_bytes)
+      | Some bytes when bytes >= least -> of_bytes bytes
       | Some bytes when registrations = 0 ->
           refuse_key "mailbox_bytes" " is %d, and the mailbox needs %d, for its largest message"
             bytes least
@@ -921,8 +930,8 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
              else
                Printf.sprintf
                  ", as many as a class has that states none: write mailbox_bytes = %d, or add \
-                  registrations = COUNT, the most timers and reply targets that a process of it \
-                  holds at once"
+                  registrations = COUNT, the most timers, reply targets and watches of devices \
+                  that a process of it holds at once"
                  least))
 
 let bytes_of (depth : Call_depth.depth) = Image.word_bytes * depth.words
@@ -957,13 +966,33 @@ let short_stack (stated : Manifest.process_class) (depth : Call_depth.depth) =
       | Error text -> Some text)
   | Some _, _ | None, _ -> None
 
+(* What to say of stated registrations that are fewer than the [watches] that a
+   process of the class can set.  It is no refusal: the build knows the kinds that
+   the program watches and not the devices, so the class may set fewer. *)
+let few_registrations (stated : Manifest.process_class) ~watches =
+  let key = "registrations" in
+  match stated.registrations with
+  | Some registrations when registrations < watches -> (
+      match
+        Toml_table.judged (fun () ->
+            Toml_table.refuse_key stated.table key
+              " is %d, and the class is handed %d of a kind of device that the program watches, \
+               each watch taking one: a process that watches them all stops with Quota; write %s = \
+               %d, and one more for each timer and reply target, or remove the line and the build \
+               writes it"
+              registrations watches key watches)
+      with
+      | Ok no_warning -> no_warning
+      | Error text -> Some text)
+  | Some _ | None -> None
+
 (* The app of the source [text] and of [manifest], prepared to be built. *)
 let prepare ~kinds ~(manifest : Manifest.t) ~path text =
   let need_of requests ({ field; kind } : Process_entry.device) : Container.need =
     { kind = (Device_kind.named kinds kind).identification; name = field;
       request = Some (List.assoc field requests) }
   in
-  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox needs entry depth
+  let class_of (emitted : Emit.program) (stated : Manifest.process_class) (mailbox, watches) needs entry depth
       ~shared_heap =
     let frame = Image.word_bytes * ((List.nth emitted.functions entry).code.last_slot + 1) in
     (match stated.stack_bytes with
@@ -987,15 +1016,21 @@ let prepare ~kinds ~(manifest : Manifest.t) ~path text =
         needs;
       }
     in
-    { built; depth; warning = short_stack stated depth }
+    { built;
+      depth;
+      cautions = List.filter_map Fun.id [ short_stack stated depth; few_registrations stated ~watches ]
+    }
   in
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
   let message_limit = manifest.max_message_bytes in
   let classes mono messages =
-    let mailboxes =
-      placed (fun () -> List.mapi (mailbox_of messages ~message_limit) manifest.classes)
-    in
     let taken = Mono.needs mono in
+    let mailboxes =
+      placed (fun () ->
+          List.mapi
+            (fun entry (stated, devices) -> mailbox_of messages ~message_limit entry stated devices)
+            (List.combine manifest.classes taken))
+    in
     let requests =
       match
         Device_table.requests manifest.devices ~kinds
@@ -1017,7 +1052,7 @@ let prepare ~kinds ~(manifest : Manifest.t) ~path text =
       let shared_heap =
         Shared_heap.bytes
           (List.map
-             (fun (stated, mailbox, _, _, depth) -> (stated, beside_heap stated mailbox depth))
+             (fun (stated, (mailbox, _), _, _, depth) -> (stated, beside_heap stated mailbox depth))
              classes)
       in
       List.map

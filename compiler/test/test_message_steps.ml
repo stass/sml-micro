@@ -441,14 +441,14 @@ let refusals =
        fun three ((), self : int Process.mailbox) = ignore (Process.receive self)"
       [ "p.toml:9:1: [[process]] mailbox_bytes is 16, and the mailbox needs 32, for its largest \
          message and the markers of 4 registrations, as many as a class has that states none: \
-         write mailbox_bytes = 32, or add registrations = COUNT, the most timers and reply \
-         targets that a process of it holds at once" ];
+         write mailbox_bytes = 32, or add registrations = COUNT, the most timers, reply \
+         targets and watches of devices that a process of it holds at once" ];
     refused "registrations not stated where the program opens a target" (main ~mailbox_bytes:16 ())
       "fun main ((), self : int Process.mailbox) = ignore (Reply.expect self)"
       [ "p.toml:9:1: [[process]] mailbox_bytes is 16, and the mailbox needs 32, for its largest \
          message and the markers of 4 registrations, as many as a class has that states none: \
-         write mailbox_bytes = 32, or add registrations = COUNT, the most timers and reply \
-         targets that a process of it holds at once" ];
+         write mailbox_bytes = 32, or add registrations = COUNT, the most timers, reply \
+         targets and watches of devices that a process of it holds at once" ];
     refused "a cancellation alone" (main ~mailbox_bytes:16 ())
       "fun main ((), self : int Process.mailbox) =\n\
        let fun stop NONE = () | stop (SOME t) = Process.cancel t in\n\
@@ -471,7 +471,7 @@ let refusals =
       "@nosuspend fun rest () = Process.sleep (Time.fromSeconds 1)\n\
        fun main ((), _ : int Process.mailbox) = rest ()"
       [ "p.sml:1:1: rest is annotated @nosuspend, but rest -> sleep -> a sleep waits at \
-         basis/process.sml:167:9" ];
+         basis/process.sml:171:9" ];
     refused "a received message that leaves its region" one
       "fun main ((), self : bytes Process.mailbox) =\n\
        ignore (region r limit 512 in Process.receiveIn (r, self) end)"

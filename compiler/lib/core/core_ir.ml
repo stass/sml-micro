@@ -146,6 +146,7 @@ type message_step =
       takes : Core_type.leaf list;
       answers : Core_type.leaf list;
     }
+  | Watch of { device : operand; message : message; value : operand list }
   | Cancel of operand
   | Expect
   | Reply of { target : operand; serial : operand; message : message; value : operand list }
@@ -352,6 +353,9 @@ let sleep (_ : Core_name.authority) ~instant = Message_step (Sleep instant)
 let timer (_ : Core_name.authority) ~duration ~repeats ~message ~value =
   Message_step (Timer { duration; repeats; message; value })
 
+let watch (_ : Core_name.authority) ~device ~message ~value =
+  Message_step (Watch { device; message; value })
+
 let cancel (_ : Core_name.authority) ~token = Message_step (Cancel token)
 let expect (_ : Core_name.authority) = Message_step Expect
 
@@ -389,6 +393,7 @@ let message_step_operands = function
   | Sleep instant -> [ instant ]
   | Timer { duration; repeats = _; message = _; value } -> duration :: value
   | Device_call { device; arguments; _ } -> device :: arguments
+  | Watch { device; message = _; value } -> device :: value
   | Cancel token -> [ token ]
   | Reply { target; serial; message = _; value } -> target :: serial :: value
 
@@ -668,6 +673,7 @@ let map_operands f computation =
         | Device_call { device; need; operation; arguments; takes; answers } ->
             Device_call
               { device = f device; need; operation; arguments = fs arguments; takes; answers }
+        | Watch { device; message; value } -> Watch { device = f device; message; value = fs value }
         | Cancel token -> Cancel (f token))
   | Match { subjects; rules } ->
       let subjects = fs subjects in
@@ -716,7 +722,7 @@ let rec renamed_in ~from ~into block =
     | ( Build { place = Appended_to _; _ }
       | Build_step (Copy _ | Put _)
       | Message_step
-          ( Send _ | Receive_by _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Cancel _ | Expect
+          ( Send _ | Receive_by _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Watch _ | Cancel _ | Expect
           | Reply _ | Own_address | Service_address _ ) ) as computation ->
         computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _

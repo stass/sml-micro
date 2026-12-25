@@ -113,12 +113,14 @@ let rec exp found scope (node : Typed_tree.exp) =
         Var_map.update var
           (fun uses -> Some (use :: Option.value uses ~default:[]))
           found.uses
-  | Operation primitive -> (
-      match Primitive.message_type primitive node.ty with
-      | Some message ->
-          let numbers = numbers_in ~max_nodes:found.max_nodes scope message in
-          found.sent <- Numbers.union numbers found.sent
-      | None -> ())
+  | Operation primitive ->
+      let reach ty =
+        let numbers = numbers_in ~max_nodes:found.max_nodes scope ty in
+        found.sent <- Numbers.union numbers found.sent
+      in
+      Option.iter reach (Primitive.message_type primitive node.ty);
+      (* The kind of a watched device is settled as a message's type is. *)
+      Option.iter reach (Primitive.watched_type primitive node.ty)
   | Tuple parts | Sequence parts | List parts -> exps parts
   | Select { record; _ } -> exps [ record ]
   | Record fields ->

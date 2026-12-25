@@ -29,14 +29,16 @@ let messages_of ty =
       Some message
   | Constructed _ | Variable _ | Tuple _ | Record _ | Function _ -> None
 
-let device_of ({ label; field_ty } : Types.field) =
-  match Types.view field_ty with
+let kind_of ty =
+  match Types.view ty with
   | Constructed { tycon; args = [ kind ] } when Types.same_tycon tycon (Builtin Device) -> (
       match Types.view kind with
-      | Constructed { tycon; args = _ } ->
-          Option.map (fun kind -> { field = label; kind }) (Types.kind_name tycon)
+      | Constructed { tycon; args = _ } -> Types.kind_name tycon
       | Variable _ | Tuple _ | Record _ | Function _ -> None)
   | Constructed _ | Variable _ | Tuple _ | Record _ | Function _ -> None
+
+let device_of ({ label; field_ty } : Types.field) =
+  Option.map (fun kind -> { field = label; kind }) (kind_of field_ty)
 
 (* The devices of a record of nothing else, or of a unit, which has none. *)
 let devices_of ty =

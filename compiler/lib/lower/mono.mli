@@ -405,9 +405,15 @@ val constant :
   t -> place -> Span.t -> Types.t -> Value.t -> constant list
 
 (** What a message type was met at: a message operation, one that registers a
-    delivery of the message to the process itself, or the mailbox that the entry
-    at the position [entry] of those [program] was given takes. *)
-type met = Operation | Registration | Mailbox of { entry : int }
+    delivery of the message to the process itself, one that sets the watch of a
+    device of the kind [kind], [None] where the program leaves that open and so
+    has no such device, or the mailbox that the entry at the position [entry] of
+    those [program] was given takes. *)
+type met =
+  | Operation
+  | Registration
+  | Watch of { kind : string option }
+  | Mailbox of { entry : int }
 
 (** A message operation in the code the entries reach: the use at [operation],
     applied or as a value, met at [sent_at], sends a message of the type

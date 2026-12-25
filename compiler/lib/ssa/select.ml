@@ -907,10 +907,10 @@ let build (scratch : scratch) (build : Core_ir.build) =
   let writes = List.map write build.fields in
   { nothing with parts; scratch = loaded scratch; steps = (reserve :: writes) @ [ seal_step ] }
 
-(* A step on mailboxes or addresses.  A send's address, or a timer's duration and
-   whether it repeats, and then the message are placed from the result's place on,
-   where the outcome or the token replaces their first word; a message of no word
-   is read from nowhere, and admission wants the B that the step then does not use
+(* A step on mailboxes or addresses.  A send's address, a timer's duration
+   and whether it repeats, or a watch's device, and then the message are placed from
+   the result's place on, where the outcome or the token replaces their first word;
+   a message of no word is read from nowhere, and admission wants the B that the step then does not use
    to be 0.  A cancellation reads its token and writes nothing.  The other steps
    write the run of what they define, or the one option, at the result's place. *)
 let message_step (scratch : scratch) (step : Core_ir.message_step) =
@@ -937,6 +937,8 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
   | Timer { duration; repeats; message; value } ->
       let repeats = u32 (Exact.of_int (Bool.to_int repeats)) in
       with_message Isa_types.Opcode_timer [ duration; repeats ] message value
+  | Watch { device; message; value } ->
+      with_message Isa_types.Opcode_watch [ device ] message value
   | Device_call { device; need; operation; arguments; takes = _; answers } ->
       (* The arguments are placed from the result's place on, where the answer
          takes theirs.  Without an answer they are read where they stand, or in
@@ -1009,7 +1011,7 @@ let awaited : Ssa_ir.operation -> awaited option = function
       Some { message; by_deadline = false }
   | Compute
       ( Message_step
-          ( Send _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Cancel _ | Expect | Reply _ | Own_address
+          ( Send _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Watch _ | Cancel _ | Expect | Reply _ | Own_address
           | Service_address _ )
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _

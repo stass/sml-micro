@@ -432,25 +432,31 @@ let registers = function
   | Overloaded _ | Service _ ->
       false
 
+(* The parts of the type of a use of a message operation. *)
+
+let unexpected () =
+  Internal_error.unlocated "a message operation at a type its scheme does not give"
+
+let domain ty =
+  match Types.revealed_view ty with
+  | Function { domain; _ } -> domain
+  | Variable _ | Constructed _ | Tuple _ | Record _ -> unexpected ()
+
+let first_component ty =
+  match Types.revealed_view ty with
+  | Tuple (first :: _) -> first
+  | Tuple [] | Variable _ | Constructed _ | Function _ | Record _ -> unexpected ()
+
+let second_component ty =
+  match Types.revealed_view ty with
+  | Tuple (_ :: second :: _) -> second
+  | Tuple ([] | [ _ ]) | Variable _ | Constructed _ | Function _ | Record _ -> unexpected ()
+
+let watched_type primitive ty =
+  if primitive = Named Process_watch then Some (first_component (domain ty)) else None
+
 let message_type primitive ty =
-  let unexpected () =
-    Internal_error.unlocated "a message operation at a type its scheme does not give"
-  in
-  let domain () =
-    match Types.revealed_view ty with
-    | Function { domain; _ } -> domain
-    | Variable _ | Constructed _ | Tuple _ | Record _ -> unexpected ()
-  in
-  let second_component ty =
-    match Types.revealed_view ty with
-    | Tuple [ _; second ] -> second
-    | Tuple _ | Variable _ | Constructed _ | Function _ | Record _ -> unexpected ()
-  in
-  let first_component ty =
-    match Types.revealed_view ty with
-    | Tuple (first :: _) -> first
-    | Tuple [] | Variable _ | Constructed _ | Function _ | Record _ -> unexpected ()
-  in
+  let domain () = domain ty in
   let of_named builtin ty =
     match Types.revealed_view ty with
     | Constructed { tycon; args = [ message ] }
@@ -467,11 +473,11 @@ let message_type primitive ty =
       ( Process_receive { form = Until_instant | Closing_target; origin = _ }
       | Process_send_after | Process_send_every ) ->
       Some (of_named Mailbox (first_component (domain ())))
-  | Named (Process_receive { form = Into_region; origin = _ }) ->
+  | Named (Process_receive { form = Into_region; origin = _ } | Process_watch) ->
       Some (of_named Mailbox (second_component (domain ())))
   | Overloaded _
   | Named
-      ( Time_due | Process_sleep | Process_cancel | Reply_cancel | Process_watch | Device_operation _
+      ( Time_due | Process_sleep | Process_cancel | Reply_cancel | Device_operation _
       | Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
       | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Overflow_fault | Unreachable_fault
       | Deref | Assign | Array_make | Array_new_in | Array_try_new_in

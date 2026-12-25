@@ -1,0 +1,11 @@
+item(id: :quota_end_names_no_key, title: "A process that ends by Quota is not told which line of its project file to change", severity: :low) {
+  body(text: """
+    smlm says of a heap, a stack or a scratch that ran out how much to try and on which line of the
+    project file (key_of in tools/smlm/fault_words.c). Of Quota it says only that the process passed
+    one of its limits. The fault has two causes at a timer, a reply target or a watch: no free
+    registration, for which the key is registrations, and a message above max_message_bytes. The
+    build warns of stated registrations below what the class can watch, and a project file that
+    states none has one for each such watch, so what is left is timers and reply targets past the
+    default of four. The report does not tell the two causes apart, and the line could name both keys.
+    """).
+}

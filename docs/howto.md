@@ -1404,9 +1404,16 @@ each test's comment names its seed).
   `Eval.origin_of`, `peers.c`. `processSendAfter`/`Every` = `Core_ir.Timer` = TIMER: duration, a word
   that says whether it repeats, message = one run from the token's slot
   (`Select.message_step`, shared w/ the sends); `processCancel` = `Cancel` = CANCEL.
-  Key `registrations` asked for (`Driver.mailbox_of`) where a class has none stated +
-  an operation registers its message type (`Mono.met` `Registration` ->
-  `App_messages.Used {registers}`); by type, so a class that only shares it states 0.
+  `processWatch` = `Core_ir.Watch` = WATCH, the same w/ the device's word for the
+  duration. Key `registrations` left out (`Driver.mailbox_of`): the default where an
+  operation registers the class's message type (`Mono.met` `Registration` ->
+  `App_messages.Used {registers}`), + one for each device of the class of a kind that
+  is watched w/ that type (`Watch {kind}` -> `watched`); by type, so a class that only
+  shares it states 0; stated below the watches = a warning (`few_registrations`).
+  Evaluator: `Mailbox.watch`/`.signal`; a signal = `App_run.Signal`, an input of the
+  schedule (runner's line `signaled S G DEVICE TOKEN`, `recorded_serve_watch`); a
+  fake's signal = `runner_devices.c` (`Probe.drop`; a strip after a refusal); program
+  `device_apps/watches.sml`.
   A step that places operands at a run of results = `Slots.place_run
   ~shared`.
 * Reply targets in the compiler (`Reply` in `basis/process.sml`): types

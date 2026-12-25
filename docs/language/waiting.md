@@ -330,7 +330,11 @@ while it was still waiting; so the clock stays right however long the process wa
 `Peer {app}` holds the number of the app that the message came from. It does not say which
 process of that app: one that wants an answer puts its address in the message, as the
 question to the sensor does above. A third origin, `Reply {token}`, is that of an
-answer to a question that [`Reply.expect`](#a-question-and-its-answer) opened.
+answer to a question that [`Reply.expect`](#a-question-and-its-answer) opened, and a
+fourth, `Device {token}`, that of a
+[device that the program watches](watching.md). A
+`case` that names each origin needs a clause for each of the four; one that needs only
+some ends with `_`, or with a clause without an `origin` as the clock has.
 
 `receiveFromBy` and `receiveFromIn` do the same for `receiveBy` and for `receiveIn`. If each message has a constructor of its own, as `Show` above,
 the message says enough and `receive` will do.

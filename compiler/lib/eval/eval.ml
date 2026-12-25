@@ -84,6 +84,7 @@ type _ Effect.t +=
       message : Value.t;
     }
       -> Mailbox.token Effect.t
+  | Watch : { device : int; message : Value.t } -> Mailbox.token Effect.t
   | Cancel : Mailbox.token -> unit Effect.t
   | Look_up : { class_name : string } -> Value.address option Effect.t
       (** the process a service has *)
@@ -992,6 +993,7 @@ let origin_of run ~app (item : Mailbox.item) =
   | Message _ -> of_kind Origin_kind_peer [ app ]
   | Firing { token; missed; bytes = _ } -> of_kind Origin_kind_timer [ missed; token ]
   | Answer { token; bytes = _ } -> of_kind Origin_kind_reply [ token ]
+  | Signal { token; bytes = _ } -> of_kind Origin_kind_device [ token ]
 
 (* The message at the head of the mailbox, made of its bytes at [home].  The
    mailbox is that of the process that runs, the only one it has a value of.
@@ -1010,7 +1012,12 @@ let receive_by run span home ~origin ~deadline ~closes mailbox =
       in
       let received (item : Mailbox.item) : Value.t =
         let bytes =
-          match item with Message bytes | Firing { bytes; _ } | Answer { bytes; _ } -> bytes
+          match item with
+          | Message bytes
+          | Firing { bytes; _ }
+          | Answer { bytes; _ }
+          | Signal { bytes; _ } ->
+              bytes
         in
         let message = Message_codec.decode codec builder messages bytes in
         if origin then tuple [ message; origin_of run ~app item ] else message
@@ -1021,6 +1028,11 @@ let receive run span home ~origin mailbox =
   match receive_by run span home ~origin ~deadline:None ~closes:None mailbox with
   | Some message -> message
   | None -> Internal_error.at span "Eval: a receive without a deadline that gave up"
+
+let device_place span device =
+  match process_name_of span device with
+  | Device place -> place
+  | Class _ | Address _ | Mailbox _ | Reply_target _ -> not_a span "a device"
 
 (* A device's operation, its answer the schedule's. *)
 let call_device run span (call : Device_kind.call) arg : Value.t =
@@ -1039,11 +1051,7 @@ let call_device run span (call : Device_kind.call) arg : Value.t =
             | device :: arguments -> (device, arguments)
             | [] -> not_a span "a device and the arguments of an operation")
       in
-      let device =
-        match process_name_of span device with
-        | Device place -> place
-        | Class _ | Address _ | Mailbox _ | Reply_target _ -> not_a span "a device"
-      in
+      let device = device_place span device in
       let scalar (scalar : Device_kind.scalar) value =
         match scalar with
         | Bool -> Exact.of_int (Bool.to_int (truth span value))
@@ -1073,6 +1081,14 @@ let register run span ~repeats arg : Value.t =
       ignore (own_address_of span mailbox : Value.address);
       let microseconds = integer_of span microseconds in
       number (Effect.perform (Register { microseconds; repeats; message }))
+  | _ -> not_a span "a triple"
+
+let watch run span arg : Value.t =
+  ignore (process_of run span : Message_codec.t * Types.t option);
+  match Iarray.to_list (record_fields span arg) with
+  | [ device; mailbox; message ] ->
+      ignore (own_address_of span mailbox : Value.address);
+      number (Effect.perform (Watch { device = device_place span device; message }))
   | _ -> not_a span "a triple"
 
 let token_of span value =
@@ -1211,8 +1227,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   | Time_due -> instant_after run span (integer_of span arg)
   | Process_sleep -> sleep_past run span (integer_of span arg)
   | Device_operation call -> call_device run span call arg
-  | Process_watch ->
-      stop_at span (Unsupported (Scoped_device_operation { spelled = "Process.watch" }))
+  | Process_watch -> watch run span arg
   | Process_send_after -> register run span ~repeats:false arg
   | Process_send_every -> register run span ~repeats:true arg
   | Process_cancel | Reply_cancel ->
@@ -1999,6 +2014,14 @@ let progress body : Eval_types.process =
                   Eval_types.Registers
                     { microseconds;
                       repeats;
+                      message;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Watch { device; message } ->
+              Some
+                (fun rest ->
+                  Eval_types.Watches
+                    { device;
                       message;
                       resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })

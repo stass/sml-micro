@@ -193,7 +193,8 @@ fun thermometer ({sensor : I2c.device}, _ : unit Process.mailbox) = measure sens
 - [docs/language/](docs/language): notes for programmers: how to write a process
   that [waits in several steps](docs/language/waiting.md),
   [regions and locality](docs/language/locality.md),
-  [reading a voltage](docs/language/analog.md), and
+  [reading a voltage](docs/language/analog.md),
+  [being told by a device](docs/language/watching.md), and
   [what a pin does when the app ends](docs/language/devices.md).
 - [docs/implementation-plan.md](docs/implementation-plan.md): milestones,
   work items, design gates and the working method.
