@@ -1,0 +1,14 @@
+item(id: :zephyr_bluetooth_connection_nrf54l15, title: "Whether Zephyr's open Bluetooth controller holds a connection on the nRF54L15-PDK", severity: :high) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :hypothesis).
+  asks(question: "Will you let blew use Bluetooth on the Mac (System Settings, Privacy & Security, Bluetooth, for the program that runs the agents' sessions), or try the sample with a phone and nRF Connect? macOS refuses it now, and the connection cannot be tested without one of the two. Recommended: allow blew, since every later Bluetooth test needs it").
+  idea(name: :holds_a_connection, claim: "Zephyr v4.5.0's peripheral sample with BT_LL_SW_SPLIT, unchanged, holds a connection for five minutes on Engineering B silicon, with reads, writes and notifications, and accepts a second one after a disconnect; a session of blew or of a phone settles it", verdict: :untested, evidence: "macOS refused Bluetooth to blew 0.3.0: Bluetooth access unauthorized").
+  idea(name: :radio_works_on_engineering_b, claim: "The open controller sends packets with a payload and receives on Engineering B with no workaround added; answers from other devices to the board's own scan requests settle it", verdict: :confirmed, evidence: "8 answers in 30 s of active scan, 14 advertisements in 10 s of passive scan; the release itself asks for constant latency (errata 20, 49) and starts the PLL first (erratum 39)").
+  body(text: """
+    The Nordic example uses Zephyr and a real Bluetooth app written in our language (project owner,
+    24 December 2026), so this comes before its design. The sample builds, starts and says that it
+    advertises; no other device was seen to receive its advertisements or to connect.
+    records:measurements/2026-12-24-zephyr-bluetooth-on-the-nrf54l15.md
+    If it does not hold a connection, a production nRF54L15 DK settles whether the silicon is why.
+    """).
+}

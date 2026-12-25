@@ -8,5 +8,12 @@ item(id: :nrf54l15_zephyr_version, title: "Which Zephyr release and board defini
     driver on this board would need (Z1.3 runs on the M55 board); and which toolchain builds it. At B1.5 fetch the release from its official source,
     record it and its SHA-256 in the plan's toolchain table, and treat the workspace as a pinned
     input.
+    Read and run on 24 December 2026: upstream v4.5.0 (41d10b59) builds and runs its hello_world
+    and Bluetooth samples on the PDK with the board nrf54l15dk/nrf54l15/cpuapp, whose LEDs,
+    buttons, console and crystal pins are those of the 0.8.1 schematic; its UARTE driver has the
+    asynchronous interface. Zephyr names SDK 1.0.1, which has no build for a Mac with an Intel
+    processor; 1.0.0-beta1 has one and was used. The pin still to decide: an SDK for that Mac, or
+    the board's builds on another host.
+    records:measurements/2026-12-24-zephyr-bluetooth-on-the-nrf54l15.md
     """).
 }
