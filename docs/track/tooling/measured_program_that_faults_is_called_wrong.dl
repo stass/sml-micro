@@ -1,0 +1,8 @@
+item(id: :measured_program_that_faults_is_called_wrong, title: "The measuring firmware calls a program that faulted wrong", severity: :low) {
+  body(text: """
+    measure_programs.c has one message, that the program's result is wrong, for a value that differs
+    and for a program that ended by a fault. On the RP2040 with 65,536 bytes of object memory astar,
+    whose heap needs 73,760, ends the run with it, and nothing says that memory ran out. The check
+    can name the fault, and a set can go on after a program that does not fit.
+    """).
+}
