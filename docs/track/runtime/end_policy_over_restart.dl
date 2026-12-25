@@ -1,0 +1,11 @@
+item(id: :end_policy_over_restart, title: "No test takes an end policy over a restart or a stop of an app", severity: :medium) {
+  body(text: """
+    An app's project file states what its device does when the app ends (end, design 13, Ends), and
+    a restart is an end and a start: the pin comes to its policy and stays so until the new process
+    sets it. The loader refuses an image that asks for a restart, and smlm_stop has no body, so only
+    a return, a fault and an engine that is given up are shown on the boards (test_blink.c,
+    test_asked_images). smlmc build accepts such a project file without a word. With restarts and
+    stops: the cases low and hold over a restart, over the last one that the limit allows and over a
+    stop, on the boards, and the two sentences on them in docs/language/devices.md.
+    """).
+}

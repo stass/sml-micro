@@ -112,25 +112,31 @@ let refuse_unstated table ({ field; kind; _ } as taken) ~is_stated =
 
 let refuse_unknown stated (kind : Device_kind.t) =
   let name ({ parameter; _ } : Device_kind.parameter) = parameter in
-  let known = List.map name kind.parameters in
+  let known =
+    (Kind.name_key :: List.map name kind.parameters) @ [ Kind.end_key ]
+  in
   List.iter
     (fun key ->
-      if String.equal key Kind.end_key then
-        refuse_key stated key
-          ": a choice of what a device does when the app ends is not offered: \
-           remove it, and the default of %s holds, which is %s"
-          kind.name kind.default_end;
-      if not (List.mem key (Kind.name_key :: known)) then
-        if known = [] then
-          refuse_key stated key ": %s has no parameters: remove it" kind.name
-        else
-          refuse_key stated key ": %s has no parameter of this name, only %s"
-            kind.name (listed known))
+      if not (List.mem key known) then
+        refuse_key stated key ": the line of a %s has no such key, only %s"
+          kind.name (listed known))
     (keys stated)
 
-(* The number of an end policy counts from 1. *)
-let default_end ({ ends; default_end; _ } : Device_kind.t) =
-  1 + Option.get (List.find_index (String.equal default_end) ends)
+(* The number of what the device does when the app ends, which counts from 1:
+   what its line states or, where that states nothing, the kind's default. *)
+let end_policy stated ({ ends; default_end; name; _ } : Device_kind.t) =
+  let numbered word =
+    Option.map succ (List.find_index (String.equal word) ends)
+  in
+  match stated with
+  | Some stated when states stated Kind.end_key -> (
+    match Option.bind (text_or_none stated Kind.end_key) numbered with
+    | Some number -> number
+    | None ->
+      refuse_key stated Kind.end_key
+        " is not what a %s can do when the app ends: write one of %s" name
+        (String.concat ", " (List.map (Printf.sprintf "\"%s\"") ends)))
+  | Some _ | None -> Option.get (numbered default_end)
 
 (* What the line of a device asks for: the name alone, or a table. *)
 let request table ({ field; kind; _ } as taken) : Container.request =
@@ -156,8 +162,8 @@ let request table ({ field; kind; _ } as taken) : Container.request =
       Kind.value_at stated parameter values
     | Some _ | None -> Option.get default
   in
-  { device; end_policy = default_end kind;
-    values = List.map value kind.parameters }
+  let values = List.map value kind.parameters in
+  { device; values; end_policy = end_policy stated kind }
 
 (* {1 The table} *)
 

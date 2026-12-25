@@ -214,7 +214,7 @@ let operation_of operations operation ~header =
   judged
 
 (* The keys that a device's line of a project file has beside its parameters. *)
-let name_key = "on"
+let name_key = "at"
 let end_key = "end"
 let line_keys = [ name_key; end_key ]
 

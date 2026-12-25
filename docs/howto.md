@@ -212,7 +212,7 @@ M0 in progress (repo + skeletons). Today:
   more than the text (types, kinds) keeps the table and runs under
   `Toml_table.judged`. `[devices]` of a project file: `Device_table`, judged in
   `Driver.app` against the entries' devices + kinds -> each need's request; the
-  key words `on`, `end` = `Kind.name_key`, `Kind.end_key`. Tests
+  key words `at`, `end` = `Kind.name_key`, `Kind.end_key`. Tests
   `test/test_device_table.ml` (each refusal by its whole text; hostile tables).
   C of the kinds: `smlmc kinds [--kinds FILE]... DIRECTORY` (`Kinds_c.files`,
   pure; `Cli.kinds`; written all or none by `Smlmc.all_files`): a header per
@@ -3808,10 +3808,12 @@ Run from repo root.
   `smlm_refusal_put` (`refusal_text.c`, the one escape of an image's names).
   Tests `runtime/test/test_requests.c`. A request written for a test: C
   `smlm_sample_need_t.asked`; SM `[devices]` in the project file (`make
-  app-images` builds `device_apps/blink.sml` with the pin of `blink.toml`
-  changed to each of `BLINK_PINS`, D77 = a pin of no board, run by
-  `test_blink.c` on the boards; host builds of that test have none). A new
-  `blink` board: its pin in `BLINK_PINS`.
+  app-images`: `arm-m/blink_asked.rb` builds `device_apps/blink.sml` once per
+  pin of `PINS` x end policy + entry of `ENDS`, D77 = a pin of no board; run by
+  `test_blink.c` on the boards and at once on the host as `test_blink_asked`,
+  so every check with `app-images` goes from the project file to the pin;
+  the other host builds of that test have none). A new `blink` board: its pin
+  in `PINS`. A new policy or way of ending: `ENDS` + `test_asked_images`.
 * **smlm-verify and kinds**: `--kinds FILE`, FILE = `smlm_kinds.table` that
   `smlmc kinds DIR` writes (layout in spec/image, reader
   `tools/smlm-verify/kinds_file.c`); `smlmc build` writes it beside the partial

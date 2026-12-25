@@ -1,0 +1,11 @@
+item(id: :pin_after_core_reset, title: "A pin may stay driven after a reset of the core alone", severity: :medium) {
+  tag(name: :portability).
+  body(text: """
+    Whether a pin that an app drove is let go by a reset that is not the whole chip's is known for
+    the RP2040, whose startup resets the GPIOs and the pads. The Alif's startup has no such step, and
+    a debugger halts a core before it loads. Design 13 (Ends) therefore promises a released pin only
+    after a loss of power or a reset of the whole chip. Settle on each board: drive a pin, reset the
+    core, read the pin before smlm_start. If it stays driven, a port's startup could release every
+    pin of the board's table.
+    """).
+}

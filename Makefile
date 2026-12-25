@@ -404,26 +404,21 @@ check-cbmc:
 
 # The programs of the ports' shared app test (runtime/ports/arm-m/test_app.c),
 # each built from its source and manifest and run on this host; and beside them
-# the images of the blink test (test_blink.c), written by hand.
+# the images of the blink test (test_blink.c), which then runs here with them on
+# a pin of the host's.
 APP_IMAGES = $(abspath $(BUILD))/app-images/app_images.c
-# The pins that blink, one for each board (smlm_port_test_pin_name), and one that
-# no board has: each takes the place of the pin that the program's project file
-# names.
-BLINK_PINS = D7 LED0 D11_R D77
-BLINK = runtime/test/device_apps/blink
 
 app-images: image-tools
 	$(RUBY) runtime/ports/arm-m/app_images.rb \
 	    --smlmc '$(abspath $(BUILD))/bin/smlmc' \
 	    --runner '$(abspath $(BUILD))/runtime/plain/test/engine_runner' \
 	    --out '$(dir $(APP_IMAGES))'
-	set -e; for pin in $(BLINK_PINS); do \
-	    project='$(dir $(APP_IMAGES))'"blink_$$pin.toml"; \
-	    sed "s/^led = .*/led = \"$$pin\"/" $(BLINK).toml > "$$project"; \
-	    '$(abspath $(BUILD))/bin/smlmc' build "$$project" $(BLINK).sml \
-	    '$(dir $(APP_IMAGES))'"blink_$$pin.img"; done
-	'$(BUILD)/runtime/plain/test/blink_images' $(foreach pin,$(BLINK_PINS),$(pin) \
-	    '$(dir $(APP_IMAGES))blink_$(pin).img') > '$(dir $(APP_IMAGES))blink_images.c'
+	$(RUBY) runtime/ports/arm-m/blink_asked.rb \
+	    --smlmc '$(abspath $(BUILD))/bin/smlmc' \
+	    --writer '$(abspath $(BUILD))/runtime/plain/test/blink_images' \
+	    --out '$(dir $(APP_IMAGES))'
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target test_blink_asked
+	'$(BUILD)/runtime/plain/test/test_blink_asked'
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain

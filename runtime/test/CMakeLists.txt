@@ -1339,22 +1339,33 @@ add_library(smlm_blink_images OBJECT
     ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c)
 target_include_directories(smlm_blink_images PRIVATE
     ${PROJECT_SOURCE_DIR}/ports/arm-m)
-function(smlm_board_test name table pin test)
+function(smlm_board_program name table pin test images)
 	add_executable(${name} port_test_host.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/${test}.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c
 	    ${PROJECT_SOURCE_DIR}/ports/${table}.c
-	    $<TARGET_OBJECTS:smlm_blink_images>)
+	    ${images})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins
 	    ${PROJECT_SOURCE_DIR}/ports/posix)
 	target_compile_definitions(${name} PRIVATE SMLM_TEST_PIN="${pin}"
 	    ${ARGN})
 	target_link_libraries(${name} PRIVATE smlmicro smlm_tables smlm_kinds)
+endfunction()
+function(smlm_board_test name table pin test)
+	smlm_board_program(${name} ${table} ${pin} ${test}
+	    $<TARGET_OBJECTS:smlm_blink_images> ${ARGN})
 	add_test(NAME ${name} COMMAND ${name})
 endfunction()
+# The same with the images that the compiler built, from the project file to the
+# pin: the Makefile's app-images writes them and then builds and runs this.
+set(asked_images ${CMAKE_BINARY_DIR}/../../app-images/blink_images.c)
+set_source_files_properties(${asked_images} PROPERTIES GENERATED TRUE)
+smlm_board_program(test_blink_asked posix/board_desk D7 test_blink
+    ${asked_images})
+set_target_properties(test_blink_asked PROPERTIES EXCLUDE_FROM_ALL TRUE)
 foreach(row IN ITEMS "kb2040|rp2040/board_kb2040|D7"
     "pico|rp2040/board_pico|LED" "pdk|nrf54l15/board_pdk|LED0"
     "devkit|alif-hp/board_devkit|D11_R" "desk|posix/board_desk|D7")

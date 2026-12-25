@@ -7,7 +7,7 @@
 /*
  * Writes the images of the ports' blink test as C source on standard output:
  * blink_images.h says what they do.  Its arguments are the images that ask for a
- * pin, each by the pin's name and its file.
+ * pin, each by the pin's name, the end policy, the entry and its file.
  */
 
 #include <stdbool.h>
@@ -23,6 +23,9 @@
 #include "smlm_isa.h"
 #include "smlm_kind_Pin_output.h"
 #include "smlm_kinds.h"
+
+/* The arguments of an image that asks for a pin. */
+enum { ASKED_PIN, ASKED_END, ASKED_ENTRY, ASKED_FILE, ASKED };
 
 enum {
 	/* The word of the process's one device, in the slot it starts with. */
@@ -113,27 +116,32 @@ write_bytes(const char *name, uint32_t number, FILE *from)
 	}
 }
 
-/* The images that ask for a pin: count pairs of a name and its image's file. */
+/* The images that ask for a pin: count times what the arguments say of one. */
 static void
-write_asked(char *const pairs[], uint32_t count)
+write_asked(char *const asked[], uint32_t count)
 {
+	char *const *one;
 	FILE *from;
 
 	for (uint32_t i = 0; i < count; i++) {
-		from = fopen(pairs[2 * i + 1], "rb");
+		one = &asked[ASKED * i];
+		from = fopen(one[ASKED_FILE], "rb");
 		if (from == NULL) {
 			(void)fprintf(stderr, "blink_images: cannot read %s\n",
-			    pairs[2 * i + 1]);
+			    one[ASKED_FILE]);
 			exit(1);
 		}
 		write_bytes("asked", i, from);
 		(void)fclose(from);
 	}
 	(void)printf("\nconst smlm_asked_image_t smlm_blink_asked[] = {\n");
-	for (uint32_t i = 0; i < count; i++)
-		(void)printf("\t{ \"%s\", asked_%u, sizeof(asked_%u) },\n",
-		    pairs[2 * i], (unsigned)i, (unsigned)i);
-	(void)printf("\t{ 0, 0, 0 } };\n"
+	for (uint32_t i = 0; i < count; i++) {
+		one = &asked[ASKED * i];
+		(void)printf("\t{ \"%s\", \"%s\", \"%s\", asked_%u, "
+		    "sizeof(asked_%u) },\n", one[ASKED_PIN], one[ASKED_END],
+		    one[ASKED_ENTRY], (unsigned)i, (unsigned)i);
+	}
+	(void)printf("\t{ 0, 0, 0, 0, 0 } };\n"
 	    "const size_t smlm_blink_asked_count = %u;\n", (unsigned)count);
 }
 
@@ -144,10 +152,10 @@ main(int argc, char *argv[])
 	    "#include <stdint.h>\n\n#include \"blink_images.h\"\n");
 	write_image("ends_high", 5);
 	write_image("ends_low", 4);
-	if (argc % 2 == 0) {
-		(void)fprintf(stderr, "usage: blink_images [PIN IMAGE]...\n");
+	if ((argc - 1) % ASKED != 0) {
+		(void)fprintf(stderr, "usage: blink_images [PIN END ENTRY IMAGE]...\n");
 		return (2);
 	}
-	write_asked(argv + 1, (uint32_t)(argc - 1) / 2);
+	write_asked(argv + 1, (uint32_t)(argc - 1) / ASKED);
 	return (fflush(stdout) == 0 && ferror(stdout) == 0 ? 0 : 1);
 }

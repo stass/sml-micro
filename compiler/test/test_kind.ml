@@ -115,7 +115,7 @@ let told =
     ("what an error case carries", swapped "Busy = [\"u8\"]" "Busy = [\"u16\"]");
     ("an error case less", swapped "Unavailable = [], Busy = [] " "Unavailable = [] ");
     ("a price", swapped "price = 3" "price = 4");
-    ("a parameter's name", swapped "pull = {" "push = {");
+    ("a parameter's name", swapped "pull = {" "on = {");
     ("a parameter's type", swapped "type = \"u8\"" "type = \"i8\"");
     ("a parameter's word", swapped "\"none\"]" "\"down\"]");
     ("a word more", swapped "\"none\"]" "\"none\", \"down\"]");
@@ -192,8 +192,8 @@ let refusals =
      "k.toml:3:1: [kind.device] ends names abort and abort, which are one but for the case of letters");
     (swapped "\"abort\"" "\"a b\"",
      "k.toml:3:1: [kind.device] ends: a b is no name: at most 32 letters, digits and _ from a letter on");
-    (swapped "pull" "on",
-     "k.toml:8:1: [kind.device.parameters] on: a project file has the key for every device, so no parameter \
+    (swapped "pull" "at",
+     "k.toml:8:1: [kind.device.parameters] at: a project file has the key for every device, so no parameter \
       has the name");
     (swapped "pull" "end",
      "k.toml:8:1: [kind.device.parameters] end: a project file has the key for every device, so no parameter \

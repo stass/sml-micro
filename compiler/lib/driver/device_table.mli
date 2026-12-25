@@ -3,14 +3,14 @@
 
     A key is a field of the record of devices that the entry of a process class
     takes.  Its value is the name that the board prints beside the device, or a
-    table of that name under [Kind.name_key] and the parameters of the device's
-    kind under their own names, where a parameter with a default may be left
-    out.  A line that no entry takes, a device without a line, and two lines of
-    one device are refused, each with what to write instead.  What the
-    device does when the app ends is the kind's default, and a line that states it
-    under [Kind.end_key] is refused.  Whether the board has the name is not known
-    here: the image asks, and the board's firmware answers when it loads the
-    app. *)
+    table of that name under [Kind.name_key], the parameters of the device's kind
+    under their own names, and under [Kind.end_key] what the device does when the
+    app ends, one of the end policies that the kind has.  A parameter with a
+    default may be left out, and so may the end policy.  A line that no entry
+    takes, a device without a line, and two lines of one device are refused, each
+    with what to write instead.  Whether the board has the name, and what of a
+    line it admits, is not known here: the image asks, and the board's firmware
+    answers when it loads the app. *)
 
 type t
 

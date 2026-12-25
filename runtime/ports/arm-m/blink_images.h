@@ -34,14 +34,19 @@ extern const smlm_blink_image_t smlm_blink_ends_low;
 
 /*
  * The images of one program, runtime/test/device_apps/blink.sml, each built with
- * its project file, in which the line of the field "led" names the pin: those that
- * the build was given, which is none where there is no compiler.  The pin
- * BLINK_NO_PIN is on no board.
+ * its project file, in which the line of the field "led" names the pin and may
+ * state an end policy: those that the build was given, which is none where there
+ * is no compiler.  The pin BLINK_NO_PIN is on no board.  BLINK_NO_END stands for
+ * a line that states no end policy, whose program is the entry BLINK_FIRST_ENTRY.
  */
 #define	BLINK_NO_PIN		"D77"
+#define	BLINK_NO_END		"none"
+#define	BLINK_FIRST_ENTRY	"main"
 
 typedef struct smlm_asked_image {
 	const char	*pin;
+	const char	*end;		/* the policy, as the line states it */
+	const char	*entry;		/* the function that is the process */
 	const uint8_t	*image;
 	size_t		 bytes;
 } smlm_asked_image_t;

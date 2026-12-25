@@ -1,0 +1,8 @@
+item(id: :end_refusal_lists_admitted, title: "The refusal of an end policy at load does not say which the pin admits", severity: :low) {
+  body(text: """
+    smlm_refusal_put says "its end policy is not one that D7 admits". An entry whose one policy is
+    not the kind's default refuses led = "D7", which states none, with the same words, and nothing
+    says what to write. The firmware's table of kinds holds the count of the end policies and no
+    names. No board has such an entry: every pin admits every policy. To do with the first that has.
+    """).
+}

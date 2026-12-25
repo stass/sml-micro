@@ -187,8 +187,9 @@ fun thermometer ({sensor : I2c.device}, inbox) = measure (sensor, inbox)
 
 - [docs/design/](docs/design/README.md): the design, the one normative document, one file per section.
 - [docs/language/](docs/language): notes for programmers: how to write a process
-  that [waits in several steps](docs/language/waiting.md), and
-  [regions and locality](docs/language/locality.md).
+  that [waits in several steps](docs/language/waiting.md),
+  [regions and locality](docs/language/locality.md), and
+  [what a pin does when the app ends](docs/language/devices.md).
 - [docs/implementation-plan.md](docs/implementation-plan.md): milestones,
   work items, design gates and the working method.
 - [spec/](spec/README.md): formal specifications in Strata, and TLA+ models
