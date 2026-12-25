@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The kernel calls the firmware around each sleep of the core, for the figure
+# of how long it sleeps.
+config SMLMICRO_TEST_SLEEP
+	bool
+	default y
+	select SYS_IDLE_HOOKS
+
+source "Kconfig.zephyr"

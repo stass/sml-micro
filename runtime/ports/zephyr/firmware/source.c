@@ -1,0 +1,119 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/* The test firmware's source of work and its finer clock (test_source.h). */
+
+#include <zephyr/kernel.h>
+#include <zephyr/tracing/tracing.h>
+
+#include "test_source.h"
+
+const uint32_t smlm_port_test_ms = CONFIG_SYS_CLOCK_TICKS_PER_SEC / 1000;
+
+static K_SEM_DEFINE(asked, 0, 1);
+/* Written while the timer is stopped. */
+static bool by_thread;
+static void (*called)(void);
+
+static void
+source_expired(struct k_timer *timer)
+{
+	ARG_UNUSED(timer);
+	if (by_thread)
+		k_sem_give(&asked);
+	else
+		called();
+}
+
+static K_TIMER_DEFINE(source, source_expired, NULL);
+
+static void
+publish(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	for (;;) {
+		(void)k_sem_take(&asked, K_FOREVER);
+		called();
+	}
+}
+
+K_THREAD_DEFINE(publisher, 1024, publish, NULL, NULL, NULL,
+    SMLM_ZEPHYR_TEST_PRIORITY, 0, 0);
+
+void
+smlm_zephyr_source_at(uint64_t at, bool thread, void (*fired)(void))
+{
+	k_timer_stop(&source);
+	by_thread = thread;
+	called = fired;
+	k_timer_start(&source, K_TIMEOUT_ABS_TICKS((int64_t)at), K_NO_WAIT);
+}
+
+void
+smlm_zephyr_source_off(void)
+{
+	k_timer_stop(&source);
+}
+
+uint32_t
+smlm_zephyr_mask(void)
+{
+	return (irq_lock());
+}
+
+void
+smlm_zephyr_unmask(uint32_t key)
+{
+	irq_unlock(key);
+}
+
+/*
+ * The kernel's ticks are a whole number of its counter's cycles, counted from
+ * a cycle that is a whole number of ticks too, so that number of ticks is the
+ * same at every reading that no edge falls into.
+ */
+uint64_t
+smlm_zephyr_us_since(uint64_t tick)
+{
+	const uint64_t per_tick = CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC /
+	    CONFIG_SYS_CLOCK_TICKS_PER_SEC;
+	uint64_t before, cycles, ticks;
+
+	do {
+		before = (uint64_t)k_uptime_ticks();
+		cycles = k_cycle_get_64();
+		ticks = (uint64_t)k_uptime_ticks();
+	} while (before != ticks);
+	return ((cycles % per_tick + (ticks - tick) * per_tick) *
+	    1000000u / CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC);
+}
+
+/*
+ * The cycles of the kernel's counter that the core has slept, which the
+ * kernel tells of with interrupts masked, just before each sleep and behind it.
+ */
+static uint32_t slept;
+static uint32_t fell_asleep;
+
+void
+sys_trace_idle(void)
+{
+	fell_asleep = k_cycle_get_32();
+}
+
+void
+sys_trace_idle_exit(void)
+{
+	slept += k_cycle_get_32() - fell_asleep;
+}
+
+uint32_t
+smlm_zephyr_awake(void)
+{
+	return (k_cycle_get_32() - slept);
+}

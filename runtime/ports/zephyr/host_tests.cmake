@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The Zephyr port's checks that need no Zephyr: which sources include its
-# headers and a device's (chokepoint_check.rb).  Each rule's seed tree holds
+# The Zephyr port's checks that need no Zephyr: its clock over a fake of the
+# kernel, and which sources include Zephyr's headers and a device's
+# (chokepoint_check.rb).  Each rule's seed tree holds
 # the allowed source beside one that breaks it.
+add_executable(zephyr_clock ${CMAKE_CURRENT_LIST_DIR}/host/test_clock.c
+    ${CMAKE_CURRENT_LIST_DIR}/glue/clock.c)
+target_include_directories(zephyr_clock PRIVATE ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/host)
+add_test(NAME zephyr_clock COMMAND zephyr_clock)
 set(smlm_check ${SMLM_RUBY} ${PROJECT_SOURCE_DIR}/test/chokepoint_check.rb)
 set(smlm_seeds ${PROJECT_SOURCE_DIR}/test/chokepoint_seeds/zephyr)
 add_test(NAME zephyr_chokepoint COMMAND ${smlm_check} zephyr

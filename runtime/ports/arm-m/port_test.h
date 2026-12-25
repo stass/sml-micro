@@ -79,6 +79,15 @@ bool		smlm_port_test_quiet(void);
 void		smlm_port_test_pass(void);
 
 /*
+ * For the test of ticks alone (test_tick.c): the microseconds since the clock
+ * reached a tick, to the microsecond, and a count that goes on at one rate
+ * while the core is awake, wrapping at 32 bits, and stands while it sleeps.
+ */
+uint64_t	smlm_port_test_us_since(uint64_t tick);
+void		smlm_port_test_awake_start(void);
+uint32_t	smlm_port_test_awake(void);
+
+/*
  * The pins of the tests of the board's table alone (test_blink.c, test_pins.c),
  * which their firmware has beside the rest: the printed name of the pin that
  * blinks; the level of a pin itself, not what was written for it, meaningful

@@ -5,7 +5,7 @@
  */
 
 /*
- * The engine thread, the arenas and the clock, from Zephyr's kernel.
+ * The engine thread and the arenas, from Zephyr's kernel.
  *
  * The thread is the lowest of the firmware above the kernel's idle thread, so
  * every thread of Zephyr's that is ready runs before it.
@@ -40,14 +40,6 @@ engine_thread(void *a, void *b, void *c)
 
 K_THREAD_DEFINE(smlmicro, CONFIG_SMLMICRO_STACK_BYTES, engine_thread,
     NULL, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, K_FP_REGS, 0);
-
-const uint32_t smlm_zephyr_tick_hz = CONFIG_SYS_CLOCK_TICKS_PER_SEC;
-
-uint64_t
-smlm_zephyr_now(void)
-{
-	return ((uint64_t)k_uptime_ticks());
-}
 
 smlm_zephyr_range_t
 smlm_zephyr_arena(void)

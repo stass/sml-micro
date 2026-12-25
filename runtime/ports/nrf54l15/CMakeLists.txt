@@ -259,6 +259,17 @@ if(SMLM_APP_IMAGES)
 	# it is; and, built only by its test, which expects the stack bound's
 	# refusal, a driver whose function no target of the bound names.
 	get_filename_component(images ${SMLM_APP_IMAGES} DIRECTORY)
+	# How late a timer's ticks are and how long the core sleeps between them.
+	smlm_nrf54l15_port_test(tick tick)
+	target_sources(nrf54l15_tick PRIVATE tick_nrf54l15.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/measure_dwt.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/tick_images.c)
+	target_compile_options(nrf54l15_tick PRIVATE --embed-dir=${images})
+	target_compile_definitions(nrf54l15_tick PRIVATE
+	    NRF54L15_XXAA NRF_APPLICATION NRF_CONFIG_CPU_FREQ_MHZ=128)
+	target_include_directories(nrf54l15_tick SYSTEM PRIVATE
+	    ${smlm_nrfx_mdk} ${smlm_nrfx_mdk}/nrf54l
+	    ${SMLM_CMSIS}/CMSIS/Core/Include)
 	foreach(name IN ITEMS pins seed_wrong_pin blink blink_seed_held
 	    seed_stack_driver_unnamed)
 		set(test blink)

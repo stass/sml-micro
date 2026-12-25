@@ -1,15 +1,27 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The Zephyr port's test firmware.  What it runs is in the archive of its case,
-# which SMLMICRO_ARCHIVES names.  SMLM_SEED makes what the case's list of
-# threads must refuse: `thread`, one more at the engine's priority;
-# `priority`, the engine's own thread at another.
+# which SMLMICRO_ARCHIVES names, and source.c is what gives the engine work.
+# SMLM_SEED makes what a case must refuse: `thread`, one more at the engine's
+# priority; `priority`, the engine's own thread at another; and, each in place
+# of the port's function that the link then calls by it, `idle`, one that never
+# sees the doorbell, `window`, one that tests it and sleeps in two steps,
+# `alarm`, one that drops a passed time, and `post`, one that drops a handler's
+# record.
 cmake_minimum_required(VERSION 3.28)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(smlmicro_test)
 
+target_include_directories(app PRIVATE ..)
+target_sources(app PRIVATE source.c)
 if(SMLM_SEED)
 	target_sources(app PRIVATE seed_${SMLM_SEED}.c)
-else()
-	target_sources(app PRIVATE empty.c)
 endif()
+set(replaced_idle smlm_zephyr_idle_until)
+set(replaced_alarm smlm_zephyr_alarm)
+set(replaced_post smlm_zephyr_post)
+set(replaced_window smlm_zephyr_doorbell_ring smlm_zephyr_doorbell_clear
+    smlm_zephyr_idle_until)
+foreach(function IN LISTS replaced_${SMLM_SEED})
+	zephyr_ld_options(-Wl,--wrap=${function})
+endforeach()

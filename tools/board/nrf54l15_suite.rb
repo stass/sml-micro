@@ -267,13 +267,13 @@ module Nrf54l15Suite
     on_board(CASES, **suite_options(argv, "nrf54l15_suite.rb")) ? 0 : 1
   end
 
-  # The cases run in order on the board config names; whether each was as
-  # expected.
-  def on_board(cases, config:, firmware:, logs:, smlm: nil)
+  # The cases run in order on the board config names, each its firmware
+  # PREFIX_<case>.elf; whether each was as expected.
+  def on_board(cases, config:, firmware:, logs:, smlm: nil, prefix: "nrf54l15")
     config = Nrf54l15.config(BoardRun.config_text(config))
     reports = {}
     failures = cases.count do |c|
-      elf = File.join(firmware, "nrf54l15_#{c.firmware}.elf")
+      elf = File.join(firmware, "#{prefix}_#{c.firmware}.elf")
       report = Nrf54l15::Run.new(config: c.device ? config.with(device: c.device) : config, elf:, logs:, deadline: c.seconds,
                                  console: c.console || SerialConsole.method(:open)).call
       context = Context.new(earlier: reports.dup.freeze, elf:, smlm:, logs:)

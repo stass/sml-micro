@@ -1,0 +1,13 @@
+item(id: :zephyr_tick_rate_nrf54l15, title: "Under Zephyr a timer of one millisecond comes every 1.024 ms on the nRF54L15", severity: :medium) {
+  tag(name: :portability).
+  idea(name: :tick_of_a_microsecond, claim: "Zephyr's kernel at 1,000,000 ticks a second, the rate of the counter it runs on here, gives programs the bare-metal port's clock at no cost, since the kernel is tickless; the port's clock, wake and tick cases on the PDK with CONFIG_SYS_CLOCK_TICKS_PER_SEC=1000000, and the radio's sample beside them, settle it", verdict: :untested, evidence: "").
+  body(text: """
+    Zephyr's default for this chip is 31,250 ticks a second, so a millisecond is 31.25 ticks and
+    every duration is rounded up to a whole tick: a thousand ticks of a 1 ms timer took 1,024 ms
+    against the bare-metal port's 1,000 ms, and a timer of 20 ms, 625 ticks, is exact
+    (records:measurements/2026-12-24-wakes-under-zephyr-on-the-nrf54l15.md@84c87c0). The
+    design allows it and the board's section states it; a program that counts ticks of 1 ms as
+    time runs 2.4 percent slow. The rate is a line of the firmware's configuration, which a
+    controller beside the engine may care about, so it is tried with the radio in the firmware.
+    """).
+}

@@ -4,4 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-/* The firmware has no code of its own: the engine thread runs the archive's. */
+/* What the port's clock includes in its host test (fake_kernel.h). */
+
+#include "../fake_kernel.h"

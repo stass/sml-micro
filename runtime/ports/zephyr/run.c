@@ -72,6 +72,16 @@ smlm_zephyr_run_say(const char *line)
 	send(smlm_run_make_out(&text, line), &text);
 }
 
+bool
+smlm_zephyr_run_trace(const uint8_t *record, size_t count)
+{
+	smlm_run_text_t text;
+	bool made = smlm_run_make_trace(&text, record, count);
+
+	send(made, &text);
+	return (made);
+}
+
 /* The end line, which its own block no longer covers. */
 static void
 end_block(smlm_run_result_t result, uint32_t status)

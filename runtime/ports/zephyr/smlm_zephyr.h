@@ -25,6 +25,30 @@
 uint64_t	smlm_zephyr_now(void);
 extern const uint32_t	smlm_zephyr_tick_hz;
 
+/*
+ * The one alarm: smlm_zephyr_alarm_fired is called once the clock reaches at,
+ * from the kernel's clock interrupt, or within this call for a time that has
+ * passed.  A new time replaces the one before, and UINT64_MAX, as any time
+ * past the clock's range, never comes.  alarm_set tells whether one is still
+ * to come: not one whose time the clock has reached, though its call may wait
+ * behind masked interrupts.
+ */
+void	smlm_zephyr_alarm(uint64_t at);
+bool	smlm_zephyr_alarm_set(void);
+
+/*
+ * The doorbell and the idle.  Whoever gives the engine thread work makes the
+ * work visible and then rings, from any handler or thread and without
+ * waiting.  The engine thread clears the doorbell before each run, and idles
+ * after it: the idle returns once the doorbell has been rung since it was
+ * last cleared or the idle last took it, or the clock has reached wake, at
+ * once when either is so already.  Meanwhile the thread waits in the kernel
+ * and every other runs.
+ */
+void	smlm_zephyr_doorbell_ring(void);
+void	smlm_zephyr_doorbell_clear(void);
+void	smlm_zephyr_idle_until(uint64_t wake);
+
 /* The range that Zephyr's link reserves for the arenas, of undefined bytes. */
 typedef struct smlm_zephyr_range {
 	uint8_t	*base;
@@ -79,6 +103,9 @@ void	smlm_zephyr_threads(void (*see)(const char *name, int32_t priority,
 
 /* The firmware's code, on the engine thread, whose stack's limit is set. */
 [[noreturn]] void	smlm_zephyr_main(void);
+
+/* The alarm's time has come: from the kernel's clock interrupt, or alarm. */
+void	smlm_zephyr_alarm_fired(void);
 
 /*
  * What the kernel handed its hook for a fatal error: its reason, and each

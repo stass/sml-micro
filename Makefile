@@ -48,7 +48,9 @@ endif
 
 .DELETE_ON_ERROR:
 # The cases of the Zephyr port's test firmware.
-ZEPHYR_CASES = app fault stack seed_thread seed_priority
+ZEPHYR_CASES = app fault stack clock wake post tick $(ZEPHYR_SCRIPTS:%=script_%) \
+	seed_thread seed_priority seed_idle seed_window seed_alarm seed_post
+ZEPHYR_SCRIPTS = $(basename $(notdir $(wildcard runtime/ports/scripted/schedules/*.sched))) seed_changed
 empty =
 space = $(empty) $(empty)
 
@@ -57,7 +59,7 @@ space = $(empty) $(empty)
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 build-rp2040 firmware configure-nrf54l15 check-nrf54l15 check-alif-hp \
 	check-comments \
-	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app zephyr-nrf54l15 zephyr-nrf54l15-archives $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused \
+	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app zephyr-nrf54l15 board-zephyr-nrf54l15 zephyr-nrf54l15-archives $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused \
 	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
 	app-images image-tools runtime-profile alif-hp-programs measure-alif-hp \
 	nrf54l15-programs measure-nrf54l15 rp2040-programs measure-rp2040
@@ -124,6 +126,7 @@ help:
 	@echo '                           (ZEPHYR_APP=, ZEPHYR_BOARD=)'
 	@echo 'make zephyr-nrf54l15       the Zephyr port'"'"'s test firmware for the'
 	@echo '                           nRF54L15 (ARM_TOOLCHAIN= too)'
+	@echo 'make board-zephyr-nrf54l15 its cases on the board (NRF54L15_CONFIG=)'
 	@echo 'make board                 the board cases on the boards configured'
 	@echo '                           (NRF54L15_CONFIG=, ALIF_HP_CONFIG=,'
 	@echo '                           RP2040_CONFIG= their files; ARM_TOOLCHAIN= as check-nrf54l15)'
@@ -454,6 +457,9 @@ app-images: image-tools
 	set -e; for program in $(READY_PROGRAMS); do \
 	    '$(abspath $(BUILD))/bin/smlmc' build "$(READY_APPS)/$$program.toml" \
 	    "$(READY_APPS)/$$program.sml" '$(dir $(APP_IMAGES))'"$$program.img"; done
+	set -e; for program in tick_every1 tick_every20; do \
+	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/$$program.toml" \
+	    runtime/test/device_apps/tick.sml '$(dir $(APP_IMAGES))'"$$program.img"; done
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
@@ -641,15 +647,18 @@ zephyr-nrf54l15: $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused
 
 zephyr-nrf54l15-archives: configure-nrf54l15
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15' --target smlmicro \
-	    smlm_run_lines $(ZEPHYR_CASES:%=smlm_zephyr_%)
+	    smlm_run_lines smlm_trace_readers $(ZEPHYR_CASES:%=smlm_zephyr_%)
 
 # The firmware of case $(1), named zephyr_$(2).
 zephyr_firmware = $(ZEPHYR_BUILD) --app runtime/ports/zephyr/firmware \
 	--module runtime/ports/zephyr --out '$(abspath $(BUILD))/zephyr/zephyr_$(2)' \
-	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(foreach archive,ports/nrf54l15/libsmlm_zephyr_$(1) libsmlm_run_lines libsmlmicro,$(abspath $(BUILD))/runtime/nrf54l15/$(archive).a))'
+	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(foreach archive,ports/nrf54l15/libsmlm_zephyr_$(1) libsmlm_run_lines libsmlm_trace_readers libsmlmicro,$(abspath $(BUILD))/runtime/nrf54l15/$(archive).a))'
 
 $(ZEPHYR_CASES:%=zephyr-nrf54l15-%): zephyr-nrf54l15-%: zephyr-nrf54l15-archives
-	$(call zephyr_firmware,$*,$*) $(patsubst seed_%,-DSMLM_SEED=%,$(filter seed_%,$*))
+	$(call zephyr_firmware,$*,$*) $(patsubst seed_%,-DSMLM_SEED=%,$(filter seed_%,$*)) $(ZEPHYR_ARENA)
+
+# Room for the largest of the shared test's compiled programs.
+zephyr-nrf54l15-app: ZEPHYR_ARENA = -DCONFIG_SMLMICRO_ARENA_BYTES=131072
 
 # The seed of the port's check of its options: with the stack's limit turned
 # off the build fails and names the option.
@@ -714,6 +723,15 @@ board-nrf54l15: check-nrf54l15 board-host-smlm
 	mkdir -p '$(BOARD_LOGS)'
 	$(RUBY) tools/board/nrf54l15_suite.rb --config '$(NRF54L15_CONFIG)' \
 	    --firmware '$(BUILD)/runtime/nrf54l15/ports/nrf54l15' \
+	    --logs '$(BOARD_LOGS)' \
+	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
+
+# The Zephyr port's cases on the same board, from the firmware that
+# zephyr-nrf54l15 builds.
+board-zephyr-nrf54l15: zephyr-nrf54l15 board-host-smlm
+	mkdir -p '$(BOARD_LOGS)'
+	$(RUBY) tools/board/zephyr_nrf54l15_suite.rb --config '$(NRF54L15_CONFIG)' \
+	    --firmware '$(BUILD)/zephyr' \
 	    --logs '$(BOARD_LOGS)' \
 	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
 

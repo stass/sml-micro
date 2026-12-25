@@ -4243,22 +4243,34 @@ Run from repo root.
   load) makes the controller stop w/ a kernel oops, gone after the runner's
   reset.
 * Zephyr port (`runtime/ports/zephyr/`): `make zephyr-nrf54l15 BUILD=DIR`
-  (needs fetch + fetch-zephyr, ARM_TOOLCHAIN) -> `BUILD/zephyr/zephyr_{app,
-  fault,stack,seed_thread,seed_priority}.elf`, each run by the nRF54L15 runner
-  (app passes, seeds fail, the others give a fault block); one case:
-  `zephyr-nrf54l15-app`. Halves:
+  (needs fetch + fetch-zephyr, ARM_TOOLCHAIN) -> `BUILD/zephyr/zephyr_<case>.elf`
+  (`ZEPHYR_CASES`; one: `zephyr-nrf54l15-app`; ~1 min each; a failed build leaves
+  the older ELF; arena 64 KiB by default, 128 for `app`, no room for that beside a script); `make
+  board-zephyr-nrf54l15` runs them all through `tools/board/
+  zephyr_nrf54l15_suite.rb` (expectations + seeds there). Halves:
   `glue/` (Zephyr's GCC; the only files w/ Zephyr headers, `glue/boards/` the
   only w/ device headers: rules `zephyr`, `zephyr_device` of
   `chokepoint_check.rb`) and the rest (runtime's clang; `run.c` run format +
   fault record, `test_zephyr.c` cases, `archives.cmake` included by the
   nRF54L15's CMakeLists). Between them `smlm_zephyr.h`: no enum type there
-  (1 byte for GCC, 4 for clang). Module = `zephyr/module.yml`, `Kconfig`,
+  (1 byte for GCC, 4 for clang). Time + waiting = `glue/clock.c` (clock, alarm =
+  one `k_timer` at an absolute tick, doorbell = `k_sem` of 1, idle = its take);
+  engine side = `port.c` + `smlm_zephyr_port.h` (`smlm_zephyr_init`,
+  `_init_scripted`, `_post` = post + ring, `_quiesce`, `_quiet`). On a host:
+  test `zephyr_clock` = `glue/clock.c` over `host/fake_kernel.h`. Module = `zephyr/module.yml`, `Kconfig`,
   `CMakeLists.txt` (options it needs, refused by name); application =
   `firmware/` (prj.conf, 192 KB overlay). Engine: `smlm_zephyr_main` on
   thread `smlmicro`, priority 14 of 15. New thread in the firmware -> its list
   in `test_zephyr.c`. Fault record: reason 2 = stack overrun (kernel's
-  K_ERR_STACK_CHK_FAIL), then no frame. No alarm yet: a program that waits
-  for a time fails the case.
+  K_ERR_STACK_CHK_FAIL), then no frame. Tests to `arm-m/port_test.h`'s contract
+  run over `port_test_zephyr.c`; what publishes in them = `firmware/source.c`
+  (`test_source.h`: kernel timer's handler or a thread, mask, us clock). Trap:
+  `cpsid i` on a Zephyr thread, then a kernel wait = corrupt scheduler; mask w/
+  `irq_lock` (so `test_loop.c` is not run there, `test_wake.c` is). Seeds that
+  replace a port function: `firmware/seed_<name>.c` defines `__wrap_<function>`,
+  the link has `--wrap`. Ticks' lateness + sleep share, both nRF54L15 ports:
+  `arm-m/test_tick.c`, images of `runtime/test/device_apps/tick.sml`
+  (`nrf54l15_tick`, `zephyr_tick`).
 * nRF54L15 runner (`tools/board/nrf54l15.rb`, one run; `--config FILE
   --elf ELF --logs DIR [--deadline S]`, default 20 s from the reset):
   config = three lines `probe VID:PID:SERIAL`, `device <16 hex>` (FICR

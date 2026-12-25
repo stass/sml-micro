@@ -12,7 +12,7 @@ if(CONFIG_SMLMICRO)
 	# nothing later would show it.
 	foreach(option IN ITEMS MULTITHREADING FPU FPU_SHARING FP_HARDABI ARM_MPU
 	    HW_STACK_PROTECTION BUILTIN_STACK_GUARD EXTRA_EXCEPTION_INFO REBOOT
-	    UART_CONSOLE)
+	    UART_CONSOLE TIMEOUT_64BIT TICKLESS_KERNEL)
 		if(NOT CONFIG_${option})
 			message(FATAL_ERROR "SMLMicro needs CONFIG_${option}, "
 			    "which the resolved configuration leaves off")
@@ -22,9 +22,11 @@ if(CONFIG_SMLMICRO)
 	# a thread as low as the engine's; a console that cannot be polled; a
 	# handler that runs while the kernel masks interrupts; a walk of the
 	# faulted stack before the fault is recorded; a core that may not write
-	# the board's registers.
+	# the board's registers; a second core, on which a handler could still run
+	# once the port is quiet; a clock that stops in a long sleep.
 	foreach(option IN ITEMS LOG PRINTK BOOT_BANNER UART_ASYNC_API
-	    ZERO_LATENCY_IRQS EXCEPTION_STACK_TRACE TRUSTED_EXECUTION_NONSECURE)
+	    ZERO_LATENCY_IRQS EXCEPTION_STACK_TRACE TRUSTED_EXECUTION_NONSECURE
+	    SMP SYSTEM_CLOCK_SLOPPY_IDLE)
 		if(CONFIG_${option})
 			message(FATAL_ERROR "SMLMicro needs CONFIG_${option} off, "
 			    "which the resolved configuration turns on")
@@ -32,7 +34,7 @@ if(CONFIG_SMLMICRO)
 	endforeach()
 
 	zephyr_library_named(smlmicro_glue)
-	zephyr_library_sources(glue/console.c glue/fatal.c glue/memory.c
+	zephyr_library_sources(glue/clock.c glue/console.c glue/fatal.c glue/memory.c
 	    glue/thread.c)
 	if(CONFIG_SOC_NRF54L15)
 		if(NOT CONFIG_NRF_SYS_EVENT)
