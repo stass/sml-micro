@@ -38,11 +38,11 @@ driver(id: :sensor_bus, transfer_records: 4, doorbell_slots: 8).
 driver(id: :uart, transfer_records: 4, doorbell_slots: 8).
 driver(id: :radio, transfer_records: 4, doorbell_slots: 8).
 
-device_kind(id: "I2c.device", identity: :true).
-device_kind(id: "Pin.output", identity: :false).
-device_kind(id: "Pin.input", identity: :false).
-device_kind(id: "Stream.reader", identity: :false).
-device_kind(id: "Stream.writer", identity: :false).
+device_kind(id: "I2c.device", identity: :true, setting: :false).
+device_kind(id: "Pin.output", identity: :false, setting: :false).
+device_kind(id: "Pin.input", identity: :false, setting: :false).
+device_kind(id: "Stream.reader", identity: :false, setting: :false).
+device_kind(id: "Stream.writer", identity: :false, setting: :false).
 
 board_unit(id: :i2c0, firmware: :false) { unit_pin(pin: :d2). unit_pin(pin: :d3). }
 board_entry(id: :i2c0, name: "I2C0", kind: "I2c.device", unit: :i2c0, places: 2).
@@ -79,10 +79,10 @@ app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 4096).
   entry(number: 1, position: 1, required: :true).
-  need(id: :sensor_thermo, name: :thermo, index: 0, kind: "I2c.device").
-  need(id: :sensor_out, name: :out, index: 1, kind: "Stream.writer").
-  need(id: :sensor_door, name: :door, index: 2, kind: "Pin.input").
-  need(id: :sensor_led, name: :led, index: 3, kind: "Pin.output").
+  need(id: :sensor_thermo, name: :thermo, owner: :field, index: 0, kind: "I2c.device").
+  need(id: :sensor_out, name: :out, owner: :field, index: 1, kind: "Stream.writer").
+  need(id: :sensor_door, name: :door, owner: :field, index: 2, kind: "Pin.input").
+  need(id: :sensor_led, name: :led, owner: :field, index: 3, kind: "Pin.output").
   process(id: :sensor_main, name: :main, entry: "Sensor.main",
           start: 1, slots: 1, memory: :normal, heap_space_bytes: 8192,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -94,10 +94,10 @@ app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
 
 # --- Host policy -----------------------------------------------------------
 
-device_binding(need: :sensor_thermo, entry: :i2c0, identity: 0x48, item: 1).
-device_binding(need: :sensor_out, entry: :uart0_writer, identity: 0, item: 2).
-device_binding(need: :sensor_door, entry: :d4_in, identity: 0, item: 3).
-device_binding(need: :sensor_led, entry: :led_out, identity: 0, item: 4).
+device_binding(need: :sensor_thermo, owner: :field, entry: :i2c0, identity: "0x48", item: 1).
+device_binding(need: :sensor_out, owner: :field, entry: :uart0_writer, identity: "", item: 2).
+device_binding(need: :sensor_door, owner: :field, entry: :d4_in, identity: "", item: 3).
+device_binding(need: :sensor_led, owner: :field, entry: :led_out, identity: "", item: 4).
 
 host_reachable(service: :sensor_main).
 

@@ -49,11 +49,11 @@ driver(id: :uart, transfer_records: 4, doorbell_slots: 8).
 driver(id: :radio, transfer_records: 4, doorbell_slots: 8).
 
 # The table of the board: what the apps are given.
-device_kind(id: "I2c.device", identity: :true).
-device_kind(id: "Pin.output", identity: :false).
-device_kind(id: "Pin.input", identity: :false).
-device_kind(id: "Stream.reader", identity: :false).
-device_kind(id: "Stream.writer", identity: :false).
+device_kind(id: "I2c.device", identity: :true, setting: :false).
+device_kind(id: "Pin.output", identity: :false, setting: :false).
+device_kind(id: "Pin.input", identity: :false, setting: :false).
+device_kind(id: "Stream.reader", identity: :false, setting: :false).
+device_kind(id: "Stream.writer", identity: :false, setting: :false).
 
 board_unit(id: :i2c0, firmware: :false) { unit_pin(pin: :d2). unit_pin(pin: :d3). }
 board_entry(id: :i2c0, name: "I2C0", kind: "I2c.device", unit: :i2c0, places: 2).
@@ -101,9 +101,9 @@ app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 4096).
   entry(number: 1, position: 1, required: :true).
-  need(id: :sensor_thermo, name: :thermo, index: 0, kind: "I2c.device").
-  need(id: :sensor_door, name: :door, index: 1, kind: "Pin.input").
-  need(id: :sensor_led, name: :led, index: 2, kind: "Pin.output").
+  need(id: :sensor_thermo, name: :thermo, owner: :field, index: 0, kind: "I2c.device").
+  need(id: :sensor_door, name: :door, owner: :field, index: 1, kind: "Pin.input").
+  need(id: :sensor_led, name: :led, owner: :field, index: 2, kind: "Pin.output").
   process(id: :sensor_acquire, name: :acquire, entry: "Acquire.main",
           start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -127,8 +127,8 @@ app(id: :control, abi: 1, weight: 4, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 8192).
   entry(number: 2, position: 2, required: :true).
-  need(id: :control_motor, name: :motor, index: 0, kind: "Pin.output").
-  need(id: :control_limit, name: :limit, index: 1, kind: "Pin.input").
+  need(id: :control_motor, name: :motor, owner: :field, index: 0, kind: "Pin.output").
+  need(id: :control_limit, name: :limit, owner: :field, index: 1, kind: "Pin.input").
   process(id: :control_loop, name: :loop, entry: "Loop.main",
           start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -153,9 +153,9 @@ app(id: :telemetry, abi: 1, weight: 1, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 2048).
   entry(number: 3, position: 3, required: :true).
-  need(id: :telemetry_from_radio, name: :from_radio, index: 0, kind: "Stream.reader").
-  need(id: :telemetry_to_radio, name: :to_radio, index: 1, kind: "Stream.writer").
-  need(id: :telemetry_link, name: :link, index: 2, kind: "Pin.output").
+  need(id: :telemetry_from_radio, name: :from_radio, owner: :field, index: 0, kind: "Stream.reader").
+  need(id: :telemetry_to_radio, name: :to_radio, owner: :field, index: 1, kind: "Stream.writer").
+  need(id: :telemetry_link, name: :link, owner: :field, index: 2, kind: "Pin.output").
   process(id: :telemetry_uplink, name: :uplink, entry: "Uplink.main",
           start: 1, slots: 1, memory: :normal, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -179,9 +179,9 @@ app(id: :console, abi: 1, weight: 1, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 1024).
   entry(number: 4, position: 4, required: :true).
-  need(id: :console_keys, name: :keys, index: 0, kind: "Stream.reader").
-  need(id: :console_screen, name: :screen, index: 1, kind: "Stream.writer").
-  need(id: :console_bell, name: :bell, index: 2, kind: "Pin.output").
+  need(id: :console_keys, name: :keys, owner: :field, index: 0, kind: "Stream.reader").
+  need(id: :console_screen, name: :screen, owner: :field, index: 1, kind: "Stream.writer").
+  need(id: :console_bell, name: :bell, owner: :field, index: 2, kind: "Pin.output").
   process(id: :console_shell, name: :shell, entry: "Shell.main",
           start: 1, slots: 1, memory: :normal, heap_space_bytes: 4096,
           stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
@@ -200,17 +200,17 @@ app(id: :console, abi: 1, weight: 1, max_message_bytes: 64,
 # --- Host policy -----------------------------------------------------------
 
 # A product: policy binds every need, and no request may name an entry.
-device_binding(need: :sensor_thermo, entry: :i2c0, identity: 0x48, item: 1).
-device_binding(need: :sensor_door, entry: :d4_in, identity: 0, item: 2).
-device_binding(need: :sensor_led, entry: :led_out, identity: 0, item: 3).
-device_binding(need: :control_motor, entry: :d6_out, identity: 0, item: 1).
-device_binding(need: :control_limit, entry: :d5_in, identity: 0, item: 2).
-device_binding(need: :telemetry_from_radio, entry: :uart1_reader, identity: 0, item: 1).
-device_binding(need: :telemetry_to_radio, entry: :uart1_writer, identity: 0, item: 2).
-device_binding(need: :telemetry_link, entry: :d7_out, identity: 0, item: 3).
-device_binding(need: :console_keys, entry: :uart0_reader, identity: 0, item: 1).
-device_binding(need: :console_screen, entry: :uart0_writer, identity: 0, item: 2).
-device_binding(need: :console_bell, entry: :d10_out, identity: 0, item: 3).
+device_binding(need: :sensor_thermo, owner: :field, entry: :i2c0, identity: "0x48", item: 1).
+device_binding(need: :sensor_door, owner: :field, entry: :d4_in, identity: "", item: 2).
+device_binding(need: :sensor_led, owner: :field, entry: :led_out, identity: "", item: 3).
+device_binding(need: :control_motor, owner: :field, entry: :d6_out, identity: "", item: 1).
+device_binding(need: :control_limit, owner: :field, entry: :d5_in, identity: "", item: 2).
+device_binding(need: :telemetry_from_radio, owner: :field, entry: :uart1_reader, identity: "", item: 1).
+device_binding(need: :telemetry_to_radio, owner: :field, entry: :uart1_writer, identity: "", item: 2).
+device_binding(need: :telemetry_link, owner: :field, entry: :d7_out, identity: "", item: 3).
+device_binding(need: :console_keys, owner: :field, entry: :uart0_reader, identity: "", item: 1).
+device_binding(need: :console_screen, owner: :field, entry: :uart0_writer, identity: "", item: 2).
+device_binding(need: :console_bell, owner: :field, entry: :d10_out, identity: "", item: 3).
 
 binding(route: :sensor_samples, kind: :app, target: :control_loop, item: 1).
 binding(route: :control_status, kind: :app, target: :telemetry_uplink, item: 1).

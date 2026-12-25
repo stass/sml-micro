@@ -95,14 +95,16 @@ load_phase(id: :bindings, rank: 8).
 # (`entry`, `device_binding`, `binding`) or a fact of the call that no build
 # fact holds (`call_state`, `selection_null`). `capacity_exceeded` is the rule
 # whose outcomes are `required_app_does_not_fit` and `optional_app_left_out`;
-# the rules from `need_unbound` to `requested_identity_in_use` are those that
-# decide a need which policy leaves open, and their outcomes are
-# `required_app_device_refused` and `optional_app_device_refused`; of these,
-# the case states no value that an entry admits, so none breaks
-# `requested_value_refused` or `requested_end_refused` here;
+# `setting_not_admitted` judges each need, the rules from `need_unbound` to
+# `requested_identity_in_use` are those that decide a need which policy leaves
+# open, and `unit_check_refused` judges the needs of an app together once each
+# is bound; their outcomes are
+# `required_app_device_refused` and `optional_app_device_refused`. Of a value,
+# a case states the length of a string of bytes alone, and it states no end
+# policy, so none breaks `requested_end_refused` here;
 # `forms_differ` and `address_on_route` are the outcomes of the binding
 # decision, which `route_forms_differ` checks at build for the first.
-relation load_rule(rule: symbol, phase: load_phase, rank: 1..30)
+relation load_rule(rule: symbol, phase: load_phase, rank: 1..33)
   lone per rule, lone per rank.
 load_rule(rule: :call_state, phase: :call, rank: 1).
 load_rule(rule: :selection_exceeds_app_slots, phase: :selection, rank: 2).
@@ -111,29 +113,32 @@ load_rule(rule: :policy_list_past_bound, phase: :selection, rank: 4).
 load_rule(rule: :number_out_of_range, phase: :selection, rank: 5).
 load_rule(rule: :number_repeated, phase: :selection, rank: 6).
 load_rule(rule: :number_names_endpoint, phase: :selection, rank: 7).
-load_rule(rule: :firmware_unit_bound, phase: :selection, rank: 8).
-load_rule(rule: :pin_bound_twice, phase: :selection, rank: 9).
-load_rule(rule: :places_exceeded, phase: :selection, rank: 10).
-load_rule(rule: :identity_bound_twice, phase: :selection, rank: 11).
-load_rule(rule: :device_binding_without_need, phase: :policy, rank: 12).
-load_rule(rule: :binding_of_another_kind, phase: :policy, rank: 13).
-load_rule(rule: :route_without_one_binding, phase: :policy, rank: 14).
-load_rule(rule: :binding_without_route, phase: :policy, rank: 15).
-load_rule(rule: :figure_above_ceiling, phase: :policy, rank: 16).
-load_rule(rule: :cap_without_period, phase: :policy, rank: 17).
-load_rule(rule: :need_unbound, phase: :policy, rank: 18).
-load_rule(rule: :request_finds_no_entry, phase: :policy, rank: 19).
-load_rule(rule: :requested_value_refused, phase: :policy, rank: 20).
-load_rule(rule: :requested_end_refused, phase: :policy, rank: 21).
-load_rule(rule: :firmware_unit_requested, phase: :policy, rank: 22).
-load_rule(rule: :requested_pin_in_use, phase: :policy, rank: 23).
-load_rule(rule: :requested_places_taken, phase: :policy, rank: 24).
-load_rule(rule: :requested_identity_in_use, phase: :policy, rank: 25).
-load_rule(rule: :process_block_too_large, phase: :capacity, rank: 26).
-load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 27).
-load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 28).
-load_rule(rule: :address_on_route, phase: :bindings, rank: 29).
-load_rule(rule: :forms_differ, phase: :bindings, rank: 30).
+load_rule(rule: :bound_value_refused, phase: :selection, rank: 8).
+load_rule(rule: :firmware_unit_bound, phase: :selection, rank: 9).
+load_rule(rule: :pin_bound_twice, phase: :selection, rank: 10).
+load_rule(rule: :places_exceeded, phase: :selection, rank: 11).
+load_rule(rule: :identity_bound_twice, phase: :selection, rank: 12).
+load_rule(rule: :device_binding_without_need, phase: :policy, rank: 13).
+load_rule(rule: :binding_of_another_kind, phase: :policy, rank: 14).
+load_rule(rule: :setting_not_admitted, phase: :policy, rank: 15).
+load_rule(rule: :route_without_one_binding, phase: :policy, rank: 16).
+load_rule(rule: :binding_without_route, phase: :policy, rank: 17).
+load_rule(rule: :figure_above_ceiling, phase: :policy, rank: 18).
+load_rule(rule: :cap_without_period, phase: :policy, rank: 19).
+load_rule(rule: :need_unbound, phase: :policy, rank: 20).
+load_rule(rule: :request_finds_no_entry, phase: :policy, rank: 21).
+load_rule(rule: :requested_value_refused, phase: :policy, rank: 22).
+load_rule(rule: :requested_end_refused, phase: :policy, rank: 23).
+load_rule(rule: :firmware_unit_requested, phase: :policy, rank: 24).
+load_rule(rule: :requested_pin_in_use, phase: :policy, rank: 25).
+load_rule(rule: :requested_places_taken, phase: :policy, rank: 26).
+load_rule(rule: :requested_identity_in_use, phase: :policy, rank: 27).
+load_rule(rule: :unit_check_refused, phase: :policy, rank: 28).
+load_rule(rule: :process_block_too_large, phase: :capacity, rank: 29).
+load_rule(rule: :capacity_exceeded, phase: :capacity, rank: 30).
+load_rule(rule: :binding_target_unknown, phase: :bindings, rank: 31).
+load_rule(rule: :address_on_route, phase: :bindings, rank: 32).
+load_rule(rule: :forms_differ, phase: :bindings, rank: 33).
 
 # The engine-wide reservations the board states in bytes.
 relation reservation_kind(id: symbol).
@@ -220,8 +225,8 @@ relation driver(id: symbol, transfer_records: 1..65535,
 
 # A kind of the firmware's table of kinds, and whether it names an identity:
 # a parameter, or several taken as one value, in which the devices of one
-# unit differ.
-relation device_kind(id: string, identity: boolean) lone per id.
+# unit differ; and whether a need of it may be a setting.
+relation device_kind(id: string, identity: boolean, setting: boolean) lone per id.
 
 # A unit of the board: what occupies pins, as a bus with all its parts or one
 # pin in one direction. A unit that the firmware uses itself is in use before
@@ -239,6 +244,22 @@ relation unit_pin(unit: board_unit, pin: symbol).
 relation board_entry(id: symbol, name: string, kind: device_kind,
                      unit: board_unit, places: 1..4294967295)
   lone per id, lone per (name, kind).
+
+# What an entry admits of a parameter of its kind that is a string of bytes, by
+# the parameter's place in the kind: its least and its greatest length.
+relation entry_string(entry: board_entry, parameter: 0..255, least: 0..255,
+                      greatest: 0..255) lone per (entry, parameter).
+
+# The bytes that the record of what is bound keeps for the strings of an
+# entry's devices: for each place the greatest length of each string. Of the
+# units that share their first pin one alone is ever bound, so the record needs
+# the room of the largest of them.
+relation string_room(entry: board_entry, bytes: integer) lone per entry.
+string_room(entry: e, bytes: p * n) if
+  board_entry(id: e, places: p), n = sum(g) { entry_string(entry: e, greatest: g) }.
+
+# A unit whose devices must also fit together: the board names a check for it.
+relation checked_unit(unit: board_unit).
 
 # Two units that occupy one pin. The table may list any number of them.
 relation pin_shared(unit: board_unit, other: board_unit, pin: symbol).
@@ -283,17 +304,33 @@ relation entry(app: app, number: 1..65535, position: 1..65535,
                required: boolean)
   one per app, lone per number, lone per position, in app(app).
 
-# A need of the app's image: a device that a class's process is handed, by
-# the name of the field that holds it, its place in the image's order and its
-# kind. A kind the firmware lacks is a dangling reference.
-relation need(id: symbol, app: app, name: symbol, index: 0..65535,
-              kind: device_kind)
-  lone per id, lone per (app, name), lone per (app, index), in app(app).
+# Who a need belongs to: the field of a class's record, whose process is
+# handed the device, or the app, and then the need is a setting: its device is
+# configured, and no process is handed it.
+relation need_owner(id: symbol).
+need_owner(id: :field).
+need_owner(id: :app).
+
+# A need of the app's image: its owner, the name of the field or the key of the
+# setting, its place in the image's order and its kind. A kind the firmware
+# lacks is a dangling reference.
+relation need(id: symbol, app: app, name: symbol, owner: need_owner,
+              index: 0..65535, kind: device_kind)
+  lone per id, lone per (app, owner, name), lone per (app, index), in app(app).
+
+# A setting is of a kind that says it may be one, whoever binds it. The image
+# states both, so its app is refused as for any need.
+relation setting_refused(need: need, app: app).
+setting_refused(need: d, app: a) if
+  need(id: d, app: a, owner: :app, kind: k), device_kind(id: k, setting: :false).
 
 # What the image asks for a need: the name the board prints and the identity.
-# Here and in a binding of policy, the identity is 0 where the kind names
-# none, and is then compared with nothing. A need may have no request.
-relation request(need: need, name: string, identity: 0..4294967295)
+# Here and in a binding of policy, the identity is the values of the parameters
+# that make it, written out in their order, a string of bytes by its length and
+# its bytes, so two are equal exactly where every value is. It is empty where
+# the kind names none, and is then compared with nothing. A need may have no
+# request.
+relation request(need: need, name: string, identity: string)
   lone per need.
 
 # [[process]]. Each column holds the value in force: the build writes the
@@ -398,9 +435,14 @@ forbid heap_not_the_share if
 # reference, and two of one need, two members of the list, are a duplicate.
 # `item` is the member's place in the policy's list. A need that policy binds
 # takes nothing from its request.
-relation device_binding(need: need, entry: board_entry,
-                        identity: 0..4294967295, item: 1..65535)
+relation device_binding(need: need, owner: need_owner, entry: board_entry,
+                        identity: string, item: 1..65535)
   lone per need.
+
+# A binding names its need by the owner too, so one of a field finds no setting
+# of that name, and one of a setting no field.
+forbid device_binding_without_need if
+  device_binding(need: d, owner: o), need(id: d, owner: p), o != p.
 
 # The entries that the requests of an app may name.
 relation device_choice(app: app, entry: board_entry).
@@ -493,11 +535,43 @@ relation unit_in_use(unit: board_unit).
 unit_in_use(unit: u) if board_unit(id: u, firmware: :true).
 unit_in_use(unit: u) if device_binding(entry: e), board_entry(id: e, unit: u).
 
-relation bound_identity(need: need, unit: board_unit, value: integer)
+relation bound_identity(need: need, unit: board_unit, value: string)
   lone per need.
 bound_identity(need: d, unit: u, value: v) if
   device_binding(need: d, entry: e, identity: v),
   board_entry(id: e, kind: k, unit: u), device_kind(id: k, identity: :true).
+
+# The entry that a binding of policy or a request names for a need, whether or
+# not the need is bound to it in the end.
+relation stated_by(id: symbol).
+stated_by(id: :policy).
+stated_by(id: :request).
+relation stated_entry(need: need, by: stated_by, entry: board_entry) lone per (need, by).
+stated_entry(need: d, by: :policy, entry: e) if device_binding(need: d, entry: e).
+stated_entry(need: d, by: :request, entry: e) if requested(step: k, entry: e), request_step(step: k, need: d).
+
+# The length of a string of bytes that a binding of policy or a request states,
+# by the parameter's place in the need's kind.
+relation stated_string(need: need, by: stated_by, parameter: 0..255,
+                       bytes: 0..4294967295) lone per (need, by, parameter).
+
+# A string is stated for each parameter that is one and for no other, of a
+# length that the entry admits.
+relation string_refused(need: need, by: stated_by, parameter: 0..255).
+string_refused(need: d, by: x, parameter: p) if
+  stated_entry(need: d, by: x, entry: e), entry_string(entry: e, parameter: p),
+  not stated_string(need: d, by: x, parameter: p).
+string_refused(need: d, by: x, parameter: p) if
+  stated_entry(need: d, by: x, entry: e), stated_string(need: d, by: x, parameter: p),
+  not entry_string(entry: e, parameter: p).
+string_refused(need: d, by: x, parameter: p) if
+  stated_entry(need: d, by: x, entry: e), entry_string(entry: e, parameter: p, least: l),
+  stated_string(need: d, by: x, parameter: p, bytes: n), n < l.
+string_refused(need: d, by: x, parameter: p) if
+  stated_entry(need: d, by: x, entry: e), entry_string(entry: e, parameter: p, greatest: g),
+  stated_string(need: d, by: x, parameter: p, bytes: n), n > g.
+
+forbid bound_value_refused if string_refused(need: d, by: :policy, parameter: p).
 
 forbid firmware_unit_bound if
   device_binding(need: d, entry: e), board_entry(id: e, unit: u),
@@ -565,7 +639,7 @@ requested(step: k, entry: e, unit: u) if
   request(need: d, name: s), board_entry(id: e, name: s, kind: t, unit: u),
   device_choice(app: a, entry: e).
 
-relation requested_identity(step: integer, unit: board_unit, value: integer)
+relation requested_identity(step: integer, unit: board_unit, value: string)
   lone per step.
 requested_identity(step: k, unit: u, value: v) if
   requested(step: k, entry: e, unit: u), request_step(step: k, need: d),
@@ -573,13 +647,16 @@ requested_identity(step: k, unit: u, value: v) if
   device_kind(id: t, identity: :true).
 
 # The rules a need breaks whatever earlier requests took: it has no request,
-# its request finds no entry, or what it asks is the firmware's or conflicts
+# its request finds no entry or states a value that the entry does not admit, or
+# what it asks is the firmware's or conflicts
 # with a unit or an identity that the record holds from its beginning.
 relation request_barred(step: integer, rule: load_rule).
 request_barred(step: k, rule: :need_unbound) if
   request_step(step: k, need: d), not request(need: d).
 request_barred(step: k, rule: :request_finds_no_entry) if
   request_step(step: k, need: d), request(need: d), not requested(step: k).
+request_barred(step: k, rule: :requested_value_refused) if
+  request_step(step: k, need: d), string_refused(need: d, by: :request).
 request_barred(step: k, rule: :firmware_unit_requested) if
   requested(step: k, unit: u), board_unit(id: u, firmware: :true).
 request_barred(step: k, rule: :requested_pin_in_use) if
@@ -902,11 +979,76 @@ device_refusal(app: a, rank: n, need: d, rule: :requested_places_taken) if
   requested(step: k, entry: e), board_entry(id: e, places: p), t >= p,
   request_step(step: k, need: d, rank: n), load_order(app: a, rank: n).
 
-relation devices_bound(rank: integer).
-devices_bound(rank: n) if load_order(rank: n), not open_need(rank: n).
-devices_bound(rank: n) if
+# A setting that its kind does not admit refuses its app before any need of it
+# is decided, one that policy binds too.
+device_refusal(app: a, rank: n, need: d, rule: :setting_not_admitted) if
+  setting_refused(need: d, app: a), load_order(app: a, rank: n).
+
+# The entries each of whose needs is bound.
+relation needs_bound(rank: integer).
+needs_bound(rank: n) if
+  load_order(app: a, rank: n), not open_need(rank: n), not setting_refused(app: a).
+needs_bound(rank: n) if
   request_bound(step: k), request_step(step: k, rank: n, place: m),
-  m = count { open_need(rank: n) }.
+  m = count { open_need(rank: n) }, load_order(app: a, rank: n), not setting_refused(app: a).
+
+# What the check of a unit is handed when the needs of the entry of a rank are
+# bound: the bindings at the unit's entries, of whatever kind, of the apps
+# admitted before it and of the app itself, each with who made it. A binding of
+# policy for an app that was left out keeps its place and is none of them.
+relation effective_binding(rank: integer, unit: board_unit, need: need, by: stated_by).
+effective_binding(rank: n, unit: u, need: d, by: x) if
+  needs_bound(rank: n), need_in_force(need: d, rank: n, unit: u, by: x).
+effective_binding(rank: n, unit: u, need: d, by: x) if
+  needs_bound(rank: n), admitted(rank: q), q < n, need_in_force(need: d, rank: q, unit: u, by: x).
+
+# Each need at an entry of a checked unit, with its app's rank.
+relation need_in_force(need: need, rank: integer, unit: board_unit, by: stated_by) lone per need.
+need_in_force(need: d, rank: n, unit: u, by: x) if
+  stated_entry(need: d, by: x, entry: e), board_entry(id: e, unit: u), checked_unit(unit: u),
+  need(id: d, app: a), load_order(app: a, rank: n).
+
+# What a check answers is the board's to say: a case states the bindings that
+# its unit's check refuses beside each other, or one that it refuses for itself.
+# Both are at entries of one unit that has a check.
+relation check_refuses(need: need, beside: need).
+forbid check_refuses_apart if
+  check_refuses(need: d, beside: c), not in_one_check(need: d, beside: c).
+relation in_one_check(need: need, beside: need).
+in_one_check(need: d, beside: c) if
+  check_refuses(need: d, beside: c), need_in_force(need: d, unit: u), need_in_force(need: c, unit: u).
+
+# The pairs that the check could refuse for the entry of a rank, one of its
+# needs beside one of an entry no later than it, in a sequence.
+relation check_pair(rank: integer, need: need, beside: need, other: integer).
+check_pair(rank: n, need: d, beside: c, other: q) if
+  check_refuses(need: d, beside: c), need_in_force(need: d, rank: n, unit: u),
+  need_in_force(need: c, rank: q, unit: u), q <= n.
+check_pair(rank: n, need: d, beside: c, other: q) if
+  check_refuses(need: c, beside: d), need_in_force(need: d, rank: n, unit: u),
+  need_in_force(need: c, rank: q, unit: u), q <= n.
+relation check_step(rank: integer, place: integer, other: integer) lone per (rank, place).
+check_step(rank: n, place: f + s, other: q) if
+  check_pair(rank: n, need: d, beside: c, other: q),
+  f = count { check_pair(rank: n, need: g), g < d },
+  s = count { check_pair(rank: n, need: d, beside: h), h <= c }.
+
+# The check passes an entry when what it would refuse a need beside is no
+# effective binding: that need's app was left out.
+relation check_passed(rank: integer, through: integer).
+check_passed(rank: n, through: 0) if needs_bound(rank: n).
+check_passed(rank: n, through: m) if
+  check_passed(rank: n, through: l), m = l + 1,
+  check_step(rank: n, place: m, other: q), q < n, left_out(rank: q).
+
+device_refusal(app: a, rank: n, need: d, rule: :unit_check_refused) if
+  check_pair(rank: n, need: d, beside: c), effective_binding(rank: n, need: c),
+  load_order(app: a, rank: n).
+
+# The entries whose needs are bound and fit their units.
+relation devices_bound(rank: integer).
+devices_bound(rank: n) if
+  check_passed(rank: n, through: m), m = count { check_pair(rank: n) }.
 
 # `used` is what the entries admitted up to a rank hold of an arena. An entry
 # fits when every arena on which it has a demand holds it beside what is

@@ -25,6 +25,10 @@ class BudgetTest < Minitest::Test
   # The cases that must pass with no findings.
   CLEAN = %w[demo_four_apps single_process manifest_example].freeze
 
+  # The parts on the bus state a string of two to four bytes.
+  BUS_STRING = "entry_string(entry: :i2c0, parameter: 0, least: 2, greatest: 4)."
+  POLICY_STATES = "stated_string(need: :sensor_thermo, by: :policy, parameter: 0, bytes: 4)."
+
   # The broken cases. Each is the manifest example with the edit given here,
   # and nothing else of it is written anywhere. An edit is a list of steps:
   #
@@ -86,14 +90,14 @@ class BudgetTest < Minitest::Test
       findings: [[:duplicate, :board_entry, { name: "D7", kind: "Pin.output" }]]
     },
     # Host policy binds a need that sensor's image does not have.
-    "device_binding_without_need" => {
-      edit: [[:add, "device_binding(need: :sensor_buzzer, entry: :led_out, identity: 0, item: 2)."]],
+    "device_binding_of_no_need" => {
+      edit: [[:add, %(device_binding(need: :sensor_buzzer, owner: :field, entry: :led_out, identity: "", item: 2).)]],
       findings: [[:dangling, :device_binding, :need, :sensor_buzzer, :sensor_buzzer]]
     },
     # Host policy binds sensor's thermometer twice, as two members of its
     # list.
     "device_binding_twice" => {
-      edit: [[:add, "device_binding(need: :sensor_thermo, entry: :i2c0, identity: 0x49, item: 2)."]],
+      edit: [[:add, %(device_binding(need: :sensor_thermo, owner: :field, entry: :i2c0, identity: "0x49", item: 2).)]],
       findings: [[:duplicate, :device_binding, { need: :sensor_thermo }]]
     },
     # Host policy binds the route samples to nothing, so app sensor is not
@@ -191,25 +195,58 @@ class BudgetTest < Minitest::Test
              [:set, :arena, { memory: :fast }, { bytes: 4_294_967_295 }]],
       findings: [[:process_block_too_large, { p: :sensor_parser, b: 2_150_404_128, l: 2**31 }]]
     },
+    # Policy binds the field `clock` where logger has a setting of that name,
+    # and the setting `thermo` where sensor has a field of it.
+    "device_binding_without_need" => {
+      edit: [[:set, :device_kind, { id: "I2c.device" }, { setting: :true }],
+             [:set, :need, { id: :logger_clock }, { owner: :app }],
+             [:drop, :request, { need: :logger_clock }],
+             [:add, %(device_binding(need: :logger_clock, owner: :field, entry: :i2c0, identity: "0x68", item: 1).)]],
+      findings: [[:device_binding_without_need, { d: :logger_clock, o: :field, p: :app }]]
+    },
+    "setting_binding_of_a_field" => {
+      edit: [[:set, :device_binding, { need: :sensor_thermo }, { owner: :app }]],
+      findings: [[:device_binding_without_need, { d: :sensor_thermo, o: :app, p: :field }]]
+    },
+    # Logger's setting is of a kind that admits none, bound by its request and
+    # by policy.
+    "setting_not_admitted" => {
+      edit: [[:set, :need, { id: :logger_led }, { owner: :app }]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :setting_not_admitted }]]
+    },
+    "setting_not_admitted_by_policy" => {
+      edit: [[:set, :need, { id: :sensor_thermo }, { owner: :app }],
+             [:set, :device_binding, { need: :sensor_thermo }, { owner: :app }]],
+      findings: [[:required_app_device_refused, { a: :sensor, n: 1, d: :sensor_thermo, x: :setting_not_admitted }]]
+    },
+
     # --- Policy's bindings of devices, judged before any image is read ------
+
+    # The part on the bus states an identifier of two to four bytes, and
+    # policy one of five.
+    "bound_value_refused" => {
+      edit: [[:add, BUS_STRING], [:add, "stated_string(need: :logger_clock, by: :request, parameter: 0, bytes: 2)."],
+             [:add, "stated_string(need: :sensor_thermo, by: :policy, parameter: 0, bytes: 5)."]],
+      findings: [[:bound_value_refused, { d: :sensor_thermo, p: 0 }]]
+    },
 
     # Policy gives logger the console's UART, which the firmware has.
     "firmware_unit_bound" => {
       edit: [[:set, :need, { id: :logger_led }, { kind: "Stream.writer" }],
-             [:add, "device_binding(need: :logger_led, entry: :uart0_writer, identity: 0, item: 1)."]],
+             [:add, %(device_binding(need: :logger_led, owner: :field, entry: :uart0_writer, identity: "", item: 1).)]],
       findings: [[:firmware_unit_bound, { d: :logger_led, e: :uart0_writer, u: :uart0 }]]
     },
     # Policy gives logger the output D2, which is a line of the bus that it
     # gives sensor's thermometer.
     "pin_bound_twice" => {
-      edit: [[:add, "device_binding(need: :logger_led, entry: :d2_out, identity: 0, item: 1)."],
+      edit: [[:add, %(device_binding(need: :logger_led, owner: :field, entry: :d2_out, identity: "", item: 1).)],
              [:drop, :request, { need: :logger_clock }],
-             [:add, "device_binding(need: :logger_clock, entry: :i2c0, identity: 0x68, item: 2)."]],
+             [:add, %(device_binding(need: :logger_clock, owner: :field, entry: :i2c0, identity: "0x68", item: 2).)]],
       findings: [[:pin_bound_twice, { u: :d2_out, v: :i2c0, x: :d2 }]]
     },
     # The output D0 occupies a pin of the firmware's console.
     "pin_bound_twice_firmware" => {
-      edit: [[:add, "device_binding(need: :logger_led, entry: :d0_out, identity: 0, item: 1)."]],
+      edit: [[:add, %(device_binding(need: :logger_led, owner: :field, entry: :d0_out, identity: "", item: 1).)]],
       findings: [[:pin_bound_twice, { u: :d0_out, v: :uart0, x: :d0 }]]
     },
     # The bus has two places, and policy gives it to three parts whose
@@ -217,30 +254,30 @@ class BudgetTest < Minitest::Test
     "places_exceeded" => {
       edit: [[:set, :need, { id: :logger_led }, { kind: "I2c.device" }],
              [:add, <<~FACTS]],
-               device_binding(need: :logger_clock, entry: :i2c0, identity: 0x68, item: 1).
-               device_binding(need: :logger_led, entry: :i2c0, identity: 0x20, item: 2).
+               device_binding(need: :logger_clock, owner: :field, entry: :i2c0, identity: "0x68", item: 1).
+               device_binding(need: :logger_led, owner: :field, entry: :i2c0, identity: "0x20", item: 2).
              FACTS
       findings: [[:places_exceeded, { e: :i2c0, p: 2, n: 3 }]]
     },
     # Policy gives two apps the address 0x48 of one bus.
     "identity_bound_twice" => {
-      edit: [[:add, "device_binding(need: :logger_clock, entry: :i2c0, identity: 0x48, item: 1)."]],
-      findings: [[:identity_bound_twice, { c: :logger_clock, d: :sensor_thermo, u: :i2c0, v: 0x48 }]]
+      edit: [[:add, %(device_binding(need: :logger_clock, owner: :field, entry: :i2c0, identity: "0x48", item: 1).)]],
+      findings: [[:identity_bound_twice, { c: :logger_clock, d: :sensor_thermo, u: :i2c0, v: "0x48" }]]
     },
     # Two entries of one unit, of two kinds that both name an identity, are
     # one device where the values agree.
     "identity_bound_twice_two_kinds" => {
       edit: [[:add, <<~FACTS],
-               device_kind(id: "I2c.watched", identity: :true).
+               device_kind(id: "I2c.watched", identity: :true, setting: :false).
                board_entry(id: :i2c0_watched, name: "I2C0", kind: "I2c.watched", unit: :i2c0, places: 1).
-               device_binding(need: :logger_clock, entry: :i2c0_watched, identity: 0x48, item: 1).
+               device_binding(need: :logger_clock, owner: :field, entry: :i2c0_watched, identity: "0x48", item: 1).
              FACTS
              [:set, :need, { id: :logger_clock }, { kind: "I2c.watched" }]],
-      findings: [[:identity_bound_twice, { c: :logger_clock, d: :sensor_thermo, u: :i2c0, v: 0x48 }]]
+      findings: [[:identity_bound_twice, { c: :logger_clock, d: :sensor_thermo, u: :i2c0, v: "0x48" }]]
     },
     # Policy gives an input to a need of an output.
     "binding_of_another_kind" => {
-      edit: [[:add, "device_binding(need: :logger_led, entry: :d8_in, identity: 0, item: 1)."]],
+      edit: [[:add, %(device_binding(need: :logger_led, owner: :field, entry: :d8_in, identity: "", item: 1).)]],
       findings: [[:binding_of_another_kind, { d: :logger_led, e: :d8_in, k: "Pin.output", j: "Pin.input" }]]
     },
 
@@ -267,6 +304,21 @@ class BudgetTest < Minitest::Test
       findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :request_finds_no_entry }]]
     },
     # Logger asks for the console's UART, which policy lets it name.
+    "requested_value_refused" => {
+      edit: [[:add, BUS_STRING], [:add, POLICY_STATES],
+             [:add, "stated_string(need: :logger_clock, by: :request, parameter: 0, bytes: 1)."]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_clock, x: :requested_value_refused }]]
+    },
+    # What a check refuses is stated of a unit without one.
+    "check_refuses_apart" => {
+      edit: [[:add, "check_refuses(need: :logger_clock, beside: :sensor_thermo)."]],
+      findings: [[:check_refuses_apart, { d: :logger_clock, c: :sensor_thermo }]]
+    },
+    # The board's check refuses logger's part beside sensor's.
+    "unit_check_refused" => {
+      edit: [[:add, "checked_unit(unit: :i2c0). check_refuses(need: :logger_clock, beside: :sensor_thermo)."]],
+      findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_clock, x: :unit_check_refused }]]
+    },
     "firmware_unit_requested" => {
       edit: [[:set, :need, { id: :logger_led }, { kind: "Stream.writer" }],
              [:set, :request, { need: :logger_led }, { name: "UART0" }]],
@@ -303,14 +355,14 @@ class BudgetTest < Minitest::Test
     # Logger asks for the address that policy gave sensor. The bus has a
     # place left.
     "requested_identity_in_use" => {
-      edit: [[:set, :request, { need: :logger_clock }, { identity: 0x48 }]],
+      edit: [[:set, :request, { need: :logger_clock }, { identity: "0x48" }]],
       findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_clock, x: :requested_identity_in_use }]]
     },
     # Two needs of logger ask for one address.
     "requested_identity_in_use_by_request" => {
       edit: [[:set, :board_entry, { id: :i2c0 }, { places: 3 }],
              [:set, :need, { id: :logger_led }, { kind: "I2c.device" }],
-             [:set, :request, { need: :logger_led }, { name: "I2C0", identity: 0x68 }]],
+             [:set, :request, { need: :logger_led }, { name: "I2C0", identity: "0x68" }]],
       findings: [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_led, x: :requested_identity_in_use }]]
     },
     # A report. Both apps are optional, and logger asks for D77.
@@ -336,8 +388,8 @@ class BudgetTest < Minitest::Test
       edit: [[:add, (1..256).map { |n| <<~FACTS }.join]],
         board_unit(id: :spare_#{n}, firmware: :false).
         board_entry(id: :spare_#{n}, name: "SPARE#{n}", kind: "Pin.output", unit: :spare_#{n}, places: 1).
-        need(id: :logger_spare_#{n}, app: :logger, name: :spare_#{n}, index: #{n + 1}, kind: "Pin.output").
-        device_binding(need: :logger_spare_#{n}, entry: :spare_#{n}, identity: 0, item: #{n}).
+        need(id: :logger_spare_#{n}, app: :logger, name: :spare_#{n}, owner: :field, index: #{n + 1}, kind: "Pin.output").
+        device_binding(need: :logger_spare_#{n}, owner: :field, entry: :spare_#{n}, identity: "", item: #{n}).
       FACTS
       findings: [[:policy_list_past_bound, { a: :logger, l: :grants, n: 256, m: 255 }]]
     },
@@ -594,7 +646,7 @@ class BudgetTest < Minitest::Test
   # cases, told apart by the variables bound, as it has constraints.
   def test_every_constraint_fires_alone
     constraints = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).tally
-    assert_equal 30, constraints.size
+    assert_equal 33, constraints.size
     assert_equal(
       {
         binding_target_unknown: 3, figure_above_ceiling: 2, required_route_may_close: 2,
@@ -622,7 +674,7 @@ class BudgetTest < Minitest::Test
     process_block_too_large slot_identities_exceed_word record_exceeds_mailbox
     fuel_cap_below_maxstep route_forms_differ
     optional_app_left_out required_route_may_close caps_exceed_host_fuel
-    arena_overcommitted
+    arena_overcommitted check_refuses_apart
   ].freeze
 
   # Every other constraint is a rule of the load and has its place in the
@@ -630,8 +682,8 @@ class BudgetTest < Minitest::Test
   # and of the rules on a need that policy leaves open.
   OUTCOMES = %i[required_app_does_not_fit required_app_device_refused optional_app_device_refused].freeze
   NEED_RULES = %i[
-    need_unbound request_finds_no_entry firmware_unit_requested requested_pin_in_use
-    requested_places_taken requested_identity_in_use
+    setting_not_admitted need_unbound request_finds_no_entry requested_value_refused firmware_unit_requested
+    requested_pin_in_use requested_places_taken requested_identity_in_use unit_check_refused
   ].freeze
 
   def test_every_load_rule_has_its_phase
@@ -658,8 +710,8 @@ class BudgetTest < Minitest::Test
                    [:set, :entry, { app: :logger }, { required: :false }]].freeze
   LOGGER_ASKS_D7 = [:set, :request, { need: :logger_led }, { name: "D7" }].freeze
   SENSOR_ASKS_D77 = [:add, <<~FACTS].freeze
-    need(id: :sensor_fan, app: :sensor, name: :fan, index: 2, kind: "Pin.output").
-    request(need: :sensor_fan, name: "D77", identity: 0).
+    need(id: :sensor_fan, app: :sensor, name: :fan, owner: :field, index: 2, kind: "Pin.output").
+    request(need: :sensor_fan, name: "D77", identity: "").
   FACTS
 
   # The specification with each admitted app as a finding too, since the rows
@@ -699,7 +751,130 @@ class BudgetTest < Minitest::Test
     assert_equal [left_out, *admits(:logger)], edited_findings(*BOTH_OPTIONAL, LOGGER_ASKS_D7, small)
     # Policy's binding stands though its app is left out.
     assert_equal [left_out, [:optional_app_device_refused, { a: :logger, d: :logger_clock, x: :requested_identity_in_use }]],
-                 edited_findings(*BOTH_OPTIONAL, [:set, :request, { need: :logger_clock }, { identity: 0x48 }], small)
+                 edited_findings(*BOTH_OPTIONAL, [:set, :request, { need: :logger_clock }, { identity: "0x48" }], small)
+  end
+
+  # --- Strings of bytes -----------------------------------------------------
+
+  # A string is stated for each parameter that is one, and for no other, of a
+  # length from the least to the greatest that the entry admits.
+  def test_strings_are_held_to_the_entry
+    refused = [:required_app_device_refused, { a: :logger, n: 2, d: :logger_clock, x: :requested_value_refused }]
+    { 1 => [refused], 2 => [], 4 => [], 5 => [refused] }.each do |bytes, expected|
+      asks = [:add, "stated_string(need: :logger_clock, by: :request, parameter: 0, bytes: #{bytes})."]
+      assert_equal expected + admits(*(expected.empty? ? %i[sensor logger] : [:sensor])).sort_by(&:to_s),
+                   edited_findings([:add, BUS_STRING], [:add, POLICY_STATES], asks), bytes
+    end
+    assert_equal [refused, *admits(:sensor)], edited_findings([:add, BUS_STRING], [:add, POLICY_STATES])
+    number = [:add, "stated_string(need: :logger_clock, by: :request, parameter: 0, bytes: 2)."]
+    assert_equal [refused, *admits(:sensor)], edited_findings(number)
+  end
+
+  # Two identities that are strings of one length: refused where every byte is
+  # equal, and admitted where one differs.
+  def test_an_identity_is_compared_by_its_bytes
+    policys = [:set, :device_binding, { need: :sensor_thermo }, { identity: "00ff" }]
+    asks = ->(bytes) { [:set, :request, { need: :logger_clock }, { identity: bytes }] }
+    assert_equal admits(:logger, :sensor), edited_findings(policys, asks.("00fe"))
+    assert_equal [[:required_app_device_refused, { a: :logger, n: 2, d: :logger_clock, x: :requested_identity_in_use }],
+                  *admits(:sensor)], edited_findings(policys, asks.("00ff"))
+  end
+
+  # The record's room: the two places of the bus, each with the greatest
+  # length of both strings.
+  def test_string_room
+    second = "entry_string(entry: :i2c0, parameter: 3, least: 0, greatest: 20)."
+    model = edited([[:add, "#{BUS_STRING} #{second}"],
+                    [:add, %w[policy request].zip(%w[sensor_thermo logger_clock]).map { |by, need|
+                      "stated_string(need: :#{need}, by: :#{by}, parameter: 0, bytes: 2). " \
+                        "stated_string(need: :#{need}, by: :#{by}, parameter: 3, bytes: 0)."
+                    }.join("\n")]], "room").check!
+    room = model.rows(:string_room).to_h { [_1.entry, _1.bytes] }
+    assert_equal 48, room.fetch(:i2c0)
+    assert_equal 0, room.fetch(:led_out)
+  end
+
+  # --- Settings -------------------------------------------------------------
+
+  # A setting is bound as a field's need is, by its request or by a binding
+  # that names the app as its owner, and may have a field's name.
+  def test_settings_are_bound
+    kind = [:set, :device_kind, { id: "Pin.output" }, { setting: :true }]
+    setting = [:set, :need, { id: :logger_led }, { owner: :app, name: :clock }]
+    binding = [:add, %(device_binding(need: :logger_led, owner: :app, entry: :led_out, identity: "", item: 1).)]
+    assert_equal admits(:logger, :sensor), edited_findings(kind, setting)
+    assert_equal admits(:logger, :sensor), edited_findings(kind, setting, binding)
+  end
+
+  # An app refused for a setting is left out as for any need and holds nothing:
+  # the pin that it asked for goes to the app after it, whoever bound the setting.
+  def test_an_app_refused_for_a_setting_holds_nothing
+    { sensor_power: [], sensor_thermo: [[:set, :device_binding, { need: :sensor_thermo }, { owner: :app }]] }.each do |need, steps|
+      assert_equal [[:optional_app_device_refused, { a: :sensor, d: need, x: :setting_not_admitted }], *admits(:logger)],
+                   edited_findings(*BOTH_OPTIONAL, LOGGER_ASKS_D7, [:set, :need, { id: need }, { owner: :app }], *steps), need
+    end
+  end
+
+  # --- A unit's check -------------------------------------------------------
+
+  CHECKED_BUS = [:add, "checked_unit(unit: :i2c0). check_refuses(need: :sensor_thermo, beside: :logger_clock)."].freeze
+
+  # The specification with what the check of a unit is handed as findings.
+  HANDED = <<~DL
+    forbid handed if effective_binding(rank: n, need: d, by: x).
+  DL
+
+  def handed(*steps, text: "")
+    checked = Strata.program(files: [POLICY, RULES], text: "#{HANDED}#{text}")
+    findings(edited(steps, "handed", checked.database(files: [File.join(DIR, "cases", "manifest_example.dl")])))
+  end
+
+  # A check is handed the bindings at its unit's entries, policy's and a
+  # request's, of the app it judges and of the admitted ones before it.
+  def test_a_check_is_handed_the_effective_bindings
+    unit = [:add, "checked_unit(unit: :i2c0)."]
+    assert_equal [[:handed, { n: 1, d: :sensor_thermo, x: :policy }],
+                  [:handed, { n: 2, d: :logger_clock, x: :request }],
+                  [:handed, { n: 2, d: :sensor_thermo, x: :policy }]], handed(unit).sort_by(&:to_s)
+  end
+
+  # Whichever app is judged later is the one refused, and a check that
+  # refuses a binding for itself refuses its app.
+  def test_a_check_refuses_the_app_it_judges
+    refused = [:required_app_device_refused, { a: :logger, n: 2, d: :logger_clock, x: :unit_check_refused }]
+    assert_equal [refused, *admits(:sensor)], edited_findings(CHECKED_BUS)
+    itself = [:add, "checked_unit(unit: :i2c0). check_refuses(need: :logger_clock, beside: :logger_clock)."]
+    assert_equal [refused, *admits(:sensor)], edited_findings(itself)
+  end
+
+  # Two needs of one app, and two pairs beside an app that was left out.
+  def test_a_check_judges_every_pair
+    part = [[:set, :board_entry, { id: :i2c0 }, { places: 3 }], [:set, :need, { id: :logger_led }, { kind: "I2c.device" }],
+            [:set, :request, { need: :logger_led }, { name: "I2C0", identity: "0x20" }]]
+    within = [:add, "checked_unit(unit: :i2c0). check_refuses(need: :logger_led, beside: :logger_clock)."]
+    refused = %i[logger_clock logger_led].map { [:required_app_device_refused, { a: :logger, n: 2, d: _1, x: :unit_check_refused }] }
+    assert_equal [*refused, *admits(:sensor)], edited_findings(*part, within)
+    beside = [:add, "checked_unit(unit: :i2c0). check_refuses(need: :logger_led, beside: :sensor_thermo). " \
+                    "check_refuses(need: :logger_clock, beside: :sensor_thermo)."]
+    assert_equal [[:optional_app_left_out, { a: :sensor, m: :fast, u: 8608, s: 8192 }], *admits(:logger)],
+                 edited_findings(*BOTH_OPTIONAL, *part, beside, [:set, :arena, { memory: :fast }, { bytes: 8192 }])
+  end
+
+  # Policy keeps a place for an app that was left out, and the check is not
+  # handed it: the later app is admitted beside it.
+  # Seeded failure: a check handed the record as it stands gets that place too.
+  KEPT_PLACE = <<~DL
+    effective_binding(rank: n, unit: u, need: d, by: :policy) if
+      needs_bound(rank: n), left_out(rank: q), q < n, need_in_force(need: d, rank: q, unit: u, by: :policy).
+  DL
+  def test_a_check_is_not_handed_a_kept_place
+    steps = [*BOTH_OPTIONAL, [:set, :arena, { memory: :fast }, { bytes: 8192 }]]
+    left_out = [:optional_app_left_out, { a: :sensor, m: :fast, u: 8608, s: 8192 }]
+    assert_equal [left_out, *admits(:logger)], edited_findings(*steps, CHECKED_BUS)
+    unit = [:add, "checked_unit(unit: :i2c0)."]
+    kept = [:handed, { n: 2, d: :sensor_thermo, x: :policy }]
+    refute_includes handed(*steps, unit), kept
+    assert_includes handed(*steps, unit, text: KEPT_PLACE), kept
   end
 
   # The app admitted first keeps the pin: a required app before an optional
@@ -714,7 +889,7 @@ class BudgetTest < Minitest::Test
   def test_policy_takes_before_any_request
     assert_equal [[:required_app_device_refused, { a: :sensor, n: 1, d: :sensor_power, x: :requested_places_taken }],
                   *admits(:logger)],
-                 edited_findings([:add, "device_binding(need: :logger_led, entry: :d7_out, identity: 0, item: 1)."])
+                 edited_findings([:add, %(device_binding(need: :logger_led, owner: :field, entry: :d7_out, identity: "", item: 1).)])
   end
 
   # An app refused for a need is not held against the arenas: its demand
@@ -739,7 +914,7 @@ class BudgetTest < Minitest::Test
   def test_request_of_a_bound_need_is_not_read
     assert_equal admits(:logger, :sensor),
                  edited_findings([:set, :request, { need: :logger_led }, { name: "D77" }],
-                                 [:add, "device_binding(need: :logger_led, entry: :led_out, identity: 0, item: 1)."])
+                                 [:add, %(device_binding(need: :logger_led, owner: :field, entry: :led_out, identity: "", item: 1).)])
   end
 
   # A request that breaks two rules: the refusal is that of the lower rank,
@@ -750,7 +925,7 @@ class BudgetTest < Minitest::Test
                   [:required_app_device_refused, { **refused, x: :requested_places_taken }],
                   *admits(:sensor)],
                  edited_findings([:set, :board_entry, { id: :i2c0 }, { places: 1 }],
-                                 [:set, :request, { need: :logger_clock }, { identity: 0x48 }])
+                                 [:set, :request, { need: :logger_clock }, { identity: "0x48" }])
     ranks = database("manifest_example").check!.rows(:load_rule).to_h { [_1.rule, _1.rank] }
     assert_operator ranks.fetch(:requested_places_taken), :<, ranks.fetch(:requested_identity_in_use)
     assert_operator ranks.fetch(:places_exceeded), :<, ranks.fetch(:identity_bound_twice)

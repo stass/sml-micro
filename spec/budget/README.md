@@ -17,7 +17,7 @@ ruby -I tools/strata/lib spec/budget/test_budget.rb
 | `cases/demo_four_apps.dl` | The illustration of section 16 "RAM": four apps of two processes in 128 KiB. |
 | `cases/single_process.dl` | The one-process app with an 8 KiB heap of section 16, "Sensitivity". |
 | `cases/manifest_example.dl` | The reference manifest example, with its defaults applied, and a second app that receives its route. |
-| `test_budget.rb` | The table `BROKEN`: 73 broken configurations, each `manifest_example.dl` with one edit (more than one step where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 76 cases; the ledger rows of the three clean ones, of a heap whose last block is partial, of a record sized at the limit and padded to words of a type that encodes in no bytes and of a route whose two sides state one form and two largest encodings, and of the halt figures with a window shorter than the period; the load order; that every constraint has a case named after its label that holds it and a case in which its finding is the only one; that every constraint the load runs has its phase in `load_rule`; and that each rule on a need that policy leaves open has a case in which it is the one rule broken. For the record of what is bound it asserts that requests are taken in load order, that policy's bindings come first and stand though their app is left out, that an app left out gives back what its requests took and that one refused for a need is held to no arena. For `binding.dl` it asserts when each binding is decided, each refusal, a route of an app to its own service with and without a form, two images that number one type differently, each step's comparison, and the findings of both variants. |
+| `test_budget.rb` | The table `BROKEN`: 81 broken configurations, each `manifest_example.dl` with one edit (more than one step where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 84 cases; the ledger rows of the three clean ones, of a heap whose last block is partial, of a record sized at the limit and padded to words of a type that encodes in no bytes and of a route whose two sides state one form and two largest encodings, and of the halt figures with a window shorter than the period; the load order; that every constraint has a case named after its label that holds it and a case in which its finding is the only one; that every constraint the load runs has its phase in `load_rule`; and that each rule on a need that policy leaves open has a case in which it is the one rule broken. For the record of what is bound it asserts that requests are taken in load order, that policy's bindings come first and stand though their app is left out, that an app left out gives back what its requests took and that one refused for a need is held to no arena; the lengths a string of bytes may have, an identity compared by its bytes and the room for strings; a setting bound by its request and by policy; and what the check of a unit is handed, a place kept for an app that was left out being none of it (a seeded clause hands it over). For `binding.dl` it asserts when each binding is decided, each refusal, a route of an app to its own service with and without a form, two images that number one type differently, each step's comparison, and the findings of both variants. |
 
 ## Fact schema
 
@@ -33,9 +33,11 @@ A facts file states the relations below and nothing else. The rows of one app ar
 | `engine_config` | `name` (`region_marks`, `guard_reserve`, `mark_stack_entries`, `period_ms`, `app_slots`), `value` | Engine configuration (section 16 "RAM"): the region marks of every process, the alignment and guard reserve of one app in bytes, the entries of every process's mark stack (section 6 "Collection"), and the configured period in milliseconds (section 11 "Observation"), which an app's cap is fuel per and the halt figure counts restarts in; 0 is no period (section 14 "C interface"), which no app's cap allows (`cap_without_period`); and the app slots of the engine, which a selection's entries may not exceed (section 14 "Loading and starting"). One row per name. |
 | `pool_class` | `id`, `block_bytes`, `blocks` | One pool class, for the two pool lines of the ledger, which the design does not have (Finding 41). |
 | `driver` | `id`, `transfer_records`, `doorbell_slots` | One driver: its transfer records, for a line of the ledger that the design does not have (Finding 41), and the capacity of its event ring (Open 10). |
-| `device_kind` | `id`, `identity` | A kind of the firmware's table of kinds, for example `Pin.output`, and whether it names an identity (section 13 "The board's side"). An identity of several parameters is one value here. |
+| `device_kind` | `id`, `identity`, `setting` | A kind of the firmware's table of kinds, for example `Pin.output`, whether it names an identity (section 13 "The board's side"), and whether a need of it may be a setting (section 13 "What a device is"). An identity of several parameters is one value here. |
 | `board_unit`, `unit_pin` | `id`, `firmware`; `unit`, `pin` | A unit of the board's table, whether it is the firmware's own, and the pins it occupies (section 13 "The board's side"). |
 | `board_entry` | `id`, `name`, `kind`, `unit`, `places` | An entry of the board's table: the printed name, the kind, the unit and the places, 1 where the table states none (section 13 "The board's side"). |
+| `entry_string` | `entry`, `parameter`, `least`, `greatest` | What an entry admits of a parameter that is a string of bytes: the range of its length (section 13 "The board's side"). |
+| `checked_unit`, `check_refuses` | `unit`; `need`, `beside` | A unit that the board names a check for, and, as test material, the needs that the check refuses beside each other or, where both are one, for itself (section 13 "Load and replay"). |
 | `endpoint` | `id`, `number` | An endpoint of the board or host manifest and its number, 1 to 65,535, in the number space of the apps (section 10 "Numbers and sender identity"). Gate G8b settles the endpoints' numbers and forms; the cases state none unless a case needs one. |
 | `host_window` | `fuel_per_period`, `grants_per_period` | The planning test's facts of the host (section 10 "Where each check runs"; section 11 "The planning test"): the fuel the host gives in a period and the number of grants it gives it in. Exactly one row. |
 | `recovery_selection`, `recovery_member` | `id`; `selection`, `app` | A recovery selection the board description declares, and its apps (section 14 "Boot and update"). |
@@ -75,8 +77,9 @@ The slot limit of a sendable type (nine) and the other limits of a type are `spe
 | | `pending_io` | `pending_io`: request slots, shared by the app's processes |
 | `app_cap` | `app`, `fuel_per_period` | `fuel_per_period`: the app's cap, fuel per configured period (`engine_config period_ms`), at least MAXSTEP. The key may be left out: an app without the row is uncapped (section 11). |
 | `need` | `id` | Assigned by the tool, unique in the build, for example `sensor_thermo` |
-| | `app`, `name`, `index`, `kind` | Not a key of the manifest: a need of the image, the `[app] id` from the head of the block, the name of the field that holds the device, the need's place in the image's order and its kind, which the firmware has (section 13 "Load and replay") |
-| `request` | `need`, `name`, `identity` | The need's line of `[devices]`, as the image carries it: the printed name, and the identity, 0 where the kind names none. At most one row per need (section 13 "Choosing a device") |
+| | `app`, `name`, `owner` (`field`, `app`), `index`, `kind` | Not a key of the manifest: a need of the image, the `[app] id` from the head of the block, its owner, a class's field or for a setting the app, the name of the field that holds the device or the setting's key, the need's place in the image's order and its kind, which the firmware has (section 13 "Load and replay") |
+| `request` | `need`, `name`, `identity` | The need's line of `[devices]`, as the image carries it: the printed name, and the identity, the values that make it written out, empty where the kind names none. At most one row per need (section 13 "Choosing a device") |
+| `stated_string` | `need`, `by` (`policy`, `request`), `parameter`, `bytes` | The length of a string of bytes that a request or a binding of policy states (section 13 "Choosing a device") |
 | `process` | `id` | Assigned by the tool, unique in the build, for example `sensor_parser` |
 | | `app` | The `[app] id` of the manifest: the head of the block the fact is in |
 | | `name`, `entry` | `[[process]] name`, `entry` |
@@ -98,7 +101,7 @@ An entry is written inside the block of its app; the policy's rows name the app 
 | Relation | Columns | Source |
 |---|---|---|
 | `entry` | `app`, `number`, `position`, `required` | The app's catalog entry (section 10 "The catalog and the selection"): its number, 1 to 65,535, its place in the host's order and whether it is required. One per app; numbers and places unique. |
-| `device_binding` | `need`, `entry`, `identity`, `item` | Policy: the entry of the board's table that a need is bound to, with the identity, 0 where the kind names none. At most one row per need; a need without one is bound by its request. |
+| `device_binding` | `need`, `owner`, `entry`, `identity`, `item` | Policy: the entry of the board's table that a need is bound to, with the owner that the binding names and the identity, empty where the kind names none. At most one row per need; a need without one is bound by its request. |
 | `device_choice` | `app`, `entry` | Policy: an entry that the app's requests may name. An app without a row has no request let through. |
 | `binding` | `route`, `kind` (`app`, `endpoint`), `target`, `item` | Policy: what a route is bound to, a service of an app (a `process` id of a class with `start = 1`, section 12 "Services and addresses") or an endpoint of the manifest. Exactly one row per route. |
 | `ceiling` | `app`, `figure`, `value` | Policy: a ceiling on a figure the image states (`ceiling_figure`: `weight`, `cap`, `max_message_bytes`, `pending_io`, `pool_blocks`, on which it holds nothing since an image states no such figure (Finding 41), and the class sizes `slots`, `heap_space_bytes`, `stack_bytes`, `scratch_bytes`, `mailbox_bytes`, `registrations`). At most one per figure; a figure without a row has no ceiling. |
@@ -124,13 +127,16 @@ An entry is written inside the block of its app; the policy's rows name the app 
 | `load_order` | The rank of each entry in the load: the required entries by `position`, then the optional ones by `position`. |
 | `pin_shared` | Two units with a pin that both occupy. A fact of the table, and no conflict by itself. |
 | `unit_in_use`, `bound_identity` | The record at its beginning: the firmware's own units and those of policy's bindings, of every app of the selection; and the identities those bindings hold, for kinds that name one. |
+| `string_room` | Per entry, the bytes that the record of what is bound keeps for the strings of its places. Of the units that share their first pin the record keeps the room of the largest, as it does for its rows (section 13 "Load and replay"). |
+| `stated_entry`, `string_refused` | The entry that policy or a request names for a need, and each string of bytes that is missing there, stated for no parameter that is one, or of a length that the entry does not admit. |
 | `open_need`, `request_step` | The needs without a binding of policy, and their one sequence: the load order of their apps, then the image's order. |
 | `requested`, `requested_identity` | What a request finds: the entry of its name and its need's kind among those that policy lets the app name, its unit, and the identity it asks for. |
 | `request_barred`, `request_clash`, `request_pair` | The rules a need breaks whatever earlier requests took; those it breaks beside one earlier request; and what that request adds to its count of places and of such rules. |
 | `arena_supply` | What an entry's demand is held against: an arena less the engine-wide lines. |
 | `demand` | Per app and arena, 0 where it has none: its lines in the arena. |
 | `request_reached`, `request_stands`, `request_given_back`, `request_compared`, `request_bound` | The open needs of an entry, decided in sequence until the first that is refused. Each is held against policy's bindings and the earlier requests that stand, those of its own app and of admitted apps; what an app left out had asked for is given back. |
-| `device_refusal`, `devices_bound` | The refusal of an app for a need, one row for each rule the need breaks; and the entries whose needs are all bound. |
+| `needs_bound`, `need_in_force`, `effective_binding`, `check_pair`, `check_step`, `check_passed` | The entries whose needs are all bound; what the check of a unit is then handed, the bindings at the unit's entries of the app judged and of the apps admitted before it; and the pairs it could refuse, walked one by one, each of which refuses the app or is beside a need of an app that was left out. |
+| `device_refusal`, `devices_bound` | The refusal of an app for a need, one row for each rule the need breaks; and the entries whose needs are all bound and fit their units. |
 | `arena_index`, `used`, `fits_through`, `admitted`, `refusal`, `left_out` | The load, entry by entry in `load_order`: an entry whose needs are bound is admitted when every arena holds its demand beside what the entries admitted before it use, and is otherwise refused on each arena it exceeds. An entry refused for a need or for its demand is left out and holds nothing. `used` is what the admitted entries hold after each rank. |
 | `call_refused`, `call_refused_before` | The ranks of the required entries refused: the first refuses the call. |
 | `arena_ledger`, `ledger_total` | Per arena: capacity, the share of the admitted apps, the engine's share and their sum (`reserved`); and capacity and `reserved` over all arenas. |
@@ -173,7 +179,7 @@ By declarations. A finding of this kind makes the check skip everything that rea
 | The firmware has the kind of every need (section 13 "Load and replay") | `need.kind` is typed by `device_kind` | `Dangling` |
 | A name with a kind stands once in the board's table (section 13 "The board's side") | `board_entry` is `lone per (name, kind)` | `Duplicate` |
 | A process block lies in `fast` or `normal` (section 16 "RAM") | `process.memory` is typed by `process_memory` | `Dangling` |
-| Each binding of a device names a need, and a need has at most one (`device_binding_without_need`; section 10 "Load") | `device_binding.need` is typed by `need`; `lone per need` | `Dangling`, `Duplicate` |
+| Each binding of a device names a need, and a need has at most one (`device_binding_without_need`, also a constraint on the owner; section 10 "Load") | `device_binding.need` is typed by `need`; `lone per need` | `Dangling`, `Duplicate` |
 | Each route has exactly one binding (`route_without_one_binding`) | `binding` is `one per route` | `Missing`, `Duplicate` |
 | Each binding names a route (`binding_without_route`) | `binding.route` is typed by `route` | `Dangling` |
 | A spawned class has an argument type, and only a spawned class has one (section 12 "Processes") | `spawn_argument` is `one per process` over `spawned` | `Missing`, `Dangling` |
@@ -187,6 +193,9 @@ By constraints. Each label has a case named after it that holds it, and a case i
 | `selection_exceeds_app_slots` | The selection has more entries than the engine has app slots. | 14 "Loading and starting" |
 | `policy_list_past_bound` | A policy's list of device bindings (`grants`) or of route bindings has more than its `most` (255) members. | 10 "Load" |
 | `number_names_endpoint` | An app's number is one the manifest gives an endpoint. | 10 "Numbers and sender identity" |
+| `device_binding_without_need` | A binding of policy names a need by another owner than the need has: a class's field for a setting, or the app for a field. | 13 "What a device is" ("a binding of the one never binds a need of the other") |
+| `check_refuses_apart` | A case states a refusal of a check for needs that are not at one unit with a check. | (test material) |
+| `bound_value_refused` | A binding of policy states a string of bytes that its entry does not admit, or leaves one out. | 13 "Load and replay", step 2 |
 | `firmware_unit_bound` | Policy binds a need to an entry of a unit that the firmware uses itself. | 13 "The board's side" |
 | `pin_bound_twice` | Two units among those that policy binds and the firmware's own occupy one pin. | 13 "The board's side" ("A pin has one unit") |
 | `places_exceeded` | Policy binds an entry more often than it has places. | 13 "The board's side" ("A device has one holder") |
@@ -215,16 +224,19 @@ By constraints. Each label has a case named after it that holds it, and a case i
 | `route_forms_differ` | The canonical forms of the type a bound route sends and of the type its receiver's mailbox takes differ, a name in them included. Their figures are not compared. | 12 "Routes between apps" ("Binding succeeds only when the two forms are equal") |
 | `required_route_may_close` | A required app's route is bound to an optional app, or (binding `s`) to an app a declared recovery selection that holds the sender leaves out. A report: the binding is valid and closed while its receiver is not admitted. | 10 "The catalog and the selection" |
 
-The rules by which a need that policy leaves open is refused, the values of `x` in the two constraints on devices, in the order of their ranks. Each has a case named after it in which it is the one rule broken.
+The rules by which a need is refused: the one on a setting, those on a need that policy leaves open, and the one on the needs of an app together, the values of `x` in the two constraints on devices, in the order of their ranks. Each has a case named after it in which it is the one rule broken.
 
 | Rule | Holds when | Design |
 |---|---|---|
+| `setting_not_admitted` | The need is a setting of a kind that admits none, whoever binds it. | 13 "What a device is" |
 | `need_unbound` | The image states no request for the need. | 13 "Choosing a device" |
 | `request_finds_no_entry` | The table has no entry of the request's name and the need's kind, or policy does not let the app name it. | 13 "Choosing a device" ("if the name and the kind find an entry among those the app may name") |
+| `requested_value_refused` | A string of bytes is missing, stated for a parameter that is none, or of a length that the entry does not admit. | 13 "Load and replay", step 2 |
 | `firmware_unit_requested` | The entry is of a unit that the firmware uses itself. | 13 "The board's side" |
 | `requested_pin_in_use` | The entry's unit and another in use, the firmware's or one that is bound, occupy one pin. | 13 "The board's side" ("A pin has one unit") |
 | `requested_places_taken` | Every place of the entry is taken. | 13 "The board's side" ("A device has one holder") |
 | `requested_identity_in_use` | A binding within the unit has the request's identity. | 13 "The board's side" ("A device has one holder") |
+| `unit_check_refused` | The check of a unit refuses the need, bound by policy or a request, beside another effective binding of the unit or for itself. | 13 "Load and replay" ("A unit's check") |
 
 Strata has one kind of constraint and no severities. `optional_app_left_out`, `optional_app_device_refused`, `required_route_may_close` and `caps_exceed_host_fuel` are the labels that are reports; the tool that runs the specification treats every other finding as an error. `check!` raises on a report as on any finding, so the ledger of a build without the app is read from a build that does not list it.
 
@@ -281,7 +293,8 @@ Constraints of the earlier version that are gone, and why:
 - What the host sends to a `host_reachable` service. Only the existence of the service is checked.
 - The values of heartbeats and entry points: carried and not constrained.
 - The fuel of the halt figure. The figure is stated in tranches, one slot each; its fuel is that count times the price of a tranche, `halt_tranche` of `spec/sched`, which this ledger does not read. The rest of the mandatory figure (expiries, mark removals, the marks an app can hold and make), the cost of a cleanup and of clearing a stack, and the price per descriptor of a messaging step wait for the engine costs that `spec/sched` and `spec/isa` do not state yet (tracker `cost_profile_in_specs`).
-- Of a device, its parameters beside the identity and its end policy: that a binding and a request state as many values as the kind has parameters, each among those the entry admits (section 13 "Load and replay", step 2). A request's form, with the grammar and the bound of a name, is `spec/image`'s.
+- What `smlm_init` checks of the board's table (section 14), as that the range of an entry's string is not empty and lies in its kind's.
+- Of a device, its end policy, and its parameters beside the identity and the lengths of its strings of bytes: that a binding and a request state as many values as the kind has parameters, each among those the entry admits (section 13 "Load and replay", step 2). A request's form, with the grammar and the bound of a name, is `spec/image`'s.
 - The holder that a refusal names beside the need (section 13 "Choosing a device"), and which place of an entry a binding takes.
 - Native code that shares a unit with apps and holds a place and an identity there (Finding 42).
 - Alignment padding inside an arena, beyond the per-app guard reserve.
@@ -381,7 +394,7 @@ The rest of F08 (loans column, host routes, canonical schema, device identity) w
 42. **Native code beside apps on one unit** (13 "The board's side"). It "holds a place and an identity there, in the record from the start as a binding of policy is", but the design does not say where the entry and the identity are stated: the board's table marks whole units as the firmware's, and a binding of policy belongs to an app. Not modeled.
 43. **Two units of the firmware that share a pin** (13 "The board's side"). The design has no two bound units on one pin and counts the firmware's among those in use, and does not say what follows when two of its own share one. Choice: `pin_bound_twice`, which refuses every selection on such a table.
 44. **The bound of the list of entries that requests may name** (13 "Choosing a device"; 10 "The load in a trace"). A policy's lists are bounded before they are read, and the ready-made firmware lets an app name any entry, but the design gives neither a bound nor a form for "any". `policy.dl` lists no such list, so its length is not checked here.
-45. **The order of the rules on one request** (13 "Load and replay", step 3; 10: "Each rule has one position"). The design has a bus with every place taken refused for its places and not for its addresses, so places come before identities. Choice for the rest: the firmware's unit, pins, places, identities; the same order for policy's bindings.
+45. **The order of the rules on one request** (13 "Load and replay", step 3; 10: "Each rule has one position"). The design has a bus with every place taken refused for its places and not for its addresses, so places come before identities. Choice for the rest: the firmware's unit, pins, places, identities; the same order for policy's bindings. The check of a unit comes last, being about an app's needs together, each bound by then.
 
 ### Bindings and the descriptor of a step
 

@@ -38,10 +38,10 @@ driver(id: :sensor_bus, transfer_records: 4, doorbell_slots: 8).
 # also listed as outputs. D2 is a line of I2C0, a bus for two parts, and D7 is
 # listed as an output and as an input. Nothing of this conflicts until two of
 # them are bound.
-device_kind(id: "I2c.device", identity: :true).
-device_kind(id: "Pin.output", identity: :false).
-device_kind(id: "Pin.input", identity: :false).
-device_kind(id: "Stream.writer", identity: :false).
+device_kind(id: "I2c.device", identity: :true, setting: :false).
+device_kind(id: "Pin.output", identity: :false, setting: :false).
+device_kind(id: "Pin.input", identity: :false, setting: :false).
+device_kind(id: "Stream.writer", identity: :false, setting: :false).
 
 board_unit(id: :i2c0, firmware: :false) { unit_pin(pin: :d2). unit_pin(pin: :d3). }
 board_entry(id: :i2c0, name: "I2C0", kind: "I2c.device", unit: :i2c0, places: 2).
@@ -85,9 +85,9 @@ app(id: :sensor, abi: 1, weight: 2, max_message_bytes: 64,
     pending_io: 2) {
   app_cap(fuel_per_period: 4096).
   entry(number: 1, position: 1, required: :true).
-  need(id: :sensor_thermo, name: :thermo, index: 0, kind: "I2c.device").
-  need(id: :sensor_power, name: :power, index: 1, kind: "Pin.output") {
-    request(name: "D7", identity: 0).
+  need(id: :sensor_thermo, name: :thermo, owner: :field, index: 0, kind: "I2c.device").
+  need(id: :sensor_power, name: :power, owner: :field, index: 1, kind: "Pin.output") {
+    request(name: "D7", identity: "").
   }
   process(id: :sensor_parser, name: :parser, entry: "Parser.main",
           start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
@@ -109,11 +109,11 @@ app(id: :logger, abi: 1, weight: 1, max_message_bytes: 64,
     pending_io: 1) {
   app_cap(fuel_per_period: 1024).
   entry(number: 2, position: 2, required: :true).
-  need(id: :logger_clock, name: :clock, index: 0, kind: "I2c.device") {
-    request(name: "I2C0", identity: 0x68).
+  need(id: :logger_clock, name: :clock, owner: :field, index: 0, kind: "I2c.device") {
+    request(name: "I2C0", identity: "0x68").
   }
-  need(id: :logger_led, name: :led, index: 1, kind: "Pin.output") {
-    request(name: "LED", identity: 0).
+  need(id: :logger_led, name: :led, owner: :field, index: 1, kind: "Pin.output") {
+    request(name: "LED", identity: "").
   }
   process(id: :logger_main, name: :main, entry: "Logger.main",
           start: 1, slots: 1, memory: :normal, heap_space_bytes: 2048,
@@ -127,7 +127,7 @@ app(id: :logger, abi: 1, weight: 1, max_message_bytes: 64,
 
 # Policy binds sensor's thermometer and leaves the other needs to requests:
 # sensor's may name D7, and logger's any entry.
-device_binding(need: :sensor_thermo, entry: :i2c0, identity: 0x48, item: 1).
+device_binding(need: :sensor_thermo, owner: :field, entry: :i2c0, identity: "0x48", item: 1).
 device_choice(app: :sensor, entry: :d7_out).
 device_choice(app: :logger, entry: :i2c0).
 device_choice(app: :logger, entry: :uart0_writer).
