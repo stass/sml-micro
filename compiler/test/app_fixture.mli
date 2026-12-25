@@ -4,11 +4,12 @@
     [Probe.device], whose calls have every sort of answer. *)
 val kinds : Device_kind.structure list
 
-(** [app ~step_bound manifest text] is the app of the program [text] with the
-    process classes of [manifest], under its message limit; [Failure] where
+(** [app ?kinds ~step_bound manifest text] is the app of the program [text] with the
+    process classes of [manifest], under its message limit, over the kinds
+    [kinds] of device, those above where none are given; [Failure] where
     the program has an error.  That its messages can be sent is not checked
     here: a build checks it (Driver.app). *)
-val app : step_bound:int -> Manifest.t -> string -> App_run.t
+val app : ?kinds:Device_kind.structure list -> step_bound:int -> Manifest.t -> string -> App_run.t
 
 (** The project file [text], or [Failure] with why it is refused. *)
 val manifest : string -> Manifest.t
@@ -20,3 +21,9 @@ val process_class : string -> Manifest.process_class
 val no_devices : Device_table.t
 
 val no_table : Toml_table.t
+
+(** How a run ended, in a few words that name the slots of its processes. *)
+val ending_text : App_run.ending -> string
+
+(** The events of a run in words, and behind them how it ended. *)
+val text_of : App_run.run -> string list

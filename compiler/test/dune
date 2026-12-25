@@ -295,6 +295,11 @@
  (libraries exact eval alcotest))
 
 (test
+ (name test_lent_bytes)
+ (modules test_lent_bytes)
+ (libraries str exact syntax typing eval driver app_testing alcotest))
+
+(test
  (name test_app_run)
  (modules test_app_run)
  (libraries unix syntax typing eval driver app_testing alcotest))

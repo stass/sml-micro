@@ -125,6 +125,13 @@ type act =
   | Made_instant of Logical_time.ticks
   | Slept
   | Called of { device : int; operation : int; arguments : Exact.t list; answers : Exact.t list }
+  | Opened of {
+      device : int;
+      operation : int;
+      arguments : Exact.t list;
+      opening : Eval_types.opening;
+    }
+  | Closed of { device : int; operation : int; commit : Eval_types.commit }
   | Registered of { token : Mailbox.token; due : Logical_time.ticks }
   | Watched of { device : int; token : Mailbox.token }
   | Canceled of Mailbox.token
@@ -138,7 +145,13 @@ type event =
   | Fired of { process : Value.address; token : Mailbox.token; count : int }
   | Signaled of { process : Value.address; device : int; token : Mailbox.token }
 
-type supplied = Nothing | Answers of Exact.t list | Mailbox_full | Resource_fault of Eval_types.fault
+type supplied =
+  | Nothing
+  | Answers of Exact.t list
+  | Lends of string
+  | Lends_room of int
+  | Mailbox_full
+  | Resource_fault of Eval_types.fault
 
 type choice =
   | Turn of { process : Value.address; supplied : supplied }
@@ -154,6 +167,8 @@ type misfit =
   | Not_due
   | Not_watched
   | Not_a_call
+  | Already_lent
+  | Not_an_opening
   | Not_a_reading
 
 (* Whether a process ends with the fault for want of something the evaluator
@@ -169,6 +184,7 @@ type live = {
   messages : Types.t option;
   next : Eval.process;
   mailbox : Mailbox.t;
+  lent : int list;  (** the devices of its open scopes, the innermost first *)
 }
 
 (* The clock as last observed, and the live processes by slot. *)
@@ -182,7 +198,7 @@ let first t =
         let { address; messages; _ } : Eval.start = start in
         let registrations = List.assoc address.slot t.registrations in
         Slots.add address.slot
-          { address; messages; next; mailbox = Mailbox.empty ~registrations }
+          { address; messages; next; mailbox = Mailbox.empty ~registrations; lent = [] }
           processes)
       Slots.empty t.starts
   in
@@ -210,7 +226,8 @@ let waits { clock; _ } { next; mailbox; _ } =
       | Dead_marker _ | Item _ -> false
       | Empty -> clock < deadline_of deadline)
   | Sleeps_past { instant; _ } -> clock <= instant
-  | Sends _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Watches _ | Expects _ | Replies _ | Cancels _
+  | Sends _ | Looks_up _ | Makes_instant _ | Calls_device _ | Opens_scope _ | Closes_scope _
+  | Registers _ | Watches _ | Expects _ | Replies _ | Cancels _
   | Returned | Stopped _ ->
       false
 
@@ -261,6 +278,8 @@ let abandon live =
   | Makes_instant { abandon; _ }
   | Sleeps_past { abandon; _ }
   | Calls_device { abandon; _ }
+  | Opens_scope { abandon; _ }
+  | Closes_scope { abandon; _ }
   | Registers { abandon; _ }
   | Watches { abandon; _ }
   | Expects { abandon; _ }
@@ -338,11 +357,60 @@ let look_up t state live class_name resume =
   let found = Option.map (fun live -> live.address) (live_of_service t state class_name) in
   acted state { live with next = resume found } (Looked_up { class_name; found })
 
+let call state live device (call : Device_kind.call) arguments resume supplied =
+  let parts = List.length (Device_kind.answers call.called) in
+  let answers = Option.value supplied ~default:(List.init parts (fun _ -> Exact.zero)) in
+  if List.length answers <> parts then Misfits Not_a_call
+  else
+    acted state
+      { live with next = resume answers }
+      (Called { device; operation = call.number; arguments; answers })
+
+(* What the driver answers where an operation of this form opens its scope. *)
+let opening_of ({ called; _ } : Device_kind.call) supplied : (Eval_types.opening, misfit) result =
+  match (supplied, called.form) with
+  | Nothing, (Take | Take_prefix) -> Ok (Lent (Bytes ""))
+  | Nothing, Fill -> Ok (Lent (Room 0))
+  | Lends bytes, (Take | Take_prefix) -> Ok (Lent (Bytes bytes))
+  | Lends_room capacity, Fill when capacity >= 0 -> Ok (Lent (Room capacity))
+  | (Lends _ | Lends_room _), _ -> Error Not_an_opening
+  | Answers (status :: _ as answers), (Take | Take_prefix | Fill)
+    when List.compare_lengths answers (Device_kind.answers called) = 0
+         && not (Exact.equal status Exact.zero) ->
+      Ok (Declined answers)
+  | Answers _, _ -> Error Not_a_call
+  | Mailbox_full, _ -> Error Not_a_send
+  | Resource_fault _, _ -> Error Not_a_resource_fault
+  | Nothing, Call -> Internal_error.unlocated "App_run: a call that opens a scope"
+
+let open_scope state live device (call : Device_kind.call) arguments resume supplied =
+  let opened opening lent =
+    acted state
+      { live with lent; next = resume opening }
+      (Opened { device; operation = call.number; arguments; opening })
+  in
+  match opening_of call supplied with
+  | Error misfit -> Misfits misfit
+  | Ok (Declined _ as opening) -> opened opening live.lent
+  | Ok (Lent _) when List.mem device live.lent -> Misfits Already_lent
+  | Ok (Lent _ as opening) -> opened opening (device :: live.lent)
+
+let close_scope state live device (call : Device_kind.call) commit resume =
+  let lent = List.tl live.lent in
+  acted state
+    { live with lent; next = resume () }
+    (Closed { device; operation = call.number; commit })
+
+(* An evaluation that stopped has no act, whatever is supplied; a fault is one,
+   to which nothing is. *)
 let stop state supplied live (stopped : Eval.stopped) =
-  match stopped.stop with
-  | Fault _ when supplied = Mailbox_full -> Misfits Not_a_send
-  | Fault fault -> ended state live (Faulted fault)
-  | Unsupported _ | Too_deep | Region_ended _ | Region_stored _ | Step_bound _ ->
+  match (stopped.stop, supplied) with
+  | Fault fault, Nothing -> ended state live (Faulted fault)
+  | Fault _, Mailbox_full -> Misfits Not_a_send
+  | Fault _, Answers _ -> Misfits Not_a_call
+  | Fault _, (Lends _ | Lends_room _) -> Misfits Not_an_opening
+  | Fault _, Resource_fault _ -> Misfits Not_a_resource_fault
+  | (Unsupported _ | Too_deep | Region_ended _ | Region_stored _ | Step_bound _), _ ->
       Gives_no_act stopped
 
 let cut_short state live fault =
@@ -425,7 +493,7 @@ let end_from_outside t state live (fault : Eval_types.fault) =
       Misfits Not_a_resource_fault
   | Replies _ when fault = Quota -> Misfits Not_a_resource_fault
   | Registers _ | Watches _ | Expects _ | Replies _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _
-  | Cancels _ | Returned | Stopped _ ->
+  | Opens_scope _ | Closes_scope _ | Cancels _ | Returned | Stopped _ ->
       cut_short state live fault
 
 let act t state process supplied =
@@ -436,29 +504,28 @@ let act t state process supplied =
       | Resource_fault fault, _ when is_resource_fault fault ->
           end_from_outside t state live fault
       | Resource_fault _, _ -> Misfits Not_a_resource_fault
+      | _, Stopped stopped -> stop state supplied live stopped
       | (Nothing | Mailbox_full), Sends { destination; message; resume; abandon = _ } ->
           send t state supplied live destination message resume
-      | (Nothing | Mailbox_full), Stopped stopped -> stop state supplied live stopped
       | ( Mailbox_full,
-          ( Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Registers _ | Watches _ | Expects _ | Replies _
+          ( Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _
+          | Opens_scope _ | Closes_scope _ | Registers _ | Watches _ | Expects _ | Replies _
           | Cancels _ | Returned ) ) ->
           Misfits Not_a_send
       | Nothing, Makes_instant { microseconds; resume; abandon = _ } ->
           make_instant t state live microseconds resume
       | Nothing, Sleeps_past { instant; resume; abandon = _ } -> sleep state live instant resume
-      | (Nothing | Answers _), Calls_device { device; call; arguments; resume; abandon = _ } ->
-          let parts = List.length (Device_kind.answers call.called) in
-          let answers =
-            match supplied with
-            | Answers answers -> answers
-            | Nothing | Mailbox_full | Resource_fault _ -> List.init parts (fun _ -> Exact.zero)
-          in
-          if List.length answers <> parts then Misfits Not_a_call
-          else
-            acted state
-              { live with next = resume answers }
-              (Called { device; operation = call.number; arguments; answers })
+      | Nothing, Calls_device { device; call = called; arguments; resume; abandon = _ } ->
+          call state live device called arguments resume None
+      | Answers answers, Calls_device { device; call = called; arguments; resume; abandon = _ } ->
+          call state live device called arguments resume (Some answers)
+      | ( (Nothing | Answers _ | Lends _ | Lends_room _),
+          Opens_scope { device; call; arguments; resume; abandon = _ } ) ->
+          open_scope state live device call arguments resume supplied
       | Answers _, _ -> Misfits Not_a_call
+      | (Lends _ | Lends_room _), _ -> Misfits Not_an_opening
+      | Nothing, Closes_scope { device; call; commit; resume; abandon = _ } ->
+          close_scope state live device call commit resume
       | Nothing, Registers { microseconds; repeats; message; resume; abandon = _ } ->
           register t state live ~microseconds ~repeats message resume
       | Nothing, Watches { device; message; resume; abandon = _ } ->
@@ -532,7 +599,8 @@ let wakes live =
     | Receives { deadline = Some deadline; _ } when deadline < Logical_time.time_end ->
         Some deadline
     | Sleeps_past { instant; _ } when instant < Logical_time.time_end - 1 -> Some (instant + 1)
-    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Registers _ | Watches _ | Expects _ | Replies _
+    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _
+    | Opens_scope _ | Closes_scope _ | Registers _ | Watches _ | Expects _ | Replies _
     | Cancels _ | Returned | Stopped _ ->
         None
   in
@@ -601,12 +669,14 @@ type verdict =
 (* What the outside answered at a recorded act. *)
 let supplied_at : act -> supplied = function
   | Sent { sent = Refused Full; _ } -> Mailbox_full
-  | Called { answers; _ } -> Answers answers
+  | Called { answers; _ } | Opened { opening = Declined answers; _ } -> Answers answers
+  | Opened { opening = Lent (Bytes bytes); _ } -> Lends bytes
+  | Opened { opening = Lent (Room capacity); _ } -> Lends_room capacity
   | Faulted fault when is_resource_fault fault -> Resource_fault fault
   | Sent { sent = Refused (Closed | Too_large) | Delivered _; _ }
   | Expected _ | Replied _ | Received_answer _ | Received_signal _ | Watched _
   | Received _ | Received_from_timer _ | Gave_up | Removed_marker | Made_instant _ | Slept | Registered _ | Canceled _
-  | Looked_up _ | Returned | Faulted _ ->
+  | Looked_up _ | Closed _ | Returned | Faulted _ ->
       Nothing
 
 (* The choice that a recorded event answers. *)
@@ -619,8 +689,8 @@ let choice_of = function
 let registers live =
   match live.next with
   | Registers _ | Watches _ | Expects _ -> true
-  | Sends _ | Receives _ | Replies _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Cancels _ | Returned
-  | Stopped _ ->
+  | Sends _ | Receives _ | Replies _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _
+  | Opens_scope _ | Closes_scope _ | Cancels _ | Returned | Stopped _ ->
       false
 
 (* Whether the recorded event ends a process for a reason that the evaluator
@@ -629,7 +699,7 @@ let ends_early state = function
   | Observed _ | Fired _ | Signaled _ -> false
   | Acted { process; act } -> (
       match supplied_at act with
-      | Nothing | Answers _ | Mailbox_full -> false
+      | Nothing | Answers _ | Lends _ | Lends_room _ | Mailbox_full -> false
       | Resource_fault fault ->
           not (fault = Quota && Option.fold ~none:false ~some:registers (live_at state process)))
 
@@ -702,7 +772,7 @@ let rec compared t state number ~cut ~whole events =
         | Misfits Not_a_send -> against (without_supply choice)
         | Misfits
             ((No_process | Waits | Not_a_resource_fault | Not_due | Not_watched | Not_a_reading
-            | Not_a_call) as misfit) ->
+            | Not_a_call | Already_lent | Not_an_opening) as misfit) ->
             (differs (Cannot_act misfit), state)
         | Gives_no_act stopped ->
             (judged_stop number (Some recorded) (chosen choice) stopped, state)
@@ -737,6 +807,19 @@ let bytes_text bytes =
 
 let target_text address = Value_text.describe (Process (Reply_target address))
 
+let parts_text parts = String.concat " " (List.map Exact.to_string parts)
+
+let opening_text : Eval_types.opening -> string = function
+  | Lent (Bytes bytes) -> "is lent " ^ bytes_text bytes
+  | Lent (Room capacity) -> Printf.sprintf "is lent room for %d bytes" capacity
+  | Declined parts -> Printf.sprintf "is declined (%s)" (parts_text parts)
+
+let commit_text : Eval_types.commit -> string = function
+  | Took_whole -> "takes it whole"
+  | Took_prefix count -> Printf.sprintf "takes %d bytes" count
+  | Sent_bytes bytes -> "sends " ^ bytes_text bytes
+  | Sent_nothing -> "sends nothing"
+
 let act_text = function
   | Sent { destination; sent = Delivered bytes } ->
       Printf.sprintf "sends %s to %s" (bytes_text bytes) (destination_text destination)
@@ -760,9 +843,14 @@ let act_text = function
   | Gave_up -> "receives nothing by its deadline"
   | Removed_marker -> "removes the place of a canceled registration"
   | Called { device; operation; arguments; answers } ->
-      let words parts = String.concat " " (List.map Exact.to_string parts) in
       Printf.sprintf "calls operation %d of device %d with (%s), answered (%s)" operation device
-        (words arguments) (words answers)
+        (parts_text arguments) (parts_text answers)
+  | Opened { device; operation; arguments; opening } ->
+      Printf.sprintf "opens operation %d of device %d with (%s) and %s" operation device
+        (parts_text arguments) (opening_text opening)
+  | Closed { device; operation; commit } ->
+      Printf.sprintf "closes operation %d of device %d and %s" operation device
+        (commit_text commit)
   | Made_instant instant -> Printf.sprintf "makes the instant %d" instant
   | Slept -> "ends a sleep"
   | Registered { token; due } -> Printf.sprintf "registers timer %d, due at %d" token due
@@ -791,6 +879,8 @@ let misfit_text = function
   | Not_due -> "the process has no such timer that is due"
   | Not_watched -> "the process has no watch of the device"
   | Not_a_call -> "the process calls no device that answers in so many parts"
+  | Already_lent -> "the device has lent its memory already"
+  | Not_an_opening -> "the process begins no operation that is lent so much"
   | Not_a_reading -> "the clock has not gone back, nor is it at its end"
 
 let describe_verdict = function

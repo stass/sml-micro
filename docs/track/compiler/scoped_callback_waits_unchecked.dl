@@ -1,0 +1,14 @@
+item(id: :scoped_callback_waits_unchecked, title: "No row checks that the callback of a device's operation never receives", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 13 ("Scoped resources") makes the callback of a take or a fill nosuspend, and
+    spec/tla/Device.tla receives only where no scope is open. Plan row M9b.2a checks the locality
+    properties of a scoped interface where it is read and does not name this one. The type of a
+    kind's operation (Initial.device_operation) marks what is lent local and says nothing of
+    waiting, so a program whose callback calls Process.receive or Process.sleep is typed; today
+    lowering refuses it with every other scoped operation. The evaluator runs it, with the wait
+    between Opened and Closed, so it does not stand in for the check.
+    Needs, before the first scoped call is compiled: the callback judged as a function annotated
+    @nosuspend is, a diagnostic that names the operation, and a negative test for each wait.
+    """).
+}

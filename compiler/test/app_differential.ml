@@ -264,7 +264,8 @@ let mailboxes_hold ({ manifest = { classes; _ }; _ } : App_programs.t) lines =
           fail "event %d is refused a mailbox with room" index
     | Received _ -> ignore (Queue.pop queues.(process.slot))
     | Returned | Faulted _ -> Queue.clear queues.(process.slot)
-    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Slept | Called _ | Made_instant _
+    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Slept | Called _
+    | Opened _ | Closed _ | Made_instant _
     | Received_from_timer _ | Received_answer _ | Received_signal _ | Watched _ | Expected _ | Replied _ | Removed_marker
     | Registered _ | Canceled _ ->
         ()
@@ -302,7 +303,7 @@ let orders (events : App_run.event list) =
           else "an answer in time"
         in
         (clock, limit, None, Option.to_list (Option.map order arrived) @ said)
-    | Called _ | Made_instant _ | Slept | Gave_up | Received _
+    | Called _ | Opened _ | Closed _ | Made_instant _ | Slept | Gave_up | Received _
     | Sent { destination = To_process _ | To_service _; sent = Delivered _ | Refused _ }
     | Received_from_timer _ | Received_answer _ | Received_signal _ | Watched _ | Expected _ | Replied _ | Removed_marker
     | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->

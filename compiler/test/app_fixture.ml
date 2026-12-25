@@ -34,11 +34,11 @@ let kinds =
 let service_of ({ name; entry; start; _ } : Manifest.process_class) : Infer.service option =
   if start = 1 then Some { class_name = name; entry } else None
 
-let app ~step_bound (manifest : Manifest.t) text =
+let app ?(kinds = kinds) ~step_bound (manifest : Manifest.t) text =
   let program = or_fail Parse.describe (Parse.program ~path:"p.sml" text) in
   let closed =
     or_fail Type_error.describe
-      (Infer.app ~basis:(Basis.declarations ()) ~kinds:kinds
+      (Infer.app ~basis:(Basis.declarations ()) ~kinds
          ~services:(List.filter_map service_of manifest.classes)
          program)
   in
@@ -70,3 +70,34 @@ let manifest text =
 let process_class lines = List.hd (manifest ("[[process]]\n" ^ lines)).classes
 let no_devices = (manifest "").devices
 let no_table = (manifest "").app
+
+let slots_text addresses =
+  String.concat ", " (List.map (fun ({ slot; _ } : Value.address) -> string_of_int slot) addresses)
+
+let ending_text : App_run.ending -> string = function
+  | Quiet { waiting = [] } -> "quiet"
+  | Quiet { waiting } -> "quiet, waiting: " ^ slots_text waiting
+  | Sleeps { waiting; wake } -> Printf.sprintf "until %d, waiting: %s" wake (slots_text waiting)
+  | Schedule_ended { ready; due = [] } -> "ready: " ^ slots_text ready
+  | Schedule_ended { ready; due } ->
+      Printf.sprintf "ready: %s; due: %s" (slots_text ready)
+        (String.concat ", "
+           (List.map (fun ({ token; _ } : App_run.timer) -> string_of_int token) due))
+  | Misfit { choice; misfit } ->
+      Printf.sprintf "choice %d: %s" choice
+        (match misfit with
+        | No_process -> "no process"
+        | Waits -> "waits"
+        | Not_a_send -> "not a send"
+        | Not_a_resource_fault -> "not a resource fault"
+        | Not_due -> "not due"
+        | Not_watched -> "not watched"
+        | Not_a_call -> "not a call"
+        | Already_lent -> "already lent"
+        | Not_an_opening -> "not an opening"
+        | Not_a_reading -> "not a reading")
+  | Evaluation_stopped { process; stopped } ->
+      Printf.sprintf "%s: %s" (slots_text [ process ]) (Eval.describe_stop stopped)
+
+let text_of ({ events; ending } : App_run.run) =
+  List.map App_run.describe_event events @ [ ending_text ending ]

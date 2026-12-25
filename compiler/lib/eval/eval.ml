@@ -24,7 +24,8 @@
    with an accumulator, never a recursion that keeps a frame per part.
 
    Processes.  Sends, receives, look-ups of a service, readings of the clock,
-   and timers and their cancellation reach outside the process.  Each performs an effect, which suspends
+   timers and their cancellation, and operations of devices reach outside the
+   process.  Each performs an effect, which suspends
    the evaluation wherever it stands and hands [process]'s caller what the
    process does and the function that goes on with the answer.  So the walk
    is one direct recursion for a program with processes and for one without,
@@ -78,6 +79,18 @@ type _ Effect.t +=
       arguments : Exact.t list;
     }
       -> Exact.t list Effect.t
+  | Open_scope : {
+      device : int;
+      call : Device_kind.call;
+      arguments : Exact.t list;
+    }
+      -> Eval_types.opening Effect.t
+  | Close_scope : {
+      device : int;
+      call : Device_kind.call;
+      commit : Eval_types.commit;
+    }
+      -> unit Effect.t
   | Register : {
       microseconds : Exact.t;
       repeats : bool;
@@ -134,10 +147,11 @@ type running =
   | App_process of { app : int; codec : Message_codec.t; messages : Types.t option }
 
 (* One evaluation's state: its bound, the steps it may still take, and what it
-   evaluates.  [open_regions] counts the region blocks entered and not yet
-   left; [code_names] holds, for each function code the run has built a
-   closure of while a region was open, the variables it reaches; a [fun]
-   group's members enter it together. *)
+   evaluates.  [open_regions] counts the scopes entered and not yet left, of
+   region blocks and of device operations that lend memory; [code_names] holds,
+   for each function code the run has built a closure of while a region was
+   open, the variables it reaches; a [fun] group's members enter it
+   together. *)
 type run = {
   bound : int;
   mutable steps_left : int;
@@ -210,14 +224,14 @@ let object_origin run (placed : Value.origin) parts =
 
 (* [unended span value] is [value], or stops at [span] when a region it
    reaches has ended.  It stands at the one place a value can come back
-   from a region's end, the result of the block: what mutable storage
+   from a region's end, the result of its scope: what mutable storage
    holds reaches no region ([stored]), and every other value was built of
    parts that were open when it was built (Value, "Origins"). *)
 let unended span value =
   match Value.origin value with
   | Global -> value
   | Local region ->
-      if region.ended then stop_at span (Region_ended region.name) else value
+      if region.ended then stop_at span (Region_ended region.scope) else value
 
 (* [stored span into value] is [value] as a ref, an array slot or a
    vector element [into] may hold it, or stops at [span] when it reaches a
@@ -225,7 +239,26 @@ let unended span value =
 let stored span into value =
   match Value.global value with
   | Ok global -> global
-  | Error region -> stop_at span (Region_stored { region = region.name; into })
+  | Error region -> stop_at span (Region_stored { region = region.scope; into })
+
+(* [within_region run span scope use] is [use region], evaluated in a region of
+   its own for [scope], which has ended behind it: a result that reaches it
+   stops at [span].  A stop leaves the region too, so the count of open regions
+   stays true for whoever catches it. *)
+let within_region run span scope use =
+  let region : Value.region = { scope; entered = stamp run; ended = false } in
+  run.open_regions <- run.open_regions + 1;
+  let leave () =
+    region.ended <- true;
+    run.open_regions <- run.open_regions - 1
+  in
+  match use region with
+  | value ->
+      leave ();
+      unended span value
+  | exception stopped ->
+      leave ();
+      raise stopped
 
 let union first second = Binder_map.union (fun _ () () -> Some ()) first second
 
@@ -426,6 +459,15 @@ let truth span (value : Value.t) =
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
   | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
       not_a span "a bool"
+
+(* Whether a value of a type [('a, 'e) result] is an [Ok]. *)
+let succeeded span (value : Value.t) =
+  match value with
+  | Constructed { con; _ } when Constructor.equal con Constructor.ok -> true
+  | Constructed { con; _ } when Constructor.equal con Constructor.err -> false
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ | Process _ | Region _ | Writer _ | Bit_string _ ->
+      not_a span "a result"
 
 let record_fields span (value : Value.t) =
   match value with
@@ -1034,33 +1076,86 @@ let device_place span device =
   | Device place -> place
   | Class _ | Address _ | Mailbox _ | Reply_target _ -> not_a span "a device"
 
+(* [scalar_arguments span scalars operands]: what the operands of the types
+   [scalars] cross as, and the operands behind them. *)
+let rec scalar_arguments span (scalars : Device_kind.scalar list) operands =
+  match (scalars, operands) with
+  | [], rest -> ([], rest)
+  | scalar :: scalars, operand :: operands ->
+      let word =
+        match scalar with
+        | Bool -> Exact.of_int (Bool.to_int (truth span operand))
+        | Integer _ -> integer_of span operand
+      in
+      let words, rest = scalar_arguments span scalars operands in
+      (word :: words, rest)
+  | _ :: _, [] -> not_a span "the arguments of an operation"
+
+let integers = List.map (fun answer : Value.t -> Integer answer)
+
+(* The callback of a scope, applied to what the driver lent, and what its
+   result gives the driver.  Of a take's result the driver gets nothing, so
+   only a count is judged here. *)
+let lent_to run ~apply span (call : Device_kind.call) (lent : Eval_types.lent) callback :
+    Value.t * Eval_types.commit =
+  let applied lend =
+    within_region run span
+      (Lent_by { operation = Device_kind.spelled call })
+      (fun region -> apply callback (lend (Value.Local region)))
+  in
+  let to_read bytes home : Value.t = Bit_string { bits = Bit_string.of_bytes bytes; home } in
+  match (call.called.form, lent) with
+  | Take, Bytes bytes -> (applied (to_read bytes), Took_whole)
+  | Take_prefix, Bytes bytes -> (
+      let returned = applied (to_read bytes) in
+      match Exact.to_small_int (integer_of span returned) with
+      | Some count when count >= 0 && count <= String.length bytes ->
+          (returned, Took_prefix count)
+      | Some _ | None -> stop_at span (Fault Bounds))
+  | Fill, Room capacity ->
+      let writer = Writer.make ~capacity in
+      let returned = applied (fun home -> Writer { writer; home }) in
+      let sent = succeeded span returned in
+      (returned, if sent then Sent_bytes (Writer.contents writer) else Sent_nothing)
+  | (Take | Take_prefix), Room _ | Fill, Bytes _ | Call, (Bytes _ | Room _) ->
+      Internal_error.at span "Eval: an operation lent what another form is"
+
+(* An operation that lends memory: a status, the word that a declining answer
+   carries and what the callback returned.  A declined one has run no callback,
+   and what stands for its result is never read. *)
+let call_in_scope run ~apply span device (call : Device_kind.call) arguments callback : Value.t =
+  let parts ~status ~word returned = tuple (integers [ status; word ] @ [ returned ]) in
+  match Effect.perform (Open_scope { device; call; arguments }) with
+  | Declined [ status ] -> parts ~status ~word:Exact.zero unit
+  | Declined [ status; word ] -> parts ~status ~word unit
+  | Declined _ -> Internal_error.at span "Eval: an opening declined in no one or two parts"
+  | Lent lent ->
+      let returned, commit = lent_to run ~apply span call lent callback in
+      Effect.perform (Close_scope { device; call; commit });
+      parts ~status:Exact.zero ~word:Exact.zero returned
+
 (* A device's operation, its answer the schedule's. *)
-let call_device run span (call : Device_kind.call) arg : Value.t =
+let call_device run ~apply span (call : Device_kind.call) arg : Value.t =
   let { called; _ } : Device_kind.call = call in
-  if called.form <> Call then
-    stop_at span
-      (Unsupported (Scoped_device_operation { spelled = Device_kind.spelled call }));
   match run.running with
   | Build_time | Program_entry -> stop_at span (Unsupported Device_outside_app)
   | App_process _ -> (
-      let device, arguments =
-        match (called.arguments, arg) with
-        | [], device -> (device, [])
-        | _ :: _, operands -> (
-            match Iarray.to_list (record_of span operands) with
-            | device :: arguments -> (device, arguments)
-            | [] -> not_a span "a device and the arguments of an operation")
+      let operands =
+        if Device_kind.is_call call && called.arguments = [] then [ arg ]
+        else Iarray.to_list (record_of span arg)
       in
-      let device = device_place span device in
-      let scalar (scalar : Device_kind.scalar) value =
-        match scalar with
-        | Bool -> Exact.of_int (Bool.to_int (truth span value))
-        | Integer _ -> integer_of span value
-      in
-      let arguments = List.map2 scalar called.arguments arguments in
-      match Effect.perform (Call_device { device; call; arguments }) with
-      | [ answer ] -> Integer answer
-      | answers -> tuple (List.map (fun answer : Value.t -> Integer answer) answers))
+      match operands with
+      | [] -> not_a span "a device and the arguments of an operation"
+      | device :: operands -> (
+          let device = device_place span device in
+          match (called.form, scalar_arguments span called.arguments operands) with
+          | Call, (arguments, []) -> (
+              match Effect.perform (Call_device { device; call; arguments }) with
+              | [ answer ] -> Integer answer
+              | answers -> tuple (integers answers))
+          | (Take | Take_prefix | Fill), (arguments, [ callback ]) ->
+              call_in_scope run ~apply span device call arguments callback
+          | (Call | Take | Take_prefix | Fill), _ -> not_a span "the operands of an operation"))
 
 let instant_after run span microseconds =
   match run.running with
@@ -1226,7 +1321,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
       | _ -> not_a span "a triple")
   | Time_due -> instant_after run span (integer_of span arg)
   | Process_sleep -> sleep_past run span (integer_of span arg)
-  | Device_operation call -> call_device run span call arg
+  | Device_operation call -> call_device run ~apply span call arg
   | Process_watch -> watch run span arg
   | Process_send_after -> register run span ~repeats:false arg
   | Process_send_every -> register run span ~repeats:true arg
@@ -1587,23 +1682,8 @@ and closure run env placed rules : Value.t =
 and region_block run depth env span name limit body =
   if at_build run then stop_at span (Unsupported Regions);
   ignore (evaluate run (depth + 1) env limit : Value.t);
-  let region : Value.region = { name; entered = stamp run; ended = false } in
-  run.open_regions <- run.open_regions + 1;
-  let leave () =
-    region.ended <- true;
-    run.open_regions <- run.open_regions - 1
-  in
-  match
-    evaluate run (depth + 1) (Binder_map.add name (Value.Region region) env) body
-  with
-  | value ->
-      leave ();
-      unended span value
-  | exception stopped ->
-      (* A stop leaves the block too, so the count of open regions stays
-         true for whoever catches it. *)
-      leave ();
-      raise stopped
+  within_region run span (Block name) (fun region ->
+      evaluate run (depth + 1) (Binder_map.add name (Value.Region region) env) body)
 
 (* [built at name]: the object [built] makes, placed in the region [name]
    names.  Typing admits only a [fn] or a constructor applied there, [ref]
@@ -1927,7 +2007,7 @@ let run_entry stamps step_bound writer ({ var; value } : binding) =
     | None -> unit
     | Some writer ->
         Writer
-          { writer; home = Local { name = var; entered = stamp run; ended = false } }
+          { writer; home = Local { scope = Block var; entered = stamp run; ended = false } }
   in
   match apply_function run 0 span (function_of span value) argument with
   | result -> Ok result
@@ -2006,6 +2086,24 @@ let progress body : Eval_types.process =
                     { device;
                       call;
                       arguments;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Open_scope { device; call; arguments } ->
+              Some
+                (fun rest ->
+                  Eval_types.Opens_scope
+                    { device;
+                      call;
+                      arguments;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Close_scope { device; call; commit } ->
+              Some
+                (fun rest ->
+                  Eval_types.Closes_scope
+                    { device;
+                      call;
+                      commit;
                       resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
           | Register { microseconds; repeats; message } ->
@@ -2114,9 +2212,17 @@ let describe_unsupported (unsupported : unsupported) =
       "a region block, which build-time evaluation may not run (open the \
        region in the process that uses it)"
   | Device_outside_app -> "an operation of a device outside an app"
-  | Scoped_device_operation { spelled } -> spelled ^ " is not evaluated yet"
   | Clock_outside_app ->
       "a reading of the clock outside the processes of an app, where the clock has no value"
+
+(* What lends or holds the storage of a region, and when it ended. *)
+let describe_scope : Value.scope -> string * string = function
+  | Block name ->
+      ( Printf.sprintf "region %s (the block at %s)" (Value_var.name name)
+          (Span.describe (Value_var.span name)),
+        "the block ended" )
+  | Lent_by { operation } ->
+      ("the memory that " ^ operation ^ " lends", "its callback returned")
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =
@@ -2126,17 +2232,14 @@ let describe_stop ({ stop; at; declaration } : stopped) =
         "unsupported: " ^ describe_unsupported unsupported
     | Too_deep ->
         Printf.sprintf "more than %d evaluations open at once" max_depth
-    | Region_ended name ->
-        Printf.sprintf
-          "a value of region %s (the block at %s) used after the block ended"
-          (Value_var.name name)
-          (Span.describe (Value_var.span name))
+    | Region_ended scope ->
+        let region, ended = describe_scope scope in
+        Printf.sprintf "a value of %s used after %s" region ended
     | Region_stored { region; into } ->
         Printf.sprintf
-          "a value of region %s (the block at %s) stored into %s, which may \
-           hold only values that reach no region"
-          (Value_var.name region)
-          (Span.describe (Value_var.span region))
+          "a value of %s stored into %s, which may hold only values that reach \
+           no region"
+          (fst (describe_scope region))
           (match into with
           | Ref_contents -> "a ref"
           | Array_slot -> "an array"

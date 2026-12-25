@@ -2,7 +2,8 @@
     the order a schedule gives: the oracle of a compiled program with several
     processes.
 
-    An act is what another process can tell: a send, a receive, an end.  What
+    An act is what another process or a driver can tell: a send, a receive, an
+    operation of a device, an end.  What
     a process evaluates between two acts no other can see, since processes
     share nothing, so the order of the acts decides everything, and a run is a
     function of the app and its schedule: the same schedule gives the same run.
@@ -89,6 +90,18 @@ type act =
   | Called of { device : int; operation : int; arguments : Exact.t list; answers : Exact.t list }
       (** an operation, by its number, of the device in this place among those of
           the process, with what crossed and what the driver answered *)
+  | Opened of {
+      device : int;
+      operation : int;
+      arguments : Exact.t list;
+      opening : Eval_types.opening;
+    }
+      (** an operation that lends memory was begun: what crossed, and what the
+          driver lent or how it declined *)
+  | Closed of { device : int; operation : int; commit : Eval_types.commit }
+      (** the callback of the operation begun last and not yet closed has
+          returned, and the driver has what it gives.  A process that ends with
+          an operation open closes none: it took and sent nothing *)
   | Registered of { token : Mailbox.token; due : Logical_time.ticks }
   | Watched of { device : int; token : Mailbox.token }
       (** the watch of the device in this place among those of the process was set,
@@ -117,8 +130,18 @@ val describe_event : event -> string
 type supplied =
   | Nothing
   | Answers of Exact.t list
-      (** the act is a call on a device, whose driver answers these parts; where
-          [Nothing] is supplied it answers zeros *)
+      (** the act is a call on a device, whose driver answers these parts, or
+          zeros where [Nothing] is supplied; or it opens a scope and the driver
+          declines with these parts, the first the number of an error case *)
+  | Lends of string
+      (** the act opens the scope of a take, whose driver lends these bytes: of
+          a stream what has arrived, of a long operation its outcome.  Where
+          [Nothing] is supplied it lends none *)
+  | Lends_room of int
+      (** the act opens the scope of a fill, whose driver lends room for so many
+          bytes, or for none where [Nothing] is supplied.  A device whose scope
+          is open lends nothing more, in either form: its driver can only
+          decline ([Already_lent]) *)
   | Mailbox_full
       (** the act is a send, and its destination has no room.  A send that is
           refused for a reason looked for before this one is refused for that
@@ -150,7 +173,14 @@ type misfit =
   | Not_due  (** the process has no timer of this token that is due *)
   | Not_watched  (** the process has no watch of the device *)
   | Not_a_call
-      (** [Answers] for another act, or of another count of parts *)
+      (** [Answers] for another act, of another count of parts, or of a success
+          where a scope opens, which is an answer that lends *)
+  | Already_lent
+      (** the act opens a scope of a device that has one open: its driver has
+          lent the memory there is, and can only decline *)
+  | Not_an_opening
+      (** [Lends] for another act than the opening of a take, [Lends_room] for
+          another than that of a fill, or room for less than nothing *)
   | Not_a_reading
       (** the clock would go back, or be at its end, where nothing runs *)
 

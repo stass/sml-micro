@@ -4,7 +4,8 @@ type refusal = Too_large | Full
 
 let make ~capacity =
   if capacity < 0 then invalid_arg "Writer.make: a negative capacity";
-  { capacity; written = Buffer.create capacity }
+  (* The buffer grows with what is written: a capacity is any figure. *)
+  { capacity; written = Buffer.create (min capacity 64) }
 
 let room { capacity; written } ~bytes =
   if bytes > capacity then Error Too_large

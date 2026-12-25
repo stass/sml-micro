@@ -1420,6 +1420,16 @@ each test's comment names its seed).
   schedule (runner's line `signaled S G DEVICE TOKEN`, `recorded_serve_watch`); a
   fake's signal = `runner_devices.c` (`Probe.drop`; a strip after a refusal); program
   `device_apps/watches.sml`.
+  Lent memory (take, take_prefix, fill) in the evaluator: `Eval.call_in_scope` = two
+  acts, `Opened` (supplied: `Lends BYTES` for a take, `Lends_room N` for a fill,
+  `Answers` w/ a case's number = declined; nothing = no bytes, no room) and `Closed
+  {commit}` (what the driver gets; answers nothing), the callback between them in a
+  region of its own (`Eval.within_region`, scope `Lent_by`); a count outside what was
+  lent = `Bounds`, no `Closed`; a device lent already can only decline
+  (`Already_lent`). A long operation = a fill, a `Signal`, a take. Tests +
+  kinds `Stream`/`I2c`: `test/test_lent_bytes.ml` (`App_fixture.app ~kinds`). Compiled
+  code: `Lower` refuses (`Scoped_operation`); a runner's record has no line for either
+  act (`app_differential.ml`).
   A step that places operands at a run of results = `Slots.place_run
   ~shared`.
 * Reply targets in the compiler (`Reply` in `basis/process.sml`): types

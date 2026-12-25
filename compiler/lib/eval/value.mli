@@ -19,7 +19,8 @@
     so an object's identity is a number, never its structure.
 
     Origins.  A region block, each time the running program enters it, is a
-    [region] of its own, open until the block is left.  A value reaches a
+    [region] of its own, open until the block is left, and so is the scope in
+    which a device's operation lends memory to its callback.  A value reaches a
     region when it is the region's name, an object placed in it ([at]), a
     [bytes], [bits] or [string] value built in it or cut from one that
     reaches it, or holds such a value: an object through its fields, a
@@ -65,8 +66,8 @@ type t =
           scope that lends it, which it may not outlive *)
   | Bit_string of { bits : Bit_string.t; home : origin }
       (** a [bytes] or [bits] value, immutable: [home] is the region a
-          build placed it in, or that of the value it was cut from, or
-          [Global] *)
+          build placed it in, that of the value it was cut from, the scope
+          that lends it, or [Global] *)
 
 (** A ref cell: a location whose contents [:=] replaces.  A
     location is its record: two refs are the same location exactly when
@@ -75,14 +76,19 @@ type t =
     [Global]. *)
 and cell = { mutable contents : global; placed : origin }
 
-(** One entry of a region block, from the entry until the block is left. *)
+(** One entry of a scope, from the entry until the scope is left. *)
 and region = {
-  name : Value_var.t;  (** the name the block binds *)
+  scope : scope;
   entered : int;
-      (** drawn from the run's stamps when the block is entered, so a
+      (** drawn from the run's stamps when the scope is entered, so a
           region entered later has a larger number *)
-  mutable ended : bool;  (** set once, when the block is left *)
+  mutable ended : bool;  (** set once, when the scope is left *)
 }
+
+(** What opens a region: a region block, by the name it binds, or a device's
+    operation, by its name in a diagnostic, for the memory that it lends to its
+    callback. *)
+and scope = Block of Value_var.t | Lent_by of { operation : string }
 
 (** The youngest region a value reaches, or [Global] when it reaches
     none: the heap and the image only. *)

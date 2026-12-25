@@ -1,0 +1,16 @@
+item(id: :close_of_a_scope_answers_nothing, title: "Design 13 does not say that a driver cannot answer an error at the close of a scope", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 13 ("Operations and lent bytes") lets the instructions of a crossing write "that the
+    driver accepted, or the number of the case it answered", and has the closing instruction
+    "write the outcome", which reads as if a close could answer a case. Under "Scoped resources"
+    only the opening declines; spec/tla/Device.tla (CloseFill, CloseTake) and spec/ownership
+    (closes) have no close that fails; and nothing says what a program gets from a start that
+    opened, was built and met hardware that failed meanwhile.
+    The evaluator follows the model: Eval.call_in_scope answers success behind every close, and
+    App_run's Closed carries what the driver gets and no answer. Proposed: one sentence in design
+    13, that a close cannot be refused, and that a failure between an opening and its close is an
+    operation that was accepted and failed, which a take answers or the next opening. If a close
+    may answer a case instead, the schedule supplies it at Closed as it does at Called.
+    """).
+}

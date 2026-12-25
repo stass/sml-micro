@@ -20,38 +20,10 @@ let slot slot : Value.address = { slot; generation = 0 }
 let turn ?(supplied = App_run.Nothing) n : App_run.choice = Turn { process = slot n; supplied }
 let turns = List.map (fun n -> turn n)
 
-let slots_text addresses =
-  String.concat ", " (List.map (fun ({ slot; _ } : Value.address) -> string_of_int slot) addresses)
-
-let ending_text : App_run.ending -> string = function
-  | Quiet { waiting = [] } -> "quiet"
-  | Quiet { waiting } -> "quiet, waiting: " ^ slots_text waiting
-  | Sleeps { waiting; wake } -> Printf.sprintf "until %d, waiting: %s" wake (slots_text waiting)
-  | Schedule_ended { ready; due = [] } -> "ready: " ^ slots_text ready
-  | Schedule_ended { ready; due } ->
-      Printf.sprintf "ready: %s; due: %s" (slots_text ready)
-        (String.concat ", "
-           (List.map (fun ({ token; _ } : App_run.timer) -> string_of_int token) due))
-  | Misfit { choice; misfit } ->
-      Printf.sprintf "choice %d: %s" choice
-        (match misfit with
-        | No_process -> "no process"
-        | Waits -> "waits"
-        | Not_a_send -> "not a send"
-        | Not_a_resource_fault -> "not a resource fault"
-        | Not_due -> "not due"
-        | Not_watched -> "not watched"
-        | Not_a_call -> "not a call"
-        | Not_a_reading -> "not a reading")
-  | Evaluation_stopped { process; stopped } ->
-      Printf.sprintf "%s: %s" (slots_text [ process ]) (Eval.describe_stop stopped)
-
-let text_of ({ events; ending } : App_run.run) =
-  List.map App_run.describe_event events @ [ ending_text ending ]
-
 let runs name app choices expected =
   Alcotest.test_case name `Quick (fun () ->
-      Alcotest.(check (list string)) "the run" expected (text_of (App_run.run (app ()) choices)))
+      let run = App_run.run (app ()) choices in
+      Alcotest.(check (list string)) "the run" expected (App_fixture.text_of run))
 
 (* Every run of the app to its end: each schedule that is ready for more is
    tried with each process that can act. *)
@@ -63,7 +35,7 @@ let every_run app =
         List.concat_map (fun ({ slot; _ } : Value.address) -> extend (slot :: reversed)) ready
     | Quiet _ -> [ run ]
     | Schedule_ended _ | Sleeps _ | Misfit _ | Evaluation_stopped _ ->
-        Alcotest.fail (ending_text run.ending)
+        Alcotest.fail (App_fixture.ending_text run.ending)
   in
   extend []
 
@@ -201,7 +173,8 @@ let seen : App_run.event -> seen = function
       | Received_from_timer { bytes; _ } | Received_signal { bytes; _ } -> Takes { from_timer = true; bytes }
       | Gave_up -> Gives_up
       | Sent { sent = Refused _; _ }
-      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _ | Slept | Called _ | Watched _
+      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _ | Slept | Called _
+      | Opened _ | Closed _ | Watched _
       | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->
           Other)
 
@@ -312,7 +285,7 @@ let arrives name ~ty ~value ~check:holds ~bytes =
           "process 0.0 returns";
           "quiet";
         ]
-        (text_of (App_run.run app (turns [ 0; 0; 0 ]))))
+        (App_fixture.text_of (App_run.run app (turns [ 0; 0; 0 ]))))
 
 let messages =
   [
@@ -359,7 +332,7 @@ let shared_ref () =
   | exception Internal_error.Stop { what; _ } ->
       Alcotest.(check string)
         "the stop" "Eval: a message that holds a ref, which has no bytes" what
-  | run -> Alcotest.fail (String.concat "\n" (text_of run))
+  | run -> Alcotest.fail (String.concat "\n" (App_fixture.text_of run))
 
 (* ---- Regions and addresses ---- *)
 
@@ -942,14 +915,14 @@ let every_order app ~last_clock =
               extend clock (App_run.Fire { process = owner; token } :: reversed))
             due
         @ later
-    | Misfit _ | Evaluation_stopped _ -> Alcotest.fail (ending_text run.ending)
+    | Misfit _ | Evaluation_stopped _ -> Alcotest.fail (App_fixture.ending_text run.ending)
   in
   extend 0 []
 
 (* What the receiver must see of one run, told from its events alone: the
    arrivals in their order, and nothing only with none left at the deadline. *)
 let check_order (run : App_run.run) =
-  let fail () = Alcotest.fail (String.concat "\n" (text_of run)) in
+  let fail () = Alcotest.fail (String.concat "\n" (App_fixture.text_of run)) in
   let follow (clock, arrived) event =
     match (seen event, arrived) with
     | Clock clock, _ -> (clock, arrived)

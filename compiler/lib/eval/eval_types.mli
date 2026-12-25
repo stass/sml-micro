@@ -10,7 +10,6 @@ type unsupported =
       (** a region block, which build-time evaluation does not run: a
           region exists only while the program runs *)
   | Device_outside_app
-  | Scoped_device_operation of { spelled : string }
   | Clock_outside_app
       (** a reading of the clock in a program evaluated by itself, where no
           schedule gives the clock a value *)
@@ -29,14 +28,13 @@ type stop =
   | Fault of fault  (** a language fault *)
   | Unsupported of unsupported
   | Too_deep  (** more evaluations open at once than Eval.max_depth *)
-  | Region_ended of Value_var.t
-      (** a block's result that reaches the block's own region, which
-          ends as the block is left.  The binder is the region's name in
-          that block *)
-  | Region_stored of { region : Value_var.t; into : storage }
+  | Region_ended of Value.scope
+      (** the result of a block, or of a callback that was lent memory, that
+          reaches the region of that scope, which ends as the scope is left *)
+  | Region_stored of { region : Value.scope; into : storage }
       (** a value that reaches a region stored into a ref, an array slot
           or a vector element, which hold only values of the heap and the
-          image; the region is still open.  [region] is the binder of the
+          image; the region is still open.  [region] is the scope of the
           youngest region the value reaches *)
   | Step_bound of int
       (** more steps than the build-time step bound, the figure given *)
@@ -86,6 +84,21 @@ type refusal =
 
 type send_outcome = (unit, refusal) result
 
+(** What a driver lends for one callback: the bytes that a take of either form
+    reads, or the room for so many bytes that a fill writes. *)
+type lent = Bytes of string | Room of int
+
+(** What a driver answers when an operation that lends memory opens its scope.
+    Where it declines, with the parts of its answer, no callback runs. *)
+type opening = Lent of lent | Declined of Exact.t list
+
+(** What the end of a scope gives the driver of what its callback returned. *)
+type commit =
+  | Took_whole  (** a take's outcome, whatever the callback returned *)
+  | Took_prefix of int  (** so many of the bytes lent, from the first *)
+  | Sent_bytes of string  (** what the callback of a fill wrote *)
+  | Sent_nothing  (** the callback of a fill returned an error *)
+
 (** One process of an app, evaluated up to the next thing it does that another
     process can tell, or its end.  What a process does between two of these no
     other can see, since processes share nothing.  A process that sends or
@@ -126,6 +139,24 @@ type process =
     }
       (** a call on the device in this place among those of the process, resumed
           with the parts of the driver's answer (Device_kind.answers) *)
+  | Opens_scope of {
+      device : int;
+      call : Device_kind.call;
+      arguments : Exact.t list;
+      resume : opening -> process;
+      abandon : unit -> unit;
+    }
+      (** an operation that lends memory of the device to a callback, resumed
+          with what its form lends or with [Declined] *)
+  | Closes_scope of {
+      device : int;
+      call : Device_kind.call;
+      commit : commit;
+      resume : unit -> process;
+      abandon : unit -> unit;
+    }
+      (** the end of the innermost open scope, whose callback has returned.  A
+          process that ends before it has taken and sent nothing *)
   | Registers of {
       microseconds : Exact.t;
       repeats : bool;

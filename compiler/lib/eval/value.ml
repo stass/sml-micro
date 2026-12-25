@@ -23,7 +23,9 @@ type t =
 
 and cell = { mutable contents : global; placed : origin }
 
-and region = { name : Value_var.t; entered : int; mutable ended : bool }
+and region = { scope : scope; entered : int; mutable ended : bool }
+
+and scope = Block of Value_var.t | Lent_by of { operation : string }
 
 and origin = Global | Local of region
 

@@ -21,8 +21,10 @@
     region block is a region of its own, and [e at r] places the object [e]
     builds in [r].  The evaluator runs without resource limits, so a
     region's limit bounds nothing and no [RegionLimit] is raised.  Every
-    value carries the youngest region it reaches (Value).  A block's result
-    that reaches the block's own region stops the run with [Region_ended],
+    value carries the youngest region it reaches (Value).  What a device lends
+    to a callback lies in a region of that call, which ends as the callback
+    returns.  The result of a block, or of such a callback, that reaches the
+    scope's own region stops the run with [Region_ended],
     and a value that reaches a region, stored into a ref, an
     array slot or a vector element stops it with [Region_stored].  Those
     are the only ways a value can outlive its region, so no other use is
