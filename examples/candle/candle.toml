@@ -1,0 +1,13 @@
+# The LED is named as the board's pinout names it.
+[devices]
+led = "NEOPIXEL"
+
+# One table for each process: the function that it starts in.
+[[process]]
+entry = "candle"
+
+[[process]]
+entry = "busy"
+
+[[process]]
+entry = "faulty"

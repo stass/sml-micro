@@ -1,0 +1,13 @@
+item(id: :entry_without_messages_annotated, title: "A process that takes no messages must still state the type of its messages", severity: :low) {
+  tag(name: :design).
+  idea(name: :unit_mailbox, claim: "A class whose entry leaves the type of its mailbox's messages open is given unit, and no program that is built today changes; settled by the negative tests of polymorphic entries and by the examples", verdict: :untested, evidence: "").
+  body(text: """
+    examples/candle has a process that only counts. Written fun busy ((), _) : unit = count 0, it is
+    refused: "its entry busy has the polymorphic type unit * 'a -> unit; the messages of a class have
+    one type: annotate the mailbox with it". The program then needs _ : message Process.mailbox, a
+    type of messages that this process never takes, which a reader who has never seen the language
+    has to be told about. An entry whose mailbox type is open can receive nothing that it looks at,
+    so a type of no use to anybody, unit, would serve; what Services.NAME of such a class means to a
+    sender is the question to settle.
+    """).
+}

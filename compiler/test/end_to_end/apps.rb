@@ -261,6 +261,14 @@ module Apps
             /refused: need_kind_unknown/, "")
     end
 
+    # Every program of examples/, each a directory of one project, is built as a
+    # person builds it, without a word of the compiler's.
+    def examples_built
+      sources = Dir.glob(File.expand_path("../../../examples/*/*.sml", __dir__)).sort
+      fail("no examples") if sources.empty?
+      sources.each { |source| built(source.sub(/\.sml\z/, ".toml"), source, File.basename(source, ".sml")) }
+    end
+
     # The whole project file of a program that blinks a light, and one that states
     # every figure that a build writes for it.
     LIGHT = "[devices]\nled = \"D7\"\n"
@@ -393,6 +401,7 @@ module Apps
       several_entries
       mailboxes_unused
       device_app_built
+      examples_built
       smallest_project_file
       derived_stacks
       text_sent_unchecked

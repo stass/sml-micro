@@ -3872,6 +3872,9 @@ Run from repo root.
   against the evaluator: `runtime/test/device_apps/NAME.{sml,toml}`, which must end,
   and the kind in `runtime/test/runner_devices.c`, whose devices print each call
   (`rainbow` for `ColorLed.strip`).
+* Examples for a reader who does not know the language: `examples/NAME/NAME.{sml,toml}`,
+  a project each (`smlm run` in its directory); `examples_built` in
+  `compiler/test/end_to_end/apps.rb` builds every one.
 * **Needs bound at load** (`runtime/src/bound.c` = the record of rows, one for
   each place of the table, + the judgment; `loader.c` `bind_needs` asks need by
   need; `smlm_bound_drop` takes a refused app's back): policy's binding, else
