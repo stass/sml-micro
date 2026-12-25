@@ -30,8 +30,8 @@
 #include "smlmicro.h"
 
 /*
- * A device that a process slot holds: a place of an entry, with the state of
- * that place, the parameters and the end policy that it is configured with,
+ * A device that a process slot holds: a place of an entry, with the state and
+ * the flag of that place, the parameters and the end policy that it is configured with,
  * and the name of the field that holds it, whose bytes are the image's; a
  * field_bytes past SMLM_NAME_BYTES_MAX says that the name is longer than that.
  * The rows of a process stand together in the order of the words that name
@@ -50,6 +50,7 @@ struct smlm_held {
 	smlm_held_t		*next;
 	const smlm_device_t	*entry;
 	void			*state;
+	smlm_ready_t		*ready;		/* null: never signals */
 	const int64_t		*parameters;
 	const uint8_t		*field;
 	uint32_t		 app;
@@ -66,10 +67,11 @@ struct smlm_held {
 
 /*
  * The record: count rows and the value_count parameters that they name, in
- * storage with room for a row at each place of the board's table, and for the
- * parameters of these and of one device more, while it is judged.  A row is
- * written for a place that is free, or for a binding that no row has yet and
- * that was judged to have a place, so neither is ever short.
+ * storage with room for a row for each device that can be bound at one time, and
+ * for the parameters of these and of one device more, while it is judged.  A row
+ * is written for a place that is free, or for a binding that no row has yet and
+ * that was judged to have a place, on a unit whose pins no other unit has: so
+ * neither is ever short.
  */
 typedef struct smlm_bound {
 	const smlm_board_t	*board;		/* null without one */

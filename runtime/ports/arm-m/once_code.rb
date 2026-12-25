@@ -9,7 +9,7 @@
 # when everything is taken away that the functions named as running and every
 # handler but the reset's can reach in the stack bound's graph (stack_bound.rb),
 # which knows the targets of the calls through a pointer or refuses the firmware.
-# So no code between two polls of a stop waits for flash.
+# So no code between two polls of a stop is fetched from flash.
 #
 # With --write it writes two parts of a memory script, which name the input
 # section of each such function and constant of the firmware's archives.

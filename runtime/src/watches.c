@@ -94,10 +94,10 @@ smlm_watches_observe(smlm_watches_t *w)
 
 	for (uint32_t row = 0; row < w->bound->count; row++) {
 		held = &w->bound->rows[row];
-		if (held->entry->ready == NULL)
+		if (held->ready == NULL)
 			continue;
 		INTERRUPT();
-		if (!taken(&held->entry->ready[held->place]))
+		if (!taken(held->ready))
 			continue;
 		INTERRUPT();
 		if (held->watch == 0 ||

@@ -80,10 +80,15 @@ SECTIONS {
 	/*
 	 * The constants that only such code reads, or that the start hands to
 	 * running code in a variable, and the text of reports: derived in the same
-	 * way but for the text, and read through the cache as an image is.
+	 * way but for the text, and read through the cache as an image is.  The
+	 * board's table is named, in every link: it is an object of the firmware's own,
+	 * and grows with each name and each use of a pad.  An observation and a handler
+	 * read nothing of it.
 	 */
 	.load_constants : ALIGN(8) {
 		INCLUDE once_constants.ld
+		*board_*.c.*(.rodata.smlm_board .rodata.devices .rodata.units
+		    .rodata..compoundliteral*)
 		*(.rodata.str*)
 		. = ALIGN(4);
 	} >FLASH

@@ -310,7 +310,8 @@ struct smlm_range {
  * holders the entry can have at once.  A place's state is place_bytes behind
  * the one before it, state being the first's; with place_bytes 0 they share it.
  * ready has a flag for each place, or is null for a driver that never signals.
- * The engine keeps some words of RAM for each place.
+ * The engine keeps some words of RAM for each place that can be bound at one
+ * time: units that share their first pin count once, as the largest of them.
  */
 struct smlm_device {
 	const smlm_kind_t		*kind;

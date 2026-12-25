@@ -32,5 +32,10 @@ item(id: :device_call_cost, title: "The cycles of a device call are not measured
     code under both strategies; under switch the step lies in the function of rare steps, outside the
     loop. What that way costs is not measured, nor whether it is what doubles the call under switch on
     the Alif too.
+
+    The RP2040's board table lies in flash since: a call and a reset read the held device's entry
+    through the cache, where the figures above read SRAM. A call with that line cold is to be
+    measured; Pin.read of the driver alone takes 105 cycles on the KB2040. If it matters, a row of
+    the record can hold the calls and the kind, as it holds the flag.
     """).
 }

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "assembly.h"
+#include "bound.h"
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
@@ -582,7 +583,25 @@ test_names_escaped(smlm_unit_t *unit)
 	free(h.normal);
 }
 
+/*
+ * The record has room for what can be bound at one time: the bus's three places and
+ * not D2, which has its pin; one of A0 and D14, which are one; and every place of the
+ * units that have no pin.
+ */
+static void
+test_room(smlm_unit_t *unit)
+{
+	uint32_t rows, values;
+
+	SMLM_CHECK(unit, smlm_bound_room(&board, &rows, &values));
+	SMLM_CHECK_EQ(unit, rows, 3 + 1 + 1 + 1 + 1 + 2 + 3);
+	SMLM_CHECK_EQ(unit, values, (2 * 2 + 1) + 2);
+	SMLM_CHECK(unit, smlm_bound_room(NULL, &rows, &values));
+	SMLM_CHECK_EQ(unit, rows, 0);
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_room),
 	SMLM_UNIT_CASE(test_requests_refused),
 	SMLM_UNIT_CASE(test_requests_of_apps),
 	SMLM_UNIT_CASE(test_absent_kind),

@@ -569,16 +569,14 @@ test_order(smlm_unit_t *unit)
 	enum { ROWS = 70 };
 	static smlm_ready_t flags[ROWS];
 	static smlm_held_t rows[ROWS];
-	const smlm_device_t entry = { .ready = flags, .places = ROWS };
-	const smlm_device_t mute = { .places = 1 };
 	const smlm_bound_t bound = { .rows = rows, .count = ROWS };
 	uint32_t owed[3] = { 0 };
 	smlm_watches_t w = { .bound = &bound, .owed = owed };
 
 	SMLM_CHECK_EQ(unit, smlm_watches_words(ROWS), COUNT(owed));
 	for (uint32_t i = 0; i < ROWS; i++) {
-		rows[i] = (smlm_held_t){ .entry = i == 5 ? &mute : &entry,
-		    .place = i == 5 ? 0 : (uint16_t)i };
+		/* One device never signals. */
+		rows[i] = (smlm_held_t){ .ready = i == 5 ? NULL : &flags[i] };
 		flags[i] = (smlm_ready_t){ .signaled = 1 };
 	}
 	/* A signal that nobody watches is taken and owed to nobody. */

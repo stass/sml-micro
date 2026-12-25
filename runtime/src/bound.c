@@ -59,6 +59,13 @@ static uint32_t		 places_taken(const smlm_binding_load_t *load,
     uint32_t bindings, const smlm_device_t *entry);
 static use_t		 use_of(const smlm_binding_load_t *load,
     uint32_t bindings, const bound_t *candidate, bound_t *holder);
+static bool		 unit_room(const smlm_board_t *board, uint32_t unit,
+    uint32_t *rows, uint32_t *values);
+static bool		 same_first_pin(const smlm_unit_t *a,
+    const smlm_unit_t *b);
+static bool		 leads(const smlm_board_t *board, uint32_t unit);
+static bool		 pin_room(const smlm_board_t *board, uint32_t first,
+    uint32_t *rows, uint32_t *values);
 static bool		 may_name(const smlm_policy_t *policy, uint32_t device);
 static const smlm_device_t *asked_entry(const smlm_binding_load_t *load,
     const smlm_kind_t *kind, smlm_device_refusal_t *refusal);
@@ -76,23 +83,102 @@ static void		 refuse(smlm_device_refusal_t *refusal, uint32_t rule,
     const smlm_board_t *board, const smlm_device_t *entry,
     const bound_t *holder);
 
-bool
-smlm_bound_room(const smlm_board_t *board, uint32_t *rows, uint32_t *values)
+/*
+ * The rows and the values of every place under the unit; false for more than a
+ * count holds.
+ */
+static bool
+unit_room(const smlm_board_t *board, uint32_t unit, uint32_t *rows,
+    uint32_t *values)
 {
 	const smlm_device_t *device;
-	uint32_t taken, most = 0;
+	uint32_t taken;
 
 	*rows = 0;
 	*values = 0;
-	for (uint32_t i = 0; board != NULL && i < board->device_count; i++) {
+	for (uint32_t i = 0; i < board->device_count; i++) {
 		device = &board->devices[i];
-		if (ckd_add(rows, *rows, device->places) ||
+		if (device->unit == unit &&
+		    (ckd_add(rows, *rows, device->places) ||
 		    ckd_mul(&taken, device->places,
 		    device->kind->parameter_count) ||
-		    ckd_add(values, *values, taken))
+		    ckd_add(values, *values, taken)))
 			return (false);
-		if (device->kind->parameter_count > most)
-			most = device->kind->parameter_count;
+	}
+	return (true);
+}
+
+/* Whether both units have a pin, and the same one first. */
+static bool
+same_first_pin(const smlm_unit_t *a, const smlm_unit_t *b)
+{
+#ifdef SMLM_BOUND_SEED_NO_PIN
+	/* Seeded fault: units without a pin exclude each other too. */
+	if (a->pin_count == 0 && b->pin_count == 0)
+		return (true);
+#endif
+	return (a->pin_count != 0 && b->pin_count != 0 &&
+	    a->pins[0] == b->pins[0]);
+}
+
+/* Whether no unit before this one has its first pin. */
+static bool
+leads(const smlm_board_t *board, uint32_t unit)
+{
+	for (uint32_t i = 0; i < unit; i++)
+		if (same_first_pin(&board->units[i], &board->units[unit]))
+			return (false);
+	return (true);
+}
+
+/*
+ * The most rows, and the most values, that one unit needs of those with the first
+ * pin of the unit first, itself among them; it is the first of them.
+ */
+static bool
+pin_room(const smlm_board_t *board, uint32_t first, uint32_t *rows,
+    uint32_t *values)
+{
+	uint32_t unit_rows, unit_values;
+
+	if (!unit_room(board, first, rows, values))
+		return (false);
+	for (uint32_t i = first + 1; i < board->unit_count; i++) {
+		if (!same_first_pin(&board->units[i], &board->units[first]))
+			continue;
+		if (!unit_room(board, i, &unit_rows, &unit_values))
+			return (false);
+		if (unit_rows > *rows)
+			*rows = unit_rows;
+		if (unit_values > *values)
+			*values = unit_values;
+	}
+	return (true);
+}
+
+/*
+ * A pin has one unit, so of the units that share their first pin one alone is
+ * bound.  A unit without a pin shares none.
+ */
+bool
+smlm_bound_room(const smlm_board_t *board, uint32_t *rows, uint32_t *values)
+{
+	uint32_t most = 0, pin_rows, pin_values;
+
+	*rows = 0;
+	*values = 0;
+	if (board == NULL)
+		return (true);
+	for (uint32_t i = 0; i < board->device_count; i++)
+		if (board->devices[i].kind->parameter_count > most)
+			most = board->devices[i].kind->parameter_count;
+	for (uint32_t i = 0; i < board->unit_count; i++) {
+		if (!leads(board, i))
+			continue;
+		if (!pin_room(board, i, &pin_rows, &pin_values) ||
+		    ckd_add(rows, *rows, pin_rows) ||
+		    ckd_add(values, *values, pin_values))
+			return (false);
 	}
 	return (!ckd_add(values, *values, most));
 }
@@ -444,6 +530,7 @@ take_row(smlm_binding_load_t *load, const smlm_ask_t *ask,
 		/* The table's checks bound the product. */
 		.state = place == 0 ? entry->state :
 		    (uint8_t *)entry->state + (size_t)place * entry->place_bytes,
+		.ready = entry->ready == NULL ? NULL : &entry->ready[place],
 		.parameters = candidate->parameters,
 		.field = ask->field,
 		.place = (uint16_t)place,

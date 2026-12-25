@@ -36,9 +36,10 @@ struct smlm_color_led_port {
 	    "a generator that the port lacks");				\
 	enum { name##_pixels = (count) };				\
 	static volatile uint32_t name##_words[1 + name##_pixels];	\
-	static smlm_color_led_generator_t name = {			\
-		.port = &(const smlm_color_led_port_t){			\
-		    .machine = (number), .pixels = name##_pixels,	\
-		    .words = name##_words } }
+	/* Named, so that the board's table goes to flash without it. */ \
+	static const smlm_color_led_port_t name##_port = {		\
+		.machine = (number), .pixels = name##_pixels,		\
+		.words = name##_words };				\
+	static smlm_color_led_generator_t name = { .port = &name##_port }
 
 #endif /* !SMLM_RP2040_GENERATOR_H */

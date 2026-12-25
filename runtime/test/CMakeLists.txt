@@ -2767,7 +2767,8 @@ smlm_deadline_seeds(test_devices ${device_seeds})
 # table; the image's count of values for the kind's; the values of a kind that has
 # no room for them forgotten; a refused load that keeps
 # what it took; the policy's bindings held against no request; an end policy of
-# the kind for one of the entry's; and an image's name put on a terminal as it is.
+# the kind for one of the entry's; units without a pin counted as if they shared
+# one; and an image's name put on a terminal as it is.
 set(request_seeds
     "BOUND_SEED_PIN_OF_TWO_UNITS|test_requests_refused|test_requests_of_apps|test_policy_first"
     "BOUND_SEED_PLACE_OF_TWO|test_requests_refused|test_requests_of_apps"
@@ -2776,6 +2777,7 @@ set(request_seeds
     "BOUND_SEED_NAMES_ANY_ENTRY|test_requests_refused|test_policy_first"
     "BOUND_SEED_COUNT_OF_IMAGE|test_requests_refused"
     "BOUND_SEED_FORGETS_ANY_KIND|test_absent_kind"
+    "BOUND_SEED_NO_PIN|test_room"
     "BOUND_SEED_NOT_GIVEN_BACK|test_requests_of_apps"
     "BOUND_SEED_POLICY_COMES_LATER|test_policy_first"
     "DEVICES_SEED_END_OF_KIND|test_requests_refused"
