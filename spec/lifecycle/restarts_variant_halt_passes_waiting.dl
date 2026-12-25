@@ -1,0 +1,8 @@
+# Broken variant: a halt passes a slot that waits, as it passes an empty one.
+#
+# Loaded after restarts.dl. It replaces `halt_empties`.
+#
+# Expected: waits_in_a_halted_app alone.
+
+replaced(rule: :halt_empties).
+halted(k: :waiting, is: :waiting).

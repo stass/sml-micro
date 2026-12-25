@@ -14,7 +14,10 @@ ruby -I tools/strata/lib spec/lifecycle/test_lifecycle.rb
 | `variant_*.dl` | Twenty-four broken variants, at least one per constraint. Each is loaded after `lifecycle.dl` and replaces or adds the rules it names. |
 | `cases/base.dl` | The configuration: the policies and limits of the started slots, and the bound on halts. Every test loads it; alone it is the exhaustive exploration. |
 | `cases/<scenario>.dl` | A script: the step each step number is. Loaded with `base.dl`. |
-| `test_lifecycle.rb` | Asserts the complete findings of the design and of every variant, and where each scenario ends. |
+| `test_lifecycle.rb` | Asserts the complete findings of the design and of every variant, and where each scenario ends. It runs `test_restarts.rb` as well. |
+| `restarts.dl` | One slot's restarts in time, loaded alone ("Restarts in time"). |
+| `restarts_variant_*.dl` | Nine broken variants of it. |
+| `test_restarts.rb` | Asserts the complete findings of `restarts.dl` and of each of its variants, and where a few runs of it lead. |
 
 The model relies on one fact of `spec/budget` and does not restate it: a spawned class asks for no restart (`spawned_class_restarts`). Here the policy relation `on` takes only a started slot, so a spawned slot has no policy row and its decision is `stop`.
 
@@ -135,11 +138,26 @@ Each passes under the design; the test asserts the step it ends at and the app's
 | `reach_ended` | A send to `s2` after it returned, before its cleanup. | 2 of 3, running | `reach_ended_slot` |
 | `reach_halted` | A send to `s2` after `s1` halted the app, before the tranche ends `s2`. | 2 of 3, restarting | `reach_halted_app` |
 
+## Restarts in time
+
+`restarts.dl` explores what `lifecycle.dl` abstracts: a clock of eight instants, the slot's time alive beside it, the two times of its history, the wait and the entry in the order of due times. The limit is two restarts in three units of time alive, the first wait one unit. The app halts at most once, for its restart, and starts again. Ghosts hold the time in which the process truly ran, the history that must be there, the first instant at which a wait may end, and whether the stack still has words of an earlier process.
+
+| Constraint | Design rule | Broken variant |
+|---|---|---|
+| `allowance_passed` | No stretch of the window in time alive holds more restarts than the limit | `wall_clock`, `history_cleared` |
+| `stopped_within_allowance` | An escalation needs a full window | `history_for_ever` |
+| `wait_does_not_grow` | The wait doubles with each restart already in the window | `wait_constant`, `history_cleared`, `wall_clock` |
+| `begins_early` | A wait is as long as was decided, from the last unit of the cleanup | `served_early` |
+| `entry_without_wait` | An entry is there only while its slot waits, so a halt that cancels the wait takes it out | `halt_leaves_entry` |
+| `waits_in_a_halted_app` | A halt empties a slot that waits | `halt_passes_waiting` |
+| `waits_for_ever` | A wait has its entry | `unarmed` |
+| `used_stack` | No instruction runs before the stack is clear | `stack_kept` |
+
 ## What is abstracted
 
-- **Time alive.** Every life is shorter than `restart_window_ms`, so every restart charged stays in the window and the history is the count of restarts charged. That is the case the allowance and H are about: a process that fails at once. The sliding of the window over time alive, and the wait that doubles with each restart in the window, are arithmetic the model leaves out: a wait is one step (tracker `lifecycle_time_alive`).
+- **Time alive.** Every life is shorter than `restart_window_ms`, so every restart charged stays in the window and the history is the count of restarts charged. That is the case the allowance and H are about: a process that fails at once. The sliding of the window and the length of a wait are `restarts.dl`'s (\"Restarts in time\").
 - **Generations and the reply serial.** Exhaustion is a choice at any detachment: the detachment may retire its slot, at most once on a path. The app's generation is kept only as how near its last value it is: `near_last`, once on a path, stands for the halts of a long life after which the next halt reaches the last value.
-- **The timer of a restart wait.** `wake` and `app_wait` are enabled by the slots' and the app's states alone, so a wait that a halt or a stop canceled has no timer left to fire. Design 12 ("Due times") obliges the implementation to keep it so: one entry per slot and position, replaced when armed again, a process restart's acting only on its slot waiting at its generation in a running app, an app restart's only on its app restarting at the generation of the halt that decided it (tracker `canceled_restart_wait`). Where a due time stands in the order of the source of timers is the scheduler's (tracker `sched_model_refinements`).
+- **The timer of a restart wait.** `wake` and `app_wait` are enabled by the slots' and the app's states alone, so a wait that a halt or a stop canceled has no timer left to fire. Design 12 ("Due times") obliges the implementation to keep it so: a process restart's entry is there only while its slot waits, an app restart's acts only on its app restarting at the generation of the halt that decided it (tracker `canceled_restart_wait`). Where a due time stands in the order of the source of timers is the scheduler's (tracker `sched_model_refinements`). `restarts.dl` checks the rule for a process restart's entry.
 - **How a cleanup knows it is the last.** The engine knows it in constant work from what it keeps on the app; the model reads the other two slots (`others`, `slot_clear`).
 - **Registrations.** A live process holds one; what it is and how it fires is `spec/mailbox`'s.
 - **Incarnation identity.** A probe reaches a slot, not an incarnation: that a held `pid` or address of an earlier incarnation is refused by the process generation is section 13's and `spec/mailbox`'s, not checked here.

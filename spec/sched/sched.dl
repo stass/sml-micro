@@ -1069,6 +1069,14 @@ constant(name: :halt_tranche, value: 4).
 constant(name: :cleanup_step, value: 4).
 constant(name: :cleanup_records, value: 8).
 # @end cleanup_figures
+
+# A process that begins where another has ended clears the stack that it left, in
+# units of its slot at one price for clearing_words words each, the last unit for
+# what is left.
+# @section clearing_figures
+constant(name: :clearing_step, value: 4).
+constant(name: :clearing_words, value: 32).
+# @end clearing_figures
 # @end figures
 
 # A unit costs 1 to MAXSTEP, and a collector step is a unit of its slot.
@@ -1076,6 +1084,7 @@ forbid config_collector_step if collector_step(fuel: f), maxstep(fuel: m), f > m
 forbid config_timer_tranche if constant(name: :timer_tranche, value: f), maxstep(fuel: m), f > m.
 forbid config_reset_tranche if constant(name: :reset_tranche, value: f), maxstep(fuel: m), f > m.
 forbid config_halt_tranche if constant(name: :halt_tranche, value: f), maxstep(fuel: m), f > m.
+forbid config_clearing_step if constant(name: :clearing_step, value: f), maxstep(fuel: m), f > m.
 forbid config_cleanup_step if constant(name: :cleanup_step, value: f), maxstep(fuel: m), f > m.
 
 # ---------------------------------------------------------------------------

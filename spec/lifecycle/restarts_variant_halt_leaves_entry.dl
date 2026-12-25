@@ -1,0 +1,8 @@
+# Broken variant: a halt empties a slot that waits and leaves its entry armed.
+#
+# Loaded after restarts.dl. It replaces `takes_out`.
+#
+# Expected: entry_without_wait alone.
+
+replaced(rule: :takes_out).
+takes_out(was:, is: was) if instant(t: was).

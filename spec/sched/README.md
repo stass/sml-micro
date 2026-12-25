@@ -184,6 +184,7 @@ A variant file begins with `# @replaces name`. The test builds its program from 
 | `variant_collector_step_over_maxstep` | A slide step priced at 17 | `config_collector_step` (`review_cap17`) |
 | `variant_timer_tranche_over_maxstep` | A tranche of the source of timers priced at 17 | `config_timer_tranche` (`review_cap17`) |
 | `variant_cleanup_step_over_maxstep` | A unit of a cleanup priced at 17 | `config_cleanup_step` (`review_cap17`) |
+| `variant_clearing_step_over_maxstep` | A unit of the clearing of a stack priced at 17 | `config_clearing_step` (`review_cap17`) |
 | `variant_reset_tranche_over_maxstep` | The start of a reset priced at 17 | `config_reset_tranche` (`review_cap17`) |
 
 Every constraint of `sched.dl` fires in some variant or configuration test. A constraint that follows from others is not stated: an app's spending in a round is bounded by `round_conservation` with `negative_deficit` and `negative_credit`, and a period's by `period_conservation` with `negative_allowance` and `negative_credit`.

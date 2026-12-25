@@ -1,5 +1,6 @@
 item(id: :lifecycle_time_alive, title: "spec/lifecycle: the restart window over time alive and the doubling wait", severity: :medium) {
   tag(name: :spec).
+  closed(as: :done, note: "spec/lifecycle/restarts.dl models one slot in time: the window over time alive, the doubling wait, the entry of a canceled wait and the stack that a restart clears, each constraint with a variant.").
   body(text: """
     spec/lifecycle abstracts time: every life is shorter than restart_window_ms, so the history
     is every restart charged, and a wait is one step. Design 12 "The restart rule" also states
@@ -7,5 +8,5 @@ item(id: :lifecycle_time_alive, title: "spec/lifecycle: the restart window over 
     between included), that time between an end and the next first instruction is not time
     alive, and that the wait doubles with each restart in the window. Nothing checks those yet.
     """).
-  idea(name: :clock_column, claim: "a small clock (a few units) advanced by a step, with time alive per slot and the history as restart times in time alive, checks the sliding window and the doubling wait with one broken variant each (a wall-clock window, a wait that does not double) and keeps the exploration under a minute", verdict: :untested, evidence: "").
+  idea(name: :clock_column, claim: "a small clock (a few units) advanced by a step, with time alive per slot and the history as restart times in time alive, checks the sliding window and the doubling wait with one broken variant each (a wall-clock window, a wait that does not double) and keeps the exploration under a minute", verdict: :implemented, evidence: "spec/lifecycle/restarts.dl: one slot, eight instants, two restarts in three units of time alive, nine variants, two seconds").
 }

@@ -1,0 +1,8 @@
+# Broken variant: a slot waits without an entry.
+#
+# Loaded after restarts.dl. It replaces `arms`.
+#
+# Expected: waits_for_ever alone.
+
+replaced(rule: :arms).
+arms(due:, is: o) if time(t: due), never(t: o).

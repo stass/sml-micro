@@ -1,0 +1,8 @@
+# Broken variant: every wait is the first one.
+#
+# Loaded after restarts.dl. It replaces `wait`.
+#
+# Expected: wait_does_not_grow alone.
+
+replaced(rule: :wait).
+wait(c: 1, w: 1).

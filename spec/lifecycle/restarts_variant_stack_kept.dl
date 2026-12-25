@@ -1,0 +1,8 @@
+# Broken variant: a process begins on the stack as the last one left it.
+#
+# Loaded after restarts.dl. It replaces `clears`.
+#
+# Expected: used_stack alone.
+
+replaced(rule: :clears).
+clears(z: 1, is: 1).

@@ -1,0 +1,10 @@
+# Broken variant: the window runs by the clock, so a restart leaves it while the
+# process waits, and one that faults at once is restarted for ever.
+#
+# Loaded after restarts.dl. It replaces `alive`.
+#
+# Expected: allowance_passed, and wait_does_not_grow, since the wait is counted
+# from the same window.
+
+replaced(rule: :alive).
+alive(k: k, by: 1) if slot_state(name: k), k != :runs.

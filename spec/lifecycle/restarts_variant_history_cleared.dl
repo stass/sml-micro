@@ -1,0 +1,9 @@
+# Broken variant: a slot that begins again has no history.
+#
+# Loaded after restarts.dl. It replaces `keeps`.
+#
+# Expected: allowance_passed, and wait_does_not_grow, since the wait is counted
+# from the same history.
+
+replaced(rule: :keeps).
+keeps(h:, is: o) if instant(t: h), never(t: o).

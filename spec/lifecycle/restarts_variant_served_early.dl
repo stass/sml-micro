@@ -1,0 +1,8 @@
+# Broken variant: an entry is served a tick before it is due.
+#
+# Loaded after restarts.dl. It replaces `early`.
+#
+# Expected: begins_early alone.
+
+replaced(rule: :early).
+early(by: 1).

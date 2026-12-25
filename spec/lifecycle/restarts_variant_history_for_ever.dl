@@ -1,0 +1,8 @@
+# Broken variant: every restart of the slot counts, whenever it was.
+#
+# Loaded after restarts.dl. It replaces `recent`.
+#
+# Expected: stopped_within_allowance alone.
+
+replaced(rule: :recent).
+recent(a:, h:, c: 1) if time(t: a), time(t: h), h <= a, bounds(window: m), a - h >= m.

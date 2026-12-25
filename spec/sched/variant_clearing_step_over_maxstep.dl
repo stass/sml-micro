@@ -1,0 +1,5 @@
+# @replaces clearing_figures
+# A unit of a stack's clearing priced at 17, more than MAXSTEP: a process that
+# begins where another ended would never run in an app with a whole turn left.
+constant(name: :clearing_step, value: 17).
+constant(name: :clearing_words, value: 32).
