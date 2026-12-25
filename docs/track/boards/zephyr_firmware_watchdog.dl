@@ -1,8 +1,6 @@
 item(id: :zephyr_firmware_watchdog, title: "The Nordic board's Zephyr firmware stays hung until somebody resets it", severity: :medium) {
   serves(criterion: "inputs for Z1").
-  tag(name: :question).
   needs(on: :host_loop_wakes_for_watchdog).
-  asks(question: "Shall the Nordic board's Zephyr firmware get a watchdog in 0.1, which resets the board when the program engine stops making progress? Without one a phone can stay connected to a dead program until somebody presses reset. Recommended: yes, as a small step after the lamp example works, with a limit of about 8 seconds; the reset ends the phone's connection and the lamp starts again").
   body(text: """
     What happens after a hang without a watchdog. The engine's thread stuck or starved: Zephyr
     and its Bluetooth go on, the phone stays connected, and no write is answered by the program.
@@ -13,6 +11,8 @@ item(id: :zephyr_firmware_watchdog, title: "The Nordic board's Zephyr firmware s
     Zephyr's driver, fed by the loop on the engine thread, so that it sees both kinds; it costs
     one wake of the idle loop in each period and a period chosen above the longest stop measured
     under the radio. (3) The same fed by a Zephyr thread, which misses the stuck engine and is
-    not recommended. Option 2 is recommended; it needs host_loop_wakes_for_watchdog settled first.
+    not recommended. The owner chose option 2 on 24 December 2026: in 0.1, a small step after the
+    lamp works, with a limit of about 8 seconds. It needs host_loop_wakes_for_watchdog settled
+    first.
     """).
 }
