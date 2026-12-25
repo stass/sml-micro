@@ -12,7 +12,7 @@ type process_class = {
   slots : int;
   memory : Image.process_memory;
   stack_bytes : int option;
-  heap_space_bytes : int;
+  heap_space_bytes : int option;
   scratch_bytes : int;
   mailbox_bytes : int option;
   registrations : int option;
@@ -48,15 +48,16 @@ let idle_app_keys =
 
 let idle_process_keys = [ "heartbeat_ms" ]
 
-let stated_size table key ~least =
-  let bytes = number table key in
-  if bytes < least || bytes >= size_end || bytes mod word_bytes <> 0 then
-    refuse_key table key " is not a whole number of %d-byte words from %d to %d bytes" word_bytes
-      least (size_end - word_bytes);
-  bytes
-
-let size table key ~least ~default =
-  if states table key then stated_size table key ~least else default
+(* The size that the table states, if it does. *)
+let size table key ~least =
+  if not (states table key) then None
+  else begin
+    let bytes = number table key in
+    if bytes < least || bytes >= size_end || bytes mod word_bytes <> 0 then
+      refuse_key table key " is not a whole number of %d-byte words from %d to %d bytes" word_bytes
+        least (size_end - word_bytes);
+    Some bytes
+  end
 
 let count table key ~least = between table key ~least ~most:max_count
 
@@ -205,16 +206,11 @@ let process table =
     start;
     slots = slots table ~start;
     memory = memory table;
-    stack_bytes =
-      (if states table "stack_bytes" then Some (stated_size table "stack_bytes" ~least:word_bytes)
-       else None);
-    heap_space_bytes =
-      size table "heap_space_bytes" ~least:word_bytes ~default:Budget.default_heap_space_bytes;
-    scratch_bytes = size table "scratch_bytes" ~least:0 ~default:Budget.default_scratch_bytes;
-    mailbox_bytes =
-      (if states table "mailbox_bytes" then
-         Some (stated_size table "mailbox_bytes" ~least:word_bytes)
-       else None);
+    stack_bytes = size table "stack_bytes" ~least:word_bytes;
+    heap_space_bytes = size table "heap_space_bytes" ~least:word_bytes;
+    scratch_bytes =
+      Option.value (size table "scratch_bytes" ~least:0) ~default:Budget.default_scratch_bytes;
+    mailbox_bytes = size table "mailbox_bytes" ~least:word_bytes;
     registrations =
       (if states table "registrations" then Some (count table "registrations" ~least:0) else None);
     restart = restart table ~start;

@@ -27,7 +27,9 @@
       not 0, which is its default; a class with [start] 0 states it;
     - [memory], where that memory lies: ["normal"], the default, or ["fast"];
     - [stack_bytes], [heap_space_bytes] and [scratch_bytes], each a whole
-      number of words below 2^32, zero for [scratch_bytes] alone;
+      number of words below 2^32, zero for [scratch_bytes] alone.  A stack left
+      out follows from the calls and a heap left out is a share (Shared_heap),
+      so both are absent here;
     - [mailbox_bytes], the size of the ring of each process, and
       [registrations], its registration slots, each with room for one marker in
       that ring.  Whether a class left without them has any follows from its
@@ -57,7 +59,7 @@ type process_class = {
   memory : Image.process_memory;
   stack_bytes : int option;
       (** where the table states it; one left out follows from the program's calls *)
-  heap_space_bytes : int;
+  heap_space_bytes : int option;
   scratch_bytes : int;
   mailbox_bytes : int option;
       (** of the ring of each process, where the table states it; the least it may

@@ -75,7 +75,21 @@ let stack table depth bytes =
   if Toml_table.states table key then number table key bytes
   else Printf.sprintf "%-32s # %s\n" (Printf.sprintf "%s = %d" key bytes) (stack_origin depth bytes)
 
-let class_table (stated : Manifest.process_class) ((built : Container.process_class), depth) =
+(* A heap that the file does not state is an equal share or the least heap, for
+   each of [sharing] slots. *)
+let heap table ~sharing bytes =
+  let key = "heap_space_bytes" in
+  if Toml_table.states table key then number table key bytes
+  else
+    Printf.sprintf "%-32s # default, %s %d slot%s\n"
+      (Printf.sprintf "%s = %d" key bytes)
+      (if bytes > Budget.least_heap_space_bytes then
+         Printf.sprintf "%d bytes shared among" Budget.default_memory_bytes
+       else "the least heap, for")
+      sharing
+      (if sharing = 1 then "" else "s")
+
+let class_table ~sharing (stated : Manifest.process_class) ((built : Container.process_class), depth) =
   let table = stated.table in
   String.concat ""
     ([ "\n[[process]]\n";
@@ -85,12 +99,13 @@ let class_table (stated : Manifest.process_class) ((built : Container.process_cl
        number table "slots" built.slots;
        word table "memory" (memory built.memory);
        stack table depth built.stack_bytes;
-       number table "heap_space_bytes" built.heap_space_bytes;
+       heap table ~sharing built.heap_space_bytes;
        number table "scratch_bytes" built.scratch_bytes ]
     @ mailbox table built.mailbox @ ends table built.restart)
 
 let text (manifest : Manifest.t) classes =
   "project file\n[app]\n"
   ^ number manifest.app "max_message_bytes" manifest.max_message_bytes
-  ^ String.concat "" (List.map2 class_table manifest.classes classes)
+  ^ String.concat ""
+      (List.map2 (class_table ~sharing:(Shared_heap.slots manifest.classes)) manifest.classes classes)
   ^ "\n"

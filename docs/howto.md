@@ -5039,8 +5039,9 @@ Run from repo root.
   bench/X/X.sml x.img` (manifest = `compiler/lib/driver/manifest.ml` over `toml_table.ml` (the one TOML reader: bound, refusals w/ line), otoml:
   every key may be left out (empty file = one class `main`; no file = `Manifest.none`, the same image, refusals say there is no file); defaults = `class_default` in
   `spec/budget/budget.dl` -> generated `Budget`, `smlm_budget.h`; ring + registrations left out: settled in
-  `Driver.mailbox_of`; refusal for a key left out: `Toml_table.refuse_without`; listing's first part = `project_listing.ml`, its
-  tables copy into the file; tests `test/test_left_out.ml`, `apps.rb` `smallest_project_file`; writes the class table + the table of restarts,
+  `Driver.mailbox_of`; heap left out: `Shared_heap` (equal share of `default_memory_bytes` for every slot that states none, after every other size; a program
+  built with no project file has 84,480 to 89,084 bytes, so a test that needs a small heap states it; the bench + differential runners give 4 MiB whatever the image says); refusal for a key left out: `Toml_table.refuse_without`; listing's first part = `project_listing.ml`, its
+  tables copy into the file; tests `test/test_left_out.ml`, `apps.rb` `smallest_project_file`, `programs_that_need_the_share`; writes the class table + the table of restarts,
   whose image `smlm_load` refuses as unsupported;
   a new key = `app_keys`/`process_keys` there, leaving `idle_*_keys`, refusals via `refuse_key`, which finds the line), `smlm x.img` (exit 0, or 123 + the fault);
   `$BUILD/runtime/plain/test/engine_runner x.img FUEL OPTIONS` prints what the

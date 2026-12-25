@@ -339,6 +339,10 @@ relation route(id: symbol, app: app, name: symbol)
 # default. A class whose mailbox no operation names has no ring, and one whose
 # message type no registration has has 0 registrations.
 #
+# A heap has no figure of its own: every slot whose class leaves its heap out
+# has an equal share of default_memory_bytes, what the sizes of the app's
+# class table total, and at least least_heap_space_bytes (shared_heap).
+#
 # Lines of the form "# @section name" and "# @end name" delimit the rows that
 # the table generator reads (tools/gen).
 #
@@ -347,11 +351,43 @@ relation class_default(name: symbol, value: integer) lone per name.
 class_default(name: :default_max_message_bytes, value: 64).
 class_default(name: :default_start, value: 1).
 class_default(name: :default_stack_bytes, value: 4096).
-class_default(name: :default_heap_space_bytes, value: 8192).
+class_default(name: :default_memory_bytes, value: 90112).
+class_default(name: :least_heap_space_bytes, value: 8192).
 class_default(name: :default_scratch_bytes, value: 1024).
 class_default(name: :default_mailbox_bytes, value: 512).
 class_default(name: :default_registrations, value: 4).
 # @end defaults
+
+# A class whose file leaves heap_space_bytes out. Its column holds the share.
+relation heap_left_out(process: process).
+
+# The sizes of a class that are settled before a heap is shared: of every slot
+# the stack, the scratch, the ring and a heap that the file states.
+relation settled_sizes(process: process, bytes: integer) lone per process.
+settled_sizes(process: p, bytes: s * (k + c + m + h)) if
+  process(id: p, slots: s, stack_bytes: k, scratch_bytes: c, mailbox_bytes: m,
+          heap_space_bytes: h),
+  not heap_left_out(process: p).
+settled_sizes(process: p, bytes: s * (k + c + m)) if
+  process(id: p, slots: s, stack_bytes: k, scratch_bytes: c, mailbox_bytes: m),
+  heap_left_out(process: p).
+
+# The heap of each slot that shares: what the settled sizes leave of the default
+# memory, divided equally and rounded down to whole words, or the least heap.
+relation shared_heap(app: app, slots: integer, bytes: integer) lone per app.
+shared_heap(app: a, slots: n, bytes: max(l, (d - b) / (n * w) * w)) if
+  app(id: a),
+  b = sum(m) { process(id: p, app: a), settled_sizes(process: p, bytes: m) },
+  n = sum(s) { process(id: p, app: a, slots: s), heap_left_out(process: p) },
+  n > 0,
+  class_default(name: :default_memory_bytes, value: d),
+  class_default(name: :least_heap_space_bytes, value: l),
+  design_constant(name: :word_bytes, value: w).
+
+forbid heap_not_the_share if
+  heap_left_out(process: p),
+  process(id: p, app: a, heap_space_bytes: h),
+  shared_heap(app: a, bytes: s), h != s.
 
 # ---------------------------------------------------------------------------
 # Host policy: a request is not a grant.

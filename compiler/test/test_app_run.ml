@@ -9,7 +9,7 @@ let class_ ?(start = 1) ?registrations name : Manifest.process_class =
     slots = start;
     memory = Normal;
     stack_bytes = Some 1024;
-    heap_space_bytes = 1024;
+    heap_space_bytes = Some 1024;
     scratch_bytes = 0; mailbox_bytes = None; registrations; restart = None; table = App_fixture.no_table;
   }
 

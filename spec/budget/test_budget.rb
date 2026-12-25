@@ -394,6 +394,11 @@ class BudgetTest < Minitest::Test
       edit: [[:set, :process, { id: :sensor_parser }, { heap_space_bytes: 4098 }]],
       findings: [[:heap_space_misaligned, { p: :sensor_parser, h: 4098, a: 4 }]]
     },
+    # The heap that a class had before it shared.
+    "heap_not_the_share" => {
+      edit: [[:add, "heap_left_out(process: :sensor_parser)."]],
+      findings: [[:heap_not_the_share, { p: :sensor_parser, a: :sensor, h: 4096, s: 83_200 }]]
+    },
     # The route samples is bound to logger_writer, which is no service.
     "binding_target_unknown" => {
       edit: [[:set, :binding, { route: :sensor_samples }, { target: :logger_writer }]],
@@ -589,7 +594,7 @@ class BudgetTest < Minitest::Test
   # cases, told apart by the variables bound, as it has constraints.
   def test_every_constraint_fires_alone
     constraints = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).tally
-    assert_equal 29, constraints.size
+    assert_equal 30, constraints.size
     assert_equal(
       {
         binding_target_unknown: 3, figure_above_ceiling: 2, required_route_may_close: 2,
@@ -613,7 +618,7 @@ class BudgetTest < Minitest::Test
   # entry decides.
   BUILD_ONLY = %i[
     class_started_and_spawned spawned_class_restarts restart_bound_missing
-    restart_limit_out_of_range restart_window_too_short heap_space_misaligned
+    restart_limit_out_of_range restart_window_too_short heap_space_misaligned heap_not_the_share
     process_block_too_large slot_identities_exceed_word record_exceeds_mailbox
     fuel_cap_below_maxstep route_forms_differ
     optional_app_left_out required_route_may_close caps_exceed_host_fuel
@@ -1119,16 +1124,61 @@ class BudgetTest < Minitest::Test
     assert_equal 14.7, (total.to_f / KIB).round(1)
   end
 
-  # The app of a file that states no size: the build's figure in every column.
-  # It is inside the 18,944 bytes of an app of the illustration.
-  def test_a_class_left_to_the_defaults
+  # An app of a class for each count of slots, with the default of each column
+  # but the heap: that of heaps, by the class's place, or else left out of the
+  # file and share.
+  def sharing(slots, share, heaps: {})
     app = database("single_process")
     figure = app.check!.rows(:class_default).to_h { [_1.name.to_s.delete_prefix("default_").to_sym, _1.value] }
-    assert_equal figure[:max_message_bytes], app.check!.fetch(:app, id: :sensor).max_message_bytes
-    model = edited([[:set, :process, { id: :sensor_main }, figure.except(:max_message_bytes)]],
-                   "defaults", app).check!
-    assert_equal 13_152 - 1536 + 4096, model.fetch(:process_block, process: :sensor_main).reserved_bytes
-    assert_operator model.fetch(:app_total, app: :sensor).bytes, :<=, 18_944
+    assert_equal figure[:max_message_bytes], app.fetch(:app, id: :sensor).max_message_bytes
+    first, message, arena = app.fetch(:process), app.fetch(:mailbox_message), app.fetch(:arena, memory: :normal)
+    app = app.without(first, app.fetch(:host_reachable)).replace(arena, arena.with(bytes: 1 << 20))
+    slots.each_with_index do |count, at|
+      id = at.zero? ? first.id : :"class_#{at}"
+      app = app.with(first.with(**figure.slice(:stack_bytes, :scratch_bytes, :mailbox_bytes, :registrations),
+                                id:, name: id, start: count, slots: count,
+                                heap_space_bytes: heaps.fetch(at, share),
+                                on_fault: at.zero? ? first.on_fault : :stop))
+      app = app.with(message.with(process: id)) unless at.zero?
+      app = app.with(text: "heap_left_out(process: #{id.inspect}).", name: "left_out_#{at}") unless heaps.key?(at)
+    end
+    app
+  end
+
+  # What a build writes for a heap that a file leaves out: with the default
+  # stack, scratch and ring in every slot, those sizes are 5,632 bytes of a
+  # slot's.
+  def test_a_heap_left_out_is_a_share
+    { [[1], {}] => 90_112 - 5632,
+      [[1, 1, 1], {}] => 24_404,
+      [[3], {}] => 24_404,
+      [[1, 1, 1], { 0 => 40_000 }] => 16_608,
+      [[6], {}] => 9384,
+      [[7], {}] => 8192,
+      [[1, 1], { 0 => 90_112 }] => 8192 }.each do |(slots, heaps), share|
+      model = sharing(slots, share, heaps:).check!
+      assert_equal share, model.fetch(:shared_heap, app: :sensor).bytes, slots.inspect
+      total = model.rows(:process, app: :sensor).sum do |row|
+        row.slots * (row.stack_bytes + row.scratch_bytes + row.mailbox_bytes + row.heap_space_bytes)
+      end
+      assert_includes (90_112 - 4 * slots.sum + 4)..90_112, total, slots.inspect if share > 8192
+    end
+  end
+
+  # A share rounded up to a word, and one of a class of three slots counted once.
+  def test_a_heap_that_is_not_the_share
+    { [[1, 1, 1], 24_408] => 24_404, [[3], 90_112 - 3 * 5632] => 24_404 }.each do |(slots, heap), share|
+      found = findings(sharing(slots, heap))
+      assert_equal [:heap_not_the_share], found.map(&:first).uniq
+      assert_equal [share], found.map { _1.last.fetch(:s) }.uniq
+    end
+  end
+
+  # An app of one class at the least heap, in this ledger, whose structures are
+  # illustrative.
+  def test_a_class_at_the_least_heap
+    model = sharing([1, 1], 8192, heaps: { 0 => 90_112 }).check!
+    assert_equal 13_152 - 1536 + 4096, model.fetch(:process_block, process: :class_1).reserved_bytes
   end
 
   # The bitmap and the table count "a partial last

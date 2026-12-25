@@ -40,29 +40,29 @@ let ticks =
 let devices = "[devices]\nled = \"D7\"\n"
 
 (* A file that states every key, with the figures that stand for those left out. *)
-let stated ?(name = "main") ?(entry = "main") ?(rest = "") ~stack () =
+let stated ?(name = "main") ?(entry = "main") ?(rest = "") ~stack ~heap () =
   Printf.sprintf
     "[app]\nmax_message_bytes = 64\n[[process]]\nname = \"%s\"\nentry = \"%s\"\nstart = 1\nslots = 1\n\
-     memory = \"normal\"\nstack_bytes = %d\nheap_space_bytes = 8192\nscratch_bytes = 1024\n\
+     memory = \"normal\"\nstack_bytes = %d\nheap_space_bytes = %d\nscratch_bytes = 1024\n\
      on_fault = \"stop\"\non_exit = \"stop\"\n%s"
-    name entry stack rest
+    name entry stack heap rest
 
 let same name file other text =
   Alcotest.test_case name `Quick (fun () ->
       Alcotest.(check bool) "one image" true (String.equal (image file text) (image other text)))
 
 let written =
-  let rings ~stack bytes registrations =
-    stated ~stack ~rest:(Printf.sprintf "mailbox_bytes = %d\nregistrations = %d\n" bytes registrations) ()
+  let rings ~stack ~heap bytes registrations =
+    stated ~stack ~heap ~rest:(Printf.sprintf "mailbox_bytes = %d\nregistrations = %d\n" bytes registrations) ()
   in
   [
-    same "an empty file" "" (stated ~stack:4 ()) unit_main;
-    same "tables without a key" "[app]\n[[process]]\n" (stated ~stack:4 ()) unit_main;
-    same "no table of a list of none" "process = []\n" (stated ~stack:4 ()) unit_main;
-    same "a mailbox and no registration" "" (rings ~stack:16 512 0) receives;
-    same "a mailbox with a timer" devices (devices ^ rings ~stack:16 512 4) ticks;
+    same "an empty file" "" (stated ~stack:4 ~heap:89084 ()) unit_main;
+    same "tables without a key" "[app]\n[[process]]\n" (stated ~stack:4 ~heap:89084 ()) unit_main;
+    same "no table of a list of none" "process = []\n" (stated ~stack:4 ~heap:89084 ()) unit_main;
+    same "a mailbox and no registration" "" (rings ~stack:16 ~heap:88560 512 0) receives;
+    same "a mailbox with a timer" devices (devices ^ rings ~stack:16 ~heap:88560 512 4) ticks;
     same "the name from the entry" "[[process]]\nentry = \"Log.run\"\n"
-      (stated ~name:"run" ~entry:"Log.run" ~stack:4 ())
+      (stated ~name:"run" ~entry:"Log.run" ~stack:4 ~heap:89084 ())
       "structure Log = struct fun run () = () end";
     same "the slots of a class that starts two"
       "[[process]]\nstart = 2\n" "[[process]]\nstart = 2\nslots = 2\n" unit_main;
@@ -122,13 +122,52 @@ let listing =
        slots = 1                        # default\n\
        memory = \"normal\"                # default\n\
        stack_bytes = 4                  # derived: main.0\n\
-       heap_space_bytes = 8192          # default\n\
+       heap_space_bytes = 89084         # default, 90112 bytes shared among 1 slot\n\
        scratch_bytes = 1024             # default\n\
        # mailbox_bytes: none, since no operation of the program uses a mailbox of the class\n\
        # registrations: none, since no operation of the program uses a mailbox of the class\n\
        on_fault = \"stop\"                # default\n\
        on_exit = \"stop\"                 # default\n\
        # restart_limit, restart_window_ms: none, since the class never restarts\n";
+  ]
+
+(* The heap of each class of an app, with where the listing says it is from.  One
+   slot of a class of these programs takes 1,552 bytes beside its heap: a stack of
+   16, a ring of 512 and a scratch of 1,024. *)
+let shares =
+  let gives name classes expected =
+    let table stated = "[[process]]\nentry = \"main\"\n" ^ stated in
+    let file =
+      String.concat "" (List.mapi (fun at stated -> table (Printf.sprintf "name = \"p%d\"\n%s" at stated)) classes)
+    in
+    let heap line =
+      try Some (Scanf.sscanf line "heap_space_bytes = %d # %[^\n]" (Printf.sprintf "%d, %s"))
+      with Scanf.Scan_failure _ | End_of_file -> None
+    in
+    Alcotest.test_case name `Quick (fun () ->
+        Alcotest.(check (list string)) "the heaps" expected
+          (List.filter_map heap (String.split_on_char '\n' (tables file receives))))
+  in
+  let shared bytes slots =
+    Printf.sprintf "%d, default, 90112 bytes shared among %d slot%s" bytes slots
+      (if slots = 1 then "" else "s")
+  in
+  let least slots = Printf.sprintf "8192, default, the least heap, for %d slot%s" slots (if slots = 1 then "" else "s") in
+  let stated bytes = Printf.sprintf "%d, stated" bytes in
+  let several count = Printf.sprintf "start = %d\n" count in
+  [
+    gives "one process" [ "" ] [ shared 88560 1 ];
+    gives "three classes" [ ""; ""; "" ] (List.init 3 (fun _ -> shared 28484 3));
+    gives "a class of three slots" [ several 3 ] [ shared 28484 3 ];
+    gives "a class whose processes are spawned" [ ""; "start = 0\nslots = 2\n" ]
+      [ shared 28484 3; shared 28484 3 ];
+    gives "nine slots" [ several 4; several 5 ] [ shared 8460 9; shared 8460 9 ];
+    gives "past the shares" [ several 9; "" ] [ least 10; least 10 ];
+    gives "one heap stated" [ ""; "heap_space_bytes = 40000\n"; "" ]
+      [ shared 22728 2; stated 40000; shared 22728 2 ];
+    gives "nothing left to share" [ ""; "heap_space_bytes = 90112\n" ] [ least 1; stated 90112 ];
+    gives "stated heaps past the default memory" [ "heap_space_bytes = 80000\n"; "heap_space_bytes = 80000\n" ]
+      [ stated 80000; stated 80000 ];
   ]
 
 let refused name file text expected =
@@ -329,5 +368,5 @@ let no_file =
   ]
 
 let () =
-  Alcotest.run "left_out" [ ("written", written); ("listing", listing); ("refusals", refusals); ("no project file", no_file);
+  Alcotest.run "left_out" [ ("written", written); ("listing", listing); ("shares", shares); ("refusals", refusals); ("no project file", no_file);
       ("stacks", stacks) ]

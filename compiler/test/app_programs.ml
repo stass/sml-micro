@@ -15,7 +15,7 @@ let class_ ?(start = 1) ?(ring = 128) ?(heap = 4096) ?(mailbox = true) ?registra
     slots = start;
     memory = Normal;
     stack_bytes = None;
-    heap_space_bytes = heap;
+    heap_space_bytes = Some heap;
     scratch_bytes = 1024;
     mailbox_bytes = (if mailbox then Some ring else None);
     registrations;

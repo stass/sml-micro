@@ -924,7 +924,7 @@ test_default_class(smlm_unit_t *unit)
 	const uint32_t share = 18944;
 	const smlm_class_t class = {
 		.stack_bytes = SMLM_BUDGET_DEFAULT_STACK_BYTES,
-		.heap_space_bytes = SMLM_BUDGET_DEFAULT_HEAP_SPACE_BYTES,
+		.heap_space_bytes = SMLM_BUDGET_LEAST_HEAP_SPACE_BYTES,
 		.scratch_bytes = SMLM_BUDGET_DEFAULT_SCRATCH_BYTES,
 		.mailbox = 1,
 		.mailbox_bytes = SMLM_BUDGET_DEFAULT_MAILBOX_BYTES,

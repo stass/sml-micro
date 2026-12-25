@@ -935,6 +935,11 @@ let stack_of (stated : Manifest.process_class) (depth : Call_depth.depth) =
   | None, None -> bytes_of depth
   | None, Some _ -> max Budget.default_stack_bytes (bytes_of depth)
 
+(* What a slot of a class takes beside its heap. *)
+let beside_heap (stated : Manifest.process_class) mailbox depth =
+  let ring = Option.fold ~none:0 ~some:(fun (m : Container.mailbox) -> m.bytes) mailbox in
+  stack_of stated depth + stated.scratch_bytes + ring
+
 (* What to say of a stated stack that the deepest calls do not fit.  It is no
    refusal: the program may never make those calls. *)
 let short_stack (stated : Manifest.process_class) (depth : Call_depth.depth) =
@@ -958,7 +963,8 @@ let prepare ~kinds ~(manifest : Manifest.t) ~path text =
     { kind = (Device_kind.named kinds kind).identification; name = field;
       request = Some (List.assoc field requests) }
   in
-  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox needs entry depth =
+  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox needs entry depth
+      ~shared_heap =
     let frame = Image.word_bytes * ((List.nth emitted.functions entry).code.last_slot + 1) in
     (match stated.stack_bytes with
     | Some bytes when bytes < frame ->
@@ -976,7 +982,7 @@ let prepare ~kinds ~(manifest : Manifest.t) ~path text =
         mailbox;
         restart = stated.restart;
         stack_bytes = stack_of stated depth;
-        heap_space_bytes = stated.heap_space_bytes;
+        heap_space_bytes = Option.value stated.heap_space_bytes ~default:shared_heap;
         scratch_bytes = stated.scratch_bytes;
         needs;
       }
@@ -1003,10 +1009,21 @@ let prepare ~kinds ~(manifest : Manifest.t) ~path text =
     in
     let given = List.combine mailboxes (List.map (List.map (need_of requests)) taken) in
     fun emitted depths ids ->
-      List.map2
-        (fun (stated, (mailbox, needs)) id ->
-          class_of emitted stated mailbox needs id (Call_depth.from depths id))
-        (List.combine manifest.classes given) ids
+      let classes =
+        List.map2
+          (fun (stated, (mailbox, needs)) id -> (stated, mailbox, needs, id, Call_depth.from depths id))
+          (List.combine manifest.classes given) ids
+      in
+      let shared_heap =
+        Shared_heap.bytes
+          (List.map
+             (fun (stated, mailbox, _, _, depth) -> (stated, beside_heap stated mailbox depth))
+             classes)
+      in
+      List.map
+        (fun (stated, mailbox, needs, id, depth) ->
+          class_of emitted stated mailbox needs id depth ~shared_heap)
+        classes
   in
   let services =
     List.map (fun (service : Infer.service) -> service.class_name)

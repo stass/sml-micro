@@ -269,6 +269,22 @@ module Apps
       sources.each { |source| built(source.sub(/\.sml\z/, ".toml"), source, File.basename(source, ".sml")) }
     end
 
+    # A list of 1,000 numbers, and 200 words joined and split, keep more alive
+    # than the least heap holds: each runs from an empty project file, whose heap
+    # is a share, and ends with HeapLimit in the least heap.
+    def programs_that_need_the_share
+      { "" => [0, /^0 0 returned$/],
+        "[[process]]\nheap_space_bytes = 8192\n" => [0, /^0 0 faulted heap_limit$/] }.each do |text, (status, line)|
+        manifest = File.join(@output, "keeps.toml")
+        File.write(manifest, text)
+        %w[numbers words].each do |name|
+          image = built(manifest, File.join(__dir__, "#{name}.sml"), name) or return
+          check("#{name}, #{text.empty? ? "a share" : "the least heap"}",
+                Apps.run(tool("test/app_runner_switch"), image, "1000000000", "0"), status, line, "")
+        end
+      end
+    end
+
     # The whole project file of a program that blinks a light, and one that states
     # every figure that a build writes for it.
     LIGHT = "[devices]\nled = \"D7\"\n"
@@ -284,7 +300,7 @@ module Apps
       slots = 1
       memory = "normal"
       stack_bytes = 24
-      heap_space_bytes = 8192
+      heap_space_bytes = 88552
       scratch_bytes = 1024
       mailbox_bytes = 512
       registrations = 4
@@ -454,6 +470,7 @@ module Apps
       mailboxes_unused
       device_app_built
       examples_built
+      programs_that_need_the_share
       smallest_project_file
       derived_stacks
       text_sent_unchecked

@@ -10,4 +10,5 @@ item(id: :specs_lag_shared_heap, title: "spec/budget states a default heap for a
     rounding and for a class counted once. spec/image is not touched: an image states a figure
     as before.
     """).
+  closed(as: :done, note: "spec/budget states default_memory_bytes and least_heap_space_bytes, the rule shared_heap and the constraint heap_not_the_share, with the cases named here; the compiler's Shared_heap takes both figures as generated.").
 }

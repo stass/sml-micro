@@ -486,14 +486,17 @@ let image (outcome : Cli.outcome) =
 (* The class of a program built with no project file, whose [main] takes a unit and
    whose calls are as deep as [depth]. *)
 let default_class (depth : Call_depth.depth) : Container.process_class =
+  let stack_bytes =
+    if Option.is_none depth.unbounded then 4 * depth.words else Budget.default_stack_bytes
+  in
   { entry = 0; start = 1; slots = 1; memory = Normal; mailbox = None; restart = None;
-    stack_bytes =
-      (if Option.is_none depth.unbounded then 4 * depth.words else Budget.default_stack_bytes);
-    heap_space_bytes = Budget.default_heap_space_bytes;
+    stack_bytes;
+    heap_space_bytes = Budget.default_memory_bytes - Budget.default_scratch_bytes - stack_bytes;
     scratch_bytes = Budget.default_scratch_bytes; needs = [] }
 
-(* What a listing opens with for such a program, [stack] its line of the stack. *)
-let default_project stack =
+(* What a listing opens with for such a program, [stack] its line of the stack and
+   [heap] the bytes of its heap. *)
+let default_project ~heap stack =
   "project file\n\
    [app]\n\
    max_message_bytes = 64           # default\n\
@@ -505,7 +508,7 @@ let default_project stack =
    slots = 1                        # default\n\
    memory = \"normal\"                # default\n\
    " ^ stack ^ "\n\
-   heap_space_bytes = 8192          # default\n\
+   heap_space_bytes = " ^ heap ^ "         # default, 90112 bytes shared among 1 slot\n\
    scratch_bytes = 1024             # default\n\
    # mailbox_bytes: none, since no operation of the program uses a mailbox of the class\n\
    # registrations: none, since no operation of the program uses a mailbox of the class\n\
@@ -825,14 +828,14 @@ let build_writes_the_places () =
      size 5 640 mailbox_bytes\n\
      class 11 1 cooling\n\
      size 14 512 stack_bytes\n\
-     size 0 8192 heap_space_bytes\n\
+     size 0 82284 heap_space_bytes\n\
      size 0 1024 scratch_bytes\n\
      size 0 512 mailbox_bytes\n"
     (places [ ("p.sml", source); ("app.toml", project) ] [ "app.toml"; "p.sml"; "p.img" ]);
   Alcotest.(check string) "no project file"
     "class 0 1 main\n\
      size 0 4096 stack_bytes\n\
-     size 0 8192 heap_space_bytes\n\
+     size 0 84992 heap_space_bytes\n\
      size 0 1024 scratch_bytes\n"
     (places [ ("p.sml", two_sums) ] [ "p.sml"; "p.img" ])
 
@@ -941,7 +944,7 @@ let build_writes_a_listing () =
       | Image { image; beside = [ listing ]; _ } ->
         Alcotest.(check string) "image" plain image.contents;
         Alcotest.(check string) "listing path" "p.lst" listing.path;
-        Alcotest.(check string) "listing" (default_project
+        Alcotest.(check string) "listing" (default_project ~heap:"84992"
              "stack_bytes = 4096               # default, since nothing bounds the calls: the call at \
               p.sml:1:52 runs sum.1 again before it returns"
            ^ two_sums_listing) listing.contents
@@ -1173,7 +1176,7 @@ let listing_of_a_switch_stub () =
     { Driver.chosen with calls = Keep_calls; first_tests = Test_in_callee }
   in
   match Result.bind (Driver.program kept ~path:"p.sml" switch_stub) Driver.listing with
-  | Ok listing -> Alcotest.(check string) "listing" (default_project "stack_bytes = 32                 # derived: main.0 > f.1" ^ switch_stub_listing) listing
+  | Ok listing -> Alcotest.(check string) "listing" (default_project ~heap:"89056" "stack_bytes = 32                 # derived: main.0 > f.1" ^ switch_stub_listing) listing
   | Error _ -> Alcotest.fail "no listing"
 
 (* The deliberate fault: the image's FAULTs are FAULT 10,
