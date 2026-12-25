@@ -741,15 +741,16 @@ zephyr-nrf54l15-refused: zephyr-nrf54l15-archives
 
 # The seeds of the three ranges of flash, none of which links: a firmware that
 # goes on into the range of a loaded program, an image placed in the storage, and
-# a loaded program's range declared over the storage.
+# a loaded program's range declared over the storage.  The last is refused as one
+# of many files compiled at once, so its line is looked for in the whole log.
 zephyr-nrf54l15-flash: zephyr-nrf54l15-archives
 	$(call zephyr_firmware,fault,reach) -DSMLM_SEED=reach 2>&1 | \
 	    grep 'region .FLASH. overflowed'
 	$(call zephyr_firmware,fault,storage) -DSMLM_SEED=storage 2>&1 | \
 	    grep 'smlm_seed_storage. .*not within region .FLASH.'
-	$(call zephyr_firmware,fault,overlap) \
-	    -DEXTRA_DTC_OVERLAY_FILE=seed_overlap.overlay 2>&1 | \
-	    grep 'SMLMicro: a loaded program.*range shares flash with the storage'
+	if $(call zephyr_firmware,fault,overlap) \
+	    -DEXTRA_DTC_OVERLAY_FILE=seed_overlap.overlay > /dev/null 2>&1; then exit 1; fi; \
+	    grep 'SMLMicro: a loaded program.*range shares flash with the storage' '$(BUILD)/zephyr/zephyr_overlap.log'
 
 # The seed of the stack's bound: without the line that names a function of the
 # port among its caller's targets, no bound is given.
