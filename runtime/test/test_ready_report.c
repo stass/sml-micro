@@ -269,6 +269,23 @@ test_names(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, reader.report.name_count, names);
 }
 
+/* Of a process that faulted, as many callers as its class is past 1. */
+uint32_t
+smlm_health_callers(const smlm_engine_t *e, uint32_t app, uint32_t process,
+    uint32_t callers[SMLM_HEALTH_CALLERS])
+{
+	uint32_t count = 0;
+
+	if (app != 0 || process >= e->app.processes ||
+	    e->processes[process].end != SMLM_END_FAULTED)
+		return (0);
+	while (count + 1 < e->processes[process].class_index) {
+		callers[count] = 0x40 + count;
+		count++;
+	}
+	return (count);
+}
+
 /* An app of three processes, one of which returned and one faulted. */
 static smlm_engine_t
 three(void)
@@ -288,7 +305,7 @@ three(void)
 #define	THREE	"app running\nprocess 00000000 00000001 live 00000000\n" \
 	"process 00000001 00000001 stopped 00000000\nreturned\n"	\
 	"process 00000002 00000002 stopped 00000000\n"			\
-	"faulted divide_by_zero 00001234\nend\n"
+	"faulted divide_by_zero 00001234\ncaller 00000040\nend\n"
 
 static void
 test_processes(smlm_unit_t *unit)

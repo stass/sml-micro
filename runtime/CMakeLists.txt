@@ -396,12 +396,13 @@ if(NOT CMAKE_CROSSCOMPILING)
 	endif()
 	add_library(smlm_board STATIC)
 	foreach(source IN ITEMS board.c board_words.c console.c own_path.c
-	    picotool.c program_words.c project.c tool_run.c usb_text.c ${smlm_usb_devices})
+	    fault_words.c picotool.c program_words.c
+	    project.c source_map.c tool_run.c usb_text.c ${smlm_usb_devices})
 		target_sources(smlm_board PRIVATE
 		    ${smlm_root}/tools/smlm/${source})
 	endforeach()
 	target_include_directories(smlm_board PUBLIC ${smlm_root}/tools/smlm)
-	target_link_libraries(smlm_board PUBLIC smlm_slot smlm_section_file)
+	target_link_libraries(smlm_board PUBLIC smlm_slot smlm_section_file smlmicro)
 	if(APPLE)
 		target_link_libraries(smlm_board PUBLIC "-framework IOKit"
 		    "-framework CoreFoundation")
@@ -466,6 +467,11 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	target_include_directories(test_project PRIVATE test)
 	target_link_libraries(test_project PRIVATE smlm_board smlm_unit)
 	add_test(NAME test_project COMMAND test_project)
+	add_executable(test_source_map
+	    ${smlm_root}/tools/smlm/test/test_source_map.c)
+	target_include_directories(test_source_map PRIVATE test)
+	target_link_libraries(test_source_map PRIVATE smlm_board smlm_unit)
+	add_test(NAME test_source_map COMMAND test_source_map)
 	add_executable(test_board_tools
 	    ${smlm_root}/tools/smlm/test/test_board_tools.c)
 	target_include_directories(test_board_tools PRIVATE test)
@@ -485,8 +491,10 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	# header's erase, any firmware taken for SMLMicro, a range outside the
 	# slot, a board's text printed as it came, the need after the refused one
 	# taken for its line, a name of a project printed as it came, a program
-	# that an interrupt removes from the board, and a process that a run
-	# started left behind.
+	# that an interrupt removes from the board, another image's lines shown,
+	# the line of the code after a fault, a line of the library's shown as the
+	# program's, a chain of calls without an end, a name of the source printed
+	# as it came, and a process that a run started left behind.
 	foreach(seed_case IN ITEMS
 	    "image_first|board.c|test_board|test_cut_writes|starts != STARTS_DAMAGED"
 	    "any_firmware|board.c|test_board|test_foreign_board|load_image.. is"
@@ -495,6 +503,11 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	    "raw_name|program_words.c|test_project|test_refused_device|says"
 	    "next_need|program_words.c|test_project|test_refused_device|says"
 	    "leaves_stopped|board.c|test_board|test_left_running|model.changes is"
+	    "another_image|board.c|test_board|test_reports|load_image.. is"
+	    "next_run|source_map.c|test_source_map|test_places|source_map_at"
+	    "library_line|source_map.c|test_source_map|test_places|source_map_stop"
+	    "call_after|source_map.c|test_source_map|test_refused|!source_map_read"
+	    "raw_source_name|fault_words.c|test_source_map|test_words|says"
 	    "group_left|tool_run.c|test_board_tools|test_run_ends_all|!left")
 		string(REPLACE "|" ";" seed_case "${seed_case}")
 		list(GET seed_case 0 seed)

@@ -190,7 +190,7 @@ M0 in progress (repo + skeletons). Today:
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
   `Image {sources; image; kinds; beside}`, stdout, stderr, exit status; reads
   only via the `read` it is handed), its table = every `smlmc` subcommand:
-  `build [--listing LISTING] [--places PLACES] [MANIFEST] SOURCE IMAGE`
+  `build [--listing LISTING] [--places PLACES] [--debug] [MANIFEST] SOURCE IMAGE`
   (options anywhere, once; PLACES = `lib/driver/project_places.ml`, lines of the
   project file by need + class, read by `tools/smlm/project.c`), `asm SOURCE CODE`, `dis CODE`, stubs naming
   their plan item (exit 2); exit 0 done, 1 input refused, 2 cannot carry
@@ -289,8 +289,15 @@ each test's comment names its seed).
   `Internal_error` if a decoded PC has no origin (total by check;
   `test_emit` seeds a dropped origin + runs it over generated programs).
   Golden: `test_cli.ml` `sum_loop_listing`; e2e builds w/ `--listing`,
-  compares listing bytes too. Debug section (binary source map) = spec/image
-  + container: tracker `debug_section_layout`.
+  compares listing bytes too. Debug section (source
+  map, `--debug`; never in a default build) = spec/image part 11; writer
+  `compiler/lib/code/debug_section.ml` over `Place.reached_by` (a place's
+  call even where built in place; `Place.chain` = what a stop shows, less);
+  one reader `tools/smlm/source_map.c`, words `fault_words.c` (host `smlm` +
+  `smlm run`), tests `test_source_map`, seeds `SMLM_BOARD_SEED_*`, fuzz =
+  `fuzz_board_text`'s fourth reader; lines vs the optimizer:
+  `compiler/test/end_to_end/fault_lines.rb BIN WORK`. Callers of a fault:
+  `smlm_health_callers` -> report lines `caller`.
   `host/` (lib `host`, the only compiler lib w/ I/O) = `Spawn.run` (the
   ONE way to run a program: argv, no shell parses it, no PATH lookup,
   explicit environment, stdin null,

@@ -168,11 +168,11 @@ found(void *context, const smlm_slot_identity_t *identity)
 }
 
 static void
-fares(void *context, const project_t *project, const smlm_slot_report_t *was,
-    const smlm_slot_report_t *report)
+fares(void *context, const board_program_t *program,
+    const smlm_slot_report_t *was, const smlm_slot_report_t *report)
 {
 	(void)context;
-	board_say_fares(stdout, project, was, report);
+	board_say_fares(stdout, program, was, report);
 	(void)fflush(stdout);
 }
 

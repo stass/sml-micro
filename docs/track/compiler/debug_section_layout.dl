@@ -18,4 +18,5 @@ item(id: :debug_section_layout, title: "The debug section: its layout in spec/im
     `case` ends with Unreachable and the report names that line of the app's file (today the
     listing's origin of its FAULT 10 is checked, compiler/test/test_cli.ml).
     """).
+  closed(as: :done, note: "spec/image part 11; Debug_section writes it for smlmc build --debug; tools/smlm/source_map reads it, fuzzed by fuzz_board_text; left: debug_section_other_readers").
 }

@@ -41,8 +41,9 @@ struct smlm_slot_identity {
 
 /*
  * A process slot.  end is how the process last ended, as the kind of the line
- * that says it (returned, faulted, ended), or 0 for one that has not; fault
- * and offset are a faulted one's.
+ * that says it (returned, faulted, ended), or 0 for one that has not; fault,
+ * offset and callers, the places where its callers would have gone on, the
+ * innermost first, are a faulted one's.
  */
 typedef struct smlm_slot_process smlm_slot_process_t;
 
@@ -54,6 +55,8 @@ struct smlm_slot_process {
 	smlm_slot_line_kind_t		end;
 	smlm_slot_text_t		fault;
 	uint32_t			offset;
+	uint32_t			caller_count;
+	uint32_t			callers[SMLM_SLOT_REPORT_CALLERS];
 };
 
 /*

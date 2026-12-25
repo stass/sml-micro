@@ -85,7 +85,7 @@ struct smlm_inbox {
  * held is the devices of whichever process the slot has, the first of their rows
  * in the engine's record, or NULL.  class_index is the class of a slot whose
  * process the load started, and end_pc the place of the instruction by which the
- * last process ended.
+ * last process ended, in the frame that starts at the word end_base of the stack.
  */
 typedef struct smlm_process_slot smlm_process_slot_t;
 
@@ -102,6 +102,7 @@ struct smlm_process_slot {
 	uint32_t	 end_pc;
 	uint32_t	 cleanup;
 	uint32_t	 discarded;
+	uint32_t	 end_base;
 	smlm_call_t	 end;
 };
 
@@ -219,6 +220,7 @@ static inline void
 smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
 {
 	s->end_pc = smlm_process_pc(s->process).raw;
+	s->end_base = smlm_process_base(s->process).raw;
 	s->process = NULL;
 	s->end = end;
 #ifndef SMLM_PEERS_SEED_GENERATION_KEPT

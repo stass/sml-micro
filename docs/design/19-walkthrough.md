@@ -90,6 +90,10 @@ $ smlm run                           # with a division by zero in line 6
 Running. led is D7.
 blink.sml:6: the process main stopped: it divided by zero (DivideByZero).
 The program stopped. The board is ready: fix the program and run it again.
+$ smlm run                           # with List.nth (shades, 9) in line 5, of four
+Running. led is D7.
+blink.sml:5: the process main stopped: it went past the end of something (Bounds), in nth, basis/list.sml:181, reached from blink.
+The program stopped. The board is ready: fix the program and run it again.
 $ smlm run                           # with a list that grows at every tick
 Running. led is D7.
 blink.sml:5: the process main stopped: it ran out of heap (HeapLimit).

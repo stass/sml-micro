@@ -234,3 +234,35 @@ said(report: :process_after_more, at: 4, kind: :process).
 said(report: :process_after_more, at: 5, kind: :more).
 said(report: :process_after_more, at: 6, kind: :process).
 said(report: :process_after_more, at: 7, kind: :close).
+
+# The callers of a fault, before all that may follow a process.
+
+report(id: :callers_last, whole: 1).
+said(report: :callers_last, at: 1, kind: :identity).
+said(report: :callers_last, at: 2, kind: :present).
+said(report: :callers_last, at: 3, kind: :app).
+said(report: :callers_last, at: 4, kind: :process).
+said(report: :callers_last, at: 5, kind: :faulted).
+said(report: :callers_last, at: 6, kind: :caller).
+said(report: :callers_last, at: 7, kind: :caller).
+said(report: :callers_last, at: 8, kind: :close).
+
+report(id: :callers_before_process, whole: 1).
+said(report: :callers_before_process, at: 1, kind: :identity).
+said(report: :callers_before_process, at: 2, kind: :present).
+said(report: :callers_before_process, at: 3, kind: :app).
+said(report: :callers_before_process, at: 4, kind: :process).
+said(report: :callers_before_process, at: 5, kind: :faulted).
+said(report: :callers_before_process, at: 6, kind: :caller).
+said(report: :callers_before_process, at: 7, kind: :process).
+said(report: :callers_before_process, at: 8, kind: :close).
+
+report(id: :callers_before_more, whole: 1).
+said(report: :callers_before_more, at: 1, kind: :identity).
+said(report: :callers_before_more, at: 2, kind: :present).
+said(report: :callers_before_more, at: 3, kind: :app).
+said(report: :callers_before_more, at: 4, kind: :process).
+said(report: :callers_before_more, at: 5, kind: :faulted).
+said(report: :callers_before_more, at: 6, kind: :caller).
+said(report: :callers_before_more, at: 7, kind: :more).
+said(report: :callers_before_more, at: 8, kind: :close).

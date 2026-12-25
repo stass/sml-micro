@@ -44,6 +44,7 @@ A unit's bytes are what the decision looks at: the header's fields, and whether 
 - **An image of no bytes is present.** The loader refuses it by its own rules, so the decision has no lower bound of its own.
 - **A line's tag says the state or the outcome,** rather than a field of it, so the order of a report is one relation over tags, and a line that contradicts another has no place: a process that never ended has no line about its end, and a holder needs a need.
 - **An escalation is a state of the app** (`escalated`), beside the plain stop, so it cannot stand with any other state.
+- **A fault's callers are at most `report_callers`,** the innermost first, one for each run of equal ones.
 - **`more` counts at least one process,** and stands only after `report_processes` of them.
 - **A process is `live` whether it runs or waits.** Which of the two changes at every turn, and each change would be cause for a report.
 - **The capacity is 256 KiB at 1 MiB** on the RP2040: four times the largest image expected, inside the Pico's 2 MiB, with 1 MiB below it for the firmware.

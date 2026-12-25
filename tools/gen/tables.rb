@@ -226,6 +226,7 @@ module Gen
               EnumSource.new(relation: :fault_policy, name: :name, key: :id),
               EnumSource.new(relation: :device_form, name: :name, key: :id),
               EnumSource.new(relation: :exit_policy, name: :name, key: :id),
+              EnumSource.new(relation: :debug_source, name: :name, key: :id),
               EnumSource.new(relation: :quota_rule, name: :name, key: :rank),
               EnumSource.new(relation: :endpoint_rule, name: :name, key: :rank),
               EnumSource.new(relation: :run_kind, name: :name, key: :id),

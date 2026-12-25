@@ -6,7 +6,8 @@
 # the shape section and the rules on it; part 5 is the constant section and
 # the rules on it; part 6 is the root-map table; part 7 is the catalog
 # entry, the rules on its storage, the one order of the image rules and the
-# figures in milliseconds; part 8 is the quota section. The program is spec/isa/code_unit.dl,
+# figures in milliseconds; part 8 is the quota section; part 11 is the debug
+# section. The program is spec/isa/code_unit.dl,
 # spec/layout/object.dl, then this file.
 
 # ---------------------------------------------------------------------------
@@ -1805,3 +1806,51 @@ layout_holds(rule: :entry_gap).              layout_holds(rule: :alternative_out
 layout_holds(rule: :alternative_missing).    layout_holds(rule: :constructor_unknown).
 layout_holds(rule: :end_mark_differs).       layout_holds(rule: :root_run_reused).
 layout_holds(rule: :vector_element_differs).
+
+# ---------------------------------------------------------------------------
+# Part 11: the debug section, which names the place in the source of every
+# instruction. No load reads it, so nothing of a program depends on it and no
+# rule of admission is about it; a tool that shows where a program stopped
+# does, and takes it for untrusted bytes: whatever is not as below is no debug
+# section, and the tool shows numbers.
+#
+# The section is the head, the runs, the places, the ends of the names, and the
+# bytes of the names, one table after another and nothing else. A run is of
+# instructions of one place, from its PC up to the next one's: the first is at
+# PC 0 and each later one past the one before. A place is a construct of the
+# source, with the function it is written in and, where the construct is of a
+# copy that inlining made, the place of the call that the copy stands for. That
+# place is one before it in the table, so a chain of calls ends. A name is
+# printable ASCII, a file's or a function's. The file of the program is named
+# without its directories, so an image does not depend on where its source lies.
+# ---------------------------------------------------------------------------
+
+layout(name: :debug_head, bytes: 12) {
+  field(name: :runs, offset: 0, size: 4, type: :u32, meaning: "The runs of instructions, at least one.").
+  field(name: :places, offset: 4, size: 4, type: :u32, meaning: "The places.").
+  field(name: :names, offset: 8, size: 4, type: :u32, meaning: "The names.").
+}
+
+layout(name: :debug_run, bytes: 8) {
+  field(name: :start, offset: 0, size: 4, type: :u32, meaning: "The PC of the first instruction.").
+  field(name: :place, offset: 4, size: 4, type: :u32, meaning: "The place, by its index.").
+}
+
+layout(name: :debug_place, bytes: 24) {
+  field(name: :file, offset: 0, size: 4, type: :u32, meaning: "The name of the file, by its index.").
+  field(name: :source, offset: 4, size: 4, type: :u32, meaning: "Whose file it is: the ID of a debug_source.").
+  field(name: :function, offset: 8, size: 4, type: :u32, meaning: "The name of the function, by its index.").
+  field(name: :line, offset: 12, size: 4, type: :u32, meaning: "The line, from 1.").
+  field(name: :column, offset: 16, size: 4, type: :u32, meaning: "The column in bytes, from 1.").
+  field(name: :entered_at, offset: 20, size: 4, type: :u32, meaning: "One more than the index of the place of the call that a copy stands for, at most the index of this place itself, or zero for a construct of no copy.").
+}
+
+# Where a name ends, in bytes from the start of the first; each starts where the
+# one before it ends, and the last ends with the section.
+layout(name: :debug_name, bytes: 4) {
+  field(name: :end, offset: 0, size: 4, type: :u32, meaning: "Where the name ends.").
+}
+
+relation debug_source(name: symbol, id: 1..2) lone per name, lone per id.
+debug_source(name: :program, id: 1).
+debug_source(name: :library, id: 2).

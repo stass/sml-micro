@@ -39,6 +39,9 @@ struct smlm_ready_state {
 	smlm_device_refusal_t	refusal;
 	smlm_app_health_t	app;
 	smlm_process_health_t	processes[SMLM_SLOT_REPORT_PROCESSES];
+	uint32_t		callers[SMLM_SLOT_REPORT_PROCESSES]
+				    [SMLM_HEALTH_CALLERS];
+	uint8_t			caller_counts[SMLM_SLOT_REPORT_PROCESSES];
 };
 
 /*
@@ -47,8 +50,8 @@ struct smlm_ready_state {
  * opening is the opening of the console that is served, 0 while it is closed.
  * While telling, last is the kind of the report's last line, index how many
  * processes or entries of the board's table are behind it and names how many of
- * those were named; and line has the bytes, from sent to length, that the
- * console has not taken.
+ * those were named; callers how many callers of the last process are; and line
+ * has the bytes, from sent to length, that the console has not taken.
  */
 typedef struct smlm_ready_report smlm_ready_report_t;
 
@@ -64,6 +67,7 @@ struct smlm_ready_report {
 	smlm_slot_line_kind_t	 last;
 	uint32_t		 index;
 	uint32_t		 names;
+	uint32_t		 callers;
 	uint32_t		 sent;
 	uint32_t		 length;
 	char			 line[SMLM_SLOT_LINE_BYTES + 1];

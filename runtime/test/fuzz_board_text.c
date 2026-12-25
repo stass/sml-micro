@@ -13,6 +13,7 @@
 #include "fuzz_board_text.h"
 #include "picotool.h"
 #include "project.h"
+#include "source_map.h"
 #include "usb_text.h"
 
 #define	REQUIRE(cond)	do {						\
@@ -68,6 +69,38 @@ run_usb(const uint8_t *text, size_t size)
 	free(copy);
 }
 
+/*
+ * Every place of a section that is taken lies in it, and each chain of calls ends.
+ * The section lies in a block of its own, so a read past it is seen.
+ */
+static void
+run_source_map(const uint8_t *text, size_t size)
+{
+	uint8_t *const copy = malloc(size + 1);
+	source_place_t place;
+	source_stop_t stop;
+	source_map_t map;
+	uint32_t steps, pc = 0;
+
+	REQUIRE(copy != NULL);
+	if (size > 0)
+		memcpy(copy, text, size);
+	if (source_map_read(&map, copy, size)) {
+		for (uint32_t i = 0; i < 34; i++) {
+			pc = i < 32 ? UINT32_C(1) << i : i == 32 ? 0 : UINT32_MAX;
+			REQUIRE(source_map_at(&map, pc, &place));
+			REQUIRE(place.file.length <= size &&
+			    place.function.length <= size);
+			for (steps = 0; source_map_entered_at(&map, &place,
+			    &place); steps++)
+				REQUIRE(steps < map.place_count);
+			REQUIRE(source_map_stop(&map, pc, &pc, 1, &stop));
+			REQUIRE(!stop.has_own || !stop.own.in_library);
+		}
+	}
+	free(copy);
+}
+
 /* The places that are taken point into their own text alone. */
 static void
 run_places(const uint8_t *text, size_t size)
@@ -99,6 +132,9 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	    SMLM_FUZZ_BOARD_TEXT_COUNT)) {
 	case SMLM_FUZZ_BOARD_TEXT_PICOTOOL:
 		run_picotool(data + 1, size - 1);
+		break;
+	case SMLM_FUZZ_BOARD_TEXT_SOURCE_MAP:
+		run_source_map(data + 1, size - 1);
 		break;
 	case SMLM_FUZZ_BOARD_TEXT_PLACES:
 		run_places(data + 1, size - 1);

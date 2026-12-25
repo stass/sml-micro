@@ -112,6 +112,7 @@
 
 #include "board.h"
 #include "engine.h"
+#include "fault_words.h"
 #include "host_loop.h"
 #include "project.h"
 #include "schedule.h"
@@ -193,7 +194,6 @@ static int		 follow(const options_t *o, const schedule_t *plan,
 static bool		 hold_console(void);
 static int		 idle_status(const smlm_engine_t *e,
 			    const image_t images[], size_t count);
-static const char	*fault_name(smlm_isa_fault_t fault);
 static bool		 parse_limit(const char *name, const char *text,
 			    uint64_t *out);
 static bool		 parse_options(int argc, char *argv[], options_t *o);
@@ -407,15 +407,6 @@ section_name(smlm_image_section_kind_t kind)
 	return ("unknown");
 }
 
-static const char *
-fault_name(smlm_isa_fault_t fault)
-{
-	switch (fault) {
-	SMLM_ISA_FAULT_LIST(NAME_CASE)
-	}
-	return ("unknown_fault");
-}
-
 /*
  * Why smlm_load() refused the image at path, which the verifier admitted.
  * What a load does not offer is the loader's own statement (engine.h).
@@ -466,26 +457,43 @@ say_load_refusal(const char *path, smlm_err err)
 	}
 }
 
+/* Says which process a fault ended and where. */
+static void
+say_fault(const smlm_engine_t *e, const image_t *image, uint32_t app,
+    uint32_t process, const smlm_process_health_t *health)
+{
+	uint32_t callers[SMLM_HEALTH_CALLERS];
+	const fault_told_t fault = { .image_untrusted = image->path,
+	    .name_untrusted = health->fault,
+	    .process = process, .class_number = health->class_index,
+	    .offset = health->fault_at, .callers = callers,
+	    .caller_count = smlm_health_callers(e, app, process, callers) };
+	fault_image_t lines;
+
+	fault_image_read(&lines, image->file.bytes, image->file.size);
+	fault_say(stderr, &lines, NULL, &fault);
+	fputc('\n', stderr);
+	fault_say_more(stderr, &lines, NULL, &fault);
+}
+
 /*
  * The status of an engine that has gone idle: HOST_EXIT_FAILED when a
- * process ended by a fault, each one named with its image, its number in the
- * app and its fault, and HOST_EXIT_SUCCESS otherwise.
+ * process ended by a fault, each one said with its place in the source, or with
+ * its image where the image holds no such places, and HOST_EXIT_SUCCESS
+ * otherwise.
  */
 static int
 idle_status(const smlm_engine_t *e, const image_t images[], size_t count)
 {
-	const uint32_t *stack;
-	smlm_call_t end;
+	smlm_process_health_t health;
 	int status = HOST_EXIT_SUCCESS;
 
 	for (uint32_t i = 0; i < count; i++)
 		for (uint32_t p = 0; p < smlm_engine_processes(e, i); p++) {
-			if (!smlm_engine_ended(e, i, p, &end, &stack) ||
-			    end.result != SMLM_ISA_RESULT_FAULTED)
+			if (!smlm_health_process(e, i, p, &health) ||
+			    health.end != SMLM_END_FAULTED)
 				continue;
-			say_prefix(images[i].path);
-			fprintf(stderr, "process %" PRIu32 " ended by a "
-			    "fault: %s\n", p, fault_name(end.fault));
+			say_fault(e, &images[i], i, p, &health);
 			status = HOST_EXIT_FAILED;
 		}
 	return (status);
@@ -899,6 +907,7 @@ take_board_image(run_order_t *order, char *path, board_program_t *program)
 	}
 	program->image = file->bytes;
 	program->size = file->size;
+	fault_image_read(&program->faults, file->bytes, file->size);
 	return (true);
 }
 

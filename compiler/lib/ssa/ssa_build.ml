@@ -75,6 +75,8 @@ type fx = {
   in_place : Core_ir.func Func_map.t;
   written_in : Core_name.func;
   entered_at : Place.t option;
+  reached_by : Place.t option;
+  shared : Core_name.func -> bool;  (* calls from elsewhere, not one, reach it *)
   entries : Ssa_ir.label Func_map.t ref;
   blocks : Ssa_ir.block option Dynarray.t;
 }
@@ -232,7 +234,10 @@ let rec bindings fx block place continuation (rest : Core_ir.binding list)
   match rest with
   | [] -> end_block fx block place continuation result
   | binding :: rest -> (
-      let place = Place.v binding.span ~written_in:fx.written_in ~entered_at:fx.entered_at in
+      let place =
+        Place.v binding.span ~written_in:fx.written_in ~entered_at:fx.entered_at
+          ~reached_by:fx.reached_by
+      in
       let passes = One_continuation.passes_position ~rest binding ~result in
       match binding.computation with
       | Call { callee; region = _; arguments; contract = _ } as computation -> (
@@ -364,9 +369,16 @@ and in_place fx block place exit (func : Core_ir.func) call arguments =
   finish fx block place (Jump { target = entry; arguments });
   let given = Core_name.given_to_call func.name in
   let entered_at = if given && not (ends_frame exit) then Some place else fx.entered_at in
-  let written_in = if Core_name.is_loop func.name then fx.written_in else func.name in
+  let is_loop = Core_name.is_loop func.name in
+  let written_in = if is_loop then fx.written_in else func.name in
+  let reached_by =
+    if is_loop then fx.reached_by
+    else if fx.shared func.name then
+      Some (Place.v (Core_name.func_span fx.name) ~written_in:fx.name ~entered_at:None)
+    else Some place
+  in
   bindings
-    { fx with written_in; entered_at }
+    { fx with written_in; entered_at; reached_by }
     (start entry func.parameters) place
     (Leave { given; exit })
     body.bindings body.result
@@ -475,7 +487,7 @@ let entry_role (role : Core_check.role) (func : Core_ir.func) =
             (Core_name.func_span func.name)
             "a function with fewer parameters than its captures' leaves")
 
-let func self names role in_place (func : Core_ir.func) : Ssa_ir.func =
+let func self names role in_place shared (func : Core_ir.func) : Ssa_ir.func =
   let fx =
     {
       name = func.name;
@@ -485,6 +497,8 @@ let func self names role in_place (func : Core_ir.func) : Ssa_ir.func =
       in_place;
       written_in = func.name;
       entered_at = None;
+      reached_by = None;
+      shared;
       entries = ref Func_map.empty;
       blocks = Dynarray.create ();
     }
@@ -510,6 +524,32 @@ let func self names role in_place (func : Core_ir.func) : Ssa_ir.func =
     blocks = Trivial_parameters.removed blocks;
   }
 
+(* The callee of each call in [block], one for each. *)
+let rec callees (block : Core_ir.block) =
+  List.concat_map
+    (fun (binding : Core_ir.binding) ->
+      (match binding.computation with
+      | Call { callee; _ } | Call_with_environment { callee; _ } -> [ callee ]
+      | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_value _ | Construct _
+      | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
+      | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _
+      | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
+      | Region_block _ -> [])
+      @ List.concat_map (fun (_, nested) -> callees nested) (Core_tree.sub_blocks binding.computation))
+    block.bindings
+
+(* Whether calls of a function other than its own are not one. *)
+let shared (functions : Core_ir.func list) =
+  let count counts callee =
+    Func_map.update callee (fun calls -> Some (1 + Option.value calls ~default:0)) counts
+  in
+  let calls_of counts (func : Core_ir.func) =
+    List.fold_left count counts
+      (List.filter (fun callee -> not (Core_name.same_func callee func.name)) (callees func.body))
+  in
+  let counts = List.fold_left calls_of Func_map.empty functions in
+  fun name -> Func_map.find_opt name counts <> Some 1
+
 let program self names checked : Ssa_ir.program =
   let program = Core_check.program checked in
   let continuations = One_continuation.derive checked in
@@ -531,7 +571,7 @@ let program self names checked : Ssa_ir.program =
     datatypes = program.datatypes;
     functions =
       List.map
-        (func self names (Core_check.role checked) in_place)
+        (func self names (Core_check.role checked) in_place (shared program.functions))
         (List.filter own program.functions);
     objects = program.objects;
     flat_refs = [];

@@ -316,6 +316,8 @@ check-end-to-end: stage-smlmc
 	    compiler/test/end_to_end '$(abspath $(BUILD))/end-to-end'
 	$(RUBY) compiler/test/end_to_end/board_run.rb '$(abspath $(BUILD))/bin' \
 	    '$(abspath $(BUILD))/board-run'
+	$(RUBY) compiler/test/end_to_end/fault_lines.rb '$(abspath $(BUILD))/bin' \
+	    '$(abspath $(BUILD))/fault-lines'
 	$(RUBY) compiler/test/layout_facts/admitted.rb \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/layout_facts/shape_image.exe' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' compiler/test/layout_facts \

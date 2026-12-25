@@ -445,8 +445,11 @@ judge(const board_t *b, const smlm_slot_report_t *report)
 		return (BOARD_NO_PROGRAM);
 	if (report->slot == SMLM_SLOT_SLOT_STATE_FOREIGN)
 		return (BOARD_UNREADABLE_SLOT);
+#ifndef SMLM_BOARD_SEED_ANOTHER_IMAGE
+	/* Seeded fault: without this, another image's lines are shown. */
 	if (memcmp(report->digest, b->digest, sizeof(b->digest)) != 0)
 		return (BOARD_OTHER_PROGRAM);
+#endif
 	if (report->load == SMLM_SLOT_LINE_KIND_DAMAGED)
 		return (BOARD_DAMAGED);
 	if (report->load == SMLM_SLOT_LINE_KIND_REFUSED)
@@ -653,7 +656,7 @@ follow(board_t *b)
 			o->end = judge(b, &reader.report);
 			if (o->end != BOARD_RUNS && o->end != BOARD_NOT_STARTED)
 				return (false);
-			b->host->fares(b->host->context, o->project, &o->was,
+			b->host->fares(b->host->context, &o->program, &o->was,
 			    &o->report);
 			o->was = o->report;
 		}
@@ -670,7 +673,7 @@ stay(board_t *b)
 {
 	bool again = true;
 
-	b->host->fares(b->host->context, b->out->project, &b->out->was,
+	b->host->fares(b->host->context, &b->out->program, &b->out->was,
 	    &b->out->report);
 	b->out->was = b->out->report;
 	while (again && open_again(b)) {
@@ -701,11 +704,11 @@ board_write_slot(const board_host_t *host, const board_program_t *program,
 	if (program != NULL) {
 		b.image = program->image;
 		b.size = program->size;
-		out->project = program->project;
+		out->program = *program;
 	}
 	if (prepare(&b) && check_picotool(&b) && take_the_board(&b) &&
 	    enter_loader(&b) && identify(&b) && write_slot(&b) &&
-	    restart(&b) && hear(&b) && out->project != NULL)
+	    restart(&b) && hear(&b) && out->program.project != NULL)
 		stay(&b);
 	if (b.ran && !out->changed &&
 	    b.device.product == USB_PRODUCT_LOADER)

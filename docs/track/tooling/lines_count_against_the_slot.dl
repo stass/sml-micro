@@ -1,0 +1,8 @@
+item(id: :lines_count_against_the_slot, title: "The lines that smlm run keeps in an image count against the board's slot, and a refusal for size does not say so", severity: :low) {
+  body(text: """
+    A small program grows by 1 to 3 KB (532 to 1904, 800 to 3156 bytes) where the slot holds
+    256 KB, so a program that fits without its lines can be refused with "the image is larger
+    than a board holds". Either the message names the lines' share, or smlm run builds such a
+    program again without them and says that faults will have no lines.
+    """).
+}

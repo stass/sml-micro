@@ -37,6 +37,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "fault_words.h"
 #include "project.h"
 #include "slot_report.h"
 #include "tool_run.h"
@@ -47,6 +48,20 @@
 
 /* What the console gave to a read; a count of bytes otherwise. */
 #define	BOARD_CONSOLE_LOST	(-1)
+
+/*
+ * A program for a board: its image, of 1 to BOARD_IMAGE_BYTES bytes, that the
+ * caller has judged, the project that it was built from, or NULL, and what the
+ * image says of a fault.
+ */
+typedef struct board_program board_program_t;
+
+struct board_program {
+	const uint8_t	*image;
+	size_t		size;
+	const project_t	*project;
+	fault_image_t	faults;
+};
 
 /*
  * The computer, as the commands use it: its list of devices, picotool, the
@@ -78,21 +93,10 @@ struct board_host {
 	void		(*found)(void *context,
 			    const smlm_slot_identity_t *identity);
 	/* A report of a program that runs; was is all zero with the first. */
-	void		(*fares)(void *context, const project_t *project,
+	void		(*fares)(void *context,
+			    const board_program_t *program,
 			    const smlm_slot_report_t *was,
 			    const smlm_slot_report_t *report);
-};
-
-/*
- * A program for a board: its image, of 1 to BOARD_IMAGE_BYTES bytes, that the
- * caller has judged, and the project that it was built from, or NULL.
- */
-typedef struct board_program board_program_t;
-
-struct board_program {
-	const uint8_t	*image;
-	size_t		size;
-	const project_t	*project;
 };
 
 /* How a command ended. */
@@ -161,7 +165,7 @@ struct board_outcome {
 	bool			in_loader;
 	size_t			devices;
 	smlm_slot_identity_t	identity;
-	const project_t		*project;
+	board_program_t		program;
 	smlm_slot_report_t	was;
 	smlm_slot_report_t	report;
 	tool_end_t		tool;
@@ -186,11 +190,11 @@ void	board_say_found(FILE *to, const smlm_slot_identity_t *identity);
 void	board_say_running(FILE *to, const project_t *project);
 
 /* Each process that ended by a fault, but for the ends that was has too. */
-void	board_say_faults(FILE *to, const project_t *project,
+void	board_say_faults(FILE *to, const board_program_t *program,
     const smlm_slot_report_t *was, const smlm_slot_report_t *report);
 
 /* What fares() is told: the faults, and that the program runs with the first. */
-void	board_say_fares(FILE *to, const project_t *project,
+void	board_say_fares(FILE *to, const board_program_t *program,
     const smlm_slot_report_t *was, const smlm_slot_report_t *report);
 
 /* Why the board refused the program; release is this smlm's own. */

@@ -302,7 +302,7 @@ test_report_processes(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, read_report(&reader, PRESENT "app escalated\n"
 	    "process 00000000 00000003 live 00000000\n"
 	    "process 00000001 00000004 stopped 00000005\n"
-	    "faulted divide_by_zero 0000001c\n"
+	    "faulted divide_by_zero 0000001c\ncaller 00000024\ncaller 00000008\n"
 	    "process 00000002 00000004 stopped 00000000\nreturned\n"
 	    "process 00000003 00000004 stopped 00000000\nended\n"
 	    "end\n"), SMLM_SLOT_READING_WHOLE);
@@ -319,8 +319,15 @@ test_report_processes(smlm_unit_t *unit)
 	SMLM_CHECK(unit, strcmp(process->fault.untrusted,
 	    "divide_by_zero") == 0);
 	SMLM_CHECK_EQ(unit, process->offset, 0x1c);
+	SMLM_CHECK_EQ(unit, process->caller_count, 2);
+	SMLM_CHECK_EQ(unit, process->callers[0], 0x24);
+	SMLM_CHECK_EQ(unit, process->callers[1], 0x08);
 	SMLM_CHECK_EQ(unit, report->processes[3].end,
 	    SMLM_SLOT_LINE_KIND_ENDED);
+	SMLM_CHECK(unit, !reads_whole(PRESENT "app running\n"
+	    "process 00000000 00000000 stopped 00000000\n"
+	    "faulted bounds 0000001c\ncaller 00000001\ncaller 00000002\n"
+	    "caller 00000003\ncaller 00000004\ncaller 00000005\nend\n"));
 	/* No slot stands twice, and none is left out of a report with room. */
 	SMLM_CHECK(unit, !reads_whole(PRESENT "app running\n"
 	    "process 00000001 00000000 live 00000000\n"

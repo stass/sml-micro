@@ -149,8 +149,9 @@ project_build(const project_t *project, const char *image, const char *places,
 	char compiler[PROJECT_PATH_BYTES];
 	char file[PROJECT_NAME_BYTES + 2], program[PROJECT_NAME_BYTES + 2];
 	char build[] = "build", option[] = "--places";
-	char *const argv[] = { compiler, build, option, (char *)(uintptr_t)places,
-	    file, program, (char *)(uintptr_t)image, NULL };
+	char debug[] = "--debug";
+	char *const argv[] = { compiler, build, debug, option,
+	    (char *)(uintptr_t)places, file, program, (char *)(uintptr_t)image, NULL };
 
 	compiler_path(compiler);
 	argument(file, project->file_untrusted);

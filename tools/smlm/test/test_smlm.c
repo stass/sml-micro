@@ -1063,8 +1063,8 @@ smlm_run_ends_with_the_build(smlm_unit_t *unit)
 	write_file(unit, "blink.sml", (const uint8_t *)"", 0);
 	write_image(unit, "image", true, 0, NULL);
 	put_script(unit, "smlmc", "#!/bin/sh\n"
-	    "/bin/cp image \"$6\"\n: > \"$3\"\n"
-	    "echo \"$1 $2 $4 $5\" >&2\nexit 3\n");
+	    "/bin/cp image \"$7\"\n: > \"$4\"\n"
+	    "echo \"$1 $2 $3 $5 $6\" >&2\nexit 3\n");
 	put_script(unit, "picotool", "#!/bin/sh\n: > asked\nexit 1\n");
 
 	o = run_project(unit);
@@ -1072,7 +1072,7 @@ smlm_run_ends_with_the_build(smlm_unit_t *unit)
 	path_of(path, "asked");
 	SMLM_CHECK(unit, access(path, F_OK) != 0);
 	SMLM_CHECK(unit, strcmp(o.err,
-	    "build --places blink.toml blink.sml\n") == 0);
+	    "build --debug --places blink.toml blink.sml\n") == 0);
 
 	/* A file that smlm run alone could mean as well. */
 	write_file(unit, "run", (const uint8_t *)"", 0);

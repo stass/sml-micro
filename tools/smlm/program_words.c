@@ -17,7 +17,6 @@
 #include "board.h"
 #include "section_file.h"
 #include "slot_rules.h"
-#include "smlm_isa.h"
 
 static void
 put(FILE *to, const char *text)
@@ -70,69 +69,20 @@ board_say_running(FILE *to, const project_t *project)
 
 /* ---- faults ---------------------------------------------------------------- */
 
-/* What a process did, by the name that a report gives its fault. */
-static const char *
-what_it_did(const char *name)
-{
-	smlm_isa_fault_t fault = 0;
-
-#define	SAME_NAME(enumerator, text)					\
-	if (strcmp(name, #text) == 0)					\
-		fault = enumerator;
-	SMLM_ISA_FAULT_LIST(SAME_NAME)
-#undef SAME_NAME
-	switch (fault) {
-	case SMLM_ISA_FAULT_OVERFLOW:
-		return ("a number left the range of its type (Overflow)");
-	case SMLM_ISA_FAULT_DIVIDE_BY_ZERO:
-		return ("it divided by zero (DivideByZero)");
-	case SMLM_ISA_FAULT_BOUNDS:
-		return ("it went past the end of something (Bounds)");
-	case SMLM_ISA_FAULT_REGION_LIMIT:
-		return ("a region was full (RegionLimit)");
-	case SMLM_ISA_FAULT_HEAP_LIMIT:
-		return ("it ran out of heap (HeapLimit)");
-	case SMLM_ISA_FAULT_OBJECT_TOO_LARGE:
-		return ("it made a value that is too large (ObjectTooLarge)");
-	case SMLM_ISA_FAULT_STACK_LIMIT:
-		return ("it ran out of stack (StackLimit)");
-	case SMLM_ISA_FAULT_LOAN_EXPIRED:
-		return ("it used a buffer after its loan ended (LoanExpired)");
-	case SMLM_ISA_FAULT_QUOTA:
-		return ("it passed one of its limits (Quota)");
-	case SMLM_ISA_FAULT_UNREACHABLE:
-		return ("it came to a place that it calls unreachable "
-		    "(Unreachable)");
-	case SMLM_ISA_FAULT_BAD_MESSAGE:
-		return ("a message was not of its type (BadMessage)");
-	}
-	return (NULL);
-}
-
 static void
-say_fault(FILE *to, const project_t *project, const smlm_slot_process_t *p)
+say_fault(FILE *to, const board_program_t *program, const smlm_slot_process_t *p)
 {
-	const char *const did = what_it_did(p->fault.untrusted);
+	const fault_told_t fault = { .name_untrusted = p->fault.untrusted,
+	    .process = p->slot, .class_number = p->class_number,
+	    .offset = p->offset, .callers = p->callers,
+	    .caller_count = p->caller_count };
 
-	if (project != NULL && p->class_number < project->class_count) {
-		fputs("The process ", to);
-		put(to, project->classes[p->class_number].name_untrusted);
-	} else {
-		fprintf(to, "Process %" PRIu32 " of class %" PRIu32, p->slot,
-		    p->class_number);
-	}
-	fputs(" stopped: ", to);
-	if (did != NULL) {
-		fputs(did, to);
-	} else {
-		fputs("it ended by the fault ", to);
-		put(to, p->fault.untrusted);
-	}
-	fprintf(to, ", at code offset %" PRIu32 ".", p->offset);
+	fault_say(to, &program->faults, program->project, &fault);
 	if (p->state != SMLM_SLOT_PROCESS_STATE_STOPPED)
 		fprintf(to, " It starts again; %" PRIu32 " so far.",
 		    p->restarts);
 	fputc('\n', to);
+	fault_say_more(to, &program->faults, program->project, &fault);
 }
 
 /* Whether the earlier report has this end of the process already. */
@@ -152,25 +102,25 @@ was_said(const smlm_slot_report_t *was, const smlm_slot_process_t *p)
 }
 
 void
-board_say_faults(FILE *to, const project_t *project,
+board_say_faults(FILE *to, const board_program_t *program,
     const smlm_slot_report_t *was, const smlm_slot_report_t *report)
 {
 	for (uint32_t i = 0; i < report->process_count; i++) {
 		const smlm_slot_process_t *const p = &report->processes[i];
 
 		if (p->end == SMLM_SLOT_LINE_KIND_FAULTED && !was_said(was, p))
-			say_fault(to, project, p);
+			say_fault(to, program, p);
 	}
 }
 
 void
-board_say_fares(FILE *to, const project_t *project,
+board_say_fares(FILE *to, const board_program_t *program,
     const smlm_slot_report_t *was, const smlm_slot_report_t *report)
 {
 	/* The first of a command's reports says that the program runs at all. */
 	if (was->load == 0)
-		board_say_running(to, project);
-	board_say_faults(to, project, was, report);
+		board_say_running(to, program->project);
+	board_say_faults(to, program, was, report);
 }
 
 bool

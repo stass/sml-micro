@@ -1073,7 +1073,26 @@ let stop t ~pc ~continuations =
   in
   found origins pc @ List.concat_map (found calls) continuations
 
-let image t = caught (fun () -> Container.write t.sections t.shapes ~schemas:t.schemas ~constants:t.constants
+(* A file of the program is named without its directories, one of the Basis by
+   the path that the compiler gives it. *)
+let rec debug_place place : Debug_section.place =
+  let { Place.span; written_in; reached_by; entered_at = _ } = place in
+  let path = Source_text.escaped_path span.file in
+  let source, file =
+    if List.mem_assoc path Basis_text.files then (Image_types.Library, path)
+    else (Image_types.Program, Filename.basename path)
+  in
+  { file; source; func = Core_name.func_name written_in; line = span.start.line;
+    column = span.start.column; entered_at = Option.map debug_place reached_by }
+
+let debug_section t =
+  match by_section_pc t (fun func -> func.origins) with
+  | [] -> None
+  | origins -> Some (Debug_section.write (List.map (fun (pc, place) -> (pc, debug_place place)) origins))
+
+let image ?(debug = false) t = caught (fun () ->
+    let debug = if debug then debug_section t else None in
+    Container.write ?debug t.sections t.shapes ~schemas:t.schemas ~constants:t.constants
     ~message_limit:t.message_limit ~classes:t.classes)
 
 let places ~kinds t =

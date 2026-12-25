@@ -1,0 +1,13 @@
+item(id: :debug_section_other_readers, title: "smlm-inspect and the log formatter do not read the debug section, and no separate file holds it", severity: :low) {
+  body(text: """
+    smlm reads the section for a fault (tools/smlm/source_map.c). smlm-inspect prints no places,
+    logs are not formatted yet, and an image that is to be small cannot leave its lines in a file
+    of their own beside a build ID (design 17, Build output). Also open there: a function of the
+    library that several calls of one function share in place names that function's own line, not
+    the call's, since the code does not tell which call it was, and after a call in tail position
+    the line is an outer caller's: FILE:LINE looks as exact there as for the call itself, and only
+    the words "reached from FUNCTION" tell. A file of a program at a path
+    that a file of the Basis has, basis/list.sml, is taken for the library's
+    (Driver.debug_place compares names).
+    """).
+}

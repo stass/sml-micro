@@ -22,6 +22,7 @@ constant(name: :erased_byte, value: 0xFF).       # what a byte of erased flash r
 
 constant(name: :line_bytes, value: 128).         # past the longest line, its newline included
 constant(name: :report_processes, value: 64).    # the most processes one report lists
+constant(name: :report_callers, value: 4).      # the most callers one report lists of a process
 constant(name: :report_names, value: 64).        # the most device names one report lists
 
 # ---------------------------------------------------------------- the header
@@ -212,6 +213,7 @@ line_kind(name: :app, tag: "app").            # the image was admitted
 line_kind(name: :process, tag: "process").    # a process slot, the number of its class, its state and restarts
 line_kind(name: :returned, tag: "returned").  # how that process last ended: by returning,
 line_kind(name: :faulted, tag: "faulted").    # by a fault, at this code offset,
+line_kind(name: :caller, tag: "caller").      # called from here, as the line before it says of whom,
 line_kind(name: :ended, tag: "ended").        # or from outside
 line_kind(name: :more, tag: "more").          # the process slots that the report leaves out
 line_kind(name: :close, tag: "end").
@@ -234,6 +236,7 @@ field_of(kind: :process, position: 3, name: :state, form: :process_state).
 field_of(kind: :process, position: 4, name: :restarts, form: :word).
 field_of(kind: :faulted, position: 1, name: :fault, form: :name).
 field_of(kind: :faulted, position: 2, name: :offset, form: :word).
+field_of(kind: :caller, position: 1, name: :offset, form: :word).
 field_of(kind: :more, position: 1, name: :count, form: :word).
 
 # Each field of each kind as one member, for the C tables.
@@ -293,7 +296,9 @@ forbid line_bound_short if longest(kind: k, bytes: b), constant(name: :line_byte
 # report wherever it stands. On the console a newline goes before it, which
 # ends a line that was cut there; so an empty line opens nothing and says
 # nothing. Process lines stand in the order of their slots, and more
-# follows only when they are report_processes.
+# follows only when they are report_processes. A caller line gives the place
+# where a caller of the faulted code would have gone on, the innermost first,
+# and one that repeats the line before it is left out, as of a recursion.
 
 relation opening(kind: line_kind) one.
 relation closing(kind: line_kind) one.
@@ -351,6 +356,11 @@ follow(from: :process, to: :close).
 follow(from: :returned, to: :process).
 follow(from: :returned, to: :more).
 follow(from: :returned, to: :close).
+follow(from: :faulted, to: :caller).
+follow(from: :caller, to: :caller).
+follow(from: :caller, to: :process).
+follow(from: :caller, to: :more).
+follow(from: :caller, to: :close).
 follow(from: :faulted, to: :process).
 follow(from: :faulted, to: :more).
 follow(from: :faulted, to: :close).
@@ -371,6 +381,7 @@ relation repeated(kind: line_kind, bound: symbol) lone per kind.
 
 repeated(kind: :process, bound: :report_processes).
 repeated(kind: :name, bound: :report_names).
+repeated(kind: :caller, bound: :report_callers).
 
 relation reached(kind: line_kind).
 

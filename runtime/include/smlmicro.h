@@ -755,6 +755,18 @@ bool		smlm_health_process(const smlm_engine_t *e, uint32_t app,
     uint32_t process, smlm_process_health_t *out);
 
 /*
+ * The callers of the code whose fault ended the process: the places in the
+ * image's code section where each would have gone on, the innermost first.  A
+ * run of equal ones, which a recursion leaves, is given once, and the outer ones
+ * past SMLM_HEALTH_CALLERS are left out.  Returns how many of callers it filled:
+ * none for a process that last ended otherwise, or that there is not.
+ */
+#define	SMLM_HEALTH_CALLERS	4
+
+uint32_t	smlm_health_callers(const smlm_engine_t *e, uint32_t app,
+    uint32_t process, uint32_t callers[SMLM_HEALTH_CALLERS]);
+
+/*
  * Writes a bounded, self-describing snapshot of the engine's state into
  * buffer and returns the bytes written.
  */

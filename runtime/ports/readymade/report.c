@@ -10,6 +10,9 @@
 /* The time after which a line that found no room is offered again, at most. */
 #define	ROOM_PAUSES	50
 
+static_assert(SMLM_HEALTH_CALLERS == SMLM_SLOT_REPORT_CALLERS,
+    "a report has a line for each caller that the engine gives");
+
 /* ---- a line ------------------------------------------------------------- */
 
 /*
@@ -224,6 +227,19 @@ process_line(smlm_ready_report_t *r)
 	return (true);
 }
 
+/* The next caller of the faulted process that was said, or the next process. */
+static bool
+after_fault(smlm_ready_report_t *r)
+{
+	const uint32_t process = r->index - 1;
+
+	if (r->callers == r->state.caller_counts[process])
+		return (process_line(r));
+	word_line(r, SMLM_SLOT_LINE_KIND_CALLER,
+	    r->state.callers[process][r->callers++]);
+	return (true);
+}
+
 /* How the process that was said last ended, or the next process. */
 static bool
 after_process(smlm_ready_report_t *r)
@@ -238,6 +254,7 @@ after_process(smlm_ready_report_t *r)
 		begin(r, SMLM_SLOT_LINE_KIND_FAULTED);
 		add_name(r, p->fault);
 		add_word(r, p->fault_at);
+		r->callers = 0;
 		return (true);
 	}
 	return (process_line(r));
@@ -294,8 +311,10 @@ line_after(smlm_ready_report_t *r)
 		return (name_line(r));
 	case SMLM_SLOT_LINE_KIND_APP:
 	case SMLM_SLOT_LINE_KIND_RETURNED:
-	case SMLM_SLOT_LINE_KIND_FAULTED:
 		return (process_line(r));
+	case SMLM_SLOT_LINE_KIND_FAULTED:
+	case SMLM_SLOT_LINE_KIND_CALLER:
+		return (after_fault(r));
 	case SMLM_SLOT_LINE_KIND_PROCESS:
 		return (after_process(r));
 	case SMLM_SLOT_LINE_KIND_NONE:
@@ -355,9 +374,12 @@ look(smlm_ready_report_t *r)
 	if (r->engine == NULL)
 		return;
 	(void)smlm_health_app(r->engine, 0, &r->state.app);
-	for (uint32_t i = 0; i < listed(r); i++)
+	for (uint32_t i = 0; i < listed(r); i++) {
 		(void)smlm_health_process(r->engine, 0, i,
 		    &r->state.processes[i]);
+		r->state.caller_counts[i] = (uint8_t)smlm_health_callers(
+		    r->engine, 0, i, r->state.callers[i]);
+	}
 }
 
 /* Whether the engine says anything else now than the last report. */

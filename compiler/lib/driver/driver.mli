@@ -249,9 +249,10 @@ val closure_sites : t -> (int * Emit.closure_site) list
     names no instruction, or no call, is an [Invalid_argument]. *)
 val stop : t -> pc:int -> continuations:int list -> Place.t list
 
-(** [image t] is the image of [t]: its sections in their container
-    (Container.write), the bytes [smlmc build] writes. *)
-val image : t -> (string, refusal) result
+(** [image ?debug t] is the image of [t]: its sections in their container
+    (Container.write), the bytes [smlmc build] writes, with the place of every
+    instruction (Debug_section) if [debug], which is false left out. *)
+val image : ?debug:bool -> t -> (string, refusal) result
 
 (** [listing t] is the listing of [t] (Listing), its text made only when
     asked for; or [Internal] when a

@@ -38,6 +38,9 @@ enum {
 	RESTART_TAKES_MS = 700,
 };
 
+/* What follows a fault of an image without lines. */
+#define	NO_LINES	"The image was built without the lines of its source. "	\
+	"smlmc build --debug keeps them.\n"
 #define	IDENTITY	"smlmicro 00000001 0.1 KB2040\n"
 #define	DIGEST_TEXT	(2 * SMLM_SHA256_BYTES + 1)
 
@@ -465,8 +468,8 @@ is_read(void *context)
 }
 
 static void
-fares(void *context, const project_t *project, const smlm_slot_report_t *was,
-    const smlm_slot_report_t *report)
+fares(void *context, const board_program_t *program,
+    const smlm_slot_report_t *was, const smlm_slot_report_t *report)
 {
 	const size_t used = strlen(model.heard);
 	FILE *const f = tmpfile();
@@ -474,7 +477,7 @@ fares(void *context, const project_t *project, const smlm_slot_report_t *was,
 	(void)context;
 	if (f == NULL)
 		return;
-	board_say_fares(f, project, was, report);
+	board_say_fares(f, program, was, report);
 	rewind(f);
 	(void)fread(model.heard + used, 1, sizeof(model.heard) - used - 1, f);
 	fclose(f);
@@ -910,9 +913,9 @@ test_stay_faults(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, load_image(), BOARD_LEFT);
 	SMLM_CHECK(unit, heard(STAY_RUNNING
 	    "The process worker stopped: it divided by zero (DivideByZero), at "
-	    "code offset 16. It starts again; 1 so far.\n"
+	    "code offset 16. It starts again; 1 so far.\n" NO_LINES
 	    "The process worker stopped: it ran out of heap (HeapLimit), at "
-	    "code offset 32.\n"));
+	    "code offset 32.\n" NO_LINES));
 
 	begin();
 	model.project = &stay_project;
@@ -922,7 +925,7 @@ test_stay_faults(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, load_image(), BOARD_PROGRAM_ENDED);
 	SMLM_CHECK(unit, heard(STAY_RUNNING));
 	SMLM_CHECK(unit, says("The process main stopped: it divided by zero "
-	    "(DivideByZero), at code offset 16.\n"
+	    "(DivideByZero), at code offset 16.\n" NO_LINES
 	    "The program stopped. The board is ready: fix the program and run "
 	    "it again.\n"));
 
@@ -976,7 +979,7 @@ test_unplugged(smlm_unit_t *unit)
 	"process 00000000 00000000 stopped 00000000\n"			\
 	"faulted divide_by_zero 00000010\nend\n"
 #define	STAY_FAULTED	"The process main stopped: it divided by zero "		\
-	"(DivideByZero), at code offset 16.\n"
+	"(DivideByZero), at code offset 16.\n" NO_LINES
 
 /*
  * A reset is no end: the board is heard again, and the same fault is a new one.
@@ -1070,8 +1073,8 @@ test_reports(smlm_unit_t *unit)
 		{ IDENTITY "present @\napp escalated\n"
 		    "process 00000000 00000001 stopped 00000004\n"
 		    "faulted Div 0000001c\nend\n", BOARD_PROGRAM_ENDED,
-		    "Process 0 of class 1 stopped: it ended by the fault Div, at "
-		    "code offset 28.\n"
+		    "The process 0 stopped: it ended by the fault Div, at "
+		    "code offset 28.\n" NO_LINES
 		    "The program stopped. The board is ready: fix the program "
 		    "and run it again.\n" },
 		{ "smlmicro 00000002 0.3 KB2040\n", BOARD_OTHER_FORMAT,

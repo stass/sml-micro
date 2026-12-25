@@ -83,10 +83,12 @@ put_process(writer_t *w, const smlm_slot_process_t *process)
 	    process_state_word(process->state), process->restarts);
 	if (process->end == SMLM_SLOT_LINE_KIND_RETURNED)
 		put(w, "returned\n");
-	else if (process->end == SMLM_SLOT_LINE_KIND_FAULTED)
+	else if (process->end == SMLM_SLOT_LINE_KIND_FAULTED) {
 		put(w, "faulted %s %08" PRIx32 "\n", process->fault.untrusted,
 		    process->offset);
-	else if (process->end == SMLM_SLOT_LINE_KIND_ENDED)
+		for (uint32_t i = 0; i < process->caller_count; i++)
+			put(w, "caller %08" PRIx32 "\n", process->callers[i]);
+	} else if (process->end == SMLM_SLOT_LINE_KIND_ENDED)
 		put(w, "ended\n");
 	else if (process->end != 0)
 		abort();

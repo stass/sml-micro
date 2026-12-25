@@ -27,7 +27,7 @@ A directory record is 12 bytes: `u16 kind, u16 flags, u32 offset, u32 bytes`. Of
 | 5 | Message schemas |
 | 6 | Needs, quotas and process classes (one section) |
 | 7 | Root maps |
-| 8 | Debug metadata, optional |
+| 8 | Debug metadata, optional: the places in the source of the instructions (section 17, "Build output"). No load reads it |
 
 Code offsets count code units from the start of the code section. Static tables use zero-based IDs. There are no relocations and no pointer patches.
 

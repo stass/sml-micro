@@ -65,6 +65,7 @@
 #include "bound.h"
 #include "devices.h"
 #include "engine.h"
+#include "frame.h"
 #include "interp.h"
 #include "period.h"
 #include "scheduler.h"
@@ -1003,6 +1004,36 @@ smlm_health_process(const smlm_engine_t *e, uint32_t app, uint32_t process,
 #endif
 	}
 	return (true);
+}
+
+/*
+ * Each frame but the first of a stack has its record in the word before it, and
+ * the record says how far down its caller's frame starts: so the base falls at
+ * every turn, and the walk ends with the stack whatever a record says.
+ */
+uint32_t
+smlm_health_callers(const smlm_engine_t *e, uint32_t app, uint32_t process,
+    uint32_t callers[SMLM_HEALTH_CALLERS])
+{
+	const smlm_process_slot_t *s;
+	smlm_frame_record_t record;
+	uint32_t base, count = 0;
+
+	if (process >= smlm_engine_processes(e, app))
+		return (0);
+	s = &e->apps[app].peers->slots[process];
+	if (s->process != NULL || s->end.result != SMLM_ISA_RESULT_FAULTED)
+		return (0);
+	base = s->end_base;
+	while (base > 0 && count < SMLM_HEALTH_CALLERS) {
+		record = smlm_frame_record_read(s->stack[base - 1]);
+		if (record.slot >= base)
+			break;
+		base -= 1 + record.slot;
+		if (count == 0 || callers[count - 1] != record.pc)
+			callers[count++] = record.pc;
+	}
+	return (count);
 }
 
 /* Hands the driver of each device that a loaded app holds its binding's values. */

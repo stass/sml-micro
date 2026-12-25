@@ -48,22 +48,23 @@ type process_class = {
   needs : need list;  (** the devices its process is handed, in their order *)
 }
 
-(** [write sections shapes ~schemas ~constants ~message_limit ~classes] is the
+(** [write ?debug sections shapes ~schemas ~constants ~message_limit ~classes] is the
     image holding them: the header of version 1, one directory record for each
-    required kind in the order of their IDs, and the sections in that order,
+    present kind in the order of their IDs, and the sections in that order,
     each at the first aligned offset after the one before it, with zero
     padding; the CRC-32 of the whole image with its CRC field zero.  The code
     section, the function table and the root-map table are [sections], the shape
     section [shapes], the schema section [schemas], the constant section
     [constants], and the quota section [message_limit], the most bytes a
-    message of the app encodes to, then the table of [classes]; the optional
-    debug section is left out.  The header counts [classes].
+    message of the app encodes to, then the table of [classes]; the
+    optional debug section is [debug] (Debug_section.write), or is left out.
+    The header counts [classes].
 
     The bytes depend on the arguments alone, so two builds of one program
     write one image.  Every value fits its field, since [sections] is
     within the bounds of Code_sections.write; [Invalid_argument] would be a
     bug here. *)
-val write : Code_sections.t -> Shape_section.t ->
+val write : ?debug:string -> Code_sections.t -> Shape_section.t ->
   schemas:Schema_section.t -> constants:string ->
   message_limit:int -> classes:process_class list -> string
 

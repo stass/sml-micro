@@ -1312,8 +1312,8 @@ let wrong_argument_counts_get_usage () =
   usage_of [ "dis" ] "usage: smlmc dis CODE\n";
   usage_of [ "dis"; "a"; "b" ] "usage: smlmc dis CODE\n";
   let build_usage =
-    "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [--places PLACES] [MANIFEST] SOURCE \
-     IMAGE\n"
+    "usage: smlmc build [--kinds KINDS]... [--listing LISTING] [--places PLACES] [--debug] \
+     [MANIFEST] SOURCE IMAGE\n"
   in
   usage_of [ "build"; "p.sml" ] build_usage;
   usage_of [ "build"; "app.toml"; "p.sml"; "p.img"; "p.code" ] build_usage;

@@ -150,7 +150,7 @@ let quota_section ~message_limit classes =
 
 (* The bytes of the section of [kind], or [None] for the optional kind,
    which the image leaves out. *)
-let contents (sections : Code_sections.t) (shapes : Shape_section.t) (schemas : Schema_section.t)
+let contents ~debug (sections : Code_sections.t) (shapes : Shape_section.t) (schemas : Schema_section.t)
     constants ~message_limit classes
     (kind : Image.section_kind) =
   match kind with
@@ -161,7 +161,7 @@ let contents (sections : Code_sections.t) (shapes : Shape_section.t) (schemas : 
   | Constants -> Some constants
   | Needs_quotas_and_process_classes -> Some (quota_section ~message_limit classes)
   | Message_schemas -> Some (schemas :> string)
-  | Debug_metadata -> None
+  | Debug_metadata -> debug
 
 let aligned offset =
   (offset + Image.alignment - 1) / Image.alignment * Image.alignment
@@ -200,13 +200,13 @@ let section image index (kind, start, bytes) =
   put Image.directory_record_bytes (String.length bytes);
   Bytes.blit_string bytes 0 image start (String.length bytes)
 
-let write sections shapes ~schemas ~constants ~message_limit ~classes =
+let write ?debug sections shapes ~schemas ~constants ~message_limit ~classes =
   let present =
     List.filter_map
       (fun kind ->
         Option.map
           (fun bytes -> (kind, bytes))
-          (contents sections shapes schemas constants ~message_limit classes kind))
+          (contents ~debug sections shapes schemas constants ~message_limit classes kind))
       Image.section_kind_list
   in
   let count = List.length present in

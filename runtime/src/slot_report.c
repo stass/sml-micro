@@ -302,6 +302,22 @@ end_process(smlm_slot_report_t *report, const line_t *line)
 	return (true);
 }
 
+/* Adds a caller to the last process; false when the report has no room. */
+static bool
+add_caller(smlm_slot_report_t *report, const value_t *values)
+{
+	smlm_slot_process_t *process;
+
+	if (report->process_count == 0)
+		return (false);
+	process = &report->processes[report->process_count - 1];
+	if (process->caller_count == SMLM_SLOT_REPORT_CALLERS)
+		return (false);
+	process->callers[process->caller_count++] =
+	    values[SMLM_SLOT_LINE_FIELD_CALLER_OFFSET].number;
+	return (true);
+}
+
 /*
  * Puts in report what line states; false when the report has no room, or for a
  * line that says that none was left out or that some were from a report with
@@ -341,6 +357,8 @@ state_line(smlm_slot_report_t *report, const line_t *line)
 		report->has_need = true;
 		report->need = values[SMLM_SLOT_LINE_FIELD_NEED_NUMBER].number;
 		return (true);
+	case SMLM_SLOT_LINE_KIND_CALLER:
+		return (add_caller(report, values));
 	case SMLM_SLOT_LINE_KIND_HOLDER:
 		report->held_by = line->kind;
 		report->holder = values[SMLM_SLOT_LINE_FIELD_HOLDER_NUMBER].number;

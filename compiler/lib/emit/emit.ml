@@ -1658,13 +1658,17 @@ let add_span buffer (span : Span.t) =
   List.iter (add_number buffer)
     [ span.start.line; span.start.column; span.stop.line; span.stop.column ]
 
-(* The spans of [place]'s chain.  The names of the functions its constructs
-   are written in stay out: two functions whose whole forms are equal, spans
-   included, come from the same constructs. *)
+(* The spans of [place]'s chain, and of the calls it was reached by, which the
+   debug section gives and the chain does not.  The names of the functions its
+   constructs are written in stay out: two functions whose whole forms are
+   equal, spans included, come from the same constructs. *)
 let add_place buffer place =
-  let chain = Place.chain place in
-  add_number buffer (List.length chain);
-  List.iter (fun link -> add_span buffer (Place.span link)) chain
+  let add_links links =
+    add_number buffer (List.length links);
+    List.iter (fun link -> add_span buffer (Place.span link)) links
+  in
+  add_links (Place.chain place);
+  add_links (Place.reached place)
 
 let add_label buffer label =
   let letter, n = match label with Block n -> ('b', n) | Stub n -> ('s', n) | Upper n -> ('u', n) | Past n -> ('e', n) in

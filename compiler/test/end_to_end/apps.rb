@@ -377,7 +377,7 @@ module Apps
             /not loaded \(unsupported\): a process class restarts after a fault or a return/)
       short = of_classes("short", spawned, started, process("small", start: 1, heap: 16)) or return
       check("the third process short of heap", Apps.run(tool("smlm"), short), FAULTED, "",
-            "smlm: #{short}: process 2 ended by a fault: heap_limit\n")
+            /\Asmlm: #{short}: the process 2 stopped: it ran out of heap \(HeapLimit\), at code offset \d+\.\n/)
       many = of_classes("many", started, process("many", start: 0, heap: 1 << 20, rest: "slots = 65535")) or return
       check("slots past any engine", Apps.run(tool("smlm"), many), REFUSED, "", /the images need more memory than one engine holds/)
     end
@@ -387,7 +387,7 @@ module Apps
       trees = File.join(@bench, "binary-trees")
       full = built(File.join(trees, "small_heap.toml"), File.join(trees, "binary_trees.sml"), "small") or return
       check("a fault beside a return", Apps.run(tool("smlm"), good, full), FAULTED, "",
-            "smlm: #{full}: process 0 ended by a fault: heap_limit\n")
+            /\Asmlm: #{full}: the process 0 stopped: it ran out of heap \(HeapLimit\), at code offset \d+\.\n/)
 
       bytes = File.binread(good)
       several_entries
