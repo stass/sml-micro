@@ -24,7 +24,7 @@ item(id: :step_descriptor_within_image, title: "The rows of the messaging instru
     The load judges the mailbox of a class again only where it
     starts its processes, so M8.8 judges a spawned class's in the copy that it keeps.
     (2) spec/image part 9 names no descriptor for the argument of a spawned class: a third
-    `endpoint_list` member, with its rule and forbidden sample, before M8.8. (3) The numbers' fields in the quota section, with the rest
+    `endpoint_list` member, with its rule and forbidden sample, before M8.8b. (3) The numbers' fields in the quota section, with the rest
     of its layout (quota_section_rules_in_image_spec), and with the list of routes the rule that
     each route has one number: spec/image checks that for the mailboxes, whose classes it counts.
   """).
