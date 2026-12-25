@@ -1,0 +1,4 @@
+# @replaces watch_figures
+# The delivery of a signal priced at 17, more than MAXSTEP: an opportunity whose
+# grant is MAXSTEP may not pay it.
+constant(name: :watch_tranche, value: 17).

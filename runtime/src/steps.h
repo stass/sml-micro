@@ -4427,29 +4427,62 @@ enroll_timer(const smlm_process_t *process, uint32_t pc, uint32_t descriptor,
 	    process->objects, pc, descriptor, message, at));
 }
 
-/*
- * TIMER A,B,d: A becomes the token of a timer that delivers the message in the
- * slots from B to the process itself, once the duration in the pair A has
- * passed, and again after each further one where slot A + 2 is not zero.  A walk
- * that goes on leaves the PC at the instruction, as a send's does.
- */
+/* What a step of a registration, which did how, makes of the process. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-meaning_timer(smlm_hot_t *r, const smlm_operands_t *o,
-    const uint8_t *end)
+end_enrolling(smlm_hot_t *r, smlm_enrollment_t how, const uint8_t *end)
 {
-	switch (enroll_timer(r->call->process, pc_of(r, r->at),
-	    smlm_trailing_unit(o), &r->slots[o->b], &r->slots[o->a])) {
+	switch (how) {
 	case SMLM_ENROLLED:
 		r->at = end;
 		return (SMLM_STEP_GO_ON);
 	case SMLM_ENROLLING_GOES_ON:
 		return (SMLM_STEP_GO_ON);
+	case SMLM_ENROLLING_NO_DEVICE:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	case SMLM_ENROLLING_BAD_MESSAGE:
 		break;
 	case SMLM_ENROLLING_QUOTA:
 		return (fault(r, SMLM_ISA_FAULT_QUOTA));
 	}
 	return (fault(r, SMLM_ISA_FAULT_BAD_MESSAGE));
+}
+
+/*
+ * TIMER A,B,d: A becomes the token of a timer that delivers the message in the
+ * slots from B to the process itself, once the duration in the pair A has
+ * passed, and again after each further one where slot A + 2 is not zero.  A
+ * walk that goes on leaves the PC at the instruction, as a send's does.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_timer(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
+{
+	return (end_enrolling(r, enroll_timer(r->call->process,
+	    pc_of(r, r->at), smlm_trailing_unit(o), &r->slots[o->b],
+	    &r->slots[o->a]), end));
+}
+
+/* WATCH for the process, in a step of its walk, as enroll_timer(). */
+[[gnu::noinline]] static smlm_enrollment_t
+enroll_watch(const smlm_process_t *process, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at)
+{
+	return (smlm_peers_watch(process->peers, process->slot,
+	    process->objects, pc, descriptor, message, at));
+}
+
+/*
+ * WATCH A,B,d: A, which holds the word of a device, becomes the token of its
+ * watch, which delivers the message in the slots from B to the process itself,
+ * now and again whenever the device signals.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_watch(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
+{
+	return (end_enrolling(r, enroll_watch(r->call->process,
+	    pc_of(r, r->at), smlm_trailing_unit(o), &r->slots[o->b],
+	    &r->slots[o->a]), end));
 }
 
 /* CANCEL A: the registration that the token in A names, if any, is ended. */

@@ -5,27 +5,26 @@
  */
 
 /*
- * The engine core: the checks of smlm_init()
- * on what the host passes, the placement of the engine in its arenas, the
- * funnel through which a load reserves, smlm_start(), and smlm_run(),
- * which drives the scheduler (scheduler.h) over the started processes.
+ * The engine core: the checks of smlm_init() on what the host passes, the
+ * placement of the engine in its arenas, the funnel through which a load
+ * reserves, smlm_start(), and smlm_run(), which drives the scheduler
+ * (scheduler.h) over the started processes.
  *
- * Everything the host passes is checked before anything is written: each
- * check is a pure function of the arguments that returns its refusal, and
- * smlm_init() writes the engine only once all have passed, from copies
- * of the host's structures that it checked.  Sizes are
- * computed with checked arithmetic against the largest size of the target,
- * so nothing wraps on a 32-bit target either.
+ * Everything the host passes is checked before anything is written: each check
+ * is a pure function of the arguments that returns its refusal, and
+ * smlm_init() writes the engine only once all have passed, from copies of the
+ * host's structures that it checked.  Sizes are computed with checked
+ * arithmetic against the largest size of the target, so nothing wraps on a
+ * 32-bit target either.
  *
  * A run is the scheduler's loop (smlm_sched_run) with the engine as its
  * environment: the observation reads the port's clock and maps it to the
- * period, the poll reads the stop flag and the run's other reasons to
- * return, and the worker call is the interpreter on the slot's process,
- * lent the one reader of the stop flag for the polls inside the call,
- * whose answer is checked against the scheduler's contract before the
- * scheduler sees it.  The decisions are the scheduler's; this file applies
- * them and is the edge where the clock, the alarm and the stop flag are
- * read and written.
+ * period, the poll reads the stop flag and the run's other reasons to return,
+ * and the worker call is the interpreter on the slot's process, lent the one
+ * reader of the stop flag for the polls inside the call, whose answer is
+ * checked against the scheduler's contract before the scheduler sees it.  The
+ * decisions are the scheduler's; this file applies them and is the edge where
+ * the clock, the alarm and the stop flag are read and written.
  *
  * An app's processes are its process slots (process_block.h), which its load
  * filled and which the scheduler's rotation of the app numbers alike.  The
@@ -33,26 +32,27 @@
  * leaves of it, a stop or a turn's end in the middle of an instruction
  * included, stays in its own block until it is entered again.
  *
- * This build is a stopgap behind the scheduler's and the engine's
- * interfaces: an app has weight 1 and no cap, since this build reads no app
- * policy from an image; an app halts for good, by smlm_stop() or once a process
- * of it has spent its restarts; and of the service sources, one for each queue
- * and then the source of timers (timers.h), only the last ever has work.  Each queue has its ring
- * (ring.h), into which smlm_post_isr() posts and whose published records every
- * observation admits, in queue order; nothing in this build takes them, so a
- * ring takes queue_records posts and then counts losses.
+ * This build is a stopgap behind the scheduler's and the engine's interfaces:
+ * an app has weight 1 and no cap, since this build reads no app policy from an
+ * image; an app halts for good, by smlm_stop() or once a process of it has
+ * spent its restarts; and of the service sources, one for each queue and then
+ * those of timers (timers.h) and of the signals of devices (watches.h), only
+ * the last two ever have work.  Each queue has its ring (ring.h), into which
+ * smlm_post_isr() posts and whose published records every observation admits,
+ * in queue order; nothing in this build takes them, so a ring takes
+ * queue_records posts and then counts losses.
  *
  * The engine writes the replay trace, if anybody reads it, through its one
- * writer (trace_writer.h) to the port's sink: each host call it records
- * (init, start, run, stop_app) with its result, each intake of a run as it is
- * read (the observation's clock reading, the period it enters, what each queue
- * admits with the records' bytes, a poll that finds the stop flag), and
- * each decision the scheduler reports (scheduler.h).  The writer only takes
- * values: nothing the engine decides reads it back, so a sink that refuses
- * or is absent changes no decision.  Before each load of the stop flag the
- * engine hands the port's poll() what the run has spent, so a port can
- * request the stop a trace recorded there.  None of a load's records is
- * written: no loader makes them.
+ * writer (trace_writer.h) to the port's sink: each host call it records (init,
+ * start, run, stop_app) with its result, each intake of a run as it is read
+ * (the observation's clock reading, the period it enters, what each queue
+ * admits with the records' bytes, a poll that finds the stop flag), and each
+ * decision the scheduler reports (scheduler.h).  The writer only takes values:
+ * nothing the engine decides reads it back, so a sink that refuses or is
+ * absent changes no decision.  Before each load of the stop flag the engine
+ * hands the port's poll() what the run has spent, so a port can request the
+ * stop a trace recorded there.  None of a load's records is written: no loader
+ * makes them.
  */
 
 #include <stdatomic.h>
@@ -73,10 +73,19 @@
 #include "smlm_sched.h"
 #include "stop_poll.h"
 #include "timers.h"
+#include "watches.h"
 #include "trace_writer.h"
 
 /* The memory classes, which index the engine's spaces less 1. */
 #define CLASSES		3
+
+/* The sources that are no queue's: that of timers and that of signals. */
+#define ENGINE_SOURCES	2u
+
+/* What a source needs at most for its next tranche. */
+#define DEAREST_TRANCHE							\
+	(SMLM_SCHED_TIMER_TRANCHE > SMLM_SCHED_WATCH_TRANCHE ?		\
+	    SMLM_SCHED_TIMER_TRANCHE : SMLM_SCHED_WATCH_TRANCHE)
 
 /* The bounds of a port's tick rate. */
 #define TICK_HZ_MIN	1000u
@@ -176,12 +185,18 @@ struct smlm_engine {
 	size_t			 ring_bytes;
 	/* The scheduler over the apps, whose books are a table in NORMAL. */
 	smlm_sched_t		 sched;
-	/* A source for each queue, never ready, and then that of timers. */
+	/*
+	 * A source for each queue, never ready, and then those of timers and of
+	 * the devices' signals.
+	 */
 	smlm_sched_service_t	 service;
 	/* The due times that the source of timers serves. */
 	smlm_timers_t		 timers;
-	/* The devices that the loaded apps hold. */
+	/* The devices that the loaded apps hold, and who is told of them. */
 	smlm_bound_t		 bound;
+	smlm_watches_t		 watches;
+	/* The periods that ended with service work that their cap left over. */
+	uint32_t		 overruns;
 	/* Of the last load that was refused, for smlm_health(). */
 	smlm_device_refusal_t	 refusal;
 	/* What is still to do, kept across returns. */
@@ -240,6 +255,8 @@ static void		 init_sched(smlm_engine_t *e, smlm_sched_app_t *books,
 static uint32_t		 arena_classes(const smlm_arena_t *by_class[CLASSES]);
 static void		 write_result(smlm_engine_t *e, smlm_err code);
 static void		 admit(smlm_engine_t *e, uint32_t queue);
+static void		 count_overrun(smlm_engine_t *e);
+static uint32_t		 watch_source(const smlm_engine_t *e);
 static bool		 halt_under_way(const smlm_engine_t *e, uint32_t app);
 static smlm_end_kind_t	 kind_of(smlm_isa_result_t result);
 
@@ -265,7 +282,8 @@ bool
 smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 {
 	uint64_t apps_at, books, books_at, dma, fast, normal, normal_and_fast;
-	uint64_t firsts, firsts_at, ring_bytes, rings, rings_at, sources_at;
+	uint64_t firsts, firsts_at, owed_at, ring_bytes, rings, rings_at;
+	uint64_t sources_at;
 	uint64_t table, tables_end, timers, timers_at;
 	uint64_t rows_at, values_at;
 	uint32_t rows, sources, values;
@@ -285,10 +303,16 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 	books_at = tables_end;
 	if (!grow(&tables_end, books, limit))
 		return (false);
-	if (ckd_add(&sources, cfg->queues, 1u))
+	if (ckd_add(&sources, cfg->queues, ENGINE_SOURCES))
 		return (false);
 	sources_at = tables_end;
-	if (!grow(&tables_end, (uint64_t)smlm_sched_ready_words(sources) *
+	/* A count of 32 bits times the size of a row is below 2^64. */
+	if (!smlm_bound_room(cfg->board, &rows, &values))
+		return (false);
+	owed_at = sources_at + (uint64_t)smlm_sched_ready_words(sources) *
+	    sizeof(uint32_t);
+	if (!grow(&tables_end, ((uint64_t)smlm_sched_ready_words(sources) +
+	    smlm_watches_words(rows)) *
 	    sizeof(uint32_t), limit))
 		return (false);
 	if (ckd_mul(&timers, (uint64_t)cfg->apps, sizeof(smlm_due_times_t)) ||
@@ -300,9 +324,6 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 		return (false);
 	firsts_at = tables_end;
 	if (!grow(&tables_end, firsts, limit))
-		return (false);
-	/* A count of 32 bits times the size of a row is below 2^64. */
-	if (!smlm_bound_room(cfg->board, &rows, &values))
 		return (false);
 	rows_at = tables_end;
 	if (!grow(&tables_end, (uint64_t)rows * sizeof(smlm_held_t), limit))
@@ -330,6 +351,7 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 		.apps_at = (size_t)apps_at,
 		.books_at = (size_t)books_at,
 		.sources_at = (size_t)sources_at,
+		.owed_at = (size_t)owed_at,
 		.timers_at = (size_t)timers_at,
 		.firsts_at = (size_t)firsts_at,
 		.rows_at = (size_t)rows_at,
@@ -533,6 +555,8 @@ device_in_an_arena(const smlm_arena_t *by_class[CLASSES],
 	    kind->operation_count * sizeof(device->calls[0])) ||
 	    in_an_arena(by_class, device->state, device->place_bytes == 0 ? 1 :
 	    (size_t)device->places * device->place_bytes) ||
+	    in_an_arena(by_class, device->ready, device->ready == NULL ? 0 :
+	    device->places * sizeof(device->ready[0])) ||
 	    in_an_arena(by_class, device->name,
 	    smlm_name_bytes(device->name) + 1) ||
 	    in_an_arena(by_class, device->admits,
@@ -712,6 +736,10 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	e->bound = (smlm_bound_t){ .board = config.board,
 	    .rows = (void *)(base + layout.rows_at),
 	    .values = (void *)(base + layout.values_at) };
+	/* Zeroed too, so nothing is owed. */
+	e->watches = (smlm_watches_t){ .bound = &e->bound,
+	    .owed = (void *)(base + layout.owed_at),
+	    .source = watch_source(e) };
 	/* Zeroed as well, so every ring is empty. */
 	e->rings = base + layout.rings_at;
 	e->ring_bytes = layout.ring_bytes;
@@ -762,6 +790,13 @@ timer_source(const smlm_engine_t *e)
 	return (e->config.queues);
 }
 
+/* The number of the source of the devices' signals, the last one. */
+static uint32_t
+watch_source(const smlm_engine_t *e)
+{
+	return (timer_source(e) + 1);
+}
+
 /*
  * Sets up the scheduler over every app slot, in slot order, with the cost
  * profile's constants: each app of weight 1 and no cap, with no process slot
@@ -785,7 +820,7 @@ init_sched(smlm_engine_t *e, smlm_sched_app_t *books, uint32_t *sources)
 	for (uint32_t i = 0; i < e->config.apps; i++)
 		books[i] = (smlm_sched_app_t){ .weight = 1 };
 	e->service = (smlm_sched_service_t){ .cap = e->config.service_cap,
-	    .sources = { .count = timer_source(e) + 1, .ready = sources } };
+	    .sources = { .count = watch_source(e) + 1, .ready = sources } };
 	if (!smlm_sched_init(&e->sched, &cfg, books, e->config.apps,
 	    &e->service))
 		__builtin_trap();
@@ -923,6 +958,7 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 		admitted.peers->tick_hz = e->port.tick_hz;
 		admitted.peers->timers = &e->timers;
 		admitted.peers->timer_source = timer_source(e);
+		admitted.peers->watches = &e->watches;
 	}
 	e->timers.entries[slot] = admitted.timers;
 	if (admitted.held != NULL)
@@ -1185,6 +1221,12 @@ smlm_engine_served(const smlm_engine_t *e, uint32_t slot)
 	return (slot < e->config.apps ? e->apps[slot].served : 0);
 }
 
+uint32_t
+smlm_engine_overruns(const smlm_engine_t *e)
+{
+	return (e->overruns);
+}
+
 uint64_t
 smlm_engine_mandatory(const smlm_engine_t *e, uint32_t slot)
 {
@@ -1292,6 +1334,9 @@ typedef struct {
 	bool		 alarm_owed;
 } run_t;
 
+static void		 pay_ordinary(run_t *run, uint32_t source, uint32_t app,
+			    uint32_t cost, uint32_t subject);
+
 /*
  * An observation.  It reads the port's clock once, keeps the larger of the
  * reading and the clock value, at most SMLM_CLOCK_END, and says whether that
@@ -1299,10 +1344,12 @@ typedef struct {
  * the end of the current one; the scheduler then restores the allowances.
  * Then it admits, in queue order, what each queue's producer has published, by
  * one load of the ring's published index; and it wakes the source of timers
- * once the first due time has come, by one comparison.  It processes nothing.
- * Its trace records are written in that order: the reading as the port gave
- * it, the period when it enters one, and for each queue that admitted any its
- * count and then each record.
+ * once the first due time has come, by one comparison.  Last it reads the
+ * ready flag of each device that an app holds, and wakes the source of their
+ * signals if a watch is owed one.  It processes nothing.  Its trace records
+ * are written in that order: the reading as the port gave it, the period when
+ * it enters one, and for each queue that admitted any its count and then each
+ * record.
  */
 static bool
 observe(void *ctx)
@@ -1320,6 +1367,8 @@ observe(void *ctx)
 	if (reading > e->clock)
 		e->clock = reading;
 	entered = smlm_period_advance(&e->period, e->clock);
+	if (entered)
+		count_overrun(e);
 #ifndef SMLM_ENGINE_SEED_PERIOD_LATE
 	/* Seeded fault: without this, the period follows the admissions. */
 	if (entered)
@@ -1331,6 +1380,8 @@ observe(void *ctx)
 		admit(e, q);
 	if (e->clock >= smlm_timers_earliest(&e->timers))
 		(void)smlm_sched_wake_source(&e->sched, timer_source(e));
+	if (smlm_watches_observe(&e->watches))
+		(void)smlm_sched_wake_source(&e->sched, watch_source(e));
 #ifdef SMLM_ENGINE_SEED_PERIOD_LATE
 	if (entered)
 		SMLM_TRACE_WRITE(&e->trace, period, e->fuel,
@@ -1338,6 +1389,29 @@ observe(void *ctx)
 		    .period = e->period.index });
 #endif
 	return (entered);
+}
+
+/*
+ * Counts the period that has ended, before the allowances are restored, if it
+ * leaves work to a source and too little allowance for a service turn.  A turn
+ * under way that can still pay a tranche was not held back by the cap.
+ */
+static void
+count_overrun(smlm_engine_t *e)
+{
+#ifndef SMLM_ENGINE_SEED_OVERRUN_OF_ANY_PERIOD
+	const smlm_sched_t *s = &e->sched;
+	const bool serving = s->phase != SMLM_SCHED_NONE &&
+	    s->turn.worker.kind == SMLM_SCHED_SOURCE;
+
+	/* Seeded fault: without this, a period with room is counted too. */
+	if (e->service.cap == 0 ||
+	    e->service.allowance >= s->config.maxstep ||
+	    (serving && s->turn.credit >= DEAREST_TRANCHE))
+		return;
+#endif
+	if (e->service.sources.ready_count != 0 && e->overruns < UINT32_MAX)
+		e->overruns++;
 }
 
 /*
@@ -1514,49 +1588,94 @@ timer_tranche(run_t *run)
 {
 	smlm_engine_t *e = run->e;
 	const smlm_timer_entry_t entry = smlm_timers_first(&e->timers);
-	smlm_app_slot_t *app = &e->apps[entry.app];
+	const smlm_app_slot_t *app = &e->apps[entry.app];
 	const uint32_t slot = smlm_peers_timer_slot(app->peers,
 	    smlm_engine_processes(e, entry.app), entry.number);
 
-	count_spent(run, SMLM_SCHED_TIMER_TRANCHE);
-#ifdef SMLM_ENGINE_SEED_OTHER_ACCOUNT
-	/* Seeded fault: every tranche is charged to the first app. */
-	app = e->apps;
-#endif
-	if (ckd_add(&app->served, app->served, SMLM_SCHED_TIMER_TRANCHE))
-		app->served = UINT64_MAX;
-	SMLM_TRACE_WRITE(&e->trace, tranche, e->fuel,
-	    &(smlm_trace_tranche_fields_t){
-	    .kind = SMLM_TRACE_TRANCHE_KIND_ORDINARY,
-	    .source = timer_source(e), .account = entry.app,
-	    .cost = SMLM_SCHED_TIMER_TRANCHE, .subject = entry.number });
-	smlm_peers_serve_timer(e->apps[entry.app].peers, slot, entry.number);
+	pay_ordinary(run, timer_source(e), entry.app, SMLM_SCHED_TIMER_TRANCHE,
+	    entry.number);
+	smlm_peers_serve_timer(app->peers, slot, entry.number);
 }
 
 /*
- * The call of the source of timers: a tranche for each entry that is due, while
- * they fit.  It spends at most one window, SMLM_ISA_POLL, behind the poll that
- * precedes every call, so it makes none of its own, and answers with the cost
- * of the next tranche where more are due.
+ * A tranche of the source of the devices' signals: charged to the app that
+ * holds the next device whose watch is owed a delivery, it delivers it.
+ */
+static void
+watch_tranche(run_t *run)
+{
+	smlm_engine_t *e = run->e;
+	const smlm_held_t *held = smlm_watches_take(&e->watches);
+
+	pay_ordinary(run, watch_source(e), held->app, SMLM_SCHED_WATCH_TRANCHE,
+	    (uint32_t)(held->entry - e->config.board->devices));
+	smlm_peers_serve_watch(e->apps[held->app].peers, held);
+}
+
+/*
+ * Counts the fuel of a tranche of source, about subject, in the account of the
+ * app that it serves.
+ */
+static void
+pay_ordinary(run_t *run, uint32_t source, uint32_t app, uint32_t cost,
+    uint32_t subject)
+{
+	smlm_engine_t *e = run->e;
+	uint64_t *account = &e->apps[app].served;
+
+#ifdef SMLM_ENGINE_SEED_OTHER_ACCOUNT
+	/* Seeded fault: every tranche is charged to the first app. */
+	account = &e->apps->served;
+#endif
+	count_spent(run, cost);
+	if (ckd_add(account, *account, cost))
+		*account = UINT64_MAX;
+	SMLM_TRACE_WRITE(&e->trace, tranche, e->fuel,
+	    &(smlm_trace_tranche_fields_t){
+	    .kind = SMLM_TRACE_TRANCHE_KIND_ORDINARY, .source = source,
+	    .account = app, .cost = cost, .subject = subject });
+}
+
+/* Whether source, one of the engine's own, has a tranche to do. */
+static bool
+source_has_work(const smlm_engine_t *e, uint32_t source)
+{
+	return (source == timer_source(e) ?
+	    e->clock >= smlm_timers_earliest(&e->timers) :
+	    e->watches.count != 0);
+}
+
+/*
+ * The call of source, that of timers or of the devices' signals: a tranche for
+ * each entry that is due, or for each delivery that is owed, while they fit.
+ * It spends at most one window, SMLM_ISA_POLL, behind the poll that precedes
+ * every call, so it makes none of its own, and answers with the cost of the
+ * next tranche where more are due.
  */
 static smlm_sched_answer_t
-serve_timers(run_t *run, smlm_fuel_t quantum)
+serve_source(run_t *run, uint32_t source, smlm_fuel_t quantum)
 {
 	const smlm_engine_t *e = run->e;
+	const bool timers = source == timer_source(e);
+	const uint32_t cost = timers ? SMLM_SCHED_TIMER_TRANCHE :
+	    SMLM_SCHED_WATCH_TRANCHE;
 	const uint32_t most = quantum.raw < SMLM_ISA_POLL ? quantum.raw :
 	    SMLM_ISA_POLL;
 	uint32_t spent = 0;
 
-	while (e->clock >= smlm_timers_earliest(&e->timers)) {
-		if (most - spent < SMLM_SCHED_TIMER_TRANCHE)
+	while (source_has_work(e, source)) {
+		if (most - spent < cost)
 			return ((smlm_sched_answer_t){
 			    .kind = SMLM_SCHED_OUT_OF_FUEL,
 			    .spent = smlm_fuel(spent),
-			    .cost = smlm_fuel(SMLM_SCHED_TIMER_TRANCHE) });
-		timer_tranche(run);
-		spent += SMLM_SCHED_TIMER_TRANCHE;
+			    .cost = smlm_fuel(cost) });
+		if (timers)
+			timer_tranche(run);
+		else
+			watch_tranche(run);
+		spent += cost;
 	}
-	/* smlm_peers_set_timer() leaves no source ready without a due entry. */
+	/* Whoever takes the last work of a source out leaves it not ready. */
 	if (spent == 0)
 		__builtin_trap();
 	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
@@ -1744,7 +1863,7 @@ reset_tranche(run_t *run)
 /*
  * The call of the mandatory queue: a tranche for each slot that a halt has
  * still to visit and then for each reset that is owed, while they fit, within
- * one window as in serve_timers(), so that a stop is found between two windows.
+ * one window as in serve_source(), so that a stop is found between two windows.
  */
 static smlm_sched_answer_t
 do_mandatory(run_t *run, smlm_fuel_t quantum)
@@ -1781,7 +1900,7 @@ do_mandatory(run_t *run, smlm_fuel_t quantum)
 
 /*
  * The call of a slot whose process has begun where another ended: the units that
- * clear its stack, while they fit, within one window as in serve_timers(), paid
+ * clear its stack, while they fit, within one window as in serve_source(), paid
  * from the turn of the slot's own app.  The last answers with the cost of the
  * process's first step.
  */
@@ -1815,7 +1934,7 @@ clear_stack(run_t *run, smlm_process_slot_t *slot, smlm_fuel_t quantum)
 
 /*
  * The call of a slot whose process has ended: the units of its cleanup, while
- * they fit, within one window as in serve_timers().  They are paid as the steps
+ * they fit, within one window as in serve_source().  They are paid as the steps
  * of a process are, from the turn of the slot's own app.  It is out of line, so
  * that the call of a live process does not pay for it.
  */
@@ -1859,7 +1978,7 @@ clean(run_t *run, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 }
 
 /*
- * The worker call: the mandatory queue, the source of timers, or the
+ * The worker call: the mandatory queue, a source of the engine's own, or the
  * interpreter on the slot's process, on all the fuel that the worker may spend.
  *
  * Its answer is checked against what the scheduler trusts and does not check
@@ -1890,10 +2009,10 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		return (do_mandatory(run, quantum));
 	}
 	if (worker.kind == SMLM_SCHED_SOURCE &&
-	    worker.index == timer_source(e)) {
+	    worker.index >= timer_source(e)) {
 		if (quantum.raw != 0)
 			arm(run);
-		return (serve_timers(run, quantum));
+		return (serve_source(run, worker.index, quantum));
 	}
 	if (worker.kind != SMLM_SCHED_SLOT ||
 	    worker.index >= smlm_engine_processes(e, worker.app))
@@ -2065,7 +2184,8 @@ decided(void *ctx, const smlm_sched_decision_t *d)
 
 /*
  * The wake time of an engine whose time has not ended: 0 while it is runnable,
- * else the first due time.  Where that has come, and still nothing is runnable,
+ * else the first due time.  Where that has come or a watch is owed a delivery,
+ * and still nothing is runnable,
  * the service allowance cannot pay a tranche, and the wake time is the next
  * period's start.
  */
@@ -2076,6 +2196,11 @@ wake_time(const smlm_engine_t *e, bool runnable)
 
 	if (runnable)
 		return (0);
+#ifndef SMLM_ENGINE_SEED_OWED_WAKES_NOBODY
+	/* Seeded fault: without this, the host sleeps on an owed delivery. */
+	if (e->watches.count != 0)
+		at = e->clock;
+#endif
 	if (at <= e->clock)
 		at = e->period.end < SMLM_CLOCK_END ? e->period.end :
 		    SMLM_CLOCK_END;

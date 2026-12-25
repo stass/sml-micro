@@ -145,6 +145,7 @@ All of section 11, "Engine loop" and "Scheduling across apps".
 | "A halt is one bounded change", its processes ended by tranches "each visiting one slot at one price": the price | `halt_tranche` (section `halt_figures`), `config_halt_tranche` |
 | "A due entry is passed by nothing that was not due before it": the one price of the timers' tranche | `constant` row `timer_tranche` (section `timer_figures`), `config_timer_tranche` |
 | "starting the reset of each device of an ended process, one bounded call for each": the one price of the tranche, a hypothesis like every tranche price until gate G7b settles it on a board (tracker `device_call_cost`); that nothing else of an end is mandatory, and that an unpaid start is kept, is the scheduler model's | `constant` row `reset_tranche` (section `reset_figures`), `config_reset_tranche` |
+| "timers and the signals of devices" are ordinary service work: the one price of a tranche that delivers a device's signal, a hypothesis like the reset's; the order of the deliveries is `DeviceSource.tla`'s | `constant` row `watch_tranche` (section `watch_figures`), `config_watch_tranche` |
 | "collection, the clearing of a frame stack and the cleanup of an ended process are charged per bounded step of the slot": the one price of a unit of a cleanup and the records of a ring that one unit takes, a hypothesis until a board measures it | `constant` rows `cleanup_step`, `cleanup_records` (section `cleanup_figures`), `config_cleanup_step` |
 | Section 6, "A step pays for advancing its cursor", "The price of the next step comes from its phase": the units of each phase, one price per step covering its ending, the move chunk, the payload stretch and the run of bitmap words | `collector_phase`, `collector_step`, `constant` rows `move_chunk`, `payload_stretch` and `bitmap_stretch` (section `collector_figures` inside section `collector`), `config_collector_step` |
 | The table of "The turn is judged when it is next": out of fuel, yielded, waiting, ended | The `:run` rules: unit, end (section `loop`), yield (section `yield`), the two waiting rules; section `kill` |
@@ -186,6 +187,7 @@ A variant file begins with `# @replaces name`. The test builds its program from 
 | `variant_cleanup_step_over_maxstep` | A unit of a cleanup priced at 17 | `config_cleanup_step` (`review_cap17`) |
 | `variant_clearing_step_over_maxstep` | A unit of the clearing of a stack priced at 17 | `config_clearing_step` (`review_cap17`) |
 | `variant_reset_tranche_over_maxstep` | The start of a reset priced at 17 | `config_reset_tranche` (`review_cap17`) |
+| `variant_watch_tranche_over_maxstep` | The delivery of a signal priced at 17 | `config_watch_tranche` (`review_cap17`) |
 
 Every constraint of `sched.dl` fires in some variant or configuration test. A constraint that follows from others is not stated: an app's spending in a round is bounded by `round_conservation` with `negative_deficit` and `negative_credit`, and a period's by `period_conservation` with `negative_allowance` and `negative_credit`.
 

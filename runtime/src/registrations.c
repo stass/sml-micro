@@ -82,6 +82,37 @@ smlm_registrations_open(smlm_registrations_t *r, uint32_t bytes,
 	s->period = period;
 	s->bytes = (uint16_t)bytes;
 	s->target = false;
+	s->watched = 0;
+	issue(r, slot);
+	return (slot);
+}
+
+uint32_t
+smlm_registrations_watch(smlm_registrations_t *r, uint32_t slot,
+    uint32_t device, const uint8_t *record, uint32_t bytes)
+{
+	smlm_registration_t *s;
+
+	/* Not reached: a process has at most 255 devices. */
+	if (device >= UINT8_MAX)
+		__builtin_trap();
+	if (bytes > r->room)
+		return (SMLM_REGISTRATION_NONE);
+#ifndef SMLM_REGISTRATIONS_SEED_WATCH_BESIDE
+	/* Seeded fault: without this, a second watch needs a slot of its own. */
+	if (slot != SMLM_REGISTRATION_NONE)
+		end(r, slot);
+	else
+#endif
+		slot = lowest_free(r);
+	if (slot == SMLM_REGISTRATION_NONE)
+		return (slot);
+	s = &r->slots[slot];
+	__builtin_memcpy(message_of(r, slot), record, bytes);
+	s->period = 0;
+	s->bytes = (uint16_t)bytes;
+	s->target = false;
+	s->watched = (uint8_t)(device + 1);
 	issue(r, slot);
 	return (slot);
 }
@@ -98,6 +129,7 @@ smlm_registrations_expect(smlm_registrations_t *r, uint64_t serial)
 	s->period = 0;
 	s->bytes = 0;
 	s->target = true;
+	s->watched = 0;
 	s->serial = serial;
 	issue(r, slot);
 	return (slot);
@@ -227,6 +259,7 @@ smlm_registrations_firing(const smlm_registrations_t *r, uint32_t slot,
 	    .token = s->token,
 	    .missed = s->firings - 1,
 	    .reply = s->target,
+	    .watch = s->watched != 0,
 	};
 	return (true);
 }
@@ -248,7 +281,7 @@ smlm_registrations_take(smlm_registrations_t *r, smlm_mailbox_t *m,
 	s->firings = 0;
 #ifndef SMLM_REGISTRATIONS_SEED_ONCE_STAYS
 	/* Seeded fault: without this, a slot that fired once is never free. */
-	if (pending && s->period == 0)
+	if (pending && s->period == 0 && s->watched == 0)
 		end(r, slot);
 #else
 	(void)pending;

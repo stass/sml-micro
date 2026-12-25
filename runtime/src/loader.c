@@ -111,7 +111,8 @@ static smlm_err	check_bindings(const load_t *load,
     smlm_device_refusal_t *refusal);
 static smlm_err	bind_needs(load_t *load, smlm_device_refusal_t *refusal);
 static const smlm_held_t *hand_devices(const load_t *load,
-    const smlm_class_t *c, const smlm_kind_t *const kinds[], uint32_t first);
+    const smlm_class_t *c, const smlm_kind_t *const kinds[], uint32_t first,
+    uint32_t process);
 static smlm_err	load_image(smlm_engine_t *e, const smlm_image_t *image,
     load_t *load, smlm_device_refusal_t *refusal);
 static const smlm_kind_t **needs_of(const load_t *load,
@@ -384,7 +385,7 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 		held = NULL;
 		if (p.class.needs != 0) {
 			held = hand_devices(load, &p.class,
-			    needs_of(load, grant) + needs, needs);
+			    needs_of(load, grant) + needs, needs, next);
 			if (held == NULL)
 				return (SMLM_ERR_IMAGE);
 			needs += p.class.needs;
@@ -553,21 +554,25 @@ bind_needs(load_t *load, smlm_device_refusal_t *refusal)
 }
 
 /*
- * The rows of the needs from first on, one for each need that c states, if they
- * are those of one class and of the kinds that admission found; else NULL.
+ * The rows of the needs from first on, one for each need that c states, if
+ * they are those of one class and of the kinds that admission found; else
+ * NULL.  They become those of the app's process slot process.
  */
 static const smlm_held_t *
 hand_devices(const load_t *load, const smlm_class_t *c,
-    const smlm_kind_t *const kinds[], uint32_t first)
+    const smlm_kind_t *const kinds[], uint32_t first, uint32_t process)
 {
 	const smlm_bound_t *bound = load->binding.bound;
-	const smlm_held_t *held = &bound->rows[bound->count + first];
+	smlm_held_t *held = &bound->rows[bound->count + first];
 
 	if (held->devices != c->needs)
 		return (NULL);
 	for (uint32_t i = 0; i < c->needs; i++)
 		if (held[i].entry->kind != kinds[i])
 			return (NULL);
+	/* Every need of the load is bound, so no binding is asked for again. */
+	for (uint32_t i = 0; i < c->needs; i++)
+		held[i].process = process;
 	return (held);
 }
 

@@ -52,6 +52,15 @@ static smlm_inbox_t	*inbox_of(const smlm_process_slot_t *s,
 static smlm_enrollment_t	enroll(const smlm_peers_t *peers,
     const smlm_process_slot_t *s, const uint8_t *record, uint32_t bytes,
     uint32_t *at);
+static smlm_enrollment_t	enroll_step(const smlm_peers_t *peers,
+    uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, const smlm_held_t *device, uint32_t *at);
+static smlm_enrollment_t	enroll_watch(const smlm_peers_t *peers,
+    const smlm_process_slot_t *s, const smlm_held_t *device,
+    const uint8_t *record, uint32_t bytes, uint32_t *at);
+static void	rest_watches(const smlm_peers_t *peers);
+static void	unlink_source(const smlm_peers_t *peers,
+    const smlm_process_slot_t *s, uint32_t registration);
 static uint32_t	owner_of(const smlm_peers_t *peers, uint32_t word,
     uint32_t *registration);
 static bool	answer(const smlm_peers_t *peers, const uint32_t *at,
@@ -392,6 +401,12 @@ write_origin(const smlm_firing_t *firing, uint32_t *to)
 		to[2] = 0;
 		return;
 	}
+	if (firing->watch) {
+		to[0] = SMLM_ISA_ORIGIN_KIND_DEVICE;
+		to[1] = firing->token;
+		to[2] = 0;
+		return;
+	}
 	to[0] = SMLM_ISA_ORIGIN_KIND_TIMER;
 #ifndef SMLM_PEERS_SEED_ORIGIN_PARTS_EXCHANGED
 	to[1] = firing->missed;
@@ -463,6 +478,37 @@ smlm_peers_timer(const smlm_peers_t *peers, uint32_t slot,
     smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
     const uint32_t *message, uint32_t *at)
 {
+	return (enroll_step(peers, slot, objects, pc, descriptor, message, NULL,
+	    at));
+}
+
+smlm_enrollment_t
+smlm_peers_watch(const smlm_peers_t *peers, uint32_t slot,
+    smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at)
+{
+	const smlm_held_t *device = smlm_peer_device(peers, slot, at[0]);
+
+#ifdef SMLM_PEERS_SEED_WATCH_IN_TABLE
+	/* Seeded fault: the word is looked up in the engine's record. */
+	if (at[0] < peers->watches->bound->count)
+		device = &peers->watches->bound->rows[at[0]];
+#endif
+	if (device == NULL)
+		return (SMLM_ENROLLING_NO_DEVICE);
+	return (enroll_step(peers, slot, objects, pc, descriptor, message, device,
+	    at));
+}
+
+/*
+ * A step of the walk of a registration's message, whose last one registers: a
+ * timer, or the watch of device where that is not NULL.
+ */
+static smlm_enrollment_t
+enroll_step(const smlm_peers_t *peers, uint32_t slot, smlm_objects_t *objects,
+    uint32_t pc, uint32_t descriptor, const uint32_t *message,
+    const smlm_held_t *device, uint32_t *at)
+{
 	const smlm_owner_t owner = { .kind = SMLM_PENDING_MESSAGE, .pc = pc };
 	const smlm_process_slot_t *s = peers == NULL ? NULL :
 	    &peers->slots[slot];
@@ -482,7 +528,8 @@ smlm_peers_timer(const smlm_peers_t *peers, uint32_t slot,
 	switch (pack_step(objects, descriptor, message, record, place, &walk,
 	    &bytes)) {
 	case SMLM_PACKED:
-		how = enroll(peers, s, record, bytes, at);
+		how = device == NULL ? enroll(peers, s, record, bytes, at) :
+		    enroll_watch(peers, s, device, record, bytes, at);
 		break;
 	case SMLM_PACKING_GOES_ON:
 		smlm_message_walk_keep(objects, owner, &walk.place);
@@ -525,6 +572,84 @@ enroll(const smlm_peers_t *peers, const smlm_process_slot_t *s,
 	return (SMLM_ENROLLED);
 }
 
+/*
+ * Sets the watch of device, one of the process in s, with the finished record,
+ * and fires it, since what the device had to tell may have come before; at at
+ * goes its token.  Or finds no slot.
+ */
+static smlm_enrollment_t
+enroll_watch(const smlm_peers_t *peers, const smlm_process_slot_t *s,
+    const smlm_held_t *device, const uint8_t *record, uint32_t bytes,
+    uint32_t *at)
+{
+	smlm_registrations_t *r = &s->inbox->registrations;
+	const uint32_t registration = smlm_registrations_watch(r,
+	    device->watch != 0 ? device->watch - 1u : SMLM_REGISTRATION_NONE,
+	    (uint32_t)(device - s->held), record, bytes);
+
+	if (registration == SMLM_REGISTRATION_NONE)
+		return (SMLM_ENROLLING_QUOTA);
+	smlm_watches_set(peers->watches, device, registration);
+	rest_watches(peers);
+#ifndef SMLM_PEERS_SEED_WATCH_OWES_NOTHING
+	/* Seeded fault: without this, what came before the watch is missed. */
+	(void)smlm_registrations_fire(r, &s->inbox->mailbox, registration, 1,
+	    *peers->clock);
+#endif
+	at[0] = smlm_registrations_token(r, registration);
+	return (SMLM_ENROLLED);
+}
+
+/* Leaves the source of the devices' signals ready only while one is owed. */
+static void
+rest_watches(const smlm_peers_t *peers)
+{
+#ifdef SMLM_PEERS_SEED_WATCHES_STAY_READY
+	/* Seeded fault: the source keeps its turn with nothing to deliver. */
+	return;
+#endif
+	if (peers->watches->count == 0)
+		(void)smlm_sched_rest_source(peers->sched,
+		    peers->watches->source);
+}
+
+/*
+ * Takes out what fires slot registration of the process in s, whose
+ * registration has ended: its due time, or the watch of its device.
+ */
+static void
+unlink_source(const smlm_peers_t *peers, const smlm_process_slot_t *s,
+    uint32_t registration)
+{
+	const uint32_t device = smlm_registrations_watched(
+	    &s->inbox->registrations, registration);
+
+	smlm_peers_set_timer(peers, first_timer(s) + registration,
+	    SMLM_DUE_NEVER);
+	if (device == SMLM_REGISTRATION_NONE)
+		return;
+#ifdef SMLM_PEERS_SEED_WATCH_STAYS
+	/* Seeded fault: a signal fires what the slot holds next. */
+	return;
+#endif
+	smlm_watches_end(peers->watches, &s->held[device], registration);
+	rest_watches(peers);
+}
+
+void
+smlm_peers_serve_watch(const smlm_peers_t *peers, const smlm_held_t *held)
+{
+	const smlm_process_slot_t *s = smlm_peer_live(peers, held->process);
+
+	if (s == NULL)
+		return;
+	/* Not reached: the end of a registration takes its watch out. */
+	if (!smlm_registrations_fire(&s->inbox->registrations,
+	    &s->inbox->mailbox, held->watch - 1u, 1, *peers->clock))
+		__builtin_trap();
+	(void)smlm_sched_wake(peers->sched, peers->app, held->process);
+}
+
 void
 smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot, uint32_t token)
 {
@@ -538,8 +663,7 @@ smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot, uint32_t token)
 		return;
 #ifndef SMLM_PEERS_SEED_CANCELED_STAYS_ARMED
 	/* Seeded fault: without this, the slot's next registration fires early. */
-	smlm_peers_set_timer(peers, first_timer(s) + registration,
-	    SMLM_DUE_NEVER);
+	unlink_source(peers, s, registration);
 #endif
 }
 
@@ -581,8 +705,7 @@ smlm_peers_clean(const smlm_peers_t *peers, uint32_t slot,
 #endif
 #ifndef SMLM_PEERS_SEED_TIMERS_STAY
 		/* Seeded fault: without this, the next process has its timer. */
-		smlm_peers_set_timer(peers, first_timer(s) + registration,
-		    SMLM_DUE_NEVER);
+		unlink_source(peers, s, registration);
 #endif
 		break;
 	}

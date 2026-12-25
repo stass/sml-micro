@@ -52,8 +52,8 @@
    does not say which of its processes did; a process that wants an answer puts
    its own address in the message.  It is `Timer {token, missed}` for one that a
    timer of `sendAfter` or `sendEvery` delivered, with the token that they gave,
-   and `Reply {token}` for an answer, with the token that `Reply.expect` gave.
-   `=` compares two tokens.
+   `Reply {token}` for an answer, with the token that `Reply.expect` gave, and
+   `Device {token}` for a device's signal, with its watch's.  `=` compares two.
    `missed` counts the further times that the timer came due while its message
    waited, all of which this one message stands for.  An origin that
    `receiveFromIn` gives stays in the region; what it holds, taken out by a

@@ -51,6 +51,7 @@ struct smlm_layout {
 	size_t	apps_at;	/* offset of the app table in NORMAL */
 	size_t	books_at;	/* offset of the apps' books in NORMAL */
 	size_t	sources_at;	/* offset of the sources' ready bits in NORMAL */
+	size_t	owed_at;	/* offset of the bits of the watches, behind them */
 	size_t	timers_at;	/* offset of the apps' timer records in NORMAL */
 	size_t	firsts_at;	/* offset of their first due times in NORMAL */
 	size_t	rows_at;	/* offset of the rows of what is bound */
@@ -243,6 +244,12 @@ bool		smlm_engine_oldest_item(const smlm_engine_t *e, uint32_t slot,
  * configuration's.
  */
 uint64_t	smlm_engine_served(const smlm_engine_t *e, uint32_t slot);
+
+/*
+ * The periods that ended with ordinary service work that the service cap had
+ * left over, saturating.
+ */
+uint32_t	smlm_engine_overruns(const smlm_engine_t *e);
 
 /*
  * The same of the mandatory work done for the app: the starts of the resets of

@@ -31,14 +31,18 @@
 
 /*
  * A device that a process slot holds: a place of an entry, with the state of
- * that place, the parameters and the end policy that it is configured with, and
- * the name of the field that holds it, whose bytes are the image's; a
+ * that place, the parameters and the end policy that it is configured with,
+ * and the name of the field that holds it, whose bytes are the image's; a
  * field_bytes past SMLM_NAME_BYTES_MAX says that the name is longer than that.
- * The rows of a process stand together in the order of the words that name them,
- * and devices is how many of them there are from this one on.  binding is one
- * more than the place of the policy's binding that bound it, or 0 for a request.
- * next is the engine's, in the first row of a process: while the process has
- * ended and owes resets, the first row of the one that owes them after it.
+ * The rows of a process stand together in the order of the words that name
+ * them, and devices is how many of them there are from this one on.  While the
+ * load that takes a row decides, binding is one more than the place of the
+ * policy's binding that bound it, or 0 for a request; once the row is handed
+ * to a process, process is the slot of that in the app.  watch is one more
+ * than the registration slot of the process that has the device's watch, or 0
+ * without one. next is the engine's, in the first row of a process: while the
+ * process has ended and owes resets, the first row of the one that owes them
+ * after it.
  */
 typedef struct smlm_held smlm_held_t;
 
@@ -49,8 +53,12 @@ struct smlm_held {
 	const int64_t		*parameters;
 	const uint8_t		*field;
 	uint32_t		 app;
-	uint32_t		 place;
-	uint32_t		 binding;
+	union {
+		uint32_t	 binding;
+		uint32_t	 process;
+	};
+	uint16_t		 place;
+	uint16_t		 watch;
 	uint8_t			 end;
 	uint8_t			 devices;
 	uint8_t			 field_bytes;

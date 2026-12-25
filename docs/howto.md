@@ -88,6 +88,20 @@ M0 in progress (repo + skeletons). Today:
   (`smlm_engine_mandatory` = the app's account); a restart in a test =
   `restart_limit` of `test_devices.c`'s app. Fuel of a run in
   which a process ends: `test/cleanup_fuel.h`.
+* Watch of a device (WATCH) = `smlm_peers_watch` (TIMER's walk, `enroll_step`;
+  the last step sets the watch + fires it), peers.c. Which device signaled +
+  whose turn = `watches.c` (a bit per row of `smlm_bound_t`, one word search);
+  row keeps process slot + registration slot (`smlm_held_t`), registration its
+  device's word (`watched`), `unlink_source` = the one end of both. A driver
+  signals: publish, `smlm_device_ready(&flag)`, ring the port's bell; flag =
+  driver's word per place, named by the table entry's `.ready` (null = never
+  signals), touched only in watches.c (`ready_flag` chokepoint). Source =
+  `watch_source(e)`, last one; `serve_source` serves both of the engine's own;
+  `smlm_engine_overruns`. Tests `test_watches.c`, over an archive of its own
+  (`SMLM_WATCHES_INTERRUPTED`: a call between the steps of an observation):
+  driver acts at every 3 points, model's runs replayed from
+  `tools/gen/watch_traces.rb` (new run -> `smlm_watch_rows`). Clearing a flag
+  late loses nothing (the attempt comes after); clearing one read as clear does.
 * Timers of a process (TIMER, CANCEL) = `smlm_peers_timer` (a step of the
   message's walk, `pack_step` shared w/ the send; the last one takes the slot,
   arms, writes the token), `smlm_peers_cancel`, `smlm_peers_serve_timer` (all a

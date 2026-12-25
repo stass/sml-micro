@@ -130,7 +130,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3F, 0x40, *0x50..0x58, *0x60..0x6D, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xEB], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3F, 0x40, *0x50..0x58, *0x60..0x6E, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xEB], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, trailing_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, operand_values: 256, call_words: 13, creation_chunk: 12, bulk_chunk: 8, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
                    device_argument_slots: 3, device_result_slots: 2, device_units_max: 13,
@@ -139,7 +139,7 @@ class TestIsa < Minitest::Test
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal %w[ALLOCN BUILD RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
-    assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR REPLY RESERVE SEND SENDS SLEEP TIMER TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
+    assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR REPLY RESERVE SEND SENDS SLEEP TIMER TRYALLOCRN WATCH], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x65, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC, 0xEB], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x3F, 0x57, 0x67, 0x8B, 0x8C, *0xCD..0xD2, 0xE0, 0xE1, 0xE4, 0xE5], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
@@ -163,7 +163,7 @@ class TestIsa < Minitest::Test
     forms = m.rows(:opcode).map do |row|
       [[row.a, row.b].count { _1 != :none }, kinds.fetch(row.trailing), m.fetch(:length, mnemonic: row.mnemonic).bytes]
     end
-    assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 11, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [2, 2, 5] => 19,
+    assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 11, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [2, 2, 5] => 20,
                    [2, 3, 6] => 15, [2, 4, 7] => 4 }, forms.tally)
   end
 
@@ -178,7 +178,7 @@ class TestIsa < Minitest::Test
                    element_out: [0, 1, 0, 0], record_closure: [2, 1, 0, 0],
                    base: [2, 0, 0, 0], window_out: [0, 1, 0, 0], view_out: [0, 3, 0, 0], view_in: [3, 0, 0, 0],
                    message_in: [1, 0, 0, 0], message_out: [0, 3, 0, 0], send_address: [2, 1, 0, 0], found_out: [0, 3, 0, 0],
-                   message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0], target_out: [0, 4, 0, 0], reply_address: [3, 1, 0, 0], device_values: [1, 1, 0, 0] },
+                   message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0], watched_device: [1, 1, 0, 0], target_out: [0, 4, 0, 0], reply_address: [3, 1, 0, 0], device_values: [1, 1, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
     assert_equal({ none: 0, k: 2, s: 2, fn: 2, shape: 2, field: 3, window: 2, indexed: 3, descriptor: 2, operation: 3, field_addend: 4, indexed_addend: 4, byte_at: 2 }, m.rows(:trailing).to_h { [_1.name, _1.bytes] })
     ldw = m.fetch(:opcode, mnemonic: "LDW")
@@ -190,7 +190,7 @@ class TestIsa < Minitest::Test
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
     assert_equal %w[ADDO ADDO64 ADDOF ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR BUILDW CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DEVICE DIV DIV64 DIVU DIVU64 ENTER EXPECT F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDBY LDE LDEB LDED LDEH LDEHS LDEW LDF LDF2 LDF3 LDW LEAVE LEN MOD MOD64 MULO
-                    MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 REPLY RESERVE SEAL SEND SENDS STE STEB STED STEH STEW STF STF2 STF3 SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRUNCW TRYALLOCRN],
+                    MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 REPLY RESERVE SEAL SEND SENDS STE STEB STED STEH STEW STF STF2 STF3 SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRUNCW TRYALLOCRN WATCH],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -1439,18 +1439,19 @@ class TestIsa < Minitest::Test
     end
   end
 
-  # A timer's registration and its end, whose spans are those of a send.
+  # The registrations of a timer and of a watch and their end, whose spans are those of a send.
   def test_timers
     m = model("timers")
     assert_equal [], refusals(m, :timers)
     assert_equal [], verifier_breaches(m, :timers)
-    assert_equal({ "TIMER" => :passes, "CANCEL" => :passes },
-                 %w[TIMER CANCEL].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
-    assert_equal({ peer: 0, timer: 1, reply: 2 }, m.rows(:origin_kind).to_h { [_1.name, _1.number] })
+    assert_equal({ "TIMER" => :passes, "CANCEL" => :passes, "WATCH" => :passes },
+                 %w[TIMER CANCEL WATCH].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
+    assert_equal({ peer: 0, timer: 1, reply: 2, device: 3 }, m.rows(:origin_kind).to_h { [_1.name, _1.number] })
     {
       timer_request_past_frame: [1, 9, :slot_out_of_frame], timer_message_past_frame: [0, 0, :slot_out_of_frame],
       timer_no_slot_names_one: [1, 9, :unused_field_nonzero], timer_descriptor_unknown: [0, 0, :descriptor_out_of_range],
-      cancel_past_frame: [0, 5, :slot_out_of_frame]
+      cancel_past_frame: [0, 5, :slot_out_of_frame], watch_device_past_frame: [2, 16, :slot_out_of_frame],
+      watch_message_past_frame: [2, 16, :slot_out_of_frame], watch_descriptor_unknown: [2, 16, :descriptor_out_of_range]
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :timers, [[fn, 1, pc, rule]], [fn, pc, rule]) }
   end
 

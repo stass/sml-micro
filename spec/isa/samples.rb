@@ -72,6 +72,9 @@ module IsaSamples
     timer_no_slot_names_one: [[:recode, 0, "68 FD 01 02 00", 1]],
     timer_descriptor_unknown: [[:recode, 0, "68 03 05 09 00"]],
     cancel_past_frame: [[:recode, 5, "69 06"]],
+    watch_device_past_frame: [[:recode, 0, "6E 06 05 00 00", 2]],
+    watch_message_past_frame: [[:recode, 0, "6E 03 05 03 00", 2]],
+    watch_descriptor_unknown: [[:recode, 0, "6E 03 05 09 00", 2]]
   }.freeze
 
   # The refused forms of a program of the case replies, as those above.

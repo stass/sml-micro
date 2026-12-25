@@ -130,6 +130,7 @@ let timers =
         SOME {origin = Process.Timer {token, missed}, message} => (Process.cancel token; missed)\n\
         | SOME {origin = Process.Peer {app}, message} => U16.toInt app + message\n\
         | SOME {origin = Process.Reply {token}, message} => (Reply.cancel token; message)\n\
+        | SOME {origin = Process.Device {token}, message} => (Process.cancel token; message)\n\
         | NONE => 0 end\n");
     refused "a duration as a deadline" "Process.receiveBy (box (), Time.fromSeconds 1)"
       "m.sml:4:33: type mismatch in the argument of an application: expected int \

@@ -446,7 +446,7 @@ take_row(smlm_binding_load_t *load, const smlm_ask_t *ask,
 		    (uint8_t *)entry->state + (size_t)place * entry->place_bytes,
 		.parameters = candidate->parameters,
 		.field = ask->field,
-		.place = place,
+		.place = (uint16_t)place,
 		.end = (uint8_t)end,
 		.field_bytes = (uint8_t)(ask->field_bytes <= SMLM_NAME_BYTES_MAX ?
 		    ask->field_bytes : SMLM_NAME_BYTES_MAX + 1),

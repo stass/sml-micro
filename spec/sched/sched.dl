@@ -1049,6 +1049,14 @@ constant(name: :bitmap_stretch, value: 8).
 constant(name: :timer_tranche, value: 4).
 # @end timer_figures
 
+# A tranche of the source of the devices' signals serves one delivery: it finds
+# the next device that is owed one, by words of a bit for each device, fires the
+# watch of that device, which puts one marker into a ring at most, and wakes the
+# process.
+# @section watch_figures
+constant(name: :watch_tranche, value: 4).
+# @end watch_figures
+
 # A process that ends owes the start of the reset of each of its devices, scope
 # open or not: one mandatory tranche for each, at one price, whatever the
 # device. Nothing of a reset is priced after its start.
@@ -1084,6 +1092,7 @@ constant(name: :clearing_words, value: 32).
 # A unit costs 1 to MAXSTEP, and a collector step is a unit of its slot.
 forbid config_collector_step if collector_step(fuel: f), maxstep(fuel: m), f > m.
 forbid config_timer_tranche if constant(name: :timer_tranche, value: f), maxstep(fuel: m), f > m.
+forbid config_watch_tranche if constant(name: :watch_tranche, value: f), maxstep(fuel: m), f > m.
 forbid config_reset_tranche if constant(name: :reset_tranche, value: f), maxstep(fuel: m), f > m.
 forbid config_halt_tranche if constant(name: :halt_tranche, value: f), maxstep(fuel: m), f > m.
 forbid config_clearing_step if constant(name: :clearing_step, value: f), maxstep(fuel: m), f > m.

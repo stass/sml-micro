@@ -77,7 +77,7 @@ image_of(uint32_t sets, uint8_t out[SMLM_SAMPLE_MAX])
 	smlm_op_ret(&p, 0, 0);
 	return (smlm_sample_messaging_devices_app(p.bytes, smlm_asm_finish(&p),
 	    table, sizeof(table), &class, 1, schemas,
-	    sizeof(schemas) / sizeof(schemas[0]), &need, out));
+	    sizeof(schemas) / sizeof(schemas[0]), &need, 0, out));
 }
 
 static void

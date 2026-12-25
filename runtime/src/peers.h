@@ -56,6 +56,7 @@
 #include "restarts.h"
 #include "scheduler.h"
 #include "timers.h"
+#include "watches.h"
 
 /*
  * The mailbox of a process whose class has one: its ring, its registration
@@ -162,13 +163,13 @@ static_assert(SMLM_IMAGE_FIRST_GENERATION == 0,
 
 /*
  * The slots of an app, those without a process included, and the slot of each
- * of its services; registrations, the most registration slots of a class of the
- * app, at least one; and what the engine sets once the app is loaded: the app's
- * number, the scheduler that wakes a receiver, the engine's clock, its ticks a
- * second, and its due times, whose source is the scheduler's source
- * timer_source.  halted says that the app has halted, for good: no process of
- * it runs from then on and nothing reaches one, though the engine ends them one
- * after another.
+ * of its services; registrations, the most registration slots of a class of
+ * the app, at least one; and what the engine sets once the app is loaded: the
+ * app's number, the scheduler that wakes a receiver, the engine's clock, its
+ * ticks a second, its due times, whose source is the scheduler's source
+ * timer_source, and the watches of the engine's devices.  halted says that the
+ * app has halted, for good: no process of it runs from then on and nothing
+ * reaches one, though the engine ends them one after another.
  */
 struct smlm_peers {
 	alignas(smlm_process_slot_t)
@@ -183,6 +184,7 @@ struct smlm_peers {
 	uint32_t		 tick_hz;
 	smlm_timers_t		*timers;
 	uint32_t		 timer_source;
+	smlm_watches_t		*watches;
 	bool			 halted;
 };
 
@@ -447,8 +449,13 @@ typedef enum smlm_receipt {
     uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
     uint32_t *at);
 
-/* What a step of a timer's registration did; its tests come in this order. */
+/*
+ * What a step of the registration of a timer or a watch did; its tests come in
+ * this order.
+ */
 typedef enum smlm_enrollment {
+	/* The process has no device of the word: of a watch alone. */
+	SMLM_ENROLLING_NO_DEVICE,
 	/* The mailbox is not of the descriptor, or a check of the walk failed. */
 	SMLM_ENROLLING_BAD_MESSAGE = 1,
 	/* The walk of the message has steps left, and its place is kept. */
@@ -474,8 +481,30 @@ typedef enum smlm_enrollment {
     const uint32_t *message, uint32_t *at);
 
 /*
+ * A step of the instruction at pc that sets the watch of a device of the
+ * process in slot slot, whose word is at at: the message in the slots at
+ * message is delivered to the process itself once now, and again whenever an
+ * observation finds that the device has signaled, deliveries that nobody has
+ * taken being one.  The walk is a timer's.  The last step alone changes
+ * anything else: it ends the watch that the device had, whose slot the new one
+ * takes, or else takes a free slot, and writes the token to *at.
+ */
+[[nodiscard]] smlm_enrollment_t	smlm_peers_watch(const smlm_peers_t *peers,
+    uint32_t slot, smlm_objects_t *objects, uint32_t pc, uint32_t descriptor,
+    const uint32_t *message, uint32_t *at);
+
+/*
+ * Delivers the signal of the device of row held, one of the app's that has a
+ * watch: the watch fires, and its process is woken.  Nothing happens for a
+ * process that has ended and whose cleanup is still to end the watch.
+ */
+void	smlm_peers_serve_watch(const smlm_peers_t *peers,
+	    const smlm_held_t *held);
+
+/*
  * Ends the registration of the process in slot slot that token names: what has
- * fired and is not delivered never is, and its due time is taken out.  Changes
+ * fired and is not delivered never is, and its due time or its watch is taken
+ * out.  Changes
  * nothing for any other word.
  */
 void	smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot,

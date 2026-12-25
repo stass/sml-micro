@@ -9,15 +9,15 @@
  *
  * The host owns the RAM of the arenas and the bytes of every image for the
  * engine's lifetime; the runtime never allocates memory of its own.  Only
- * smlm_post_isr() and smlm_request_stop() may be called from an interrupt
- * handler; every other function that operates on an engine is called from
- * the one thread that owns it.
+ * smlm_post_isr(), smlm_request_stop() and smlm_device_ready() may be called
+ * from an interrupt handler; every other function that operates on an engine
+ * is called from the one thread that owns it.
  *
- * The header is plain C99 and C11 for hosts whose toolchain is older than
- * the runtime's.  No enumeration type crosses the interface: a code is a
- * uint32_t under a typedef, and its names are enumeration constants.  Each
- * structure's size and member offsets are asserted below, so a host whose
- * flags change a layout fails to compile.
+ * The header is plain C99 and C11 for hosts whose toolchain is older than the
+ * runtime's.  No enumeration type crosses the interface: a code is a uint32_t
+ * under a typedef, and its names are enumeration constants.  Each structure's
+ * size and member offsets are asserted below, so a host whose flags change a
+ * layout fails to compile.
  *
  * A type whose contents a design gate has not settled yet is declared
  * incomplete, and its comment names that gate.
@@ -167,6 +167,7 @@ typedef struct smlm_result smlm_result_t;
 typedef struct smlm_operation smlm_operation_t;
 typedef struct smlm_parameter smlm_parameter_t;
 typedef struct smlm_kind smlm_kind_t;
+typedef struct smlm_ready smlm_ready_t;
 typedef struct smlm_device smlm_device_t;
 typedef struct smlm_range smlm_range_t;
 typedef struct smlm_unit smlm_unit_t;
@@ -279,6 +280,15 @@ typedef void smlm_device_reset_t(void *state);
 typedef void smlm_device_configure_t(void *state, const int64_t parameters[],
     uint32_t end);
 
+/*
+ * The ready flag of a device, by which its driver signals: a word of the
+ * driver's storage, zero at first, which smlm_device_ready() sets and an
+ * engine's observation clears.  Nothing else reads or writes it.
+ */
+struct smlm_ready {
+	uint32_t	signaled;
+};
+
 /* What an entry admits of a parameter: the values from least to greatest. */
 struct smlm_range {
 	int64_t		least;
@@ -299,6 +309,7 @@ struct smlm_range {
  * numbers of the end policies that a holder may state.  places is how many
  * holders the entry can have at once.  A place's state is place_bytes behind
  * the one before it, state being the first's; with place_bytes 0 they share it.
+ * ready has a flag for each place, or is null for a driver that never signals.
  * The engine keeps some words of RAM for each place.
  */
 struct smlm_device {
@@ -307,12 +318,13 @@ struct smlm_device {
 	smlm_device_reset_t		*reset;
 	void				*state;
 	smlm_device_configure_t		*configure;
+	smlm_ready_t			*ready;
 	const char			*name;
 	const smlm_range_t		*admits;	/* null without one */
 	const uint8_t			*ends;
 	uint32_t			 end_count;	/* 1 to 255 */
 	uint32_t			 unit;		/* by its place */
-	uint32_t			 places;	/* at least 1 */
+	uint32_t			 places;	/* 1 to 65535 */
 	uint32_t			 place_bytes;
 };
 
@@ -613,11 +625,12 @@ SMLM_LAYOUT_CHECK(kind_size, sizeof(smlm_kind_t) ==
 SMLM_LAYOUT_CHECK(device_state,
     offsetof(smlm_device_t, state) == 3 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(device_places,
-    offsetof(smlm_device_t, places) == 8 * SMLM_PTR + 8);
+    offsetof(smlm_device_t, places) == 9 * SMLM_PTR + 8);
 SMLM_LAYOUT_CHECK(device_place_bytes,
-    offsetof(smlm_device_t, place_bytes) == 8 * SMLM_PTR + 12);
+    offsetof(smlm_device_t, place_bytes) == 9 * SMLM_PTR + 12);
 SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) ==
-    (8 * SMLM_PTR + 16 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+    (9 * SMLM_PTR + 16 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+SMLM_LAYOUT_CHECK(ready_size, sizeof(smlm_ready_t) == 4);
 SMLM_LAYOUT_CHECK(range_size, sizeof(smlm_range_t) == 16);
 SMLM_LAYOUT_CHECK(unit_size, sizeof(smlm_unit_t) == SMLM_PTR + 8);
 SMLM_LAYOUT_CHECK(board_size, sizeof(smlm_board_t) ==
@@ -754,6 +767,16 @@ void		smlm_request_stop(smlm_engine_t *e);
  * arenas still hold it; then it waits until every unit is quiet.
  */
 void		smlm_reset_devices(const smlm_engine_t *e);
+
+/*
+ * A driver's signal for its device: an attempt of an operation can be useful
+ * that was not before.  The driver has published what its functions will read,
+ * and rings the port's doorbell behind the call.  The engine's next observation
+ * finds the flag and owes the message of the device's watch, if a process has
+ * set one; signals that come before that are one.  It may be called from any
+ * context, by several at once, and before, during and after an engine's life.
+ */
+void		smlm_device_ready(smlm_ready_t *ready);
 
 /*
  * Copies the record event points to into the ring of queue and publishes

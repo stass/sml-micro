@@ -53,6 +53,10 @@
 # test firmware are named beside it, which read the core's own counter and stack
 # pointer, and turn its memory protection off as a seed.
 #
+# ready_flag: only the watches' module (runtime/src/watches.c) names the word of
+# a device's ready flag: a driver sets it through the one function there, and an
+# observation clears it in the one exchange.
+#
 # window: only the window's module (runtime/src/fuel_window.h) names the members
 # of the window and of the reserve behind it: fuel leaves a call only
 # through the module's one operation that pays, and the window is filled
@@ -179,6 +183,12 @@ module ChokepointCheck
       verb: "names",
       guards: "change a due time",
       times: 3
+    ),
+    "ready_flag" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /(?:->|\.)[ \t]*(?<name>signaled)\b/,
+      verb: "names",
+      guards: "set or clear the ready flag of a device"
     ),
     "window_open" => Rule.new(
       files: "**/*.{c,h,inc,def}",

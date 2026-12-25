@@ -1,0 +1,11 @@
+item(id: :observation_flag_reads_on_board, title: "The cycles that the ready flags add to an observation are not measured on a board", severity: :low) {
+  body(text: """
+    An observation looks at the ready flag of each device that an admitted app holds: a row of the
+    engine's record, its entry in flash, one load of the flag, and nothing more for an entry without
+    one. It is part of B, the uncharged work of design 16, and a host test counts one look for each.
+    An app with many devices on the RP2040, whose entries lie in flash behind its cache, is where it
+    can show.
+    """).
+  idea(name: :flag_reads_fit_b, claim: "On the RP2040 an app that holds ten devices with flags adds less than 500 cycles to an observation; measured by the board suite's count of an idle run's cycles with ten devices and with none", verdict: :untested, evidence: "test_costs of runtime/test/test_watches.c counts the looks on a host").
+  idea(name: :pointer_in_the_row, claim: "Keeping the flag's address in the row instead of reading the entry takes two loads from flash out of each look, for four bytes of RAM a place of the board's table; worth it only if flag_reads_fit_b is refuted", verdict: :untested, evidence: "").
+}

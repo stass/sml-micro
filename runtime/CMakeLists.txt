@@ -278,6 +278,7 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/trace_writer.c
 		${PROJECT_SOURCE_DIR}/src/utf8.c
 		${PROJECT_SOURCE_DIR}/src/verifier.c
+		${PROJECT_SOURCE_DIR}/src/watches.c
 	)
 	target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/include)
 	target_link_libraries(${name} PRIVATE smlm_tables)

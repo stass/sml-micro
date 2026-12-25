@@ -844,6 +844,7 @@ let origin_datatype =
                | Origin_kind_peer -> "Peer"
                | Origin_kind_timer -> "Timer"
                | Origin_kind_reply -> "Reply"
+               | Origin_kind_device -> "Device"
              in
              { constructor_name; has_argument = true })
            origin_kinds);
@@ -858,6 +859,7 @@ let origin_argument : Isa.origin_kind -> t =
   | Origin_kind_peer -> record [ ("app", integer U16) ]
   | Origin_kind_timer -> record [ ("missed", integer I32); ("token", token) ]
   | Origin_kind_reply -> record [ ("token", reply_token) ]
+  | Origin_kind_device -> record [ ("token", token) ]
 
 (* [t] is the datatype [datatype], one the compiler makes. *)
 let is_made datatype t =

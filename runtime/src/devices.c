@@ -113,7 +113,8 @@ places_whole(const smlm_device_t *device)
 {
 	size_t bytes;
 
-	return (device->places != 0 && (device->place_bytes == 0 ||
+	return (device->places != 0 && device->places <= UINT16_MAX &&
+	    (device->place_bytes == 0 ||
 	    device->state != NULL) &&
 	    !ckd_mul(&bytes, device->places, device->place_bytes));
 }

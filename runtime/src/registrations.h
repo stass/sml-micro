@@ -32,6 +32,9 @@
  * delivery and the lookup of a token are constant work, and nothing here grows
  * with the firings.
  *
+ * A watch of a device fires again and again too, but at no time of its own, and
+ * keeps the device's word for whoever ends it.
+ *
  * Nothing here reads a clock, wakes a process or knows when a registration is
  * due.
  *
@@ -81,6 +84,7 @@ struct smlm_registration {
 	bool		open;		/* it holds a registration */
 	bool		marked;		/* its marker is in the ring */
 	bool		target;		/* it is a reply target */
+	uint8_t		watched;	/* one more than a watch's device, or 0 */
 };
 
 /*
@@ -123,6 +127,29 @@ void		smlm_registrations_init(smlm_registrations_t *r, void *at,
  */
 uint32_t	smlm_registrations_open(smlm_registrations_t *r, uint32_t bytes,
     uint64_t period);
+
+/*
+ * Makes the bytes bytes at record a registration that fires until it is ended:
+ * the watch of the device of word device, below 255.  It goes into slot, whose
+ * registration it ends, or for SMLM_REGISTRATION_NONE into the lowest free one.
+ * Returns its slot, whose token is then the registration's, or
+ * SMLM_REGISTRATION_NONE, changing nothing, where every slot is taken or the
+ * message is larger than a slot holds.
+ */
+[[nodiscard]] uint32_t	smlm_registrations_watch(smlm_registrations_t *r,
+    uint32_t slot, uint32_t device, const uint8_t *record, uint32_t bytes);
+
+/*
+ * The word of the device that the last registration in slot, below count,
+ * watched, whether that has ended or not, or SMLM_REGISTRATION_NONE for one
+ * that was no watch.
+ */
+static inline uint32_t
+smlm_registrations_watched(const smlm_registrations_t *r, uint32_t slot)
+{
+	return (r->slots[slot].watched != 0 ? r->slots[slot].watched - 1u :
+	    SMLM_REGISTRATION_NONE);
+}
 
 /*
  * Opens a reply target in the lowest free slot, which waits for the reply that
@@ -171,13 +198,14 @@ uint32_t	smlm_registrations_cancel(smlm_registrations_t *r,
  * What a pending registration delivers: its message, whose bytes are the
  * slot's own, good until the slot is taken again, its token, how many firings
  * the delivery stands for beyond the first, at most the greatest int, and
- * whether it is the answer to a reply target.
+ * whether it is the answer to a reply target or a watch's.
  */
 struct smlm_firing {
 	smlm_record_t	record;
 	uint32_t	token;
 	uint32_t	missed;
 	bool		reply;
+	bool		watch;
 };
 
 /*

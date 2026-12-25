@@ -164,6 +164,8 @@ operand(name: :message_by,   reads: 3, writes: 4, immediate: 0, counted: 0).
 # The A of a timer's registration: a duration in two slots and whether the
 # timer repeats, of which the first slot takes the token.
 operand(name: :timer_request, reads: 3, writes: 1, immediate: 0, counted: 0).
+# The A of the watch of a device: the device's word, whose slot takes the token.
+operand(name: :watched_device, reads: 1, writes: 1, immediate: 0, counted: 0).
 # What the opening of a reply target gives: the target's address in three
 # slots, then its token.
 operand(name: :target_out,    reads: 0, writes: 4, immediate: 0, counted: 0).
@@ -825,7 +827,8 @@ forbid refusal_outside_the_builders if
 # after the message the origin in three words, the first an `origin_kind`: for a
 # peer's message the identity of the sending app and zero follow it, and for a
 # timer's the count of firings that the delivery stands for beyond the first, at
-# most the greatest int, and the timer's token. RECVR A,d is RECV with the
+# most the greatest int, and the timer's token; for a watch's its token and zero
+# follow it. RECVR A,d is RECV with the
 # objects in the innermost region. Both decide in this order. BadMessage, where
 # d is not the descriptor of the process's own mailbox or it has none, before
 # the ring is read. With the ring empty the step writes nothing: the process waits at
@@ -931,6 +934,17 @@ opcode(number: 0x6B, mnemonic: "EXPECT", trailing: :none, a: :target_out, b: :no
 opcode(number: 0x6C, mnemonic: "REPLY", trailing: :descriptor, a: :reply_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x6D, mnemonic: "SLEEP", trailing: :none, a: :read_pair, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table, collection_point: 0, resumes: 1, test_only: 0).
 
+# WATCH A,B,d sets the watch of the device whose word is in slot A, as DEVICE
+# reads one, but of any kind: the message in the slots from B is encoded into a
+# registration slot, as TIMER's is, and delivered to the process itself once now
+# and again whenever the device has signaled, until CANCEL or the end of the
+# process ends the registration. Deliveries that the process has not taken are
+# one. A device has one watch: a second ends the first and takes its slot. It
+# writes the token to A, and decides in this order, before it writes or changes
+# any registration: Bounds where the process holds no device in that place, then
+# as TIMER, but that Quota for want of a slot is only for a first watch.
+opcode(number: 0x6E, mnemonic: "WATCH", trailing: :descriptor, a: :watched_device, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
+
 # DEVICE A,B,n,k calls operation k of the kind that need n of the image states,
 # on the device whose word is in slot B, which stays there. The word is the
 # device's place among those of the process that runs the step, so an image
@@ -998,10 +1012,11 @@ send_outcome(name: :too_large, number: 3).
 # the three words are a value of it as they stand; hence a kind's further words
 # follow in the label order of its constructor's record, and those it does not
 # have are zero.
-relation origin_kind(name: symbol, number: 0..2) lone per name, lone per number.
+relation origin_kind(name: symbol, number: 0..3) lone per name, lone per number.
 origin_kind(name: :peer,  number: 0).
 origin_kind(name: :timer, number: 1).
 origin_kind(name: :reply, number: 2).
+origin_kind(name: :device, number: 3).
 
 # The rows that the interpreter has no step for yet. The runtime's table is
 # generated without them, so their opcodes are undefined there and admission

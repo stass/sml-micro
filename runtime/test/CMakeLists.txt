@@ -320,6 +320,31 @@ add_custom_command(
         ${smlm_root}/tools/gen/sched_traces.rb ${smlm_root}/tools/gen/gen.rb
     COMMENT "Exporting the G2 model's traces and generating their test data"
     VERBATIM)
+
+# The executions of the model of a device's watch, for test_watches.
+set(smlm_watch_rows WatchRuns_merged_then_loss WatchRuns_room_grows
+    WatchRuns_signal_between)
+list(TRANSFORM smlm_watch_rows APPEND .cfg OUTPUT_VARIABLE smlm_watch_cfgs)
+list(TRANSFORM smlm_watch_cfgs PREPEND ${smlm_root}/spec/tla/)
+set(smlm_watch_traces_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/watch_traces)
+set(smlm_watch_tla_dir ${CMAKE_CURRENT_BINARY_DIR}/tla_watch)
+add_custom_command(
+    OUTPUT ${smlm_watch_traces_dir}/smlm_watch_traces.h
+    COMMAND ${CMAKE_COMMAND} -E env TLA_TRACE_DIR=${smlm_watch_tla_dir}/traces
+        TLA_LOG_DIR=${smlm_watch_tla_dir}/logs
+        RUBY=${SMLM_RUBY} sh ${smlm_root}/spec/tla/run.sh ${smlm_watch_rows}
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/watch_traces.rb
+        ${smlm_watch_tla_dir}/traces ${smlm_watch_traces_dir}
+        ${smlm_watch_rows}
+    DEPENDS ${smlm_root}/spec/tla/Watch.tla ${smlm_root}/spec/tla/WatchRuns.tla
+        ${smlm_root}/spec/tla/Execution.tla ${smlm_watch_cfgs}
+        ${smlm_root}/spec/tla/run.sh ${smlm_root}/spec/tla/export_trace.rb
+        ${smlm_root}/tools/gen/watch_traces.rb ${smlm_root}/tools/gen/gen.rb
+    COMMENT "Exporting the executions of the watch's model"
+    VERBATIM)
+add_library(smlm_watch_traces INTERFACE
+    ${smlm_watch_traces_dir}/smlm_watch_traces.h)
+target_include_directories(smlm_watch_traces INTERFACE ${smlm_watch_traces_dir})
 add_library(smlm_sched_traces INTERFACE
     ${smlm_traces_dir}/smlm_sched_traces.h)
 target_include_directories(smlm_sched_traces INTERFACE ${smlm_traces_dir})
@@ -331,6 +356,8 @@ target_include_directories(smlm_sched_traces INTERFACE ${smlm_traces_dir})
 set(counting_tests test_build test_fuzz_admission test_object test_process
     test_schedules test_window)
 file(GLOB unit_tests CONFIGURE_DEPENDS test_*.c)
+# test_watches needs an archive whose observation it can interrupt (below).
+list(FILTER unit_tests EXCLUDE REGEX "/test_watches\\.c$")
 foreach(source IN LISTS unit_tests)
 	get_filename_component(name "${source}" NAME_WE)
 	add_executable(${name} ${source})
@@ -2623,6 +2650,45 @@ function(smlm_deadline_seeds source)
 	endforeach()
 endfunction()
 smlm_deadline_seeds(test_deadlines ${deadline_seeds})
+
+# The watches of devices (test_watches.c) run over an archive that calls the
+# test between the steps of an observation, with these faults: a flag that is
+# cleared without having been seen; a count in the flag's place; the first
+# device always first; a watch that owes nothing when it is set, that stays when
+# it is canceled, that needs a slot beside the first's, or whose word is looked
+# up in the engine's record; a source that stays ready with nothing owed; a host
+# that sleeps on a delivery the cap left over; and a period with room for its
+# work that is counted as an overrun.
+set(watch_seeds
+    "PEERS_SEED_WATCHES_STAY_READY|test_ended_while_owed"
+    "ENGINE_SEED_OWED_WAKES_NOBODY|test_overruns"
+    "ENGINE_SEED_OVERRUN_OF_ANY_PERIOD|test_overrun_of_no_cap"
+    "WATCHES_SEED_CLEARED_UNSEEN|test_acts_at_every_point|test_handler_at_every_step"
+    "WATCHES_SEED_FLAG_COUNTS|test_two_handlers|test_costs"
+    "WATCHES_SEED_FIRST_ALWAYS|test_order"
+    "PEERS_SEED_WATCH_OWES_NOTHING|test_acts_at_every_point|test_model_traces"
+    "PEERS_SEED_WATCH_STAYS|test_canceled"
+    "PEERS_SEED_WATCH_IN_TABLE|test_word_of_no_device"
+    "REGISTRATIONS_SEED_WATCH_BESIDE|test_second_watch")
+function(smlm_watch_test name)
+	smlm_runtime_archive(smlmicro_${name} ${SMLM_DISPATCH_DEFINITION}
+	    SMLM_WATCHES_INTERRUPTED ${ARGN})
+	add_executable(${name} test_watches.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_container_samples smlm_watch_traces smlmicro_${name})
+endfunction()
+smlm_watch_test(test_watches)
+smlm_deadline_case(test_watches test_watches test_watches "")
+foreach(row IN LISTS watch_seeds)
+	string(REPLACE "|" ";" row "${row}")
+	list(POP_FRONT row seed_macro)
+	string(TOLOWER "test_watches_${seed_macro}" name)
+	smlm_watch_test(${name} SMLM_${seed_macro})
+	foreach(case IN LISTS row)
+		smlm_deadline_case(${name}_${case} test_watches ${name} ${case})
+	endforeach()
+endforeach()
 smlm_deadline_seeds(test_own_timers ${own_timer_seeds})
 smlm_deadline_seeds(test_replies ${reply_seeds})
 smlm_deadline_seeds(test_ends ${end_seeds})
@@ -2831,6 +2897,14 @@ add_test(NAME window_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
 set_tests_properties(window_chokepoint_seed_refused PROPERTIES
     PASS_REGULAR_EXPRESSION
     "window/debits_window.c: names window_only.*window/fills_window.c: names")
+add_test(NAME ready_flag_chokepoint COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb ready_flag ${smlm_root}
+    runtime/src/watches.c runtime/test)
+add_test(NAME ready_flag_chokepoint_seed_refused COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb ready_flag
+    ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_seeds window/window.h)
+set_tests_properties(ready_flag_chokepoint_seed_refused PROPERTIES
+    PASS_REGULAR_EXPRESSION "ready/driver.c: names signaled")
 add_test(NAME timers_set_chokepoint COMMAND ${SMLM_RUBY}
     ${CMAKE_CURRENT_SOURCE_DIR}/chokepoint_check.rb timers_set ${smlm_root}
     runtime/src/timers.h,runtime/src/timers.c,runtime/src/peers.c runtime/test)

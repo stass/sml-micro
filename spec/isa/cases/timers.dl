@@ -1,6 +1,6 @@
-# A timer and the end of its registration. The descriptors are those of the case
+# A timer, the end of its registration and the watch of a device. The descriptors are those of the case
 # messages. Each function ends its spans in its frame's last slot: function 0
-# with a word, and function 1 with no slot.
+# with a word, and function 1 with no slot; function 2 is as function 0.
 program(id: :timers, role: :test) {
   descriptor(number: 0, slots: 1, words: 0, largest: 4).
   descriptor(number: 1, slots: 9, words: 0, largest: 36).
@@ -13,6 +13,10 @@ program(id: :timers, role: :test) {
   }
   function(id: 1, last_slot: 255) {
     code(at: 0, size: 5, value: 0x68FD000200).  # TIMER r253,r0,d2
+    code(at: 5, size: 2, value: 0x0700).        # HALT r0
+  }
+  function(id: 2, last_slot: 5) {
+    code(at: 0, size: 5, value: 0x6E03050000).  # WATCH r3,r5,d0
     code(at: 5, size: 2, value: 0x0700).        # HALT r0
   }
 }

@@ -98,7 +98,7 @@ class TestSched < Minitest::Test
 
   def test_every_variant_file_is_tested
     files = Dir[File.join(DIR, "variant_*.dl")].map { File.basename(_1, ".dl") }
-    assert_equal 24, files.size
+    assert_equal 25, files.size
     files.each { assert_respond_to self, :"test_#{_1}" }
   end
 
@@ -502,6 +502,11 @@ class TestSched < Minitest::Test
   def test_variant_reset_tranche_over_maxstep
     db = database(variant("variant_reset_tranche_over_maxstep"), "review_cap17")
     assert_equal %i[config_reset_tranche], labels(db)
+  end
+
+  def test_variant_watch_tranche_over_maxstep
+    db = database(variant("variant_watch_tranche_over_maxstep"), "review_cap17")
+    assert_equal %i[config_watch_tranche], labels(db)
   end
 
   def test_variant_halt_tranche_over_maxstep
