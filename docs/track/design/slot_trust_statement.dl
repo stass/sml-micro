@@ -1,4 +1,5 @@
 item(id: :slot_trust_statement, title: "Design 3's wording on an image that the ready-made firmware runs unauthenticated", severity: :high) {
+  closed(as: :done, note: "Owner, 24 December 2026: ready-made firmware for hobby boards may run images that nobody signed; a product's firmware leaves the slot out. Design 3 states what unsigned means, and design 20 records the decision").
   tag(name: :question).
   tag(name: :design).
   body(text: """
@@ -13,5 +14,4 @@ item(id: :slot_trust_statement, title: "Design 3's wording on an image that the 
     and it is put on a Pico; design 3 does not promise that an image made without our compiler
     is contained, so the download page must not invite that.
     """).
-  asks(question: "May the ready-made firmware of a development board run whatever image the attached computer wrote into its slot, with no signature, and design 3 say so? Recommended: yes; whoever holds the USB connector can already replace the firmware, and product firmware leaves the slot out.").
 }

@@ -1,4 +1,5 @@
 item(id: :firmware_update_clears_program, title: "Whether putting a new firmware on a board removes the program in its slot", severity: :medium) {
+  closed(as: :done, note: "Owner, 24 December 2026: installing a new firmware file clears the stored program. Design 28 and 20 say so").
   tag(name: :question).
   body(text: """
     Design 28 has the firmware's file erase the app slot's header, so a board that has just
@@ -11,5 +12,4 @@ item(id: :firmware_update_clears_program, title: "Whether putting a new firmware
     onto a Pico that blinks; under design 28 it stops blinking until the next smlm run.
     Plan row F1.5 shows on both boards that the loader erases the unit.
     """).
-  asks(question: "After someone updates the firmware by dragging the new file, should the program on the board be gone until the next smlm run, or kept when it still fits? Recommended: gone; a board that changed hands never starts an old program on new wiring.").
 }
