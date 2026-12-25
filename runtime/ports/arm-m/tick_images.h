@@ -12,13 +12,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Each takes that many ticks, and no less time than least_us for them. */
+/* Each takes that many ticks of a timer that repeats every period_us. */
 typedef struct smlm_tick_program {
 	const char	*name;
 	const uint8_t	*image;
 	size_t		 bytes;
 	uint32_t	 ticks;
-	uint32_t	 least_us;
+	uint32_t	 period_us;
 } smlm_tick_program_t;
 
 extern const smlm_tick_program_t smlm_tick_programs[];

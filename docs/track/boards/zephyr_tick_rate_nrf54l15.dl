@@ -1,6 +1,7 @@
 item(id: :zephyr_tick_rate_nrf54l15, title: "Under Zephyr a timer of one millisecond comes every 1.024 ms on the nRF54L15", severity: :medium) {
   tag(name: :portability).
-  idea(name: :tick_of_a_microsecond, claim: "Zephyr's kernel at 1,000,000 ticks a second, the rate of the counter it runs on here, gives programs the bare-metal port's clock at no cost, since the kernel is tickless; the port's clock, wake and tick cases on the PDK with CONFIG_SYS_CLOCK_TICKS_PER_SEC=1000000, and the radio's sample beside them, settle it", verdict: :untested, evidence: "").
+  idea(name: :tick_of_a_microsecond, claim: "Zephyr's kernel at 1,000,000 ticks a second, the rate of the counter it runs on here, gives programs the bare-metal port's clock at no cost, since the kernel is tickless; the port's clock, wake and tick cases on the PDK with CONFIG_SYS_CLOCK_TICKS_PER_SEC=1000000, and the radio's sample beside them, settle it", verdict: :implemented, evidence: "records:measurements/2026-12-25-floats-stack-and-speed-under-zephyr-on-the-nrf54l15.md@c17168f: 1,000 ticks of 1 ms take 1,000,143 us, not 1,024,158; the idle ends 33 to 35 us behind, not 33 to 62; the core sleeps 87.5 percent of the time, against 87.8 and 89.3 in two runs at the old rate. Without a radio.").
+  closed(as: :done, note: "The firmware's configuration states 1,000,000 ticks a second; the ticks case fails at the old rate. Whether it holds beside the controller is plan row Z1.N6's to run.").
   body(text: """
     Zephyr's default for this chip is 31,250 ticks a second, so a millisecond is 31.25 ticks and
     every duration is rounded up to a whole tick: a thousand ticks of a 1 ms timer took 1,024 ms

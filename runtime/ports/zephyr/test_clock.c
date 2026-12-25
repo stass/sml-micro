@@ -26,8 +26,8 @@
 
 #define	BOUND	(100 * smlm_port_test_ms)
 
-/* The ticks by which the kernel has run the handler of a time it was given. */
-#define	LATE	4
+/* The time by which the kernel has run the handler of a time it was given. */
+#define	LATE	smlm_zephyr_ticks_of(128)
 
 static smlm_engine_t *engine;
 
@@ -183,7 +183,7 @@ test_replaced(void)
 	bool stopped;
 
 	smlm_zephyr_alarm(at);
-	while (smlm_zephyr_now() < at + 2)
+	while (smlm_zephyr_now() < at + smlm_zephyr_ticks_of(64))
 		;
 	at = smlm_zephyr_now() + 5 * smlm_port_test_ms;
 	smlm_zephyr_alarm(at);
@@ -260,7 +260,7 @@ test_second_engine(void)
 	key = smlm_zephyr_mask();
 	at = smlm_zephyr_now() + 1;
 	smlm_zephyr_alarm(at);
-	while (smlm_zephyr_now() < at + 2)
+	while (smlm_zephyr_now() < at + smlm_zephyr_ticks_of(64))
 		;
 	smlm_zephyr_quiesce();
 	smlm_zephyr_unmask(key);

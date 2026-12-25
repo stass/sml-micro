@@ -35,8 +35,8 @@ enum {
 	STEP_LOOPS = 4,
 	ROUNDS = 64,
 	ENOUGH = 4,
-	/* The most ticks that an idle may end behind its wake time. */
-	LATE = 2,
+	/* The most that an idle may end behind its wake time. */
+	LATE_US = 64,
 	POSTS = 200,
 };
 
@@ -114,7 +114,8 @@ test_asleep(const char *name, bool by_thread)
 
 	if (!turn(name))
 		return (false);
-	smlm_zephyr_source_at(smlm_zephyr_now() + 10, by_thread, post);
+	smlm_zephyr_source_at(smlm_zephyr_now() +
+	    smlm_zephyr_ticks_of(320), by_thread, post);
 	smlm_zephyr_idle_until(SMLM_NEVER);
 	return (served(name, before));
 }
@@ -149,7 +150,7 @@ test_in_the_window(const char *name, bool by_thread)
 	key = smlm_zephyr_mask();
 	at = smlm_zephyr_now();
 	smlm_zephyr_source_at(at, by_thread, post);
-	while (smlm_zephyr_now() < at + 3)
+	while (smlm_zephyr_now() < at + smlm_zephyr_ticks_of(96))
 		;
 	masked = posted();
 	smlm_zephyr_idle_until(SMLM_NEVER);
@@ -160,13 +161,23 @@ test_in_the_window(const char *name, bool by_thread)
 	return (served(name, before));
 }
 
-/* Until the clock's next edge, and then loops of a few cycles. */
-static void
-wait_past_edge(uint32_t loops)
+/* Waits for the clock's next edge, which it returns. */
+static uint64_t
+next_edge(void)
 {
-	uint64_t now = smlm_zephyr_now();
+	uint64_t now = smlm_zephyr_now(), edge;
 
-	while (smlm_zephyr_now() == now)
+	do
+		edge = smlm_zephyr_now();
+	while (edge == now);
+	return (edge);
+}
+
+/* Until the clock reaches a time, and then loops of a few cycles. */
+static void
+wait_past(uint64_t at, uint32_t loops)
+{
+	while (smlm_zephyr_now() < at)
 		;
 	for (volatile uint32_t i = 0; i < loops; i++)
 		;
@@ -184,12 +195,14 @@ static bool
 sweep_step(const char *name, bool by_thread, uint32_t loops, fallen_t *fallen)
 {
 	uint32_t before = posted(), late;
+	uint64_t edge;
 
 	if (!turn(name))
 		return (false);
-	smlm_zephyr_source_at(smlm_zephyr_now() + 3, by_thread, post);
-	wait_past_edge(0);
-	wait_past_edge(loops);
+	edge = next_edge();
+	smlm_zephyr_source_at(edge + smlm_zephyr_ticks_of(64), by_thread,
+	    post);
+	wait_past(edge + smlm_zephyr_ticks_of(32), loops);
 	if (!turn(name))
 		return (false);
 	late = posted();
@@ -242,28 +255,29 @@ test_first_of_two(const char *name, bool by_thread)
 
 	if (!turn(name))
 		return (false);
-	at = smlm_zephyr_now() + 20;
-	smlm_zephyr_source_at(at + 1000, by_thread, post);
+	at = smlm_zephyr_now() + smlm_zephyr_ticks_of(640);
+	smlm_zephyr_source_at(at + 32 * smlm_port_test_ms, by_thread, post);
 	smlm_zephyr_idle_until(at);
 	if (smlm_zephyr_now() < at || posted() != before)
 		return (smlm_port_test_fail(name, "not the wake time's", 0));
-	at = smlm_zephyr_now() + 20;
+	at = smlm_zephyr_now() + smlm_zephyr_ticks_of(640);
 	smlm_zephyr_source_at(at, by_thread, post);
-	smlm_zephyr_idle_until(at + 10000);
-	if (smlm_zephyr_now() >= at + 10000)
+	smlm_zephyr_idle_until(at + 320 * smlm_port_test_ms);
+	if (smlm_zephyr_now() >= at + 320 * smlm_port_test_ms)
 		return (smlm_port_test_fail(name, "not the post's", 0));
 	return (served(name, before));
 }
 
 /*
  * A time that has passed, or passes while the idle is entered, does not hold
- * it for longer than LATE, and no idle ends before its time.
+ * it for longer than LATE_US from there, and no idle ends before its time.
  */
 static bool
 test_wake_time(void)
 {
 	const char *name = "wake_time";
-	uint64_t late, latest, began;
+	const uint64_t most = smlm_zephyr_ticks_of(LATE_US);
+	uint64_t latest, began;
 
 	smlm_zephyr_doorbell_clear();
 	began = smlm_zephyr_now();
@@ -271,21 +285,22 @@ test_wake_time(void)
 	smlm_zephyr_idle_until(began);
 	latest = smlm_zephyr_now() - began;
 	for (uint32_t step = 0; step < STEPS; step++) {
-		uint64_t wake;
+		uint64_t edge = next_edge(), wake, ended;
 
-		wait_past_edge(0);
-		wake = smlm_zephyr_now() + 1;
-		for (volatile uint32_t i = 0; i < step * STEP_LOOPS; i++)
-			;
+		wake = edge + smlm_zephyr_ticks_of(32);
+		wait_past(edge, step * STEP_LOOPS);
+		began = smlm_zephyr_now();
 		smlm_zephyr_idle_until(wake);
-		late = smlm_zephyr_now() - wake;
-		if (late > SMLM_NEVER / 2)
+		ended = smlm_zephyr_now();
+		if (ended < wake)
 			return (smlm_port_test_fail(name, "early", step));
-		if (late > latest)
-			latest = late;
+		if (wake > began)
+			began = wake;
+		if (ended - began > latest)
+			latest = ended - began;
 	}
 	smlm_port_test_value(name, "ticks late at most", (uint32_t)latest);
-	return (latest <= LATE || smlm_port_test_fail(name, "late", 0));
+	return (latest <= most || smlm_port_test_fail(name, "late", 0));
 }
 
 /* A host loop that serves posts from both contexts, and waits between them. */
@@ -297,8 +312,8 @@ test_host_loop(void)
 
 	while (taken - first < POSTS) {
 		if (posted() - first == asked && asked < POSTS) {
-			smlm_zephyr_source_at(smlm_zephyr_now() + asked % 8,
-			    asked % 2 != 0, post);
+			smlm_zephyr_source_at(smlm_zephyr_now() +
+			    asked % 8 * smlm_zephyr_ticks_of(32), asked % 2 != 0, post);
 			asked++;
 		}
 		if (!turn(name))

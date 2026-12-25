@@ -9,7 +9,8 @@
  * host loop (port_test.h), which idles between them: how late after its due
  * time the idle ends, how late the run ends that served the tick, and for what
  * share of the time the core sleeps.  Each program returns when it has had its
- * ticks, and in no less time than they take.
+ * ticks, in no less time than they take and at most a period more, so the
+ * program that counts them as time is right.
  *
  * The port has a count that stands while the core sleeps.  The test first
  * holds it against a stretch without sleep, which gives its rate, and against
@@ -169,6 +170,7 @@ test_ticks(const smlm_tick_program_t *program, uint32_t rate)
 	figure_t woken = { 0 }, served = { 0 };
 	smlm_engine_t *engine = start(program);
 	const uint32_t *stack;
+	const uint32_t least_us = program->ticks * program->period_us;
 	uint32_t awake, us;
 	uint64_t due = 0;
 	window_t window;
@@ -214,8 +216,10 @@ test_ticks(const smlm_tick_program_t *program, uint32_t rate)
 	    "served late us most", &served);
 	smlm_port_test_value(name, "asleep of 10000", WHOLE -
 	    (uint32_t)((uint64_t)awake * WHOLE / rate));
-	if (us < program->least_us)
+	if (us < least_us)
 		return (smlm_port_test_fail(name, "ticks came early", us));
+	if (us > least_us + program->period_us)
+		return (smlm_port_test_fail(name, "ticks fell behind", us));
 	/* An idle for each tick; one that spun would pass through often. */
 	return (woken.count <= 2 * program->ticks ||
 	    smlm_port_test_fail(name, "too many idles", woken.count));

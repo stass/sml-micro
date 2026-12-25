@@ -75,7 +75,8 @@ smlm_zephyr_unmask(uint32_t key)
 /*
  * The kernel's ticks are a whole number of its counter's cycles, counted from
  * a cycle that is a whole number of ticks too, so that number of ticks is the
- * same at every reading that no edge falls into.
+ * same at every reading that no edge falls into.  A tick of one cycle has nothing
+ * within it, and an edge falls into every reading.
  */
 uint64_t
 smlm_zephyr_us_since(uint64_t tick)
@@ -88,7 +89,7 @@ smlm_zephyr_us_since(uint64_t tick)
 		before = (uint64_t)k_uptime_ticks();
 		cycles = k_cycle_get_64();
 		ticks = (uint64_t)k_uptime_ticks();
-	} while (before != ticks);
+	} while (before != ticks && per_tick != 1);
 	return ((cycles % per_tick + (ticks - tick) * per_tick) *
 	    1000000u / CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC);
 }

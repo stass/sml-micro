@@ -40,6 +40,13 @@ void		smlm_zephyr_unmask(uint32_t key);
 /* The kernel's whole ticks in a millisecond, under port_test.h's name. */
 extern const uint32_t	smlm_port_test_ms;
 
+/* The least ticks that hold so many microseconds, for a time that a test sets. */
+static inline uint64_t
+smlm_zephyr_ticks_of(uint32_t us)
+{
+	return (((uint64_t)us * smlm_port_test_ms + 999) / 1000);
+}
+
 /* The microseconds since the clock reached a tick, to the microsecond. */
 uint64_t	smlm_zephyr_us_since(uint64_t tick);
 
