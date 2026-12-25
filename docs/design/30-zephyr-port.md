@@ -35,7 +35,7 @@ The project owner decided on 24 December 2026 that the Nordic example uses Zephy
 | The core build, the host suites and a firmware user without Zephyr need nothing of Zephyr | Every checkout needs a second build system |
 | Nothing of Zephyr's data model reaches programs (section 3's seam rule) | Programs that run on one host only |
 
-Left out: Bluetooth's surface for programs, with its kinds, names, table of services and pairing policy, which the owner decides in a design of its own; a `Store` backend over Zephyr's settings; a watchdog; sleep modes beyond what the kernel's idle does by itself; TrustZone's split; several engines; a second core.
+Left out: Bluetooth's surface for programs, with its kinds, names, table of services and pairing policy, which the owner decides in a design of its own; a `Store` backend over Zephyr's settings; sleep modes beyond what the kernel's idle does by itself; TrustZone's split; several engines; a second core.
 
 ## Overview
 
@@ -87,7 +87,7 @@ So the stop bound under Zephyr is weaker than the bare-metal one in kind: a meas
 
 What waits for a stop is less than on bare metal, since native work preempts the engine and does not wait for it to return. What remains is the engine thread's own duties above and the age of the engine's clock value, from which a program's timeout counts (section 14, "The clock").
 
-**After a hang the board stays as it is until somebody resets it**, since this port's firmware runs no watchdog in 0.1. With the engine thread stuck or starved, Zephyr goes on and a phone stays connected to a program that is dead. With interrupts masked for good, or after a fatal error, the radio stops too and the link drops. Whether the firmware gets a watchdog is the owner's (tracker `zephyr_firmware_watchdog`); one fed from the loop makes its next decision a wake source beside the engine's wake time, and drops the peer when it resets (tracker `host_loop_wakes_for_watchdog`). The ready-made firmware of section 28 is built on that watchdog: it feeds it from its loop in both of its modes, and a start that the watchdog's reset caused is a load mode.
+**After a hang the watchdog resets the board**, and the program starts again; a phone has to connect anew. The chip's watchdog, through Zephyr's driver, is fed by the loop on the engine thread, with a limit of about 8 seconds, above the longest stop measured under the radio, so that it sees each of the cases that follow. A firmware without it, the port's tests among them, stays as it is until somebody resets the board. With the engine thread stuck or starved, Zephyr goes on and a phone stays connected to a program that is dead. With interrupts masked for good, or after a fatal error, the radio stops too and the link drops. The feeding makes the watchdog's next decision a wake source beside the engine's wake time (tracker `host_loop_wakes_for_watchdog`). It is built after the lamp (tracker `zephyr_firmware_watchdog`). The ready-made firmware of section 28 is built on that watchdog: it feeds it from its loop in both of its modes, and a start that the watchdog's reset caused is a load mode.
 
 ### Clock, alarm and idle
 
