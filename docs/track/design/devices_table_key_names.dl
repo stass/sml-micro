@@ -11,5 +11,5 @@ item(id: :devices_table_key_names, title: "The key for the board's name in a dev
     are refused, so that such fields get different names: a class before the field (keeper.led)
     would read in TOML as the parameter led of a device keeper.
     """).
-  asks(question: "Which key holds the board's name where a device also states a parameter: thermo = { on = \"I2C0\", address = 0x48 }, or name, or bus and pin by kind? Recommended: on.").
+  closed(as: :done, note: "The owner decided on 24 December 2026: the key is at, as in relay = { at = \"D8\", end = \"low\" }.").
 }
