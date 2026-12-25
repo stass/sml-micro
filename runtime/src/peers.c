@@ -602,11 +602,17 @@ enroll_watch(const smlm_peers_t *peers, const smlm_process_slot_t *s,
 
 void
 smlm_peers_lent(const smlm_peers_t *peers, const smlm_held_t *device,
-    uint32_t bytes)
+    smlm_lent_t lent)
 {
 	smlm_held_t *rows = peers->watches->bound->rows;
 
-	rows[device - rows].lent = bytes;
+#ifdef SMLM_PEERS_SEED_LENT_COPIED
+	/* Seeded fault: the engine copies short loans, which nothing reads. */
+	if (lent.length <= sizeof(rows->copy))
+		__builtin_memcpy(rows[device - rows].copy, lent.bytes,
+		    lent.length);
+#endif
+	rows[device - rows].lent = lent;
 }
 
 /* Leaves the source of the devices' signals ready only while one is owed. */

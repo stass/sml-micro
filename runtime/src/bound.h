@@ -40,10 +40,13 @@
  * policy's binding that bound it, or 0 for a request; once the row is handed
  * to a process, process is the slot of that in the app.  watch is one more
  * than the registration slot of the process that has the device's watch, or 0
- * without one.  lent is how many bytes the device's driver lent at the opening
- * of the scope that the process has on it, and stale without one.  next is the
- * engine's, in the first row of a process: while the process has ended and owes
- * resets, the first row of the one that owes them after it.
+ * without one.  lent is what the device's driver lent at the opening of the
+ * scope that the process has on it, and stale without one.  The driver's bytes
+ * are reached through this row alone, by the loan descriptor that the scope
+ * put in its region; there is one row and so one loan, since a driver lends
+ * nothing while it has bytes lent.  next is the engine's, in the first row of
+ * a process: while the process has ended and owes resets, the first row of the
+ * one that owes them after it.
  */
 typedef struct smlm_held smlm_held_t;
 
@@ -54,7 +57,11 @@ struct smlm_held {
 	smlm_ready_t		*ready;		/* null: never signals */
 	const int64_t		*parameters;
 	const uint8_t		*field;
-	uint32_t		 lent;
+	smlm_lent_t		 lent;
+#ifdef SMLM_PEERS_SEED_LENT_COPIED
+	/* The seeded fault: the engine copies what is lent. */
+	uint8_t			 copy[16];
+#endif
 	uint32_t		 app;
 	union {
 		uint32_t	 binding;

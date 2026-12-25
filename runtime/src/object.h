@@ -37,6 +37,7 @@
 
 #include "admission.h"
 #include "bit_write.h"
+#include "bound.h"
 #include "frame.h"
 #include "message_place.h"
 #include "smlm_image.h"
@@ -322,10 +323,11 @@ typedef struct smlm_objects smlm_objects_t;
  * smlm_scope_ready() says whether a scope can be opened: REFUSED as an ENTER,
  * LIMIT where no mark is free or the innermost region has no room for the
  * descriptor.  smlm_scope_open(), after a DONE with nothing between, opens the
- * scope of device, which is below UINT16_MAX, and returns the reference to its
- * descriptor.  smlm_scope_innermost() fills *device with that of the scope that a
- * closing would close: REFUSED as a LEAVE, LIMIT where the innermost mark is
- * no scope's.  smlm_scope_close(), after a DONE, leaves its region.
+ * scope of device, which names one of smlm_objects_devices(), and returns the
+ * reference to its descriptor.  smlm_scope_innermost() fills *device with that
+ * of the scope that a closing would close: REFUSED as a LEAVE, LIMIT where the
+ * innermost mark is no scope's.  smlm_scope_close(), after a DONE, leaves its
+ * region.
  */
 smlm_region_outcome_t	smlm_scope_ready(const smlm_objects_t *objects);
 uint32_t	smlm_scope_open(smlm_objects_t *objects, uint32_t device);
@@ -337,9 +339,9 @@ typedef struct smlm_objects_storage smlm_objects_storage_t;
 
 struct smlm_objects_storage {
 #ifdef SMLM_STRESS_COLLECT
-	_Alignas(uint64_t) unsigned char	objects_only[432];
+	_Alignas(uint64_t) unsigned char	objects_only[440];
 #else
-	_Alignas(uint64_t) unsigned char	objects_only[424];
+	_Alignas(uint64_t) unsigned char	objects_only[432];
 #endif
 };
 
@@ -386,6 +388,15 @@ const smlm_code_t *smlm_objects_code(const smlm_objects_t *objects);
  */
 void		smlm_objects_bind(smlm_objects_t *objects,
     const smlm_code_t *copy, smlm_regions_t *regions);
+
+/*
+ * Gives objects, just bound, the devices of its process: the rows that the
+ * words which name them count, the first at devices, or null for none.  They
+ * stay as long as objects is used, and a loan descriptor's bytes are what the
+ * row of its device says is lent.
+ */
+void		smlm_objects_devices(smlm_objects_t *objects,
+    const smlm_held_t *devices);
 
 /*
  * What the resolver or a creation found: the object's space, the word
@@ -593,9 +604,10 @@ bool		smlm_build_integer(smlm_objects_t *objects, uint64_t value,
     uint32_t width);
 
 /*
- * The bits of the byte or bit string that word names, all of them, where
- * they lie now; none for a word that names no string, null and a value that
- * is still being built among them.
+ * The bits of the byte or bit string that word names, or those lent under the
+ * loan descriptor that it names, all of them, where they lie now; none for a
+ * word that names neither, null and a value that is still being built among
+ * them.
  */
 smlm_bit_source_t smlm_string_bits(const smlm_objects_t *objects,
     uint32_t word);
@@ -1020,8 +1032,8 @@ typedef enum smlm_access_kind {
 	 */
 	SMLM_ACCESS_KERNEL,
 	/*
-	 * The owner lookup of a view: a byte or a bit string.  A loan
-	 * descriptor gives nothing: no scope is open in this build.
+	 * The owner lookup of a view: a byte or a bit string, or a loan
+	 * descriptor.
 	 */
 	SMLM_ACCESS_OWNER,
 	/* The collector: any object. */

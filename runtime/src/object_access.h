@@ -33,6 +33,7 @@
 
 #include "admission.h"
 #include "bit_write.h"
+#include "bound.h"
 #include "load.h"
 #include "object.h"
 #include "shape_table.h"
@@ -286,6 +287,8 @@ struct smlm_objects {
 	build_t			 build;
 	/* The writers of the process; NULL until some are lent. */
 	smlm_writers_t		*writers;
+	/* The rows of its devices, in the order of the words that name them. */
+	const smlm_held_t	*devices;
 	/* The collector's working memory (smlm_block_layout_t). */
 	uint32_t		 mark_at;
 	uint32_t		 blocks_at;
@@ -459,7 +462,9 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 	case SMLM_ACCESS_OWNER:
 		return (object->shape.raw ==
 		    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ||
-		    object->shape.raw == SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING);
+		    object->shape.raw == SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING ||
+		    object->shape.raw ==
+		    SMLM_IMAGE_BUILTIN_SHAPE_LOAN_DESCRIPTOR);
 	case SMLM_ACCESS_COLLECTOR:
 		return (true);
 	case SMLM_ACCESS_TAG:
@@ -756,12 +761,13 @@ payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
 enum { PACKED_AT = (SMLM_IMAGE_COUNT_WORD + 1) * SMLM_IMAGE_WORD_BYTES };
 
 /*
- * The bytes of a byte or bit string as a window load reads them: bytes, its
- * payload from the word after its count word, and bits, its extent in bits,
- * the count of a bit string and eight times that of a byte string.  The
- * object's size is the one its count gives (creation derives it, admission
- * checks it of every constant), so every byte that holds a bit below bits
- * lies in the payload.
+ * The bytes of an owner as a window load reads them, with its extent in bits.
+ * Of a byte or bit string they are its payload from the word after its count
+ * word, and the extent is the count of a bit string and eight times that of a
+ * byte string.  Its size is the one its count gives (creation derives it,
+ * admission checks it of every constant), so every byte that holds a bit below
+ * bits lies in the payload.  Of a loan they are what the driver lent, where
+ * the driver keeps it, at any address.
  */
 typedef struct extent extent_t;
 
@@ -782,18 +788,24 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
 /*
  * The owner lookup of a view: resolves word for SMLM_ACCESS_OWNER and fills
  * *extent with the bytes and the extent of the byte or bit string it names,
- * in the block or in the constant section; returns false, giving nothing,
+ * in the block or in the constant section, or of what is lent under the loan
+ * descriptor it names; returns false, giving nothing,
  * for any word the resolver refuses (null, a value still being built
  * beyond its frontier, an object of another shape, a word that names no
  * object of this object memory).  A string's payload holds its count word
  * whatever its count, so the count is read inside the object.  The place of the
- * payload is decided once, for the count and the bytes after it.
+ * payload is decided once, for the count and the bytes after it.  A loan
+ * descriptor lies below the frontier only while its scope is open, and nothing
+ * but the opening writes one: so the word in it names a device of the process,
+ * whose row says what is lent now, and neither needs a test.  The seeded fault
+ * SMLM_OBJECT_SEED_LENT_BY_FIRST takes the row of the first device.
  */
 [[gnu::always_inline]] static inline bool
 owner_extent(const smlm_objects_t *objects, uint32_t word, extent_t *extent)
 {
 	/* Static, so no copy of it is built in the frame for each load. */
 	static const smlm_access_t access = { .kind = SMLM_ACCESS_OWNER };
+	const smlm_lent_t *lent;
 	smlm_object_t o;
 	payload_t payload;
 	uint64_t count;
@@ -802,9 +814,22 @@ owner_extent(const smlm_objects_t *objects, uint32_t word, extent_t *extent)
 		return (false);
 	payload = payload_of(objects, &o);
 	count = payload_at(payload, SMLM_IMAGE_COUNT_WORD);
-	extent->bits = o.shape.raw == SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ?
-	    8 * count : count;
 	extent->bytes = payload.bytes + PACKED_AT;
+	/* The strings first: most loads are of these. */
+	if (o.shape.raw == SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING) {
+		extent->bits = 8 * count;
+		return (true);
+	}
+	extent->bits = count;
+	if (__builtin_expect(o.shape.raw ==
+	    SMLM_IMAGE_BUILTIN_SHAPE_LOAN_DESCRIPTOR, 0)) {
+#ifdef SMLM_OBJECT_SEED_LENT_BY_FIRST
+		count = 0;
+#endif
+		lent = &objects->devices[count].lent;
+		*extent = (extent_t){ .bytes = lent->bytes,
+		    .bits = 8 * (uint64_t)lent->length };
+	}
 	return (true);
 }
 

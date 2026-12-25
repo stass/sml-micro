@@ -8,6 +8,8 @@ item(id: :window_owner_lookup_cost, title: "Finding the owner is the largest leg
     The slots of a base may hold any words, so the lookup is what keeps an image inside its own
     bytes; design 9 keeps no resolution from one step to the next. An extent kept in the call's
     state would need to end at every collection, region exit, call and turn.
+    Bytes that a driver lends take the scratch's leg at every load too, since their descriptor lies
+    in a region: what parses received input pays it for each field.
     Source: records:measurements/2026-12-22-window-load.md@a2c79fc.
   """).
   idea(name: :near_whole_bytes_inline, claim: "A short way for 1, 2 or 4 whole bytes of a near byte string, with the tests of a field load, takes at least 5% of the cycles off ethernet-udp on both boards",

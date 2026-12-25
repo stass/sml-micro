@@ -536,3 +536,16 @@ smlm_sample_calling_app(const uint8_t *code, size_t code_bytes,
 	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
 	    NULL, 0, needs, 0, shapes, shapes_bytes, out));
 }
+
+size_t
+smlm_sample_lending_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const uint32_t *schemas, size_t schema_words,
+    const smlm_sample_need_t *needs, uint32_t restart_limit,
+    const uint8_t *shapes, size_t shapes_bytes,
+    uint8_t out[SMLM_SAMPLE_MAX])
+{
+	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
+	    schemas, schema_words, needs, restart_limit, shapes, shapes_bytes,
+	    out));
+}

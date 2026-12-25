@@ -1566,6 +1566,7 @@ target_link_libraries(test_own_timers PRIVATE smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_devices PRIVATE smlm_vectors smlm_timer_vectors
     smlm_container_samples)
+target_link_libraries(test_lent PRIVATE smlm_container_samples)
 target_link_libraries(test_replies PRIVATE smlm_container_samples)
 target_link_libraries(test_ends PRIVATE smlm_container_samples)
 target_link_libraries(test_restarts PRIVATE smlm_container_samples)
@@ -2797,6 +2798,28 @@ foreach(strategy IN ITEMS switch goto tail)
 	    test_devices_${strategy} "")
 endforeach()
 smlm_deadline_seeds(test_devices ${device_seeds})
+
+# What a process reads of lent bytes (test_lent.c): over the archives of
+# test_deadlines but the one that counts the work on timers.  The seeded faults:
+# a descriptor that outlives its scope; every loan read as the first device's; a
+# copy that the engine makes; and more bytes let through than the interface
+# allows.
+set(lent_seeds
+    "OBJECT_SEED_LOAN_OUTLIVES|test_kept"
+    "OBJECT_SEED_LENT_BY_FIRST|test_nested|test_kept"
+    "PEERS_SEED_LENT_COPIED|test_copies_nothing"
+    "STEPS_SEED_LENT_UNBOUNDED|test_lent_bounds")
+set(lent_variants ${deadline_variants})
+list(FILTER lent_variants EXCLUDE REGEX "^counted")
+foreach(row IN LISTS lent_variants)
+	string(REPLACE "|" ";" row "${row}")
+	list(POP_FRONT row suffix archive definition)
+	smlm_deadline_test(test_lent_${suffix} test_lent ${archive}
+	    ${definition})
+	smlm_deadline_case(test_lent_${suffix} test_lent test_lent_${suffix}
+	    "")
+endforeach()
+smlm_deadline_seeds(test_lent ${lent_seeds})
 
 # What the needs of an app are bound to at a load (test_requests.c), and the
 # seeded faults: two units on one pin; two needs with one device; two devices with

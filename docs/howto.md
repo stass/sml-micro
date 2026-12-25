@@ -90,10 +90,15 @@ M0 in progress (repo + skeletons). Today:
   which a process ends: `test/cleanup_fuel.h`.
 * Scoped calls (OPEN, CALLC, CLOSE; takes only, no fill): admission keeps the three
   together (`closing_of`, admission.c); a mark of `smlm_regions_t` knows whose
-  scope it is (`smlm_scope_*`, object.c), the device's row how many bytes are lent
-  (`smlm_held_t.lent`); a driver's two functions = `smlm_scope_t`, `scopes` of its
+  scope it is (`smlm_scope_*`, object.c), the device's row what is lent
+  (`smlm_held_t.lent`, bounded by `lent_kept`, steps.h). Every read of an owner's bytes
+  (LDW, LDBY, PUTV, a sent view) finds a loan through `owner_extent`
+  (object_access.h; the rows = `smlm_objects_devices`), never on the short way. A
+  driver's two functions = `smlm_scope_t`, `scopes` of its
   board entry. Tests: `test_scoped_*` in `runtime/test/test_devices.c`
-  (`scoped_run` = one scoped call w/ parts before, in, after)
+  (`scoped_run` = one scoped call w/ parts before, in, after); reads =
+  `test_lent.c` (two buses that overwrite what they took back, nested + later loans,
+  restarts; every strategy + collect-always)
 * Watch of a device (WATCH) = `smlm_peers_watch` (TIMER's walk, `enroll_step`;
   the last step sets the watch + fires it), peers.c. Which device signaled +
   whose turn = `watches.c` (a bit per row of `smlm_bound_t`, one word search);

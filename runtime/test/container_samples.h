@@ -207,4 +207,12 @@ size_t	smlm_sample_messaging_devices_app(const uint8_t *code,
     size_t schema_words, const smlm_sample_need_t *needs,
     uint32_t restart_limit, uint8_t out[SMLM_SAMPLE_MAX]);
 
+/* The same with the shape section that smlm_sample_calling_app() takes. */
+size_t	smlm_sample_lending_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const uint32_t *schemas, size_t schema_words,
+    const smlm_sample_need_t *needs, uint32_t restart_limit,
+    const uint8_t *shapes, size_t shapes_bytes,
+    uint8_t out[SMLM_SAMPLE_MAX]);
+
 #endif

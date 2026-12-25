@@ -1758,9 +1758,9 @@ read_kept(smlm_asm_t *code)
 }
 
 /*
- * No byte is read through a descriptor: not while its scope is open, since
- * nothing resolves one to the driver's storage, nor through a reference that the
- * callback returned, which names no object once the region has gone.
+ * A byte is read through a descriptor while its scope is open, and none
+ * through a reference that the callback returned, which names no object once
+ * the region has gone.
  */
 static void
 test_scoped_reads(smlm_unit_t *unit)
@@ -1769,7 +1769,8 @@ test_scoped_reads(smlm_unit_t *unit)
 
 	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, nothing, read_lent,
 	    nothing);
-	check_faulted(unit, &s, SMLM_ISA_FAULT_BOUNDS, 1);
+	SMLM_CHECK_EQ(unit, s.end.result, SMLM_ISA_RESULT_RETURNED);
+	SMLM_CHECK_EQ(unit, s.slots[1], 1);
 	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, nothing, answer_owner,
 	    read_kept);
 	SMLM_CHECK_EQ(unit, s.end.result, SMLM_ISA_RESULT_FAULTED);

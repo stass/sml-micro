@@ -375,7 +375,12 @@ smlm_scope_innermost(const smlm_objects_t *objects, uint32_t *device)
 void
 smlm_scope_close(smlm_objects_t *objects)
 {
+#ifndef SMLM_OBJECT_SEED_LOAN_OUTLIVES
 	unmark(objects->regions);
+#else
+	/* Seeded fault: the descriptor stays below the frontier. */
+	objects->regions->depth--;
+#endif
 }
 
 /*
@@ -468,6 +473,13 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 #endif
 	objects->build.open = false;
 	objects->writers = NULL;
+	objects->devices = NULL;
+}
+
+void
+smlm_objects_devices(smlm_objects_t *objects, const smlm_held_t *devices)
+{
+	objects->devices = devices;
 }
 
 /*
@@ -964,6 +976,7 @@ smlm_string_bits(const smlm_objects_t *objects, uint32_t word)
 
 	if (!owner_extent(objects, word, &extent))
 		return ((smlm_bit_source_t){ .bytes = NULL, .extent = 0 });
+	/* It fits: a string's does, and the engine keeps no longer loan. */
 	return ((smlm_bit_source_t){ .bytes = extent.bytes,
 	    .extent = (uint32_t)extent.bits });
 }

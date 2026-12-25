@@ -1,0 +1,9 @@
+item(id: :sample_app_writers_overlap, title: "Three writers of a test's app differ only in the arguments they leave out", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    In runtime/test/container_samples.c smlm_sample_lending_app() takes everything that sample_app()
+    does; smlm_sample_calling_app() and smlm_sample_messaging_devices_app() are calls of it with no
+    schemas or no shapes, each with one or two callers. One function with all arguments replaces the
+    three.
+  """).
+}

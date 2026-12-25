@@ -6,4 +6,5 @@ item(id: :scoped_opening_trusts_lent_length, title: "A driver that lends more by
     view showed. Nothing is read outside what the driver lent. The conformance cases of a kind are
     where a driver is held to it, beside the rule that it lends nothing while it has bytes lent.
   """).
+  closed(as: :done, note: "lent_kept() in runtime/src/steps.h keeps at most SMLM_LENT_BYTES_MAX of what a driver answers, and no bytes at a null address: the view, the reads and the count at the close follow from it. test_lent_bounds, with the seed SMLM_STEPS_SEED_LENT_UNBOUNDED. That a driver lends nothing while it has bytes lent is second_loan_of_one_device.").
 }

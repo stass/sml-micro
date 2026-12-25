@@ -2257,8 +2257,8 @@ bulk_owner(const smlm_hot_t *r)
 /*
  * The owner function of a copy into a build, the same lookup as a window
  * load's (window_owner()) but out of line: the bits that the word owner
- * names, none for a word that names no string.  Each call is one owner
- * resolution, counted here.
+ * names, none for a word that names no string and no loan.  Each call is one
+ * owner resolution, counted here.
  */
 [[gnu::always_inline]] static inline smlm_bit_source_t
 copy_source(smlm_hot_t *r, uint32_t owner)
@@ -4616,6 +4616,28 @@ typedef enum opening : unsigned char {
 } opening_t;
 
 /*
+ * What the engine keeps of what a driver lent.  The view that the callback
+ * gets, the bytes it can read and the count that the driver is told at the
+ * close all follow from it, so they agree whatever a driver answers: of more
+ * bytes than the interface allows, the first ones, as many as it does, whose
+ * bits fit a word; and for a null address, by which every reader of an owner
+ * knows that there is none, no bytes at an address that is not null.
+ */
+static inline smlm_lent_t
+lent_kept(smlm_lent_t lent)
+{
+	static const uint8_t none[1];
+
+	if (lent.bytes == NULL)
+		return ((smlm_lent_t){ .bytes = none });
+#ifndef SMLM_STEPS_SEED_LENT_UNBOUNDED
+	if (lent.length > SMLM_LENT_BYTES_MAX)
+		lent.length = SMLM_LENT_BYTES_MAX;
+#endif
+	return (lent);
+}
+
+/*
  * Opens the scope of the operation that named says on the device whose word is
  * word, for the scoped call whose slots begin at a.  What the process lacks is
  * settled before the driver is asked, so nothing is ever lent that no scope
@@ -4661,7 +4683,8 @@ open_scope(const smlm_process_t *process, smlm_objects_t *objects,
 			a[1] = (uint32_t)(answer >> 32);
 		return (OPENING_DECLINED);
 	}
-	smlm_peers_lent(process->peers, device, lent.length);
+	lent = lent_kept(lent);
+	smlm_peers_lent(process->peers, device, lent);
 	a[2] = smlm_scope_open(objects, word);
 	a[3] = 0;
 	a[4] = 8 * lent.length;
@@ -4727,15 +4750,15 @@ close_scope(const smlm_process_t *process, smlm_objects_t *objects,
 	device = smlm_peer_device(process->peers, process->slot, word);
 	if (device == NULL)
 		return (SMLM_REGION_REFUSED);
-	taken = device->lent;
+	taken = device->lent.length;
 	if (kind->operations[named >> 16].form == SMLM_FORM_TAKE_PREFIX) {
 		taken = a[1];
 #ifdef SMLM_STEPS_SEED_COUNT_SIGNED
 		/* The seeded fault: a count below zero passes. */
-		if ((int32_t)taken > (int32_t)device->lent)
+		if ((int32_t)taken > (int32_t)device->lent.length)
 #else
 		/* A count below zero is above every length as a word. */
-		if (taken > device->lent)
+		if (taken > device->lent.length)
 #endif
 			return (SMLM_REGION_REFUSED);
 	}
@@ -5342,7 +5365,8 @@ window_bits(smlm_call_work_t *work, const smlm_objects_t *objects,
  * The owner function of the window load: the bytes this process may read
  * through the word owner, with their extent, in *extent; false for none.
  * A word gives the byte or bit string it names in the process's object
- * memory, the constants of its code included (owner_extent(), which gives
+ * memory, the constants of its code included, or what a driver has lent the
+ * process under the loan descriptor it names (owner_extent(), which gives
  * nothing for null), and a process without object memory has no bytes to
  * give.  So a word gives only bytes of this process.  Each call is one
  * owner resolution, which it counts on entry in the build that counts the

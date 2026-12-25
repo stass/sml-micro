@@ -151,6 +151,8 @@ smlm_process_again(smlm_process_t *p)
 	p->regions = smlm_regions_init(&p->regions_storage, p->scratch_bytes);
 	if (p->objects != NULL)
 		smlm_objects_bind(p->objects, p->code, p->regions);
+	if (p->peers != NULL)
+		smlm_objects_devices(p->objects, p->peers->slots[p->slot].held);
 	p->pc = p->entry;
 	p->base = smlm_words(0);
 	p->status = SMLM_ISA_STATUS_READY;

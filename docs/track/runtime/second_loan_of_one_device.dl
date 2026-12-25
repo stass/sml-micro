@@ -1,0 +1,12 @@
+item(id: :second_loan_of_one_device, title: "A driver that lends again before its first loan is back gives both views the second one", severity: :low) {
+  body(text: """
+    A driver refuses to lend while it has bytes lent (smlm_scope_open_t). One that answers 0 all the
+    same, to a program that nests two takes of one device, overwrites the device's row
+    (smlm_held_t.lent): the outer view reads the second loan's bytes, also after the inner close
+    has given them back, and the outer close tells the driver the second length. What is read stays the
+    storage of that one driver, lent to that one process. To be a conformance case of every kind
+    with a take (M9b.5). The other way is an extent for each region mark, named by the descriptor,
+    which makes the views independent and costs 8 bytes of a process for each of its marks on a
+    32-bit core; it changes where design 6 and 13 keep what is lent.
+  """).
+}
