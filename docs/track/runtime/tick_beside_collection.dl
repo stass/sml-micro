@@ -4,7 +4,7 @@ item(id: :tick_beside_collection, title: "A tick of 1 ms is lost beside a proces
     Under the ready-made firmware a lamp beside a process that computes changes at most 0.25 ms after
     its tick, and beside one that allocates at most 1.73 ms (median 0.35 ms). A period of 1 ms then
     merges about a tenth of its ticks; one of 20 ms loses none. The size of the other process's heap
-    does not change the longest delay (1.44 ms with 40 KB for each of its two spaces, 1.47 to 1.73 ms with
+    does not change the longest delay (1.44 ms with a heap of 40 KB, 1.47 to 1.73 ms with
     16 KB), so it is not the whole of a collection, whose length is not measured here.
     """).
   idea(name: :collection_units_too_long, claim: "The delay is the grant's fuel spent on units of a collection, which cost several times the cycles of a step's unit on the Cortex-M0+; settled by the cycles between two polls while the process beside collects, and by a run with a third of the grant", verdict: :untested, evidence: "").
