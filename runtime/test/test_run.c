@@ -343,16 +343,17 @@ test_several_classes(smlm_unit_t *unit)
 static bool
 tells(const fixture_t *f, uint32_t app, uint32_t process)
 {
+	const smlm_app_id_t only = { .number = 1 }, other = { .number = 2 };
 	smlm_app_health_t a = { .state = 0 };
 	smlm_process_health_t p;
 
-	if (!smlm_health_app(f->e, 0, &a) || a.state != app ||
-	    a.processes != 5 || smlm_health_app(f->e, 1, &a) ||
-	    smlm_health_process(f->e, 0, 5, &p) ||
-	    smlm_health_process(f->e, 1, 0, &p))
+	if (!smlm_health_app(f->e, only, &a) || a.state != app ||
+	    a.processes != 5 || smlm_health_app(f->e, other, &a) ||
+	    smlm_health_process(f->e, only, 5, &p) ||
+	    smlm_health_process(f->e, other, 0, &p))
 		return (false);
 	for (uint32_t i = 0; i < 5; i++)
-		if (!smlm_health_process(f->e, 0, i, &p) ||
+		if (!smlm_health_process(f->e, only, i, &p) ||
 		    p.state != process || p.class_index != (i < 2 ? 1 : 2) ||
 		    p.restarts != 0 || p.fault != NULL ||
 		    p.end != (process == SMLM_PROCESS_LIVE ? SMLM_END_NONE :

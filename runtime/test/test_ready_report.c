@@ -45,19 +45,20 @@ smlm_health(const smlm_engine_t *e, smlm_health_report_t *out)
 }
 
 bool
-smlm_health_app(const smlm_engine_t *e, uint32_t app, smlm_app_health_t *out)
+smlm_health_app(const smlm_engine_t *e, smlm_app_id_t app,
+    smlm_app_health_t *out)
 {
-	if (app != 0)
+	if (app.number != 1)
 		return (false);
 	*out = e->app;
 	return (true);
 }
 
 bool
-smlm_health_process(const smlm_engine_t *e, uint32_t app, uint32_t process,
+smlm_health_process(const smlm_engine_t *e, smlm_app_id_t app, uint32_t process,
     smlm_process_health_t *out)
 {
-	if (app != 0 || process >= e->app.processes)
+	if (app.number != 1 || process >= e->app.processes)
 		return (false);
 	*out = e->processes[process];
 	return (true);
@@ -273,12 +274,12 @@ test_names(smlm_unit_t *unit)
 
 /* Of a process that faulted, as many callers as its class is past 1. */
 uint32_t
-smlm_health_callers(const smlm_engine_t *e, uint32_t app, uint32_t process,
-    uint32_t callers[SMLM_HEALTH_CALLERS])
+smlm_health_callers(const smlm_engine_t *e, smlm_app_id_t app,
+    uint32_t process, uint32_t callers[SMLM_HEALTH_CALLERS])
 {
 	uint32_t count = 0;
 
-	if (app != 0 || process >= e->app.processes ||
+	if (app.number != 1 || process >= e->app.processes ||
 	    e->processes[process].end != SMLM_END_FAULTED)
 		return (0);
 	while (count + 1 < e->processes[process].class_index) {

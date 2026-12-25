@@ -2570,8 +2570,14 @@ each test's comment names its seed).
   no second load) + `SMLM_SCHED_STOPPED`, on which the scheduler returns
   STOP at once, turn saved; first hand-out arms alarm,
   return disarms; wake 0 iff `smlm_sched_runnable`; mandatory queue =
-  `e->resets`, the devices of the one ended holder still to reset:
-  `owe_resets` at an end, `start_resets` its call), `smlm_start` wakes started processes (cannot
+  `e->mandatory`: halts under way (`halting` = first such app slot, its
+  `visited` slots), then ended holders in order of their ends, linked by
+  `smlm_held_t.next` of their first rows; `do_mandatory` its call,
+  `halt_tranche` + `reset_tranche` its units, `pay_mandatory` their account +
+  record; `end_process` = the one end of a process, by its step or a visit),
+  `smlm_stop` -> `halt()` (sets `smlm_peers_t.halted`, constant; the one change
+  a policy's halt makes too), path into a process -> only via
+  `smlm_peer_live()` (peers.h: live + app not halted), `smlm_start` wakes started processes of apps not stopped (cannot
   fail), `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
   the one size computation (limit = target SIZE_MAX; tests pass
   `UINT32_MAX` to check 32-bit arithmetic), `smlm_engine_load(e, demand,

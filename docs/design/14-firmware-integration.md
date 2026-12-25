@@ -23,8 +23,8 @@ bool          smlm_post_isr(smlm_engine_t *e, uint32_t queue,
 smlm_err      smlm_stop(smlm_engine_t *e, smlm_app_id_t app);
 void          smlm_reset_devices(const smlm_engine_t *e);
 void          smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
-bool          smlm_health_app(const smlm_engine_t *e, uint32_t app, smlm_app_health_t *out);
-bool          smlm_health_process(const smlm_engine_t *e, uint32_t app, uint32_t process, smlm_process_health_t *out);
+bool          smlm_health_app(const smlm_engine_t *e, smlm_app_id_t app, smlm_app_health_t *out);
+bool          smlm_health_process(const smlm_engine_t *e, smlm_app_id_t app, uint32_t process, smlm_process_health_t *out);
 size_t        smlm_snapshot(const smlm_engine_t *e, void *buffer, size_t bytes);
 ```
 
@@ -114,7 +114,7 @@ Each gate names the refusals of the calls it settles, in this form.
 | `SMLM_ERR_IMAGE` | A rule of the image's header or body (section 10, "Verification") | The entry |
 | `SMLM_ERR_CAPACITY` | More entries than app slots; the demand exceeds what is left of a class's share | The call, for the count of entries; else the entry |
 
-`smlm_start` refuses nothing. It makes one change for each admitted app that has not been stopped, and a second call does nothing. `smlm_stop` refuses with `SMLM_ERR_NO_APP` a number that names no admitted app; a stop before `smlm_start` leaves the app out of the start, and a second stop of an app does nothing.
+`smlm_start` refuses nothing. It makes one change for each admitted app that has not been stopped, and a second call does nothing. `smlm_stop` refuses with `SMLM_ERR_NO_APP` a number that names no admitted app; a stop before `smlm_start` leaves the app out of the start, though its devices are configured as those of every admitted app, so each is as it is before its holder first uses it, and a second stop of an app does nothing.
 
 **Who owns the memory.** From the return of `smlm_init` the arenas belong to the engine: the host neither reads nor writes them, and reaches their content only through the interface. An arena is storage that the host uses for nothing else while the engine owns it, such as a region reserved by the linker script or a static array. The descriptors, the configuration, the port structure and `*out` lie outside every arena, which the overlap check enforces, and the first three need not outlive the call. The engine keeps the port's `ctx` as a pointer and never follows it: what it points to, and whatever the port's functions reach through it, is the host's, lies outside every arena, and stays valid until the engine has ended and its arenas are quiet. The host owns the storage of each image and designates its exact range in the catalog (section 10). The bytes lie outside every arena, and `smlm_load` refuses an image that shares a byte with one. Before the first check of the image the host establishes that nothing can change or replace its bytes or make them unreadable while they are lent, whatever could write them: the host's code, another core, a DMA transfer or another bus master, or an update. When `smlm_load` returns, the engine holds the ranges of the admitted apps until it ends, and no other range; stopping or restarting an app changes nothing, entries may designate one image or overlapping ranges, and a range the call read for an entry it did not admit is the host's again at the return. Admission reads the bytes more than once, and the interpreter, collector and codec rely on facts it established, so a byte that changed afterward would be run unchecked, with the reach of a native memory error. Every one of these changes of ownership requires the arenas to be quiet ("Ports" below).
 

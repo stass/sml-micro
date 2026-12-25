@@ -1,4 +1,5 @@
 item(id: :app_id_type_name, title: "smlm_app_id lacks the _t suffix the C style gives struct types", severity: :low) {
+  closed(as: :done, note: "smlm_app_id_t is a struct of one member, the number of the app in the order of the loads until a catalog gives numbers; smlm_load writes it and smlm_stop takes it").
   tag(name: :design).
   body(text: """
     Design section 14 spells the app identity `smlm_app_id`, beside `smlm_err` and

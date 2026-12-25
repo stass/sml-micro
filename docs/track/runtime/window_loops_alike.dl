@@ -1,10 +1,11 @@
 item(id: :window_loops_alike, title: "Three workers of the engine write the loop over units of one window by hand", severity: :low) {
   tag(name: :simplify).
   body(text: """
-    serve_timers, start_resets and clean (runtime/src/engine.c) each take the smaller of the quantum
+    serve_timers, do_mandatory and clean (runtime/src/engine.c) each take the smaller of the quantum
     and a window, count what they spend and answer with the cost of the next unit where it does not
-    fit. One helper given the price and the unit would hold the loop once. The halt of an app adds a
-    second kind of mandatory tranche to start_resets, which is the time to do it. Found by the
+    fit. One helper given the price and the unit would hold the loop once. Two of the three have one
+    price; do_mandatory asks which of its two kinds comes next, so the helper would take a function
+    for the price or the price from the unit before. Found by the
     review of the cleanup of an ended process.
   """).
 }

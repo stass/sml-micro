@@ -367,18 +367,21 @@ listed(const smlm_ready_report_t *r)
 	    r->state.app.processes : SMLM_SLOT_REPORT_PROCESSES);
 }
 
+/* The one app of this firmware. */
+static const smlm_app_id_t the_app = { .number = 1 };
+
 /* Reads what the engine says now of the app and the processes listed. */
 static void
 look(smlm_ready_report_t *r)
 {
 	if (r->engine == NULL)
 		return;
-	(void)smlm_health_app(r->engine, 0, &r->state.app);
+	(void)smlm_health_app(r->engine, the_app, &r->state.app);
 	for (uint32_t i = 0; i < listed(r); i++) {
-		(void)smlm_health_process(r->engine, 0, i,
+		(void)smlm_health_process(r->engine, the_app, i,
 		    &r->state.processes[i]);
 		r->state.caller_counts[i] = (uint8_t)smlm_health_callers(
-		    r->engine, 0, i, r->state.callers[i]);
+		    r->engine, the_app, i, r->state.callers[i]);
 	}
 }
 
@@ -390,13 +393,13 @@ changed(const smlm_ready_report_t *r)
 	smlm_process_health_t is;
 	smlm_app_health_t app;
 
-	if (r->engine == NULL || !smlm_health_app(r->engine, 0, &app))
+	if (r->engine == NULL || !smlm_health_app(r->engine, the_app, &app))
 		return (false);
 	if (app.state != r->state.app.state)
 		return (true);
 	for (uint32_t i = 0; i < listed(r); i++) {
 		was = &r->state.processes[i];
-		if (smlm_health_process(r->engine, 0, i, &is) &&
+		if (smlm_health_process(r->engine, the_app, i, &is) &&
 		    (is.state != was->state || is.end != was->end ||
 		    is.restarts != was->restarts || is.fault != was->fault ||
 		    is.fault_at != was->fault_at))

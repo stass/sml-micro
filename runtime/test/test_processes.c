@@ -401,7 +401,8 @@ read_fates(smlm_unit_t *unit, const host_t *h, const crew_t crews[],
 			sum += f->spent;
 			f->ended = smlm_engine_ended(h->e, a, p, &f->end,
 			    &stack);
-			SMLM_CHECK(unit, smlm_health_process(h->e, a, p,
+			SMLM_CHECK(unit, smlm_health_process(h->e,
+			    (smlm_app_id_t){ .number = a + 1 }, p,
 			    &f->health));
 			SMLM_CHECK(unit, (f->health.state ==
 			    SMLM_PROCESS_STOPPED) == f->ended);

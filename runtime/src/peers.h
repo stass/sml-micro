@@ -33,7 +33,8 @@
  * SMLM_PEERS_SEED_FIRING_WAKES_NOBODY, SMLM_PEERS_SEED_ENDED_REPEATS,
  * SMLM_PEERS_SEED_DEAD_WAITS, SMLM_PEERS_SEED_ANY_DEVICE,
  * SMLM_PEERS_SEED_TIMEOUT_LEAVES_TARGET, SMLM_PEERS_SEED_REPLY_WAKES_NOBODY,
- * SMLM_PEERS_SEED_SERIAL_WRAPS and SMLM_PEERS_SEED_CLOSED_FIRST plant a fault
+ * SMLM_PEERS_SEED_SERIAL_WRAPS, SMLM_PEERS_SEED_HALTED_REACHED and
+ * SMLM_PEERS_SEED_CLOSED_FIRST plant a fault
  * that the tests must catch.
  */
 
@@ -129,7 +130,9 @@ static_assert(SMLM_IMAGE_FIRST_GENERATION == 0,
  * app, at least one; and what the engine sets once the app is loaded: the app's
  * number, the scheduler that wakes a receiver, the engine's clock, its ticks a
  * second, and its due times, whose source is the scheduler's source
- * timer_source.
+ * timer_source.  halted says that the app has halted, for good: no process of
+ * it runs from then on and nothing reaches one, though the engine ends them one
+ * after another.
  */
 struct smlm_peers {
 	alignas(smlm_process_slot_t)
@@ -144,7 +147,29 @@ struct smlm_peers {
 	uint32_t		 tick_hz;
 	smlm_timers_t		*timers;
 	uint32_t		 timer_source;
+	bool			 halted;
 };
+
+/*
+ * The slot, one of the app's, if it has a live process and the app has not
+ * halted, else NULL.  Every path into a process makes this one test: a send, a
+ * reply, a due time and the engine that runs it.  Within a run the mandatory
+ * queue ends every process of a halted app before any of these comes to it; the
+ * test is what holds between the halt and that end, and for whatever calls from
+ * outside a run.
+ */
+static inline smlm_process_slot_t *
+smlm_peer_live(const smlm_peers_t *peers, uint32_t slot)
+{
+	smlm_process_slot_t *s = &peers->slots[slot];
+
+#ifndef SMLM_PEERS_SEED_HALTED_REACHED
+	return (s->process != NULL && !peers->halted ? s : NULL);
+#else
+	/* Seeded fault: a process is reached until its halted app ends it. */
+	return (s->process != NULL ? s : NULL);
+#endif
+}
 
 /* The slot whose live process has the address, or NULL. */
 static inline smlm_process_slot_t *
@@ -154,13 +179,13 @@ smlm_peer_at(const smlm_peers_t *peers, uint32_t slot, uint32_t generation)
 
 	if (peers == NULL || slot >= peers->slot_count)
 		return (NULL);
-	s = &peers->slots[slot];
+	s = smlm_peer_live(peers, slot);
 #ifndef SMLM_PEERS_SEED_ANY_GENERATION
-	return (s->process != NULL && s->generation == generation ? s : NULL);
+	return (s != NULL && s->generation == generation ? s : NULL);
 #else
 	/* Seeded fault: an address reaches whatever process the slot has. */
 	(void)generation;
-	return (s->process != NULL ? s : NULL);
+	return (s);
 #endif
 }
 
@@ -190,12 +215,9 @@ smlm_peer_device(const smlm_peers_t *peers, uint32_t slot, uint32_t word)
 static inline smlm_process_slot_t *
 smlm_peer_of_service(const smlm_peers_t *peers, uint32_t service)
 {
-	smlm_process_slot_t *s;
-
 	if (peers == NULL || service >= peers->service_count)
 		return (NULL);
-	s = &peers->slots[peers->services[service]];
-	return (s->process != NULL ? s : NULL);
+	return (smlm_peer_live(peers, peers->services[service]));
 }
 
 /*
@@ -419,8 +441,8 @@ void	smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot,
  * slot slot, in constant work and one arming.  A deadline is taken out.  A
  * timer fires once with the count of its due times that the clock has reached,
  * and its entry goes to the first later one, or out where it fires once.
- * Either wakes the process; where that has ended, the entry is taken out and
- * nothing else happens.
+ * Either wakes the process; where that has ended or its app has halted, the
+ * entry is taken out and nothing else happens.
  */
 void	smlm_peers_serve_timer(const smlm_peers_t *peers, uint32_t slot,
     uint32_t number);

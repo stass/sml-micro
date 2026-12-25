@@ -179,7 +179,7 @@ layout(name: :storage) {
 }
 layout(name: :start).
 layout(name: :stop_app) {
-  field(index: 0, name: :app, type: :u32, meaning: "The app to stop.").
+  field(index: 0, name: :app, type: :u32, meaning: "The number of the app to stop, from 1.").
 }
 # The code a call other than smlm_run returned and, for load, the refusal
 # value: the number of the entry refused, the rule and its place; each zero
@@ -222,7 +222,7 @@ layout(name: :round) {
   field(index: 0, name: :first, type: :u32, meaning: "The first position of the round.").
 }
 layout(name: :verdict) {
-  field(index: 0, name: :app, type: :u32, meaning: "The app.").
+  field(index: 0, name: :app, type: :u32, meaning: "The slot of the app, from 0 in the order of the loads.").
   field(index: 1, name: :verdict, type: :u32, meaning: "Why the app is no longer eligible.").
 }
 layout(name: :dispatch) {
@@ -240,9 +240,9 @@ layout(name: :turn_end) {
 layout(name: :tranche) {
   field(index: 0, name: :kind, type: :u32, meaning: "Mandatory work by its kind, or ordinary work.").
   field(index: 1, name: :source, type: :u32, meaning: "The source.").
-  field(index: 2, name: :account, type: :u32, meaning: "The account charged.").
+  field(index: 2, name: :account, type: :u32, meaning: "The account charged: that of the app in this slot, from 0 in the order of the loads.").
   field(index: 3, name: :cost, type: :u32, meaning: "The cost.").
-  field(index: 4, name: :subject, type: :u32, meaning: "What the kind names: the scope, the app, the device, the record or the timer entry.").
+  field(index: 4, name: :subject, type: :u32, meaning: "What the kind names: the process slot that a halt visits, the device, the record or the timer entry.").
 }
 # 17: left_out is the refusal that left an optional app out, the value
 # result carries for a refused load: the code, the entry's number, the

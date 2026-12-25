@@ -181,6 +181,9 @@ const smlm_kind_t *smlm_engine_kinds(const smlm_engine_t *e, uint32_t *count);
 /* The record of what the engine's apps hold, which a load adds to. */
 smlm_bound_t	*smlm_engine_bound(smlm_engine_t *e);
 
+/* The count of the loaded apps, which is the number of the last of them. */
+uint32_t	smlm_engine_apps(const smlm_engine_t *e);
+
 /*
  * Whether the engine takes an app now: SMLM_ERR_UNSUPPORTED once it has started,
  * SMLM_ERR_APPS where no slot is free, before anything of a load is judged.

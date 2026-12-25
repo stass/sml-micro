@@ -36,18 +36,17 @@
  * This build is a stopgap behind the scheduler's and the engine's
  * interfaces: an app has weight 1 and no cap, since this build reads no app
  * policy from an image; nothing begins a second process in a slot, which stays
- * empty once the last one is cleaned up; the mandatory queue starts the resets
- * of an ended process's devices and nothing else, because nothing halts an app;
- * and of the service sources, one for each queue and then the source of timers
- * (timers.h), only the last ever has work.  Each queue has its ring (ring.h), into which
- * smlm_post_isr() posts and whose published records every observation admits,
- * in queue order; nothing in this build takes them, so a ring takes
- * queue_records posts and then counts losses.
+ * empty once the last one is cleaned up; an app halts by smlm_stop() alone and
+ * for good; and of the service sources, one for each queue and then the source
+ * of timers (timers.h), only the last ever has work.  Each queue has its ring
+ * (ring.h), into which smlm_post_isr() posts and whose published records every
+ * observation admits, in queue order; nothing in this build takes them, so a
+ * ring takes queue_records posts and then counts losses.
  *
  * The engine writes the replay trace, if anybody reads it, through its one
  * writer (trace_writer.h) to the port's sink: each host call it records
- * (init, start, run) with its result, each intake of a run as it is read
- * (the observation's clock reading, the period it enters, what each queue
+ * (init, start, run, stop_app) with its result, each intake of a run as it is
+ * read (the observation's clock reading, the period it enters, what each queue
  * admits with the records' bytes, a poll that finds the stop flag), and
  * each decision the scheduler reports (scheduler.h).  The writer only takes
  * values: nothing the engine decides reads it back, so a sink that refuses
@@ -105,12 +104,15 @@ typedef struct smlm_space smlm_space_t;
  * are in the engine's books table at the same index, and their rotation counts
  * the app's process slots.  served is the account of the ordinary service work
  * done for it and mandatory that of the mandatory work, in fuel, saturating.
+ * Of an app that has halted visited is the count of its process slots that the
+ * halt has visited, all of them where nothing had started.
  */
 struct smlm_app_slot {
 	const smlm_code_t	*code;
-	const smlm_peers_t	*peers;
+	smlm_peers_t		*peers;
 	uint64_t		 served;
 	uint64_t		 mandatory;
+	uint32_t		 visited;
 };
 
 /* One arena as the engine takes from it: bytes [0, used) are taken. */
@@ -135,17 +137,20 @@ typedef struct {
 } poll_point_t;
 
 /*
- * The mandatory queue's work: the resets that the process that ended last owes,
- * one for each of the devices from held on, of which started are done, and which
- * is NULL once all are; the process was app's.  One process is enough, since a
- * process ends only by a unit of its own, and no unit but these runs while a
- * reset is owed.
+ * The mandatory queue's work: the halts under way, of which halting is the
+ * first app, or the count of the app slots without one; and, behind them, the
+ * resets that ended processes owe, one for each device.  The processes stand in
+ * the order of their ends: first is the first row of the one at the front, of
+ * whose resets started are done, or NULL, and last that of the one at the back.
+ * No other unit runs while any of this is left, so no process is in the queue
+ * twice: the next one in its slot begins after its resets.
  */
 typedef struct {
-	const smlm_held_t	*held;
-	uint32_t		 started;
-	uint32_t		 app;
-} resets_t;
+	uint32_t	 halting;
+	uint32_t	 started;
+	smlm_held_t	*first;
+	smlm_held_t	*last;
+} mandatory_t;
 
 /*
  * An engine.  It sits at the base of its NORMAL arena, and all its state
@@ -178,8 +183,8 @@ struct smlm_engine {
 	smlm_bound_t		 bound;
 	/* Of the last load that was refused, for smlm_health(). */
 	smlm_device_refusal_t	 refusal;
-	/* The resets still to start, kept across returns. */
-	resets_t		 resets;
+	/* What is still to do, kept across returns. */
+	mandatory_t		 mandatory;
 	/* The largest clock reading so far, at most SMLM_CLOCK_END. */
 	uint64_t		 clock;
 	/* The period of the configuration's that clock lies in. */
@@ -234,6 +239,7 @@ static void		 init_sched(smlm_engine_t *e, smlm_sched_app_t *books,
 static uint32_t		 arena_classes(const smlm_arena_t *by_class[CLASSES]);
 static void		 write_result(smlm_engine_t *e, smlm_err code);
 static void		 admit(smlm_engine_t *e, uint32_t queue);
+static bool		 halt_under_way(const smlm_engine_t *e, uint32_t app);
 
 /*
  * Adds bytes, rounded up to SMLM_ARENA_ALIGN, to *acc; false, leaving *acc
@@ -708,6 +714,7 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	e->rings = base + layout.rings_at;
 	e->ring_bytes = layout.ring_bytes;
 	e->period = smlm_period_first(config.period);
+	e->mandatory.halting = config.apps;
 	init_sched(e, (void *)(base + layout.books_at),
 	    (void *)(base + layout.sources_at));
 	/* Zeroed with the tables as well, so no app slot has an entry. */
@@ -820,6 +827,19 @@ free_slot(const smlm_engine_t *e)
 	while (slot < e->config.apps && e->apps[slot].code != NULL)
 		slot++;
 	return (slot);
+}
+
+/* The slot of the app; that of number 0 is one that no engine has. */
+static uint32_t
+slot_of(smlm_app_id_t app)
+{
+	return (app.number - 1);
+}
+
+uint32_t
+smlm_engine_apps(const smlm_engine_t *e)
+{
+	return ((uint32_t)free_slot(e));
 }
 
 smlm_err
@@ -953,18 +973,25 @@ smlm_health(const smlm_engine_t *e, smlm_health_report_t *out)
 }
 
 bool
-smlm_health_app(const smlm_engine_t *e, uint32_t app, smlm_app_health_t *out)
+smlm_health_app(const smlm_engine_t *e, smlm_app_id_t app,
+    smlm_app_health_t *out)
 {
+	const uint32_t slot = slot_of(app);
 	smlm_app_health_t health = { .state = SMLM_APP_ADMITTED };
+	const smlm_peers_t *peers;
 
-	if (smlm_engine_app(e, app) == NULL)
+	if (smlm_engine_app(e, slot) == NULL)
 		return (false);
-	health.processes = smlm_engine_processes(e, app);
-	if (e->started) {
+	health.processes = smlm_engine_processes(e, slot);
+	peers = e->apps[slot].peers;
+	if (e->started || (peers != NULL && peers->halted))
 		health.state = SMLM_APP_STOPPED;
-		for (uint32_t i = 0; i < health.processes; i++)
-			if (e->apps[app].peers->slots[i].process != NULL)
-				health.state = SMLM_APP_RUNNING;
+	health.quiet = !halt_under_way(e, slot);
+	for (uint32_t i = 0; i < health.processes; i++) {
+		if (e->started && smlm_peer_live(peers, i) != NULL)
+			health.state = SMLM_APP_RUNNING;
+		if (peers->slots[i].cleanup != 0)
+			health.quiet = 0;
 	}
 	*out = health;
 	return (true);
@@ -983,20 +1010,24 @@ fault_name(smlm_isa_fault_t fault)
 }
 
 bool
-smlm_health_process(const smlm_engine_t *e, uint32_t app, uint32_t process,
-    smlm_process_health_t *out)
+smlm_health_process(const smlm_engine_t *e, smlm_app_id_t app,
+    uint32_t process, smlm_process_health_t *out)
 {
+	const uint32_t slot = slot_of(app);
 	const smlm_process_slot_t *s;
 
-	if (process >= smlm_engine_processes(e, app))
+	if (process >= smlm_engine_processes(e, slot))
 		return (false);
-	s = &e->apps[app].peers->slots[process];
+	s = &e->apps[slot].peers->slots[process];
 	*out = (smlm_process_health_t){ .class_index = s->class_index,
 	    .state = SMLM_PROCESS_LIVE };
-	if (s->process != NULL)
+	if (smlm_peer_live(e->apps[slot].peers, process) != NULL)
 		return (true);
 	out->state = SMLM_PROCESS_STOPPED;
-	out->end = SMLM_END_RETURNED;
+	if (s->process != NULL)
+		return (true);
+	out->end = s->end.result == SMLM_ISA_RESULT_STOPPED ?
+	    SMLM_END_STOPPED : SMLM_END_RETURNED;
 	out->discarded = s->discarded;
 	if (s->end.result == SMLM_ISA_RESULT_FAULTED) {
 		out->end = SMLM_END_FAULTED;
@@ -1015,16 +1046,17 @@ smlm_health_process(const smlm_engine_t *e, uint32_t app, uint32_t process,
  * every turn, and the walk ends with the stack whatever a record says.
  */
 uint32_t
-smlm_health_callers(const smlm_engine_t *e, uint32_t app, uint32_t process,
-    uint32_t callers[SMLM_HEALTH_CALLERS])
+smlm_health_callers(const smlm_engine_t *e, smlm_app_id_t app,
+    uint32_t process, uint32_t callers[SMLM_HEALTH_CALLERS])
 {
+	const uint32_t slot = slot_of(app);
 	const smlm_process_slot_t *s;
 	smlm_frame_record_t record;
 	uint32_t base, count = 0;
 
-	if (process >= smlm_engine_processes(e, app))
+	if (process >= smlm_engine_processes(e, slot))
 		return (0);
-	s = &e->apps[app].peers->slots[process];
+	s = &e->apps[slot].peers->slots[process];
 	if (s->process != NULL || s->end.result != SMLM_ISA_RESULT_FAULTED)
 		return (0);
 	base = s->end_base;
@@ -1150,7 +1182,7 @@ smlm_engine_scheduler(const smlm_engine_t *e)
 }
 
 /*
- * Activates the loaded apps: each
+ * Activates the loaded apps but those that were stopped: each
  * one's processes become ready.  The loads reserved and
  * started everything the apps need, so nothing here can fail and no app
  * is half started.  A second call finds nothing to activate.
@@ -1164,10 +1196,62 @@ smlm_start(smlm_engine_t *e)
 		configure_devices(e);
 		for (uint32_t i = 0; i < e->config.apps; i++)
 			for (uint32_t p = 0; p < smlm_engine_processes(e, i); p++)
-				(void)smlm_sched_wake(&e->sched, i, p);
+				if (smlm_peer_live(e->apps[i].peers, p) != NULL)
+					(void)smlm_sched_wake(&e->sched, i, p);
 	}
 	write_result(e, SMLM_OK);
 	return (SMLM_OK);
+}
+
+/* Whether app has halted and a slot of it is still to be visited for that. */
+static bool
+halt_under_way(const smlm_engine_t *e, uint32_t app)
+{
+	const smlm_app_slot_t *a = &e->apps[app];
+
+	return (a->peers != NULL && a->peers->halted &&
+	    a->visited < smlm_engine_processes(e, app));
+}
+
+/*
+ * Halts app, in constant work whatever processes it has: from here on nothing
+ * reaches one of them, and each is ended by a tranche of the mandatory queue.
+ * An app that has halted stays as it is, a halt under way included.
+ */
+static void
+halt(smlm_engine_t *e, uint32_t app)
+{
+	smlm_app_slot_t *a = &e->apps[app];
+
+	/* An app that is loaded without processes has nothing to halt. */
+	if (a->peers == NULL)
+		return;
+#ifndef SMLM_ENGINE_SEED_HALT_AGAIN
+	/* Seeded fault: without this, a second stop visits every slot again. */
+	if (a->peers->halted)
+		return;
+#endif
+	a->peers->halted = true;
+	/* Nothing has run before the start, so nothing is there to be ended. */
+	a->visited = e->started ? 0 : smlm_engine_processes(e, app);
+	if (halt_under_way(e, app) && app < e->mandatory.halting)
+		e->mandatory.halting = app;
+}
+
+smlm_err
+smlm_stop(smlm_engine_t *e, smlm_app_id_t app)
+{
+	const uint32_t slot = slot_of(app);
+	smlm_err err = SMLM_ERR_NO_APP;
+
+	SMLM_TRACE_WRITE(&e->trace, stop_app, e->fuel,
+	    &(smlm_trace_stop_app_fields_t){ .app = app.number });
+	if (smlm_engine_app(e, slot) != NULL) {
+		halt(e, slot);
+		err = SMLM_OK;
+	}
+	write_result(e, err);
+	return (err);
 }
 
 /*
@@ -1319,13 +1403,22 @@ poll(void *ctx)
 	return (true);
 }
 
-/* Whether the mandatory queue has work: a reset is owed. */
+/* Whether the mandatory queue has work: a halt is under way or a reset owed. */
 static bool
 mandatory(void *ctx)
 {
 	const run_t *run = ctx;
+	const smlm_engine_t *e = run->e;
 
-	return (run->e->resets.held != NULL);
+#ifdef SMLM_ENGINE_SEED_HALT_WAITS_FOR_FUEL
+	/* Seeded fault: a halt waits until its app could pay for a tranche. */
+	if (e->mandatory.halting < e->config.apps &&
+	    e->sched.apps[e->mandatory.halting].deficit <
+	    SMLM_SCHED_HALT_TRANCHE)
+		return (false);
+#endif
+	return (e->mandatory.halting < e->config.apps ||
+	    e->mandatory.first != NULL);
 }
 
 /*
@@ -1449,85 +1542,188 @@ serve_timers(run_t *run, smlm_fuel_t quantum)
 
 /*
  * Owes the reset of each of the devices from held on, whose holder, a process of
- * app, has just ended.
+ * app, has just ended, behind those of the processes that ended before it.
  */
 static void
 owe_resets(smlm_engine_t *e, uint32_t app, const smlm_held_t *held)
 {
+	mandatory_t *m = &e->mandatory;
+	smlm_held_t *row = &e->bound.rows[held - e->bound.rows];
+
 #ifdef SMLM_ENGINE_SEED_RESET_OF_FIRST_HOLDER
 	/* Seeded fault: a device is reset for the first holder alone. */
 	if (e->apps[app].mandatory >=
 	    (uint64_t)held->devices * SMLM_SCHED_RESET_TRANCHE)
 		return;
+#else
+	(void)app;
 #endif
-	if (e->resets.held != NULL)
-		__builtin_trap();
-	e->resets = (resets_t){ .held = held, .app = app };
+#ifdef SMLM_ENGINE_SEED_END_FORGOTTEN
+	/* Seeded fault: an end takes the place of what is owed already. */
+	m->first = NULL;
+#endif
+#ifdef SMLM_ENGINE_SEED_END_IN_FRONT
+	/* Seeded fault: an end goes ahead of what is owed already. */
+	row->next = m->first;
+	m->started = 0;
+	m->first = row;
+	return;
+#endif
+	row->next = NULL;
+	if (m->first == NULL) {
+		m->first = row;
+		m->started = 0;
+	} else {
+		m->last->next = row;
+	}
+	m->last = row;
 }
 
 /*
- * A tranche of the mandatory queue, which owes a reset: it starts the next one
- * and keeps nothing of it.  Its account is that of the app whose process held
- * the device.  It is out of line, so that no other worker's call pays for its
- * frame, and the call of a driver stands in one function however a build
- * inlines.
+ * Ends the process of slot in app by the call end: from here on the slot owes
+ * its cleanup, the resets of its devices are owed, which go first, and the
+ * deadline of its receive is taken out.
+ */
+static void
+end_process(smlm_engine_t *e, uint32_t app, uint32_t index, smlm_call_t end)
+{
+	const smlm_peers_t *peers = e->apps[app].peers;
+	smlm_process_slot_t *slot = &peers->slots[index];
+
+#ifndef SMLM_ENGINE_SEED_DEADLINE_LEFT
+	/* Seeded fault: without this, an entry outlives its process. */
+	if (slot->inbox != NULL)
+		smlm_peers_remove_deadline(peers, index);
+#endif
+	smlm_process_slot_end(slot, end);
+#ifdef SMLM_ENGINE_SEED_OTHER_END
+	/* Seeded fault: an end is charged to the app's first process. */
+	slot->end = (smlm_call_t){ 0 };
+	peers->slots->end = end;
+#endif
+	if (slot->held != NULL)
+		owe_resets(e, app, slot->held);
+}
+
+/*
+ * Counts the fuel of a tranche of the mandatory queue, of one kind and about
+ * subject, in the account of the app whose process made it due.
+ */
+static void
+pay_mandatory(run_t *run, uint32_t app, uint32_t kind, uint32_t cost,
+    uint32_t subject)
+{
+	smlm_engine_t *e = run->e;
+	uint64_t *account = &e->apps[app].mandatory;
+
+#ifdef SMLM_ENGINE_SEED_RESET_ACCOUNT
+	/* Seeded fault: the tranche is counted as ordinary work. */
+	account = &e->apps[app].served;
+#endif
+#ifdef SMLM_ENGINE_SEED_HALT_ACCOUNT
+	/* Seeded fault: the first app pays for every halt. */
+	if (kind == SMLM_TRACE_TRANCHE_KIND_HALT)
+		account = &e->apps->mandatory;
+#endif
+	count_spent(run, cost);
+	if (ckd_add(account, *account, cost))
+		*account = UINT64_MAX;
+	SMLM_TRACE_WRITE(&e->trace, tranche, e->fuel,
+	    &(smlm_trace_tranche_fields_t){ .kind = kind, .account = app,
+	    .cost = cost, .subject = subject });
+}
+
+/*
+ * A tranche of the first halt under way: it visits the next process slot of the
+ * app and ends the process that lives there, whose slot is ready from then on
+ * for its cleanup.  Its work is constant but for the last visit of a halt,
+ * which looks for the next app that has halted among the engine's app slots.
+ */
+[[gnu::noinline]] static void
+halt_tranche(run_t *run)
+{
+	smlm_engine_t *e = run->e;
+	const uint32_t app = e->mandatory.halting;
+	const uint32_t index = e->apps[app].visited++;
+
+	while (e->mandatory.halting < e->config.apps &&
+	    !halt_under_way(e, e->mandatory.halting))
+		e->mandatory.halting++;
+	pay_mandatory(run, app, SMLM_TRACE_TRANCHE_KIND_HALT,
+	    SMLM_SCHED_HALT_TRANCHE, index);
+	if (e->apps[app].peers->slots[index].process == NULL)
+		return;
+	end_process(e, app, index,
+	    (smlm_call_t){ .result = SMLM_ISA_RESULT_STOPPED });
+	(void)smlm_sched_wake(&e->sched, app, index);
+#ifdef SMLM_ENGINE_SEED_RESET_TWICE
+	/* Seeded fault: the visit starts a reset that the end owes as well. */
+	if (e->apps[app].peers->slots[index].held != NULL)
+		e->apps[app].peers->slots[index].held->entry->reset(
+		    e->apps[app].peers->slots[index].held->state);
+#endif
+}
+
+/*
+ * A tranche that starts the reset of the next device of the process at the
+ * front, and keeps nothing of it.  It is out of line, so that no other worker's
+ * call pays for its frame, and the call of a driver stands in one function
+ * however a build inlines.
  */
 [[gnu::noinline]] static void
 reset_tranche(run_t *run)
 {
 	smlm_engine_t *e = run->e;
-	resets_t *r = &e->resets;
-	smlm_app_slot_t *app = &e->apps[r->app];
-	const smlm_held_t *device = &r->held[r->started++];
-	uint64_t *account = &app->mandatory;
+	mandatory_t *m = &e->mandatory;
+	const smlm_held_t *device = &m->first[m->started++];
 
-	if (r->started == r->held->devices)
-		r->held = NULL;
+	if (m->started == m->first->devices) {
+		m->first = m->first->next;
+		m->started = 0;
+	}
 #ifdef SMLM_ENGINE_SEED_ONE_RESET
 	/* Seeded fault: a holder's end resets the first of its devices. */
-	r->held = NULL;
+	m->first = NULL;
 #endif
-#ifdef SMLM_ENGINE_SEED_RESET_ACCOUNT
-	/* Seeded fault: the tranche is counted as ordinary work. */
-	account = &app->served;
-#endif
-	count_spent(run, SMLM_SCHED_RESET_TRANCHE);
-	if (ckd_add(account, *account, SMLM_SCHED_RESET_TRANCHE))
-		*account = UINT64_MAX;
-	SMLM_TRACE_WRITE(&e->trace, tranche, e->fuel,
-	    &(smlm_trace_tranche_fields_t){
-	    .kind = SMLM_TRACE_TRANCHE_KIND_RESET, .account = r->app,
-	    .cost = SMLM_SCHED_RESET_TRANCHE,
-	    .subject = (uint32_t)(device->entry -
-	    e->config.board->devices) });
+	pay_mandatory(run, device->app, SMLM_TRACE_TRANCHE_KIND_RESET,
+	    SMLM_SCHED_RESET_TRANCHE,
+	    (uint32_t)(device->entry - e->config.board->devices));
 	device->entry->reset(device->state);
 }
 
 /*
- * The call of the mandatory queue: a tranche for each reset that is owed, while
- * they fit, within one window as in serve_timers(), so that a stop is found
- * between two windows.
+ * The call of the mandatory queue: a tranche for each slot that a halt has
+ * still to visit and then for each reset that is owed, while they fit, within
+ * one window as in serve_timers(), so that a stop is found between two windows.
  */
 static smlm_sched_answer_t
-start_resets(run_t *run, smlm_fuel_t quantum)
+do_mandatory(run_t *run, smlm_fuel_t quantum)
 {
+	const smlm_engine_t *e = run->e;
 #ifndef SMLM_ENGINE_SEED_RESETS_UNPOLLED
 	const uint32_t most = quantum.raw < SMLM_ISA_POLL ? quantum.raw :
 	    SMLM_ISA_POLL;
 #else
-	/* Seeded fault: one call starts them all, with no poll between. */
+	/* Seeded fault: one call does them all, with no poll between. */
 	const uint32_t most = quantum.raw;
 #endif
 	uint32_t spent = 0;
 
 	while (mandatory(run)) {
-		if (most - spent < SMLM_SCHED_RESET_TRANCHE)
+		const bool halts = e->mandatory.halting < e->config.apps;
+		const uint32_t cost = halts ? SMLM_SCHED_HALT_TRANCHE :
+		    SMLM_SCHED_RESET_TRANCHE;
+
+		if (most - spent < cost)
 			return ((smlm_sched_answer_t){
 			    .kind = SMLM_SCHED_OUT_OF_FUEL,
 			    .spent = smlm_fuel(spent),
-			    .cost = smlm_fuel(SMLM_SCHED_RESET_TRANCHE) });
-		reset_tranche(run);
-		spent += SMLM_SCHED_RESET_TRANCHE;
+			    .cost = smlm_fuel(cost) });
+		if (halts)
+			halt_tranche(run);
+		else
+			reset_tranche(run);
+		spent += cost;
 	}
 	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
 	    .spent = smlm_fuel(spent) });
@@ -1588,12 +1784,10 @@ clean(run_t *run, smlm_sched_worker_t worker, smlm_fuel_t quantum)
  * slots that smlm_start(), a send or a due time woke, and a slot stops being
  * ready when its process waits or ends.
  *
- * An end answers ENDED: the slot keeps the turn, and the call that ended the
- * process, for the cleanup that it owes from then on, the resets of the devices
- * are owed, which go first, and the deadline of a receive is removed.  A slot
- * without a process is ready only while its cleanup lasts.  A call that its own
- * poll stopped is recorded as the engine's poll records a stop, and the flag is
- * not read again.
+ * An end answers ENDED: the slot keeps the turn, for the cleanup that it owes
+ * from then on.  A slot without a process is ready only while its cleanup
+ * lasts.  A call that its own poll stopped is recorded as the engine's poll
+ * records a stop, and the flag is not read again.
  */
 static smlm_sched_answer_t
 call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
@@ -1609,7 +1803,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	if (worker.kind == SMLM_SCHED_MANDATORY) {
 		if (quantum.raw != 0)
 			arm(run);
-		return (start_resets(run, quantum));
+		return (do_mandatory(run, quantum));
 	}
 	if (worker.kind == SMLM_SCHED_SOURCE &&
 	    worker.index == timer_source(e)) {
@@ -1621,12 +1815,13 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	    worker.index >= smlm_engine_processes(e, worker.app))
 		__builtin_trap();
 	slot = &e->apps[worker.app].peers->slots[worker.index];
-	process = slot->process;
-	if (process == NULL) {
+	/* The mandatory queue has ended every process of an app that halted. */
+	if (smlm_peer_live(e->apps[worker.app].peers, worker.index) == NULL) {
 		if (quantum.raw != 0)
 			arm(run);
 		return (clean(run, worker, quantum));
 	}
+	process = slot->process;
 #ifndef SMLM_ENGINE_SEED_ARM_LATE
 	if (quantum.raw != 0)
 		arm(run);
@@ -1695,20 +1890,7 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 	case SMLM_ISA_RESULT_FAULTED:
 		if (spent == 0)
 			__builtin_trap();
-#ifndef SMLM_ENGINE_SEED_DEADLINE_LEFT
-		/* Seeded fault: without this, an entry outlives its process. */
-		if (slot->inbox != NULL)
-			smlm_peers_remove_deadline(e->apps[worker.app].peers,
-			    worker.index);
-#endif
-		smlm_process_slot_end(slot, c);
-#ifdef SMLM_ENGINE_SEED_OTHER_END
-		/* Seeded fault: an end is charged to the app's first process. */
-		slot->end = (smlm_call_t){ 0 };
-		e->apps[worker.app].peers->slots->end = c;
-#endif
-		if (slot->held != NULL)
-			owe_resets(e, worker.app, slot->held);
+		end_process(e, worker.app, worker.index, c);
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_ENDED,
 		    .spent = smlm_fuel(spent) });
 	}
@@ -1835,7 +2017,7 @@ smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 
 #ifdef SMLM_ENGINE_SEED_RESETS_DROPPED
 	/* Seeded fault: what a return left owed is forgotten. */
-	e->resets.held = NULL;
+	e->mandatory.first = NULL;
 #endif
 	e->poll_point.spent = 0;
 	SMLM_TRACE_WRITE(&e->trace, run, e->fuel, &(smlm_trace_run_fields_t){

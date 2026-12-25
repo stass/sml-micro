@@ -88,6 +88,13 @@ smlm_trace_build_start(smlm_trace_writer_t *w, uint64_t)
 }
 
 void
+smlm_trace_build_stop_app(smlm_trace_writer_t *w, uint64_t,
+    const smlm_trace_stop_app_fields_t *)
+{
+	count_record(w);
+}
+
+void
 smlm_trace_build_record(smlm_trace_writer_t *w, uint64_t, uint32_t,
     const smlm_event_t *)
 {

@@ -46,6 +46,7 @@
 #define	RETURN		3u
 /* A reset's start. */
 #define	START		SMLM_SCHED_RESET_TRANCHE
+#define	VISIT		SMLM_SCHED_HALT_TRANCHE
 
 /* The most devices that a process holds here: more than one window resets. */
 #define	MANY		9u
@@ -1304,6 +1305,61 @@ test_stop_between_resets(smlm_unit_t *unit)
 	free(m.h.normal);
 }
 
+/*
+ * An app is stopped while another's holder has ended and owes its reset: the
+ * halt's visits come first, in the order of its processes, and then the resets,
+ * each once, in the order of the ends across the apps, and in a process in that
+ * of its words.  Each app pays for its own.
+ */
+static void
+test_resets_of_a_halt(smlm_unit_t *unit)
+{
+	static const smlm_binding_t relay[] = { BIND("out", 0, RELAY) },
+	    three[] = { BIND("led", 0, LED), BIND_BUS("rx", 0, SENSOR),
+	    BIND("hot", 1, HEATER) };
+	static const uint32_t in_order[] = { RELAY, LED, SENSOR, HEATER };
+	const smlm_process_slot_t *s;
+	host_t h;
+	app_t first, a;
+
+	first = (app_t){ .needs = { { .kind = PIN_BYTES, .field = "out" } } };
+	enter(&first, 1);
+	smlm_op_ret(&first.code, 0, 0);
+	finish(unit, &first);
+	pin_and_bus(&a);
+	a.needs[2] = (smlm_sample_need_t){ .kind = SLOW_BYTES, .field = "hot" };
+	smlm_op_ret(&a.code, 0, 0);
+	enter(&a, 1);
+	smlm_op_ret(&a.code, 0, 0);
+	finish(unit, &a);
+	host_open(unit, &h);
+	SMLM_CHECK_EQ(unit, load(&h, &first, relay, 1), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&h, &a, three, 3), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_start(h.e), SMLM_OK);
+	SMLM_CHECK(unit, wants(smlm_run(h.e, RETURN, SMLM_NEVER), RETURN,
+	    START));
+	SMLM_CHECK_EQ(unit, smlm_stop(h.e, (smlm_app_id_t){ .number = 2 }),
+	    SMLM_OK);
+	s = smlm_engine_peers(h.e, 1)->slots;
+	for (uint32_t i = 0; i < 2; i++) {
+		SMLM_CHECK(unit, s[i].process != NULL);
+		SMLM_CHECK_EQ(unit, smlm_run(h.e, VISIT, SMLM_NEVER).spent,
+		    VISIT);
+		SMLM_CHECK(unit, s[i].process == NULL && reset_count == 0);
+	}
+	for (uint32_t i = 1; i <= COUNT(in_order); i++) {
+		SMLM_CHECK_EQ(unit, smlm_run(h.e, START, SMLM_NEVER).spent,
+		    START);
+		SMLM_CHECK_EQ(unit, resets(in_order, i), i);
+	}
+	SMLM_CHECK_EQ(unit, smlm_run(h.e, GRANT, SMLM_NEVER).spent,
+	    3 * CLEANUP_ALONE);
+	SMLM_CHECK_EQ(unit, resets(in_order, 4), 4);
+	SMLM_CHECK(unit, smlm_engine_mandatory(h.e, 0) == START &&
+	    smlm_engine_mandatory(h.e, 1) == 2 * VISIT + 3 * START);
+	free(h.normal);
+}
+
 /* Once its time has ended the engine starts no reset: they are the host's. */
 static void
 test_time_ends(smlm_unit_t *unit)
@@ -1339,6 +1395,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_busy_after_reset),
 	SMLM_UNIT_CASE(test_many_devices),
 	SMLM_UNIT_CASE(test_stop_between_resets),
+	SMLM_UNIT_CASE(test_resets_of_a_halt),
 	SMLM_UNIT_CASE(test_time_ends),
 };
 

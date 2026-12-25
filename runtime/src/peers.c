@@ -695,7 +695,7 @@ answer(const smlm_peers_t *peers, const uint32_t *at, const uint8_t *record,
 
 #ifndef SMLM_PEERS_SEED_ENDED_ANSWERED
 	/* Seeded fault: without this, a target answers until it is cleared. */
-	if (s->process == NULL)
+	if (smlm_peer_live(peers, slot) == NULL)
 		return (false);
 #endif
 	if (!smlm_registrations_answer(&s->inbox->registrations,
@@ -713,11 +713,11 @@ void
 smlm_peers_serve_timer(const smlm_peers_t *peers, uint32_t slot,
     uint32_t number)
 {
-	const smlm_process_slot_t *s = &peers->slots[slot];
+	const smlm_process_slot_t *s = smlm_peer_live(peers, slot);
 	const uint64_t due = smlm_timers_due(peers->timers, peers->app, number);
 	uint64_t next = SMLM_DUE_NEVER;
 
-	if (s->process == NULL) {
+	if (s == NULL) {
 #ifdef SMLM_PEERS_SEED_ENDED_REPEATS
 		/* Seeded fault: the entry of an ended process comes due for ever. */
 		next = *peers->clock + 1;

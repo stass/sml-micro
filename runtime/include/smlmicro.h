@@ -64,6 +64,8 @@ enum {
 	SMLM_ERR_MEMORY,
 	/* smlm_load(): the bindings, or their agreement with the image. */
 	SMLM_ERR_CATALOG,
+	/* smlm_stop(): no loaded app has the number. */
+	SMLM_ERR_NO_APP,
 };
 
 /* No entry, no value, no need, where a number says which. */
@@ -499,13 +501,14 @@ enum {
 	/* The app is loaded, and smlm_start() has not been called. */
 	SMLM_APP_ADMITTED = 1,
 	SMLM_APP_RUNNING,
-	/* Each of its processes has ended. */
+	/* smlm_stop() has stopped it, or each of its processes has ended. */
 	SMLM_APP_STOPPED,
 };
 
 enum {
 	/* The process runs or waits. */
 	SMLM_PROCESS_LIVE = 1,
+	/* It has ended or its app is stopped: it runs no more. */
 	SMLM_PROCESS_STOPPED,
 };
 
@@ -514,23 +517,30 @@ enum {
 	SMLM_END_NONE = 0,
 	SMLM_END_RETURNED,
 	SMLM_END_FAULTED,
+	/* By a stop of its app. */
+	SMLM_END_STOPPED,
 };
 
 /*
  * An app: its state, an SMLM_APP_ constant, and its processes, whose numbers are
  * those below the count, class by class in the order of its image's classes.
+ * quiet, 1 or 0, says that the engine owes the app nothing: each process that
+ * ended is cleaned up, and none of a stopped app has still to be ended.
  */
 typedef struct smlm_app_health smlm_app_health_t;
 
 struct smlm_app_health {
 	uint32_t	state;
 	uint32_t	processes;
+	uint32_t	quiet;
 };
 
 /*
  * A process: its class, by its number among the image's; its state, an
  * SMLM_PROCESS_ constant; how often it was started again; and how its last
- * incarnation ended, an SMLM_END_ constant.  Of a fault, its name, a string of
+ * incarnation ended, an SMLM_END_ constant, SMLM_END_NONE for one that has not
+ * ended: a live process, and one of a stopped app that the engine has still to
+ * end or that never started.  Of a fault, its name, a string of
  * the runtime's own, and the place in the image's code section of the
  * instruction that faulted; else null and 0.  discarded counts the
  * messages, firings and answers that the incarnation left in its mailbox and
@@ -640,8 +650,15 @@ SMLM_LAYOUT_CHECK(event_no_padding, sizeof(smlm_event_t) ==
 /* An engine; it lives in the NORMAL arena, and the host holds a pointer. */
 typedef struct smlm_engine smlm_engine_t;
 
-/* The identity of a loaded app; declared only. */
-typedef struct smlm_app_id smlm_app_id;
+/*
+ * A loaded app, by its number: 1 for the first that was loaded, and so on.  0
+ * names none.
+ */
+typedef struct smlm_app_id smlm_app_id_t;
+
+struct smlm_app_id {
+	uint32_t	number;
+};
 
 /*
  * Bytes the engine places in class cls for configuration cfg, a multiple of
@@ -689,14 +706,15 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
  * and its object memory in the sizes the class states, and what does not fit
  * the NORMAL share is SMLM_ERR_MEMORY.  This build takes one image, and an
  * image that needs a part this build does not load is SMLM_ERR_UNSUPPORTED, as
- * is a load after smlm_start(); it gives an app no identity, so *out is not
- * written.  Each need of the image is bound to a device of its kind, by policy or
- * else by the image's request, or the load is SMLM_ERR_CATALOG and smlm_health()
+ * is a load after smlm_start().  A load that succeeds writes the app's identity
+ * to *out, unless out is null.  Each need of the image is bound to a device of
+ * its kind, by policy or else by the image's request, or the load is
+ * SMLM_ERR_CATALOG and smlm_health()
  * says why.  A pin has one unit among all that is bound, and a device one holder;
  * a null policy binds nothing and lets no request through.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,
-    const smlm_policy_t *policy, smlm_app_id *out);
+    const smlm_policy_t *policy, smlm_app_id_t *out);
 
 /*
  * Activates the loaded apps and configures their devices, each once; no process
@@ -739,20 +757,31 @@ void		smlm_reset_devices(const smlm_engine_t *e);
 bool		smlm_post_isr(smlm_engine_t *e, uint32_t queue,
     const smlm_event_t *event);
 
-/* Halts an app; a separate event reports when its stop is complete. */
-smlm_err	smlm_stop(smlm_engine_t *e, smlm_app_id app);
+/*
+ * Stops an app for good, between two runs, in constant work: from the return on
+ * no process of it runs another instruction.  The next runs end its processes
+ * and reset their devices before anything else, on the host's fuel, and then
+ * clean them up in the app's turns; smlm_health_app() says when nothing is left
+ * to do (quiet).  Before smlm_start() it leaves the app out of the start: its
+ * processes never run, and its devices are configured as every loaded app's are
+ * and no more.  A stop of an app that is stopped, or whose processes have all
+ * ended, changes nothing that runs and is SMLM_OK; a number that no loaded app
+ * has is SMLM_ERR_NO_APP.  The app's memory and its devices stay its own until
+ * the engine ends.
+ */
+smlm_err	smlm_stop(smlm_engine_t *e, smlm_app_id_t app);
 
 /* Fills *out with what the engine reports. */
 void		smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
 
 /*
- * What the engine reports of the app in slot app, counted from 0 in the order of
- * the loads, and of one of its processes; false, with *out unchanged, for an app
- * or a process that there is not.  Each looks at one thing alone.
+ * What the engine reports of app, and of one of its processes, counted from 0;
+ * false, with *out unchanged, for an app or a process that there is not.  Each
+ * looks at one thing alone.
  */
-bool		smlm_health_app(const smlm_engine_t *e, uint32_t app,
+bool		smlm_health_app(const smlm_engine_t *e, smlm_app_id_t app,
     smlm_app_health_t *out);
-bool		smlm_health_process(const smlm_engine_t *e, uint32_t app,
+bool		smlm_health_process(const smlm_engine_t *e, smlm_app_id_t app,
     uint32_t process, smlm_process_health_t *out);
 
 /*
@@ -764,7 +793,7 @@ bool		smlm_health_process(const smlm_engine_t *e, uint32_t app,
  */
 #define	SMLM_HEALTH_CALLERS	4
 
-uint32_t	smlm_health_callers(const smlm_engine_t *e, uint32_t app,
+uint32_t	smlm_health_callers(const smlm_engine_t *e, smlm_app_id_t app,
     uint32_t process, uint32_t callers[SMLM_HEALTH_CALLERS]);
 
 /*

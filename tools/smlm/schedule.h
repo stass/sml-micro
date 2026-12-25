@@ -20,7 +20,7 @@
  *
  * A schedule that loads an image is refused as unsupported, at its load
  * record: no loader exists for a replay to call.  So is one that stops an
- * app: only a load makes one, and smlm_app_id has no definition.
+ * app, which only a load makes.
  */
 
 #ifndef SMLM_SCHEDULE_H

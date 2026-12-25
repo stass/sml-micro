@@ -58,7 +58,7 @@ A record is a header followed by its payload, with no padding. Every field of a 
 | `dispatch` | Output | Owner: the app slot, or for a service turn the number after the last app slot; worker: the process slot, or the source; credit |
 | `pass` | Output | Worker |
 | `turn_end` | Output | Cause: credit, yield or no worker; the credit returned |
-| `tranche` | Output | Kind: halt or the start of a reset for mandatory work, or ordinary; source; account; cost; the subject, which the kind names: the app of a halt, the device of a reset, the record of a queue's ordinary work, the position of a timer entry in its app, or the device whose watch is served (section 11) |
+| `tranche` | Output | Kind: halt or the start of a reset for mandatory work, or ordinary; source; account; cost; the subject, which the kind names: the process slot that a halt visits, the device of a reset, the record of a queue's ordinary work, the position of a timer entry in its app, or the device whose watch is served (section 11) |
 | `left_out` | Output | App; the code, rule and place of the refusal that left an optional app out. Inside a `load`, one for each app left out, in the order of loading. |
 | A process event (below) | Output | One kind for each form of event, with a layout that the gate defining the operation states |
 | `overflow` | End | None. The last record of a trace whose storage filled. |

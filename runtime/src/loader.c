@@ -633,7 +633,7 @@ load_image(smlm_engine_t *e, const smlm_image_t *image, load_t *load,
 
 smlm_err
 smlm_load(smlm_engine_t *e, const smlm_image_t *image,
-    const smlm_policy_t *policy, smlm_app_id *out SMLM_UNUSED)
+    const smlm_policy_t *policy, smlm_app_id_t *out)
 {
 	const smlm_policy_t nothing = { .binding_count = 0 };
 	smlm_device_refusal_t refusal = { .rule = SMLM_RULE_NONE };
@@ -653,6 +653,8 @@ smlm_load(smlm_engine_t *e, const smlm_image_t *image,
 			refusal = (smlm_device_refusal_t){
 			    .rule = SMLM_RULE_NONE };
 		smlm_engine_refused(e, &refusal);
+	} else if (out != NULL) {
+		*out = (smlm_app_id_t){ .number = smlm_engine_apps(e) };
 	}
 	return (err);
 }

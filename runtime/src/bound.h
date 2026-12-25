@@ -37,8 +37,13 @@
  * The rows of a process stand together in the order of the words that name them,
  * and devices is how many of them there are from this one on.  binding is one
  * more than the place of the policy's binding that bound it, or 0 for a request.
+ * next is the engine's, in the first row of a process: while the process has
+ * ended and owes resets, the first row of the one that owes them after it.
  */
-typedef struct smlm_held {
+typedef struct smlm_held smlm_held_t;
+
+struct smlm_held {
+	smlm_held_t		*next;
 	const smlm_device_t	*entry;
 	void			*state;
 	const int64_t		*parameters;
@@ -49,7 +54,7 @@ typedef struct smlm_held {
 	uint8_t			 end;
 	uint8_t			 devices;
 	uint8_t			 field_bytes;
-} smlm_held_t;
+};
 
 /*
  * The record: count rows and the value_count parameters that they name, in

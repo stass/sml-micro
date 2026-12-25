@@ -13,11 +13,10 @@
 
 #define	smlm_peers_serve_timer	recorded_serve_timer
 /*
- * Stands in the scope of the engine and of the worker whose process has ended,
- * for the number of its slot, which the slot does not hold.
+ * Stands in the scope of the engine's one end of a process, for the number of
+ * its slot, which the slot does not hold.
  */
 #define	smlm_process_slot_end(slot, end)				\
-	recorded_end((uint32_t)((slot) -				\
-	    e->apps[worker.app].peers->slots), (slot), (end))
+	recorded_end(index, (slot), (end))
 
 #include "engine.c"

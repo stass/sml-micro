@@ -463,7 +463,7 @@ say_load_refusal(const char *path, smlm_err err)
 
 /* Says which process a fault ended and where. */
 static void
-say_fault(const smlm_engine_t *e, const image_t *image, uint32_t app,
+say_fault(const smlm_engine_t *e, const image_t *image, smlm_app_id_t app,
     uint32_t process, const smlm_process_health_t *health)
 {
 	uint32_t callers[SMLM_HEALTH_CALLERS];
@@ -492,14 +492,17 @@ idle_status(const smlm_engine_t *e, const image_t images[], size_t count)
 	smlm_process_health_t health;
 	int status = HOST_EXIT_SUCCESS;
 
-	for (uint32_t i = 0; i < count; i++)
+	for (uint32_t i = 0; i < count; i++) {
+		const smlm_app_id_t app = { .number = i + 1 };
+
 		for (uint32_t p = 0; p < smlm_engine_processes(e, i); p++) {
-			if (!smlm_health_process(e, i, p, &health) ||
+			if (!smlm_health_process(e, app, p, &health) ||
 			    health.end != SMLM_END_FAULTED)
 				continue;
-			say_fault(e, &images[i], i, p, &health);
+			say_fault(e, &images[i], app, p, &health);
 			status = HOST_EXIT_FAILED;
 		}
+	}
 	return (status);
 }
 

@@ -2379,7 +2379,11 @@ set(reply_seeds
 # canceled firing that counts; a cleanup that no poll divides; a
 # reply that reaches the ended process; an entry of it that comes due again; a
 # unit that empties a ring of any length; a cleanup that is one unit whatever it
-# does; and one that another app pays for.
+# does; and one that another app pays for.  Of the halt of an app: a process
+# that is still reached; a halt that waits until its app has fuel; one that
+# another app pays for; a second stop that visits every slot again; visits
+# without a poll between; and the deadline of a receive that outlives its
+# process.
 set(end_seeds
     "PEERS_SEED_REGISTRATIONS_STAY|test_next_begins_clean"
     "PEERS_SEED_TIMERS_STAY|test_next_begins_clean"
@@ -2393,7 +2397,13 @@ set(end_seeds
     "REGISTRATIONS_SEED_DEAD_COUNTED|test_counts"
     "ENGINE_SEED_CLEANUP_UNPOLLED|test_stop_between_units"
     "ENGINE_SEED_CLEANUP_UNPAID|test_units"
-    "ENGINE_SEED_CLEANUP_OTHER_APP|test_units")
+    "ENGINE_SEED_CLEANUP_OTHER_APP|test_units"
+    "PEERS_SEED_HALTED_REACHED|test_halt"
+    "ENGINE_SEED_HALT_WAITS_FOR_FUEL|test_halt_without_fuel"
+    "ENGINE_SEED_HALT_ACCOUNT|test_halt"
+    "ENGINE_SEED_HALT_AGAIN|test_halt|test_stop_before_start"
+    "ENGINE_SEED_RESETS_UNPOLLED|test_stop_between_visits"
+    "ENGINE_SEED_DEADLINE_LEFT|test_halt")
 function(smlm_deadline_test name source archive definition)
 	add_executable(${name} ${source}.c)
 	target_compile_definitions(${name} PRIVATE ${definition})
@@ -2456,7 +2466,9 @@ smlm_deadline_seeds(test_ends ${end_seeds})
 # two classes; and of the resets that a holder's end owes, one for all of its
 # devices, those of the app's first holder alone, those left owed at a return
 # forgotten, all in one call without a poll, the fuel taken from the app's turn,
-# and the fuel in the account of other work.
+# and the fuel in the account of other work; and where several holders have
+# ended, an end that forgets what the others owe, one that goes ahead of them,
+# and a reset started twice.
 set(device_seeds
     "STEPS_SEED_DEVICE_OF_ANY_KIND|test_bad_words"
     "PEERS_SEED_ANY_DEVICE|test_bad_words"
@@ -2474,6 +2486,9 @@ set(device_seeds
     "ENGINE_SEED_ONE_RESET|test_end_without_fuel|test_restarts|test_many_devices"
     "ENGINE_SEED_RESET_OF_FIRST_HOLDER|test_restarts|test_busy_after_reset"
     "ENGINE_SEED_RESETS_DROPPED|test_end_without_fuel|test_books_unmoved"
+    "ENGINE_SEED_END_FORGOTTEN|test_resets_of_a_halt"
+    "ENGINE_SEED_END_IN_FRONT|test_resets_of_a_halt"
+    "ENGINE_SEED_RESET_TWICE|test_resets_of_a_halt"
     "ENGINE_SEED_RESETS_UNPOLLED|test_stop_between_resets"
     "SCHED_SEED_MAND_CREDIT|test_books_unmoved"
     "ENGINE_SEED_RESET_ACCOUNT|test_end_without_fuel|test_restarts")
