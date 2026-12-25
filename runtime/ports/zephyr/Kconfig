@@ -31,4 +31,14 @@ config SMLMICRO_PINS
 	  The glue of the board's table's plain pins, over the GPIO ports that
 	  the property ports of the devicetree's node zephyr,user lists.
 
+config SMLMICRO_ANALOG
+	bool "Analog inputs for programs"
+	select ADC
+	select ADC_ASYNC
+	help
+	  The glue of the board's table's analog inputs, over the channels of
+	  the converter that the property io-channels of the devicetree's node
+	  zephyr,user lists.  The converter is the glue's alone: a read waits
+	  for whatever another thread has asked of it.
+
 endif

@@ -20,12 +20,16 @@
  * which its entry leaves out.  Port P2 has no interrupt, and its inputs no ready
  * flag.
  *
+ * P1.12 is the converter's input too, whose full scale is the board's supply as it is
+ * delivered, 1.8 V.
+ *
  * Left out: P0.00 to P0.03 and P1.06 and P1.07, the lines of two serial ports to
  * the debugger, which drives some of them; and what no contact reaches as the board
  * is delivered: P1.00 and P1.01, the 32 kHz crystal, P1.02 and P1.03, the NFC
  * antenna, and P2.00 to P2.05, the flash.
  */
 
+#include "analog.h"
 #include "board.h"
 #include "input.h"
 #include "pins.h"
@@ -94,6 +98,17 @@ static const smlm_range_t pull_down_or_none[SMLM_KINDS_PARAMETERS_Pin_input] = {
 	SMLM_INPUT_ENTRY_OF(SMLM_INPUT_UNIT_##id, printed, pin,		\
 	    smlm_input_pull_up, &smlm_input_ready[pin])
 
+/* The pads of the converter's inputs, by their places in the devicetree. */
+#define	ANALOG(ROW)	\
+	ROW(P1_12, "P1.12", 0)
+
+#define	ANALOG_UNIT(id, printed, input)					\
+	[SMLM_ANALOG_UNIT_##id] = {					\
+	    .pins = (const uint16_t[]){ SMLM_ZEPHYR_ANALOG_PAD_OF(input) }, \
+	    .pin_count = 1 },
+
+const uint32_t smlm_analog_full_scale = SMLM_ZEPHYR_ANALOG_FULL_MV * 1000;
+
 /* A wave has its counter as well as its pad. */
 #define	PWM_UNIT(id, printed, pad)					\
 	[SMLM_PWM_UNIT_##id] = {					\
@@ -109,6 +124,7 @@ enum {
 	OUTPUTS(SMLM_PIN_NUMBER)
 	LIGHTS(SMLM_PWM_NUMBER)
 	INPUTS(SMLM_INPUT_NUMBER)
+	ANALOG(SMLM_ANALOG_NUMBER)
 	CONSOLE
 };
 
@@ -116,6 +132,7 @@ static const smlm_unit_t units[] = {
 	OUTPUTS(SMLM_PIN_UNIT)
 	LIGHTS(PWM_UNIT)
 	INPUTS(SMLM_INPUT_UNIT)
+	ANALOG(ANALOG_UNIT)
 	[CONSOLE] = { .pins = console_pins,
 	    .pin_count = SMLM_PIN_COUNT(console_pins), .firmware = 1 },
 };
@@ -127,6 +144,7 @@ static const smlm_device_t devices[] = {
 	UNTOLD(UNTOLD_ENTRY)
 	HELD_LOW(HELD_LOW_ENTRY)
 	BUTTONS(BUTTON_ENTRY)
+	ANALOG(SMLM_ANALOG_ENTRY)
 	SMLM_PIN_ENTRY_OF(CONSOLE, "P1.04", 1 * 32 + 4)
 	SMLM_PIN_ENTRY_OF(CONSOLE, "P1.05", 1 * 32 + 5)
 };

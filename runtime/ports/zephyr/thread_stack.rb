@@ -115,10 +115,12 @@ module ThreadStack
     end
   end
 
-  # A part of a function that its compiler placed apart is entered with the
-  # function's frame still held, which a jump here is taken to have released.
+  # The unlikely part of a function that its compiler placed apart is entered by a
+  # jump with the function's frame still held, which a jump here is taken to have
+  # released.  One that it split off to inline the rest, named .part, is a function
+  # that is called as any other.
   def parts(functions)
-    functions.select { _1.name.match?(/\.(?:cold|part)\b/) }
+    functions.select { _1.name.match?(/\.cold\b/) }
              .map { S::Finding.new(rule: :part_of_a_function, detail: "#{_1.name} runs in the frame of another") }
   end
 

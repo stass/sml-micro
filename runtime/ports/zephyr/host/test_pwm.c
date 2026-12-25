@@ -108,6 +108,14 @@ k_work_cancel_delayable(struct k_work_delayable *work)
 	return (0);
 }
 
+/* Nothing is converted here. */
+uint32_t
+smlm_zephyr_analog_count(uint32_t input)
+{
+	CHECK(input != input);
+	return (0);
+}
+
 /* No plain pin is asked for here. */
 void
 smlm_zephyr_pin_release(uint32_t pin)

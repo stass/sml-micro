@@ -1,0 +1,12 @@
+item(id: :nrf54l15_analog_with_a_wire, title: "What P1.12 of the PDK reads of a voltage between the rails, from a source of its own", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :middle_of_the_scale, claim: "A potentiometer of 10 kilohms between VDD and GND, its wiper on P1.12, reads within a hundredth of the scale of what a voltmeter shows at a quarter, a half and three quarters of its way, by Analog.microvolts under Zephyr", verdict: :untested, evidence: "").
+  idea(name: :offset_without_a_calibration, claim: "The converter's offset without its own calibration stays within the 5 counts of 1,024 that the datasheet states behind one, over the chip's temperatures; the same readings settle it at room temperature, and if not, a calibration at the firmware's start, which Zephyr's sequence can ask for, is the fix", verdict: :untested, evidence: "").
+  idea(name: :source_of_100_kilohms, claim: "A divider of two resistors of 200 kilohms, a source of 100, reads as true as the potentiometer, with the acquisition time of 5 microseconds, which the datasheet allows for 40 kilohms in 8.18.8 and for 100 in 11.17, and the converter's own draw of some 735 kilohms", verdict: :untested, evidence: "").
+  body(text: """
+    Plan row Z1.N8b ran with nobody at the board and nothing wired. Its board case analog holds the
+    pad at each rail by the pad's own output and by its pulls, which reads as each end, and reads the
+    board's supply inside the chip. Neither gives the converter a known voltage between the rails, so
+    the two scales are shown there by the host test's arithmetic alone.
+    """).
+}

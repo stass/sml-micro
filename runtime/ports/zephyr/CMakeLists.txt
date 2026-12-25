@@ -64,6 +64,16 @@ if(CONFIG_SMLMICRO)
 	if(CONFIG_SMLMICRO_PINS)
 		zephyr_library_sources(glue/pins.c)
 	endif()
+	if(CONFIG_SMLMICRO_ANALOG)
+		# A wait by the clock could run out while a handler of the radio's
+		# keeps the converter's out.
+		if(NOT CONFIG_SOC_FAMILY_NORDIC_NRF OR
+		    NOT CONFIG_ARCH_HAS_CUSTOM_BUSY_WAIT)
+			message(FATAL_ERROR "SMLMicro has analog inputs only where "
+			    "k_busy_wait counts the processor's instructions")
+		endif()
+		zephyr_library_sources(glue/analog.c)
+	endif()
 	if(CONFIG_SOC_NRF54L15)
 		if(NOT CONFIG_NRF_SYS_EVENT)
 			message(FATAL_ERROR "SMLMicro needs CONFIG_NRF_SYS_EVENT "

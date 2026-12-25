@@ -15,6 +15,26 @@
 		pwms = <&pwm20 0 PWM_MSEC(1) PWM_POLARITY_NORMAL>,
 		    <&pwm21 0 PWM_MSEC(1) PWM_POLARITY_NORMAL>;
 		ports = <&gpio0 &gpio1 &gpio2>;
+		io-channels = <&adc 0>;
+	};
+};
+
+/*
+ * The analog inputs, in the order of the board's table.  The reference is 0.9 V, so
+ * the full scale is 1.8 V; the acquisition serves a source of up to 40 kilohms.
+ */
+&adc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/* P1.12 */
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 5)>;
+		zephyr,input-positive = <NRF_SAADC_AIN5>;
+		zephyr,resolution = <10>;
 	};
 };
 

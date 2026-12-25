@@ -129,11 +129,13 @@ if(SMLM_APP_IMAGES)
 	# A test of the devices of the board's table.  Port P2, the last, has 11 pins.
 	function(smlm_zephyr_device_test name test seed)
 		smlm_zephyr_port_test(${name} TEST ${smlm_zephyr}/${test}
-		    ${smlm_zephyr}/pins.c ${smlm_zephyr}/pwm.c
+		    ${smlm_zephyr}/pins.c ${smlm_zephyr}/pwm.c ${smlm_zephyr}/analog.c
+		    ${smlm_zephyr}/test_to_end.c
 		    ${smlm_zephyr}/nrf54l15/board.c
 		    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
 		    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
-		    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c ${ARGN})
+		    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c ${ARGN})
 		target_include_directories(smlm_zephyr_${name} PRIVATE
 		    ${smlm_zephyr}/nrf54l15 ${PROJECT_SOURCE_DIR}/ports/pins)
 		target_compile_options(smlm_zephyr_${name} PRIVATE
@@ -163,6 +165,11 @@ if(SMLM_APP_IMAGES)
 	    SMLM_INPUT_SEED_RESET_KEEPS)
 	smlm_zephyr_device_test(pins_unrung test_plain_pins.c
 	    SMLM_ZEPHYR_SEED_UNRUNG)
+	# The analog input, with a program that dims LED1 by it.  The seed is in the
+	# firmware around it: a converter connected to another pad.
+	foreach(name IN ITEMS analog radio_analog seed_input)
+		smlm_zephyr_device_test(${name} test_analog.c "")
+	endforeach()
 	# Each starts the radio itself, behind what it takes without one.
 	foreach(name IN ITEMS stop masked seed_hold)
 		set(test ${name})

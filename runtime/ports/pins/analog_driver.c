@@ -36,6 +36,9 @@ analog_read(void *state, uint32_t first, uint32_t second, uint32_t third)
 	(void)third;
 #ifdef SMLM_ANALOG_SEED_COUNT
 	return (converted(state, smlm_analog_greatest));
+#elif defined(SMLM_ANALOG_SEED_SHIFTED)
+	return (converted(state, smlm_analog_greatest) *
+	    ((UINT16_MAX + 1) / (smlm_analog_greatest + 1)));
 #else
 	return (converted(state, UINT16_MAX));
 #endif
@@ -60,7 +63,7 @@ smlm_analog_configure(void *state, const int64_t parameters[],
 	smlm_analog_claim(input_of(state));
 }
 
-/* An input drives nothing, and no conversion outlives its call. */
+/* An input drives nothing, and no conversion's result outlives its call. */
 void
 smlm_analog_reset(void *state)
 {

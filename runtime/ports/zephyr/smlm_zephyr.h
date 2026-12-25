@@ -79,6 +79,14 @@ bool	smlm_zephyr_pin_high(uint32_t pin);
 void	smlm_zephyr_pin_ask(uint32_t pin, bool high);
 void	smlm_zephyr_pin_forget(uint32_t pin);
 
+/*
+ * The analog inputs, by their places in the firmware's devicetree: one conversion,
+ * from 0 to the greatest count of the width that the devicetree states.  The call
+ * holds the processor for the time that one takes.  A conversion that has not ended
+ * then, or failed, is 0, and until it has ended every other is 0 at once.
+ */
+uint32_t	smlm_zephyr_analog_count(uint32_t input);
+
 /* The range that Zephyr's link reserves for the arenas, of undefined bytes. */
 typedef struct smlm_zephyr_range {
 	uint8_t	*base;

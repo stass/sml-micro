@@ -7,7 +7,7 @@
 /*
  * The nRF54L15-PDK under Zephyr: the pads that the firmware's devicetree gives
  * to PWM units, one channel of each unit, in the devicetree's order, and what a
- * unit's counter makes.
+ * unit's counter makes; and the pad that it gives to the converter.
  */
 
 #ifndef SMLM_ZEPHYR_NRF54L15_BOARD_H
@@ -25,6 +25,27 @@ enum {
 	SMLM_ZEPHYR_FIRST_COUNTER = SMLM_ZEPHYR_PADS,
 	SMLM_ZEPHYR_PWM_OUTPUTS = 2,
 };
+
+/*
+ * The converter's inputs, by their places in the devicetree, and what each makes of
+ * its pad's voltage: a count of so many bits, the greatest at the full scale, which
+ * is the reference of 0.9 V over the gain of one half.  The converter makes ten bits
+ * of one look at the pad; more, asked for, come as steps that never reach the end.
+ */
+enum {
+	SMLM_ZEPHYR_P1_12 = 1 * 32 + 12,
+	SMLM_ZEPHYR_ANALOG_INPUTS = 1,
+	SMLM_ZEPHYR_ANALOG_BITS = 10,
+	SMLM_ZEPHYR_ANALOG_FULL_MV = 1800,
+	/*
+	 * What a read gives a conversion, from the end of the asking: the converter
+	 * powers up, takes the voltage for five microseconds and converts.  On the
+	 * board none was missed from 14 microseconds on.
+	 */
+	SMLM_ZEPHYR_ANALOG_WAIT_US = 18,
+};
+
+#define	SMLM_ZEPHYR_ANALOG_PAD_OF(input)	(SMLM_ZEPHYR_P1_12 + (input))
 
 /* Whether a pad is a PWM channel's, and which. */
 static inline bool

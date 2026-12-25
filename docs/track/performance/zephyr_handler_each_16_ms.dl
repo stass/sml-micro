@@ -1,0 +1,9 @@
+item(id: :zephyr_handler_each_16_ms, title: "Something in the Zephyr firmware takes some 1,800 cycles each 16 ms with the radio off", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :which_handler, claim: "The one read in some 330 that takes 1,700 to 2,200 cycles longer in the board case analog, at an even beat of about 16 ms, has a handler of the kernel's clock or of nrfx's in it, which a firmware without a deadline needs not; the count of each line's interrupts over a second names it", verdict: :untested, evidence: "").
+  body(text: """
+    Seen while plan row Z1.N8b timed 2,000 reads one after another with nothing else in the firmware
+    (records:measurements/2026-12-25-analog-read-under-zephyr-on-the-nrf54l15.md@4c99f9f). It wakes a sleeping core some 60 times a second, if it comes in a sleep too,
+    and is in every longest time that a case of the Zephyr suite measures.
+    """).
+}

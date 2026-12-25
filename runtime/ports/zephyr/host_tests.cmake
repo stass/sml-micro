@@ -20,7 +20,9 @@ function(smlm_zephyr_pwm_test name)
 	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
 	    ${smlm_zephyr_dir}/nrf54l15/board.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
-	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c)
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c
+	    ${smlm_zephyr_dir}/analog.c)
 	target_include_directories(${name} PRIVATE ${smlm_zephyr_dir}
 	    ${smlm_zephyr_dir}/host ${smlm_zephyr_dir}/nrf54l15
 	    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/src
@@ -48,7 +50,8 @@ add_executable(zephyr_pins ${smlm_zephyr_dir}/host/test_pins.c
     ${smlm_zephyr_dir}/nrf54l15/board.c
     ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
     ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
-    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c)
+    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
+    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c ${smlm_zephyr_dir}/analog.c)
 target_include_directories(zephyr_pins PRIVATE ${smlm_zephyr_dir}
     ${smlm_zephyr_dir}/host ${smlm_zephyr_dir}/nrf54l15
     ${PROJECT_SOURCE_DIR}/ports/pins)
@@ -74,6 +77,38 @@ target_compile_definitions(zephyr_dongle_seed_lit_high PRIVATE
     SMLM_ZEPHYR_SEED_LIT_HIGH)
 set_tests_properties(zephyr_dongle_seed_lit_high PROPERTIES
     PASS_REGULAR_EXPRESSION "pads.pad. == on")
+
+# The analog input, from the board's table to Zephyr's interface.  The seeds: a
+# driver that shifts a count into the scale where it should spread it, a glue that
+# waits for the converter for good, and one that asks for a conversion beside one
+# that has not ended.
+function(smlm_zephyr_analog_test name)
+	add_executable(${name} ${smlm_zephyr_dir}/host/test_analog.c
+	    ${smlm_zephyr_dir}/glue/analog.c ${smlm_zephyr_dir}/analog.c
+	    ${smlm_zephyr_dir}/pins.c ${smlm_zephyr_dir}/nrf54l15/board.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c)
+	target_include_directories(${name} PRIVATE ${smlm_zephyr_dir}
+	    ${smlm_zephyr_dir}/host ${smlm_zephyr_dir}/nrf54l15
+	    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/test)
+	target_link_libraries(${name} PRIVATE smlm_container_samples
+	    smlm_test_base smlmicro smlm_tables smlm_kinds)
+	target_compile_definitions(${name} PRIVATE ${ARGN})
+	add_test(NAME ${name} COMMAND ${name})
+endfunction()
+smlm_zephyr_analog_test(zephyr_analog)
+smlm_zephyr_analog_test(zephyr_analog_seed_shifted SMLM_ANALOG_SEED_SHIFTED)
+smlm_zephyr_analog_test(zephyr_analog_seed_waits SMLM_ZEPHYR_SEED_WAITS_FOR_GOOD)
+smlm_zephyr_analog_test(zephyr_analog_seed_asks_again SMLM_ZEPHYR_SEED_ASKS_AGAIN)
+set_tests_properties(zephyr_analog_seed_shifted PROPERTIES
+    PASS_REGULAR_EXPRESSION "read_part.. == nearest")
+set_tests_properties(zephyr_analog_seed_waits PROPERTIES
+    PASS_REGULAR_EXPRESSION "a wait for good")
+set_tests_properties(zephyr_analog_seed_asks_again PROPERTIES
+    PASS_REGULAR_EXPRESSION "asked beside another")
 set(smlm_check ${SMLM_RUBY} ${PROJECT_SOURCE_DIR}/test/chokepoint_check.rb)
 set(smlm_seeds ${PROJECT_SOURCE_DIR}/test/chokepoint_seeds/zephyr)
 add_test(NAME zephyr_chokepoint COMMAND ${smlm_check} zephyr
@@ -86,7 +121,7 @@ set_tests_properties(zephyr_chokepoint_seed_refused PROPERTIES
     "run.c: includes zephyr/kernel.h")
 add_test(NAME zephyr_device_chokepoint COMMAND ${smlm_check} zephyr_device
     ${PROJECT_SOURCE_DIR}/ports/zephyr
-    glue/boards/nrf54l15.c,firmware/source.c,firmware/pad.c,firmware/pads.c,firmware/seed_unprotected.c,firmware/seed_domain.c,firmware/radio.c,measure/measure_port.h)
+    glue/boards/nrf54l15.c,firmware/source.c,firmware/pad.c,firmware/pads.c,firmware/converter.c,firmware/seed_input.c,firmware/seed_unprotected.c,firmware/seed_domain.c,firmware/radio.c,measure/measure_port.h)
 add_test(NAME zephyr_device_chokepoint_seed_refused COMMAND ${smlm_check}
     zephyr_device ${smlm_seeds} glue/board.c)
 set_tests_properties(zephyr_device_chokepoint_seed_refused PROPERTIES

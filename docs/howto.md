@@ -3994,6 +3994,15 @@ Run from repo root.
   `smlm_analog_greatest`; a board's file has its reference,
   `smlm_analog_full_scale`. RP2040: `rp2040/analog.c`, a counted wait, one look.
   Board test `rp2040_analog` (`test_analog.c`): the pads drive their own rails.
+  Zephyr: `zephyr/analog.c` over `glue/analog.c` (`adc_read_async`, a counted
+  `k_busy_wait`, one look; never the plain `adc_read`: it sleeps w/o a bound); channels
+  = `zephyr,user` `io-channels` of the overlay, held to `nrf54l15/board.h` by
+  `glue/boards/nrf54l15.c`; `CONFIG_SMLMICRO_ANALOG` in `table.conf`. Host test
+  `zephyr_analog` (`host/fake_adc.h`); board cases `analog`, `radio_analog`,
+  `seed_input` (`test_analog.c`; `firmware/converter.c`: the supply inside the chip,
+  the converter's interrupt off, an interrupt probe). Trap: the nRF54L15's converter
+  makes 10 bits of one look; 12 asked for come in steps of 4 and never reach 4095.
+  A compiled program to its end on the board: `test_to_end.h`.
 * **Streams** (`Stream.reader`, `Stream.writer`, `basis/kinds/stream.toml`; design 13
   "A stream"): `runtime/test/stream_cases.{h,c}` = what every driver of either is held
   to, freestanding, over its `smlm_device_t` + a `smlm_stream_t` of functions that play

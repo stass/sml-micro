@@ -27,3 +27,10 @@ configure_pin: gpio_nrfx_pin_configure
 configure_interrupt: gpio_nrfx_pin_interrupt_configure
 smlm_zephyr_pin_high: gpio_nrfx_port_get_raw
 most_cycles: call_nothing call_read call_forget call_set call_end
+
+# Zephyr's driver of the converter, the one that the glue asks, which starts it by a
+# function of the driver's own.
+smlm_zephyr_analog_count: adc_nrfx_read_async
+# What the analog input's test does once its program has its devices.
+smlm_zephyr_run_to_end: turn_knob
+smlm_zephyr_supply_mv: adc_nrfx_channel_setup adc_nrfx_read

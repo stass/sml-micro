@@ -66,6 +66,14 @@ smlm_zephyr_doorbell_ring(void)
 	rings++;
 }
 
+/* Nothing is converted here. */
+uint32_t
+smlm_zephyr_analog_count(uint32_t input)
+{
+	CHECK(input != input);
+	return (0);
+}
+
 /* No case here reaches a PWM channel. */
 void
 smlm_pwm_release(uint32_t pad)
