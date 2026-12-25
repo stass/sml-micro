@@ -21,8 +21,8 @@ constant(name: :max_sections, value: 32).   # at most 32 sections
 # The values of a version 1 header. The magic is the ASCII bytes SMLM, stated
 # as the little-endian u32 they are: 0x53 S, 0x4D M, 0x4C L, 0x4D M from the
 # lowest byte up, since every multibyte integer of the format is
-# little-endian. Version 1 defines no feature bit. The two version numbers
-# identify the instruction set that an image's code relies on: a change of
+# little-endian. Version 1 defines one feature bit, `settings_feature`. The two
+# version numbers identify the instruction set that an image's code relies on: a change of
 # spec/isa's table raises the minor version, and so does a change of a layout
 # that a load reads, so that an image built before the change is refused.
 constant(name: :magic, value: 0x4D4C4D53).
@@ -39,7 +39,16 @@ constant(name: :greatest_message_limit, value: 256).
 # restart_limit.
 constant(name: :least_restart_limit, value: 1).
 constant(name: :greatest_restart_limit, value: 16).
-constant(name: :greatest_needs, value: 12).          # the devices of one process
+constant(name: :greatest_needs, value: 12).          # the devices of one process, and the settings of one app
+# The bit of the header's required features that an image with settings sets,
+# and no other image (part 8).
+constant(name: :settings_feature, value: 1).
+# The greatest length of a parameter that is a string of bytes, which a kind's
+# declaration and a firmware's table of kinds stay within.
+constant(name: :greatest_string_bytes, value: 255).
+# The high half of a request's value that is a string of bytes. A number fits
+# 32 bits, signed or not, so its high half is 0 or all ones.
+constant(name: :string_value, value: 1).
 # A name that a request asks for is printable ASCII without a space, of at
 # most as many bytes as a board's table gives a name.
 constant(name: :greatest_device_name, value: 31).
@@ -1120,10 +1129,12 @@ first_figure_refusal(image: i, rule: x) if
 # restarts, one entry for each class that restarts, counted at the start. The
 # table of needs comes next, one entry for each device that a class's process
 # is handed, the needs of a class together and the classes in their order, each
-# class counting its own; then the names of the needs, one after another; and
-# last the requests that some of the needs carry, one after another too. The
-# section holds nothing else, so its size is that of the six. A class
-# is started, with `start` processes that start when the app does and no
+# class counting its own, and behind them one for each setting, a need of the
+# app itself; then the names of the needs, one after another; and last the
+# requests that some of the needs carry, one after another too. The count of
+# settings stands ahead of the table of needs, in an image that sets
+# `settings_feature` and in no other. The section holds nothing else, so its
+# size is that of the seven. A class is started, with `start` processes that start when the app does and no
 # further slot, or spawned, with `start` zero and at least one slot. Every
 # figure is in the image, as the project file states it or, for a key that
 # was left out, as the build wrote it (spec/budget, `process` and
@@ -1167,13 +1178,20 @@ relation exit_policy(name: symbol, id: 1..2) lone per name, lone per id.
 exit_policy(name: :stop,    id: 1).
 exit_policy(name: :restart, id: 2).
 
+# The settings of an app: devices that are configured with those of its classes
+# and that no process is handed, so they are no argument words of a class.
+layout(name: :app_settings, bytes: 4) {
+  field(name: :count, offset: 0, size: 4, type: :u32, meaning: "The settings: the last entries of the table of needs, which follows.").
+}
+
 # A device that the process of a class is handed: the kind of the device, by
 # its identification, and the name of the field that holds it, by which policy
 # binds a device to it. A need is numbered by its place in the table, through
 # the classes; a class's needs stand in the label order of its record, which is
 # the order of its argument words. Each name starts where the one before it
 # ends, so the entries state ends alone, and so with the requests: a need
-# without one has its request end where it starts.
+# without one has its request end where it starts. The entry of a setting is the
+# same, its name being the key by which policy binds it.
 #
 # The identification is the first bytes of a digest of what a program can tell
 # of the kind. It confers nothing: whatever a need states, its operations are
@@ -1189,19 +1207,23 @@ layout(name: :process_need, bytes: 16) {
 # What the image asks for a need that policy leaves open: a device by the name
 # that the board prints, with the value of each parameter of its kind and an end
 # policy. The values follow the header, in the order of the parameters' names,
-# and the name follows them. Which values and which end policies there are, and
-# how many, is for whoever loads the image to say: the image holds numbers. No
-# end policy has the number zero, so a request that states none is refused there.
+# the name follows them, and the bytes of the values that are strings follow the
+# name, one after another in the order of the values. Which values and which end
+# policies there are, and how many, is for whoever loads the image to say: the
+# image holds numbers. No end policy has the number zero, so a request that states none is refused there.
 layout(name: :device_request, bytes: 4) {
   field(name: :value_count, offset: 0, size: 2, type: :u16, meaning: "The values that follow.").
   field(name: :end_policy, offset: 2, size: 1, type: :u8, meaning: "The end policy: one more than its place among those of the kind, in the order of their names.").
   field(name: :name_bytes, offset: 3, size: 1, type: :u8, meaning: "The bytes of the name, which follows the values.").
 }
 # A value is a signed number of 64 bits, so that one form holds the whole range
-# of every type that a parameter has, signed or not.
+# of every type that a parameter has, signed or not; or, where its high half is
+# `string_value`, the length of a string of bytes. So the size of a request is
+# known without the kind, and whether a string stands where the kind has one is
+# for whoever loads the image to say, as the range of a number is.
 layout(name: :request_value, bytes: 8) {
-  field(name: :low, offset: 0, size: 4, type: :u32, meaning: "The low half of the number, a negative one in the usual binary complement.").
-  field(name: :high, offset: 4, size: 4, type: :u32, meaning: "The high half.").
+  field(name: :low, offset: 0, size: 4, type: :u32, meaning: "The low half of the number, a negative one in the usual binary complement; or the bytes of a string.").
+  field(name: :high, offset: 4, size: 4, type: :u32, meaning: "The high half of the number, or string_value.").
 }
 
 # The table of kinds that a build hands to the program which verifies its
@@ -1239,7 +1261,7 @@ process_memory(name: :normal, id: 2).
 # stated_figures): tried before anything is reserved, in the order of
 # `rank`, one on a class, a restart or a need at the least entry that breaks it. The entry function and its
 # frame are the body's (spec/isa, class_rule).
-relation quota_rule(name: symbol, rank: 1..25, place: place)
+relation quota_rule(name: symbol, rank: 1..26, place: place)
   lone per name, lone per rank.
 quota_rule(name: :quota_section_size,       rank: 1, place: :section).
 quota_rule(name: :message_limit_out_of_range, rank: 2, place: :section).
@@ -1260,12 +1282,13 @@ quota_rule(name: :restart_limit_out_of_range, rank: 16, place: :restart).
 quota_rule(name: :restart_window_zero,      rank: 17, place: :restart).
 quota_rule(name: :class_needs_too_many,     rank: 18, place: :class).
 quota_rule(name: :class_needs_without_one_process, rank: 19, place: :class). # a device has one holder, which starts with the app
-quota_rule(name: :need_name_empty,          rank: 20, place: :need). # a name that ends where it starts, before that, or past the names
-quota_rule(name: :need_name_repeated,       rank: 21, place: :need).
-quota_rule(name: :request_size,             rank: 22, place: :need). # not its header, values and name, or past the requests
-quota_rule(name: :request_name_length,      rank: 23, place: :need).
-quota_rule(name: :request_name_character,   rank: 24, place: :need).
-quota_rule(name: :need_kind_unknown,        rank: 25, place: :need). # the table of kinds has none of the identification
+quota_rule(name: :settings_out_of_range,    rank: 20, place: :section). # a count of none, which the feature bit says there are, or past greatest_needs
+quota_rule(name: :need_name_empty,          rank: 21, place: :need). # a name that ends where it starts, before that, or past the names
+quota_rule(name: :need_name_repeated,       rank: 22, place: :need).
+quota_rule(name: :request_size,             rank: 23, place: :need). # not its header, values, name and strings, or past the requests
+quota_rule(name: :request_name_length,      rank: 24, place: :need).
+quota_rule(name: :request_name_character,   rank: 25, place: :need).
+quota_rule(name: :need_kind_unknown,        rank: 26, place: :need). # the table of kinds has none of the identification
 
 # What a case states: the header's count of classes, the message limit, the
 # count of restarts, and the entries of both tables by index.
@@ -1304,8 +1327,12 @@ relation class_needs(image: image, index: 0..65535, needs: 0..255) lone per (ima
 forbid class_needs_outside_count if class_needs(image: i, index: x), not class_entry(image: i, index: x).
 relation need_entry(image: image, index: 0..65535, kind: string, name_end: 0..4294967295, name: string)
   lone per (image, index).
+# The count of settings, in an image whose header sets the feature bit.
+relation setting_count(image: image, count: 0..4294967295) lone per image.
+relation class_need_count(image: image, count: integer) lone per image.
+class_need_count(image: i, count: n) if class_count(image: i), n = sum(k) { class_needs(image: i, needs: k) }.
 relation need_count(image: image, count: integer) lone per image.
-need_count(image: i, count: n) if class_count(image: i), n = sum(k) { class_needs(image: i, needs: k) }.
+need_count(image: i, count: n + s) if class_need_count(image: i, count: n), s = sum(k) { setting_count(image: i, count: k) }.
 forbid need_entry_outside_count if
   need_entry(image: i, index: x), need_count(image: i, count: c), x >= c.
 forbid need_entry_not_stated if
@@ -1319,6 +1346,14 @@ relation need_request(image: image, index: 0..65535, request_end: 0..4294967295,
 relation request_name_byte(image: image, index: 0..65535, at: 0..254, value: 0..255) lone per (image, index, at).
 forbid request_name_not_stated if
   need_request(image: i, index: x, name_bytes: b), n = count { request_name_byte(image: i, index: x) }, n != b.
+# A value of a request that is a string of bytes, by its place among the
+# values, and its length. The other values are numbers.
+relation request_string(image: image, index: 0..65535, value: 0..65535, bytes: 0..4294967295) lone per (image, index, value).
+forbid request_string_outside_values if
+  request_string(image: i, index: x, value: k), need_request(image: i, index: x, value_count: v), k >= v.
+relation request_string_bytes(image: image, index: 0..65535, bytes: integer) lone per (image, index).
+request_string_bytes(image: i, index: x, bytes: n) if
+  need_request(image: i, index: x), n = sum(b) { request_string(image: i, index: x, bytes: b) }.
 forbid need_request_outside_count if
   need_request(image: i, index: x), need_count(image: i, count: c), x >= c.
 # Where the request of each need ends: a need without one ends where the one
@@ -1345,6 +1380,10 @@ relation need_of(image: image, need: integer, class_index: integer, word: intege
 need_of(image: i, need: n, class_index: x, word: n - f) if
   need_entry(image: i, index: n), class_first_need(image: i, index: x, need: f),
   class_needs(image: i, index: x, needs: k), n >= f, n < f + k.
+# A setting, a need of no class: it is no argument word of a process.
+relation setting(image: image, need: integer).
+setting(image: i, need: n) if
+  need_entry(image: i, index: n), class_need_count(image: i, count: c), n >= c.
 # The argument words of a class with needs, one for each: spec/isa's
 # argument_words of its processes, held to the frame of its entry function.
 relation class_device_words(image: image, index: 0..65535, words: 0..255) lone per (image, index).
@@ -1376,7 +1415,8 @@ quota_breach(image: i, rule: :quota_section_size) if
   layout(name: :app_quota, bytes: h), layout(name: :process_class, bytes: e),
   layout(name: :class_restart, bytes: f), layout(name: :process_need, bytes: g),
   need_count(image: i, count: n), names_end(image: i, bytes: m), requests_end(image: i, bytes: q),
-  b != h + c * e + r * f + n * g + m + q.
+  layout(name: :app_settings, bytes: a), s = count { setting_count(image: i) },
+  b != h + c * e + r * f + s * a + n * g + m + q.
 # The names end where the last need's does.
 relation names_end(image: image, bytes: integer) lone per image.
 names_end(image: i, bytes: 0) if class_count(image: i), not need_entry(image: i).
@@ -1445,21 +1485,31 @@ quota_breach_at(image: i, rule: :class_needs_too_many, index: x) if
   class_needs(image: i, index: x, needs: n), constant(name: :greatest_needs, value: m), n > m.
 quota_breach_at(image: i, rule: :class_needs_without_one_process, index: x) if
   class_needs(image: i, index: x, needs: n), n > 0, class_entry(image: i, index: x, start: s), s != 1.
+# One encoding of an app without settings, and room for those of one with them.
+quota_breach(image: i, rule: :settings_out_of_range) if setting_count(image: i, count: 0).
+quota_breach(image: i, rule: :settings_out_of_range) if
+  setting_count(image: i, count: n), constant(name: :greatest_needs, value: m), n > m.
 quota_breach_at(image: i, rule: :need_name_empty, index: 0) if
   need_entry(image: i, index: 0, name_end: 0).
 quota_breach_at(image: i, rule: :need_name_empty, index: x) if
   need_entry(image: i, index: x, name_end: e), need_entry(image: i, index: y, name_end: d), x = y + 1, e <= d.
 quota_breach_at(image: i, rule: :need_name_empty, index: x) if
   need_entry(image: i, index: x, name_end: e), names_end(image: i, bytes: m), e > m.
-# Policy binds a device to a field by its name, so a class has each name once.
+# Policy binds a device to a field by its name, so a class has each name once,
+# and so have the settings; a setting may have the name of a field.
 quota_breach_at(image: i, rule: :need_name_repeated, index: x) if
   need_of(image: i, need: x, class_index: c), need_of(image: i, need: y, class_index: c), y < x,
   need_entry(image: i, index: x, name: s), need_entry(image: i, index: y, name: s).
-# A request takes the bytes that its header, its values and its name do, inside
-# the requests.
+quota_breach_at(image: i, rule: :need_name_repeated, index: x) if
+  setting(image: i, need: x), setting(image: i, need: y), y < x,
+  need_entry(image: i, index: x, name: s), need_entry(image: i, index: y, name: s).
+# A request takes the bytes that its header, its values, its name and its
+# strings do, inside the requests: a string that would run past the request, or
+# leave a byte of it unread, breaks this rule.
 quota_breach_at(image: i, rule: :request_size, index: x) if
   need_request(image: i, index: x, request_end: e, value_count: v, name_bytes: n), request_starts(image: i, index: x, bytes: s),
-  layout(name: :device_request, bytes: h), layout(name: :request_value, bytes: w), e - s != h + v * w + n.
+  request_string_bytes(image: i, index: x, bytes: b),
+  layout(name: :device_request, bytes: h), layout(name: :request_value, bytes: w), e - s != h + v * w + n + b.
 quota_breach_at(image: i, rule: :request_size, index: x) if
   need_request(image: i, index: x, request_end: e), requests_end(image: i, bytes: m), e > m.
 quota_breach_at(image: i, rule: :request_name_length, index: x) if

@@ -1078,15 +1078,18 @@ class TestImage < Minitest::Test
   # `needs` lists the [kind, name] pairs of each class, by its index, and
   # `ends` the ends of the names where they are not where the names end.
   # `requests` are by the index of the need, each the bytes of its name with what
-  # differs from a whole request without a value. The table of kinds holds KINDS.
+  # differs from a whole request without a value, `strings` being the lengths of
+  # the values that are strings, by their places. `settings` lists the [kind, name]
+  # pairs of the settings and `setting_count` the count that the section states of
+  # them, null for an image without the feature. The table of kinds holds KINDS.
   KINDS = %w[0011223344556677 8899aabbccddeeff].freeze
 
   def class_text(classes, restarts = [], needs: {}, ends: {}, requests: {}, count: classes.size, restart_count: restarts.size,
-                 bytes: nil, limit: 64)
-    entries = needs.sort.flat_map(&:last)
+                 bytes: nil, limit: 64, settings: [], setting_count: settings.empty? ? nil : settings.size)
+    entries = needs.sort.flat_map(&:last) + settings
     name_ends = entries.each_index.map { |x| ends.fetch(x, entries[..x].sum { |_, name| name.bytesize }) }
     asked, requests_end = request_rows(entries.size, requests)
-    bytes ||= 4 + (32 * classes.size) + (12 * restarts.size) + (16 * entries.size) + (name_ends.last || 0) + requests_end
+    bytes ||= 4 + (32 * classes.size) + (12 * restarts.size) + (16 * entries.size) + (name_ends.last || 0) + requests_end + (setting_count ? 4 : 0)
     rows = classes.each_with_index.map do |c, x|
       "class_entry(image: :classes, index: #{x}, #{c.map { |k, v| "#{k}: #{v}" }.join(", ")})."
     end
@@ -1098,6 +1101,7 @@ class TestImage < Minitest::Test
       "need_entry(image: :classes, index: #{x}, kind: #{kind.inspect}, name_end: #{name_ends[x]}, name: #{name.inspect})."
     end
     rows += asked
+    rows << "setting_count(image: :classes, count: #{setting_count})." if setting_count
     rows += KINDS.map { "known_kind(identification: #{_1.inspect})." }
     <<~DL
       image(id: :classes) {
@@ -1120,8 +1124,10 @@ class TestImage < Minitest::Test
       next [] unless name
 
       row = { value_count: 0, end_policy: 1, name_bytes: name.bytesize }.merge(stated || {})
-      at = row.delete(:request_end) || (at + 4 + (8 * row[:value_count]) + name.bytesize)
+      strings = row.delete(:strings) || {}
+      at = row.delete(:request_end) || (at + 4 + (8 * row[:value_count]) + name.bytesize + strings.values.sum)
       ["need_request(image: :classes, index: #{x}, request_end: #{at}, #{row.map { |k, v| "#{k}: #{v}" }.join(", ")}).",
+       *strings.map { |k, b| "request_string(image: :classes, index: #{x}, value: #{k}, bytes: #{b})." },
        *name.bytes.each_with_index.map { |b, i| "request_name_byte(image: :classes, index: #{x}, at: #{i}, value: #{b})." }]
     end
     [rows, at]
@@ -1292,9 +1298,9 @@ class TestImage < Minitest::Test
                   [13, :restart_policy_unknown, :restart], [14, :restart_never, :restart],
                   [15, :spawned_class_restarts, :restart], [16, :restart_limit_out_of_range, :restart],
                   [17, :restart_window_zero, :restart], [18, :class_needs_too_many, :class],
-                  [19, :class_needs_without_one_process, :class], [20, :need_name_empty, :need],
-                  [21, :need_name_repeated, :need], [22, :request_size, :need], [23, :request_name_length, :need],
-                  [24, :request_name_character, :need], [25, :need_kind_unknown, :need]],
+                  [19, :class_needs_without_one_process, :class], [20, :settings_out_of_range, :section],
+                  [21, :need_name_empty, :need], [22, :need_name_repeated, :need], [23, :request_size, :need],
+                  [24, :request_name_length, :need], [25, :request_name_character, :need], [26, :need_kind_unknown, :need]],
                  db.check!.rows(:quota_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
   end
 
@@ -1415,6 +1421,63 @@ class TestImage < Minitest::Test
     end
     past = { 0 => ["D6"], 1 => ["D7", { request_end: 40 }], 2 => ["D8", { request_end: 18 }] }
     assert_equal [[:request_size, 1], [:request_size], false], class_verdict([GOOD_CLASS], needs:, requests: past)
+  end
+
+  # Values that are strings of bytes: beside a number, of no byte, of the
+  # greatest length, and two in one request.
+  def test_strings_admitted
+    needs = { 0 => [[KINDS[0], "led"], [KINDS[1], "line"]] }
+    [{ 1 => 3 }, { 0 => 0 }, { 2 => 255 }, { 0 => 16, 2 => 20 }].each do |strings|
+      requests = { 0 => ["D7", { value_count: 3, strings: }], 1 => ["I2C0"] }
+      assert_equal [[], [], true], class_verdict([GOOD_CLASS], needs:, requests:), strings
+    end
+  end
+
+  # A string that runs past its request into the next one, one that runs past
+  # them all, and one that leaves a byte of its request unread.
+  # Seeded failure: a size without the strings refuses each of the admitted.
+  def test_string_past_its_request
+    needs = { 0 => [[KINDS[0], "led"], [KINDS[1], "line"], [KINDS[0], "fan"]] }
+    # Header, value and name take 14 bytes: with 3 of the string the request ends at 23.
+    [4, 4_294_967_295, 2].each do |bytes|
+      requests = { 0 => ["D6"], 1 => ["D7", { value_count: 1, strings: { 0 => bytes }, request_end: 23 }], 2 => ["D8"] }
+      assert_equal [[:request_size, 1], [:request_size], false], class_verdict([GOOD_CLASS], needs:, requests:), bytes
+    end
+  end
+
+  # Settings: behind the needs of the classes or alone, with a name that a field
+  # has too, a request, and as many as an app may have. No class has a word of one.
+  def test_settings_admitted
+    led, name = [KINDS[0], "led"], [KINDS[1], "name"]
+    [[{ 0 => [led] }, [name]], [{ 0 => [led] }, [led]], [{}, [name, led]],
+     [{}, Array.new(12) { [KINDS[0], "s#{_1}"] }]].each do |needs, settings|
+      assert_equal [[], [], true], class_verdict([GOOD_CLASS], needs:, settings:), settings
+    end
+    assert_equal [[], [], true], class_verdict([], settings: [name])
+    text = class_text([GOOD_CLASS, GOOD_CLASS], needs: { 0 => [led], 1 => [led] }, settings: [led, name],
+                                                requests: { 3 => ["RADIO", { value_count: 1, strings: { 0 => 5 } }] })
+    m = PROGRAM.database(text:, name: "settings").check!
+    assert_equal [2, 3], m.rows(:setting).map(&:need).sort
+    assert_equal [0, 1], m.rows(:need_of).map(&:need).sort
+    assert_equal [[0, 1], [1, 1]], m.rows(:class_device_words).map { [_1.index, _1.words] }.sort
+  end
+
+  # Each rule on settings, broken alone.
+  # Seeded failure: a name compared with the needs of the classes refuses the
+  # setting with a field's name among the admitted.
+  def test_setting_rules
+    led, name = [KINDS[0], "led"], [KINDS[1], "name"]
+    needs = { 0 => [led] }
+    assert_equal [[:settings_out_of_range], [:settings_out_of_range], false], class_verdict([GOOD_CLASS], needs:, setting_count: 0)
+    many = Array.new(13) { [KINDS[0], "s#{_1}"] }
+    assert_equal [[:settings_out_of_range], [:settings_out_of_range], false], class_verdict([GOOD_CLASS], needs:, settings: many)
+    assert_equal [[:need_name_repeated, 3], [:need_name_repeated], false],
+                 class_verdict([GOOD_CLASS], needs:, settings: [name, led, name])
+    whole = 4 + 32 + 4 + (2 * 16) + 7
+    [whole - 4, whole - 1, whole + 1].each do |bytes|
+      assert_equal [[:quota_section_size], [:quota_section_size], false],
+                   class_verdict([GOOD_CLASS], needs:, settings: [name], bytes:), bytes
+    end
   end
 
   # Each rule on a restart, broken alone by the second of two, after a

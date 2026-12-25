@@ -23,7 +23,7 @@ class TestBytes < Minitest::Test
   # with the design text it comes from. The others are facts of spec/image
   # (`version_values`).
   UNMODELED = {
-    required_features: 0,   # "Version 1 defines no bit."
+    required_features: 0,   # no settings in this container
     process_class_count: 0  # no process class in this container
   }.freeze
 
