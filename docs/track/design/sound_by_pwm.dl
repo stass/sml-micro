@@ -1,0 +1,11 @@
+item(id: :sound_by_pwm, title: "Sound: samples that a program computes, played without gaps", severity: :low) {
+  tag(name: :design).
+  idea(name: :sound_output_as_a_writer_of_samples, claim: "After 0.1: a kind of its own for sound, shaped as Stream.writer is (a fill that takes samples into the driver's room, Busy while there is none, a watch for room), whose RP2040 driver hands the samples to a PWM slice's level at the sample rate by DMA. It needs the scoped calls and the stream kinds of M9b. Settled by a program that computes plucked strings at 11,000 to 22,000 samples a second and is heard without a gap.",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Not in 0.1: the first demonstration uses color LEDs only (design 20). Pwm.output of design 29
+    stays out of its way by construction: a PWM output's unit occupies its pad and its counter, so
+    a sound entry on the same pad is another unit of the same pins, and the load lets one of them be
+    bound. Pwm.set promises no change of the level at a sample's rate, and takes no sequence.
+    """).
+}

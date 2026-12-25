@@ -1,0 +1,12 @@
+item(id: :chip_temperature_kind, title: "The chip's temperature needs a kind of its own", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 29, Analog inputs: not in 0.1, and no entry of Analog.input. On the RP2040 the
+    temperature is a voltage on the converter's fifth input with a formula of the datasheet; on the
+    nRF54L15 it is a peripheral of its own. An entry TEMP of the analog kind would put one chip's
+    formula into the program. When a consumer asks for it, as a first example on a board with
+    nothing wired: a kind of its own whose read answers thousandths of a degree Celsius, with the
+    formula in the RP2040's driver, and a contract that says it is the chip's temperature and not
+    the room's.
+    """).
+}

@@ -1,0 +1,17 @@
+item(id: :color_led_frame_in_one_operation, title: "A frame of color LEDs costs one driver call for each pixel, and none can be computed while one is on the wire", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :two_pixels_in_a_call, claim: "An operation that sets two pixels in one call (an index and two colors fit a call's three words) halves the crossings of a frame, 128 for a panel of 256, with no new mechanism. Settled by plan row D1.4: the share of the 257 calls in the panel's frame time.",
+       verdict: :untested, evidence: "").
+  idea(name: :frame_by_fill, claim: "A fill of design 13 whose callback writes a whole frame through a writer, with a second buffer, saves the crossing of each pixel (about 200 of 286 cycles on the RP2040) and gives the program the wire's 8 ms for computing. Settled by plan row D1.4: whether the panel's computing fits in the 25 ms beside the wire.",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 29, Costs and Alternatives considered. ColorLed.set stores one pixel in a step, so a
+    frame of n pixels is n + 1 steps of calls: for 256 pixels about 74,000 cycles by the figure of
+    Pin.set (records:measurements/2026-12-24-pin-set-cycles-rp2040.md@899daea), 1,028 units of fuel.
+    The frame is the wire's for 8 ms of each frame, during which set answers Busy. What R promises
+    of the remaining 25 ms in fuel is about 1,250 units, of which the calls alone take 1,028, so the
+    30 frames a second are a matter of measurement and no consequence of the bound. The fill needs
+    plan rows M9b.2, M9b.3a and M9b.6, cannot write a port's expanded form through a writer, and
+    makes every frame a whole redraw. Measure first; then two pixels in a call; then the fill.
+    """).
+}

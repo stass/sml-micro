@@ -1,0 +1,11 @@
+item(id: :smlm_new_rainbow, title: "smlm new writes blink, which a board with a color LED refuses", severity: :low) {
+  tag(name: :tooling).
+  tag(name: :question).
+  asks(question: "How shall smlm new offer the rainbow example for a board whose own LED is a color LED, as the KB2040's? Recommended: the example is named on the command line (smlm new NAME rainbow), blink where none is named, and the refusal of blink's LED on such a board names the rainbow. Alternative: smlm new asks the board that is attached, which makes the command need a board.").
+  body(text: """
+    Design 28: smlm new makes the blink example, whose project file names LED as a Pin.output, and
+    needs no board. Design 29 lists the KB2040's color LED as LED of the kind ColorLed.strip, so
+    blink is refused there with the kind named, and the rainbow of design 29 is that board's first
+    example.
+    """).
+}

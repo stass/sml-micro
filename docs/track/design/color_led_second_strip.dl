@@ -1,0 +1,14 @@
+item(id: :color_led_second_strip, title: "A board serves one strip of color LEDs at a time beside its own LED", severity: :low) {
+  tag(name: :design).
+  tag(name: :residual).
+  body(text: """
+    Design 29, Generators and what is in use. Every pad of a board's edge is listed as a
+    ColorLed.strip on one generator with one frame, and the generator is a pin of each entry's unit,
+    so design 13's rule that a pin has one unit refuses a second strip at load with the first named.
+    The RP2040 has state machines and DMA channels for several, but a table cannot state "any k of
+    these units": a pin has one unit. Options when a program on hand needs two strips: a second
+    generator with half of the pads on each, which is arbitrary and costs a second frame; a pin of
+    the table with a count of units it admits, a new rule of the load. One long strip in series
+    serves most cases meanwhile.
+    """).
+}

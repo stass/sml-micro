@@ -8,5 +8,10 @@ item(id: :unit_wide_parameters, title: "A request cannot state what a whole unit
     entry of the table, which is C. Options when a case on hand needs it: several entries for one
     unit, each with a speed (UART0 and UART0_9600); a parameter of the unit that every binding
     within it must state alike, with a refusal that names both.
+    A second case, design 29: two PWM outputs of one counter (an RP2040 slice, an nRF54L15 PWM unit,
+    an Alif timer) share a period. 0.1 gives each output its counter to itself, so the second pad of a
+    counter is refused at load: seven outputs at a time on a KB2040, three on an nRF54L15. A period
+    that every binding of a counter states alike would admit them, and a tone, whose period changes
+    while the program runs, would still need the counter alone.
     """).
 }

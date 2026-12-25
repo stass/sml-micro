@@ -39,6 +39,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [26 Instruction search](26-instruction-search.md)
 - [27 Avoidable work](27-avoidable-work.md)
 - [28 The app slot and the ready-made firmware](28-app-slot.md)
+- [29 Color LEDs, analog inputs and PWM outputs](29-color-leds-analog-pwm.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)

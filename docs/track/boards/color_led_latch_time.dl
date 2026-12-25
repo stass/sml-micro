@@ -1,0 +1,12 @@
+item(id: :color_led_latch_time, title: "The latch time of color LEDs rests on the WS2812B datasheet alone", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    Design 29 takes the pulse times and the latch time, more than 50 us of a low line, from the
+    WS2812B datasheet (appendix C, H51). The KB2040 carries an SK6805-1515; a timing sheet of the
+    SK6805-EC15, revision 04 (SHA-256 eb19889e534ab1d89ed4dd3b2e1c40523c3c9b280a9358ead0a7a1f0c8d46a5c,
+    a scan that the consult read and this design's author did not), asks for more than 80 us, and
+    later WS2812B parts are said to ask for 280 us. The library's constant is 300 us, which costs
+    0.3 ms a frame. Read the datasheet of the part that the KB2040's schematic names and of a
+    current WS2812B, record them in appendix C, and correct the constant and the design's sentence.
+    """).
+}

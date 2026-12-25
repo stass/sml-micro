@@ -8,4 +8,5 @@ item(id: :kb2040_color_led, title: "The KB2040's one LED needs a driver of a dat
     written in one call, would serve every board with such an LED; on the RP2040 a state machine
     makes the signal with no work of the processor.
     """).
+  closed(as: :superseded, note: "Design 29 has the kind: ColorLed.strip, whose frame the program edits and hands to the wire, with one library for every board and a port's part of four functions; the KB2040's LED is its entry NEOPIXEL, also LED. Plan rows D1.1 to D1.4 build it.").
 }
