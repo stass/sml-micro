@@ -1,0 +1,12 @@
+item(id: :steps_of_a_picture_loop, title: "A loop over the lights of a strip spends a third of its steps on indices, constants and jumps", severity: :medium) {
+  body(text: """
+    Effects on 256 lights run 25 to 63 steps a light on the KB2040 at about 60 cycles a step, and
+    the pixel is not what most of them do. In the loops of four effects, by the counter's listing:
+    an index with a constant beside it (3 * i + 1, i - width) is an ADDOI before the element access;
+    a multiplication by 3 or by 16 is LI and MULO; the loop ends in a JMP to a test at its head, and
+    a conditional whose value is stored joins by another (JMP is 22% of the steps of the fade).
+    """).
+  idea(name: :index_with_displacement, claim: "An element access that adds a small constant to its index removes the ADDOI before it and at least 8% of the steps of the ripples and flames effects", verdict: :untested, evidence: "Ripples: 6 of 46 steps a point are such an ADDOI (records:measurements/2026-12-24-beside-micropython.md@247dd5a).").
+  idea(name: :loop_test_at_its_end, claim: "A loop whose test stands at its end, so that a turn has one jump, takes at least 8% off the cycles of the fade of 768 bytes on the KB2040", verdict: :untested, evidence: "JMP is 22% of its steps (records:measurements/2026-12-24-beside-micropython.md@247dd5a).").
+  idea(name: :multiply_by_small_constant, claim: "A checked multiplication by a constant that takes one step rather than LI and MULO shows as at least 2% on the flames and ripples effects on the KB2040", verdict: :untested, evidence: "Not measured alone.").
+}

@@ -1,4 +1,4 @@
-item(id: :element_forms_left, title: "Elements of no word, of three words or more and of two bytes read their form from the shape table", severity: :low) {
+item(id: :element_forms_left, title: "Elements of no word, of three words or more and of two bytes read their form from the shape table", severity: :medium) {
   body(text: """
     LDEW, LDED, LDEB and their stores state the form of an element of one word, of two words and of
     one packed byte in the opcode. LDE and STE serve the rest, 0.4% of the tuning programs' steps
@@ -6,6 +6,11 @@ item(id: :element_forms_left, title: "Elements of no word, of three words or mor
     from the shape table and tests which kind it is.
     A stored element of two or more leaves is still copied into neighboring scratch words before its
     store, a step a word.
+    The share is small in the tuning programs and large where a program keeps samples: on the KB2040
+    a water simulation over arrays of i16, 9 such accesses of 46 steps a point, takes 10.88 ms a
+    picture, and the same program over arrays of int 5.05 ms. A load of an i16 also takes a SEXT
+    step after it, and a store a FITS before it.
     """).
   idea(name: :form_in_the_index_unit, claim: "Stating the width and the slots in the free bits of the unit that names the index, checked by admission against the shape, takes that read out of LDE and STE without a new row and saves at least 1% of cycles on one board beyond the rows that state a form", verdict: :untested, evidence: "Before the one-word rows, a trial that stated the form for every element gave -1.8 points on the Alif beyond the index in any slot; how much of it the one-word rows took is not measured, nor is the nRF54L15 (records:measurements/2026-12-23-operand-forms.md@c4349ee).").
+  idea(name: :two_byte_elements, claim: "A form of LDE and STE for elements of two bytes, sign-extending where the type is signed, brings the ripples program over i16 arrays on the KB2040 within 10% of the same over int arrays (5.05 ms a picture of 256 points)", verdict: :untested, evidence: "10.88 ms against 5.05 ms today (records:measurements/2026-12-24-beside-micropython.md@247dd5a).").
 }

@@ -1,0 +1,9 @@
+item(id: :bytes_sub_by_window, title: "A byte of a bytes value takes a shift, a move and a window load, where an array of u8 takes one step", severity: :low) {
+  body(text: """
+    Bytes.sub (b, i) compiles to SHL by 3, ADDOI or MOV and LDW, the load of a window of bits, while
+    Vector.sub of a u8 vector is one LDEB. A program that reads a color table that way pays for it at
+    every light: on the KB2040 the lava effect takes 8.34 ms a picture of 256 lights with the table as
+    bytes and 7.06 ms with it as a u8 vector.
+    """).
+  idea(name: :byte_load_of_bytes, claim: "A Bytes.sub that is known to lie at a whole byte compiled to one step, as LDEB is, brings the lava effect on the KB2040 from 8.34 ms to at most 7.3 ms a picture", verdict: :untested, evidence: "7.06 ms with a u8 vector (records:measurements/2026-12-24-beside-micropython.md@247dd5a).").
+}

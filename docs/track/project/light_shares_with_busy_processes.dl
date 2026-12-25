@@ -1,0 +1,11 @@
+item(id: :light_shares_with_busy_processes, title: "A process that must draw a picture in time shares the processor evenly with those that never wait", severity: :medium) {
+  body(text: """
+    Fuel is shared between apps by weight, and inside an app each ready process has its turn. The
+    ready-made firmware runs one app, so a light that needs 7.6 ms of the processor for a picture gets
+    a third of it beside two processes that never wait. On the
+    KB2040 the flames of 256 lights at 30 pictures a second are ready 15 ms after their tick beside
+    one busy process, and 37 to 49 ms beside two, after the next tick, one tick lost in two runs of a
+    minute (records:measurements/2026-12-24-beside-micropython.md@247dd5a).
+    """).
+  idea(name: :share_of_a_process_class, claim: "A weight or an urgent mark on a process class in the project file, checked as a share so that it cannot starve the others, brings the longest delay of the flames of 256 lights at 30 pictures a second beside two processes that never wait below 15 ms on the KB2040; against it stand saying in the guide that such work goes in fewer processes, and two apps on the ready-made firmware, whose weights exist", verdict: :untested, evidence: "").
+}

@@ -4,7 +4,10 @@ item(id: :light_beside_work_and_a_fault, title: "No example shows processes that
     no other and a fault ends one process alone, and no example shows it. The owner asked on
     24 December 2026 for examples that are hard or slow in MicroPython, and approved installing
     MicroPython on the KB2040 for the comparison; the ready-made firmware goes back afterward.
+    The first demonstration uses LEDs only: flames on 256 lights at 30 pictures a second beside such
+    work and such a fault (records:measurements/2026-12-24-beside-micropython.md@247dd5a,
+    scripts/sm/show.sml), pictures at most 34 ms apart.
     """).
-  idea(name: :light_stays_smooth, claim: "On the KB2040 a color LED that changes every 20 ms is never more than 3 ms late in 6,000 steps beside a process that computes and one that faults and restarts; settled by the program of plan row F1.10", verdict: :untested, evidence: "").
-  idea(name: :micropython_light_waits, claim: "The same program under asyncio in MicroPython is late by the length of the longest computation between two awaits; settled by the same count on the same board, its native emitter and second core measured too", verdict: :untested, evidence: "").
+  idea(name: :light_stays_smooth, claim: "On the KB2040 a color LED that changes every 20 ms is never more than 3 ms late in 6,000 steps beside a process that computes and one that faults and restarts; settled by the program of plan row F1.10", verdict: :inconclusive, evidence: "Holds as far as it can be run: longest delay 0.24 ms in 6,000 steps of 20 ms beside a process that computes and one that divides by zero after 2 s and stays stopped, 1.44 ms beside one that allocates. The part with a restart is owed: a process does not restart yet (records:measurements/2026-12-24-beside-micropython.md@247dd5a).").
+  idea(name: :micropython_light_waits, claim: "The same program under asyncio in MicroPython is late by the length of the longest computation between two awaits; settled by the same count on the same board, its native emitter and second core measured too", verdict: :confirmed, evidence: "Longest delay 63.2 ms, the length of the uncut unit; 1.9 ms with the work cut every ten numbers, which costs it 41% of its speed. An expert avoids it: the second core 0.06 ms, a soft timer 0.24 ms, a hard timer 0.20 ms (these two at 1 ms). A collection holds asyncio and a soft timer for 11 to 15 ms. The native emitter was measured on the pictures, not on this work (records:measurements/2026-12-24-beside-micropython.md@247dd5a).").
 }
