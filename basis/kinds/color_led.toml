@@ -1,0 +1,21 @@
+# The kinds of LEDs whose color a data signal sets.
+
+structure = "ColorLed"
+
+# A strip of color LEDs on one data line, or a single one, which is a strip of
+# one.  The program edits the strip's frame and hands it to the wire, and until
+# the wire has it whole, set and show answer Busy.  An index is from 0, and a
+# color holds red, green and blue in its three low bytes, from the high one
+# down, and white in the top one.
+[kind.strip]
+ends = ["off", "hold"]
+default_end = "off"
+
+[kind.strip.parameters]
+pixels = { type = "u32", least = 1, greatest = 65535, default = 1 }
+order = { words = ["grb", "rgb", "grbw", "rgbw"], default = "grb" }
+
+[kind.strip.operations]
+set = { form = "call", arguments = ["i32", "u32"], price = 1, errors = { Busy = [], Range = [] } }
+show = { form = "call", price = 1, errors = { Busy = [] } }
+length = { form = "call", results = ["i32"], price = 1 }

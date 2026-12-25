@@ -273,7 +273,8 @@ kinds-c:
 	'$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' kinds \
 	    '$(KINDS_C).new'
 	$(CMAKE) -E copy_if_different '$(KINDS_C).new/smlm_kinds.c' \
-	    '$(KINDS_C).new/smlm_kinds.h' '$(KINDS_C).new/smlm_kind_Pin_output.h' \
+	    '$(KINDS_C).new/smlm_kinds.h' '$(KINDS_C).new/smlm_kind_ColorLed_strip.h' \
+	    '$(KINDS_C).new/smlm_kind_Pin_output.h' \
 	    '$(KINDS_C)'
 
 # smlmc, smlm and the plain build's smlm-verify staged side by side in

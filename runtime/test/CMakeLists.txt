@@ -1674,6 +1674,47 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
+# The driver of color LEDs (ports/pins/color_led.c) over a port that the test
+# scripts, and its seeded faults, each written by color_led_seeds.rb, which passes
+# only if the named case fails.
+function(smlm_color_led_test name source)
+	if(NOT TARGET ${name})
+		add_executable(${name} test_color_led.c)
+	endif()
+	target_sources(${name} PRIVATE color_led_script.c
+	    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c)
+	target_include_directories(${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/ports/posix)
+	target_compile_definitions(${name} PRIVATE
+	    SMLM_COLOR_LED_SOURCE="${source}")
+	target_link_libraries(${name} PRIVATE smlm_unit smlmicro smlm_kinds)
+endfunction()
+set(driver ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
+smlm_color_led_test(test_color_led ${driver})
+foreach(seed_case IN ITEMS "set_through|test_frame" "show_through|test_frame"
+    "exchanged|test_orders" "greatest_length|test_range" "frame_kept|test_end"
+    "end_skipped|test_end" "looks_first|test_reset_during_frame")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	set(name test_color_led_seed_${seed})
+	set(seeded ${CMAKE_CURRENT_BINARY_DIR}/color_led_${seed}.c)
+	add_custom_command(OUTPUT ${seeded}
+	    COMMAND ${SMLM_RUBY} ${CMAKE_CURRENT_SOURCE_DIR}/color_led_seeds.rb
+	        ${driver} ${seeded} ${seed}
+	    DEPENDS ${driver} color_led_seeds.rb VERBATIM)
+	smlm_color_led_test(${name} ${seeded})
+	target_sources(${name} PRIVATE ${seeded})
+	set_source_files_properties(${seeded} PROPERTIES HEADER_FILE_ONLY ON)
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_color_led\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 # The ready-made firmware's decisions and words (ports/readymade): test_ready_start
 # over the engine, and test_ready_report over an engine of its own, with the table
 # of each board that has the firmware.  Their seeds: an image taken whatever its

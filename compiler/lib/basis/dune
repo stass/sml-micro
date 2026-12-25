@@ -49,7 +49,9 @@
 (rule
  (target kinds_text.ml)
  (deps
-  (:files %{workspace_root}/basis/kinds/pin.toml))
+  (:files
+   %{workspace_root}/basis/kinds/color_led.toml
+   %{workspace_root}/basis/kinds/pin.toml))
  (action
   (with-stdout-to
    %{target}

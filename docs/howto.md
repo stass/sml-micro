@@ -3837,6 +3837,22 @@ Run from repo root.
   none = refused; an entry of several places needs `place_bytes`, or its places
   share one state; a direct
   `device->reset` in a firmware is one more indirect call for the bound.
+* **Color LEDs** (`ColorLed.strip`, `basis/kinds/color_led.toml`): the one driver
+  `ports/pins/color_led.{h,c}` over three functions of the port,
+  `smlm_color_led_{store,off,start}`, and one report from its handler,
+  `smlm_color_led_ended`; `color_led.h` has the contract, the timing constants and
+  the board's rows (`SMLM_COLOR_LED_UNIT`, `SMLM_COLOR_LED_ENTRY`: a unit = pad +
+  the generator's own pin number). Tests: `runtime/test/test_color_led.c` compiles
+  the driver in with its atomic words instrumented, so that a frame ends before any
+  access; port = `color_led_script.{h,c}`, which a host build of a board's table
+  with such an LED links too; seeds = edits of the driver's text
+  (`color_led_seeds.rb`). Rename an operation: the toml, the driver's table and the
+  test's `set`/`show`.
+  **To add a kind of device:** toml in `basis/kinds/` + its line in
+  `compiler/lib/basis/dune`, `Makefile` `kinds-c` (the header's copy) and
+  `compiler/test/test_cli.ml` (`released`), its identification in
+  `compiler/test/test_kind.ml` (`release`), its device in
+  `compiler/test/end_to_end/kinds/firmware.c`; its fake is generated.
 * **Needs bound at load** (`runtime/src/bound.c` = the record of rows, one for
   each place of the table, + the judgment; `loader.c` `bind_needs` asks need by
   need; `smlm_bound_drop` takes a refused app's back): policy's binding, else

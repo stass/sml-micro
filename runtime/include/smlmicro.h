@@ -269,9 +269,9 @@ typedef void smlm_device_reset_t(void *state);
  * them after the call, and the end policy, by its number in the kind.  The
  * engine calls it once, at smlm_start() and before any process runs, and calls
  * no other function of a device that it has not configured.  It answers nothing:
- * every value is one that the device's entry admits.  From then on the device
- * is ready for its operations; what a driver does at its hardware before the
- * first of them, its kind says.
+ * every value is one that the device's entry admits.  From then on the device's
+ * operations may be called.  Until its driver has brought the hardware to the
+ * first state of the kind, which the kind says, they may answer that it is busy.
  */
 typedef void smlm_device_configure_t(void *state, const int64_t parameters[],
     uint32_t end);

@@ -153,10 +153,12 @@ let hex bytes =
 
 let release () =
   match Kinds.release () with
-  | [ { structure = "Pin"; kinds = [ output ] } ] ->
-    Alcotest.(check string) "its name" "Pin.output" output.name;
-    Alcotest.(check string) "its identification" "0eff753db215f522" (hex output.identification)
-  | _ -> Alcotest.fail "not Pin.output alone"
+  | [ { structure = "ColorLed"; kinds = [ strip ] }; { structure = "Pin"; kinds = [ output ] } ] ->
+    let named (kind : Kind.t) = (kind.name, hex kind.identification) in
+    Alcotest.(check (list (pair string string))) "their names and identifications"
+      [ ("ColorLed.strip", "bdc7ae4932278fd1"); ("Pin.output", "0eff753db215f522") ]
+      (List.map named [ strip; output ])
+  | _ -> Alcotest.fail "not ColorLed.strip and Pin.output"
 
 (* [count] operations, as short as a text can declare them. *)
 let many_operations count =
@@ -337,8 +339,8 @@ let of_a_build () =
     Alcotest.(check (result (list string) string)) what expected (names files)
   in
   let door = swapped "\"Bus\"" "\"Door\"" in
-  check "with a product's" (Ok [ "Bus"; "Door"; "Pin" ]) [ ("d.toml", door); ("b.toml", bus) ];
-  check "in the other order" (Ok [ "Bus"; "Door"; "Pin" ]) [ ("b.toml", bus); ("d.toml", door) ];
+  check "with a product's" (Ok [ "Bus"; "ColorLed"; "Door"; "Pin" ]) [ ("d.toml", door); ("b.toml", bus) ];
+  check "in the other order" (Ok [ "Bus"; "ColorLed"; "Door"; "Pin" ]) [ ("b.toml", bus); ("d.toml", door) ];
   check "one of the release" (Error "p.toml: structure Pin: this smlmc's release has a structure Pin")
     [ ("p.toml", swapped "\"Bus\"" "\"Pin\"") ];
   check "one of the Basis" (Error "l.toml: structure List: the Basis has a structure List")

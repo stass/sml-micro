@@ -7,4 +7,5 @@ item(id: :device_ready_after_configuration, title: "The header says a device is 
     the call on the device is ready for its operations. Align the comment when plan row D1.1 brings
     the first such driver.
     """).
+  closed(as: :done, note: "The comment says that the operations may answer busy until the driver has brought the hardware to the kind's first state, as the driver of color LEDs does.").
 }

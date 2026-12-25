@@ -1,0 +1,11 @@
+item(id: :device_conformance_cases, title: "No case runs against a kind's fake and its real drivers alike", severity: :medium) {
+  body(text: """
+    Design 13 has conformance cases for each kind, which its generated fake and every real driver
+    pass, and design 29 lists those of ColorLed.strip. Nothing runs them: the tests of the pin
+    driver and of the driver of color LEDs (runtime/test/test_color_led.c, over a scripted port)
+    state the same facts of the driver alone, and the fake answers from a script, so nothing shows
+    that a script a test writes is one a driver could answer. The second and third kinds of plan
+    rows D1.5 and D1.6 would each write their own; settle the form of a case with the watches of
+    plan row M9a.6, whose rule is the case that matters most.
+    """).
+}
