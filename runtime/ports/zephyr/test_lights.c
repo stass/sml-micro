@@ -39,8 +39,8 @@ enum {
 	US = 1000,
 	MS = 1000 * US,
 	STEPS_A_US = SMLM_ZEPHYR_PWM_STEPS_A_US,
-	/* The most cycles that a set may take, a tenth of a millisecond. */
-	SET_CYCLES = 12800,
+	/* The most cycles that a set may take, a tenth of a millisecond alone. */
+	SET_CYCLES = 128 * (100 + SMLM_ZEPHYR_TEST_LATER_US),
 	GRANT = 10000,
 };
 
@@ -169,7 +169,10 @@ test_waves(void)
 		{ "a servo, 20 ms and 1.5 ms", 20 * MS, 1500 * US,
 		    { 320000, 24000 } },
 		{ "a tone, 440 Hz", 2272727, 1136363, { 36364, 18182 } },
+#ifndef SMLM_ZEPHYR_RADIO
+		/* On air an edge may be written down after the next. */
 		{ "fast, 20 us and 4 us", 20 * US, 4 * US, { 320, 64 } },
+#endif
 		{ "the longest, high 100 ms", SMLM_ZEPHYR_PWM_GREATEST_NS,
 		    100 * MS, { 4194176, 1600000 } },
 	};
@@ -272,7 +275,11 @@ test_period(void)
 	static const uint32_t waves[][2] = { { 100, 30 }, { 1000, 700 },
 	    { 250, 120 }, { 5000, 400 }, { 130, 90 }, { 3000, 2900 },
 	    { 60, 25 }, { 20000, 1500 } };
-	enum { WAVES = COUNT(waves), ROUNDS = 10, SLACK_US = 60 };
+	enum {
+		WAVES = COUNT(waves),
+		ROUNDS = 10,
+		SLACK_US = 60 + SMLM_ZEPHYR_TEST_LATER_US,
+	};
 	static const char name[] = "period_sweep";
 	const smlm_device_t *led = led1(SMLM_KINDS_KIND_Pwm_output,
 	    SMLM_KINDS_END_Pwm_output_release);

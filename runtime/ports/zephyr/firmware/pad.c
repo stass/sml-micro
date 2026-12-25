@@ -7,7 +7,9 @@
 /*
  * The watch of LED1's pad (test_pad.h).  A channel of the port's GPIOTE that no
  * driver has sees each edge, and through one DPPI channel the timer takes its time
- * and the EGU interrupts.
+ * and the EGU interrupts.  An edge waits in the timer until the next, so that
+ * interrupt comes before all of Zephyr's, the radio's and what its locks mask: it
+ * calls nothing of the kernel.
  */
 
 #include <zephyr/init.h>
@@ -30,20 +32,19 @@ static volatile uint32_t count;
 static volatile bool lost;
 static bool first_rises;
 
-static void
-edge(const void *unused)
+ISR_DIRECT_DECLARE(edge)
 {
 	const uint32_t at = nrf_timer_cc_get(NRF_TIMER20, NRF_TIMER_CC_CHANNEL0);
 
-	ARG_UNUSED(unused);
 	nrf_egu_event_clear(NRF_EGU20, NRF_EGU_EVENT_TRIGGERED0);
 	if (count == SMLM_ZEPHYR_PAD_EDGES ||
 	    smlm_zephyr_pad_high() != (first_rises == (count % 2 == 0))) {
 		lost = true;
-		return;
+		return (0);
 	}
 	edges[count] = at;
 	count = count + 1;
+	return (0);
 }
 
 static int
@@ -61,7 +62,8 @@ pad_ready(void)
 	nrf_egu_subscribe_set(NRF_EGU20, NRF_EGU_TASK_TRIGGER0, LINK);
 	nrf_egu_int_enable(NRF_EGU20, NRF_EGU_INT_TRIGGERED0);
 	nrf_dppi_channels_enable(NRF_DPPIC20, BIT(LINK));
-	IRQ_CONNECT(DT_IRQN(DT_NODELABEL(egu20)), 0, edge, NULL, 0);
+	IRQ_DIRECT_CONNECT(DT_IRQN(DT_NODELABEL(egu20)), 0, edge, 0);
+	NVIC_SetPriority(DT_IRQN(DT_NODELABEL(egu20)), 0);
 	return (0);
 }
 

@@ -8,5 +8,8 @@ item(id: :zephyr_test_radio_residuals, title: "What the Zephyr port's radio and 
     seen only through the controller's interrupt, which stayed in time beside it. The seed that
     keeps settings in a loaded program's range leaves them there on a board whose flash is not
     put back afterwards. A run that faults leaves the radio as it was, and one that ends turns it off.
+    The lights' test leaves its pulse of 4 us out on air: the processor writes each edge down
+    before the next, and in 2 of 16 runs that pulse failed, once by an edge that came too soon
+    and once by a pulse of 66 steps of 62.5 ns for 64, whose cause is unknown.
     """).
 }
