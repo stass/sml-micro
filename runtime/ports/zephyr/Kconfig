@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+config SMLMICRO
+	bool "SMLMicro engine"
+	help
+	  Runs the SMLMicro engine on a thread of its own, the lowest above
+	  the kernel's idle thread, and links the runtime's archives.
+
+if SMLMICRO
+
+config SMLMICRO_STACK_BYTES
+	int "Bytes of the engine thread's stack"
+	default 4096
+
+config SMLMICRO_ARENA_BYTES
+	int "Bytes of RAM for the engine's arenas"
+	default 65536
+
+endif

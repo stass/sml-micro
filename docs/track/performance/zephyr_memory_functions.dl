@@ -1,0 +1,9 @@
+item(id: :zephyr_memory_functions, title: "Under Zephyr the engine copies with the C library Zephyr links, which is minimal", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :own_memory_functions, claim: "The Zephyr firmware's copies cost the engine more than the bare-metal port's (runtime/ports/arm-m/memory.c), since they are the minimal C library's loops of one word behind a forwarding call; the cycles of the measurement programs on the nRF54L15 under both ports settle it, and if they differ the glue links the port's own", verdict: :untested, evidence: "").
+  body(text: """
+    The toolchain pinned for Zephyr has no picolibc, so Zephyr takes its minimal library. The
+    port's configuration asks it for loops by words; by default they go by bytes. Z1.N6 measures
+    the engine under Zephyr beside the bare-metal figures.
+    """).
+}

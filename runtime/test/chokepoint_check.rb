@@ -45,6 +45,12 @@
 # what startup put there.  Reading it, and selecting a region to read, are
 # free.
 #
+# zephyr: only the Zephyr port's glue and the application it is tested with
+# include a header of Zephyr's, so no other source sees its data model.
+# zephyr_device, over that port alone: only a board's file includes a header of
+# the device's vendor or of CMSIS, since the port is a guest of the kernel and
+# touches no hardware beside what a board's errata ask for.
+#
 # window: only the window's module (runtime/src/fuel_window.h) names the members
 # of the window and of the reserve behind it: fuel leaves a call only
 # through the module's one operation that pays, and the window is filled
@@ -126,6 +132,19 @@ module ChokepointCheck
                 (?:\[\w+\])?(?=\s*[|&^+-]?=(?!=))|\bARM_MPU_\w+)/x,
       verb: "names",
       guards: "write the memory protection unit"
+    ),
+    "zephyr" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /^[ \t]*\#[ \t]*include[ \t]*[<"](?<name>zephyr\/[^>"\n]*)/,
+      verb: "includes",
+      guards: "include Zephyr's headers"
+    ),
+    "zephyr_device" => Rule.new(
+      files: "**/*.{c,h,inc,def}",
+      pattern: /^[ \t]*\#[ \t]*include[ \t]*[<"]
+                (?<name>(?:[\w.-]+\/)*(?:nrf|soc|cmsis|core_c)\w*(?:\.h|\/[^>"\n]*))/x,
+      verb: "includes",
+      guards: "include a device's headers"
     ),
     "shape_table" => Rule.new(
       files: OPENING_FILES,

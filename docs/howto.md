@@ -4237,6 +4237,23 @@ Run from repo root.
   a debugger that halts the core while the radio runs (probe-rs verify after a
   load) makes the controller stop w/ a kernel oops, gone after the runner's
   reset.
+* Zephyr port (`runtime/ports/zephyr/`): `make zephyr-nrf54l15 BUILD=DIR`
+  (needs fetch + fetch-zephyr, ARM_TOOLCHAIN) -> `BUILD/zephyr/zephyr_{app,
+  fault,stack,seed_thread,seed_priority}.elf`, each run by the nRF54L15 runner
+  (app passes, seeds fail, the others give a fault block); one case:
+  `zephyr-nrf54l15-app`. Halves:
+  `glue/` (Zephyr's GCC; the only files w/ Zephyr headers, `glue/boards/` the
+  only w/ device headers: rules `zephyr`, `zephyr_device` of
+  `chokepoint_check.rb`) and the rest (runtime's clang; `run.c` run format +
+  fault record, `test_zephyr.c` cases, `archives.cmake` included by the
+  nRF54L15's CMakeLists). Between them `smlm_zephyr.h`: no enum type there
+  (1 byte for GCC, 4 for clang). Module = `zephyr/module.yml`, `Kconfig`,
+  `CMakeLists.txt` (options it needs, refused by name); application =
+  `firmware/` (prj.conf, 192 KB overlay). Engine: `smlm_zephyr_main` on
+  thread `smlmicro`, priority 14 of 15. New thread in the firmware -> its list
+  in `test_zephyr.c`. Fault record: reason 2 = stack overrun (kernel's
+  K_ERR_STACK_CHK_FAIL), then no frame. No alarm yet: a program that waits
+  for a time fails the case.
 * nRF54L15 runner (`tools/board/nrf54l15.rb`, one run; `--config FILE
   --elf ELF --logs DIR [--deadline S]`, default 20 s from the reset):
   config = three lines `probe VID:PID:SERIAL`, `device <16 hex>` (FICR

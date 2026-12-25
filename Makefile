@@ -47,12 +47,17 @@ endif
 endif
 
 .DELETE_ON_ERROR:
+# The cases of the Zephyr port's test firmware.
+ZEPHYR_CASES = app fault stack seed_thread seed_priority
+empty =
+space = $(empty) $(empty)
+
 .PHONY: help check kinds-c spec spec-deep check-gen check-runner check-bench check-isa-search check-avoidable-work avoidable-work avoidable-work-tools check-bench-programs stage-smlmc gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu check-rp2040 build-rp2040 firmware check-nrf54l15 check-alif-hp \
+	check-cbmc check-qemu check-rp2040 build-rp2040 firmware configure-nrf54l15 check-nrf54l15 check-alif-hp \
 	check-comments \
-	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app \
+	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app zephyr-nrf54l15 zephyr-nrf54l15-archives $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused \
 	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
 	app-images image-tools runtime-profile alif-hp-programs measure-alif-hp \
 	nrf54l15-programs measure-nrf54l15 rp2040-programs measure-rp2040
@@ -117,6 +122,8 @@ help:
 	@echo '                           builds (about 2 GB unpacked), which nothing else needs'
 	@echo 'make zephyr-app            build one Zephyr application from them'
 	@echo '                           (ZEPHYR_APP=, ZEPHYR_BOARD=)'
+	@echo 'make zephyr-nrf54l15       the Zephyr port'"'"'s test firmware for the'
+	@echo '                           nRF54L15 (ARM_TOOLCHAIN= too)'
 	@echo 'make board                 the board cases on the boards configured'
 	@echo '                           (NRF54L15_CONFIG=, ALIF_HP_CONFIG=,'
 	@echo '                           RP2040_CONFIG= their files; ARM_TOOLCHAIN= as check-nrf54l15)'
@@ -533,10 +540,10 @@ firmware: build-rp2040
 # check-qemu, so the gate runs it wherever those are present.
 ARM_MULTILIB_NRF54L15 = lib/clang-runtimes/arm-none-eabi/armv8m.main_hard_fp_unaligned_size
 
-check-nrf54l15: kinds-c app-images runtime-profile
-	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-nrf54l15: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
-	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)/lib/libclang_rt.builtins.a' || { echo 'make check-nrf54l15: $(ARM_TOOLCHAIN) has no multilib armv8m.main_hard_fp_unaligned_size' >&2; exit 2; }
-	@test -d '$(NRFX)' -a -d '$(CMSIS)' || { echo 'make check-nrf54l15: nrfx $(NRFX_VERSION) and CMSIS-Core $(CMSIS_VERSION) have not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
+configure-nrf54l15: kinds-c app-images runtime-profile
+	@test -n '$(ARM_TOOLCHAIN)' || { echo 'the nRF54L15 build: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
+	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)/lib/libclang_rt.builtins.a' || { echo 'the nRF54L15 build: $(ARM_TOOLCHAIN) has no multilib armv8m.main_hard_fp_unaligned_size' >&2; exit 2; }
+	@test -d '$(NRFX)' -a -d '$(CMSIS)' || { echo 'the nRF54L15 build: nrfx $(NRFX_VERSION) and CMSIS-Core $(CMSIS_VERSION) have not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/nrf54l15' -G Ninja \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=nrf54l15 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/nrf54l15/toolchain.cmake)' \
@@ -545,6 +552,8 @@ check-nrf54l15: kinds-c app-images runtime-profile
 	    '-DSMLM_NRFX=$(NRFX)' '-DSMLM_CMSIS=$(CMSIS)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_NRF54L15)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
+
+check-nrf54l15: configure-nrf54l15
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15'
 	$(CTEST) --test-dir '$(BUILD)/runtime/nrf54l15' --output-on-failure \
 	    --no-tests=error --timeout 120
@@ -623,6 +632,29 @@ ZEPHYR_BUILD = $(RUBY) tools/zephyr/build.rb --external '$(abspath $(BUILD))/ext
 zephyr-app:
 	$(ZEPHYR_BUILD) --app '$(ZEPHYR_APP)' \
 	    --out '$(abspath $(BUILD))/zephyr/$(notdir $(ZEPHYR_APP))'
+
+# The Zephyr port's test firmware for the nRF54L15 (runtime/ports/zephyr), one
+# for each case, as $(BUILD)/zephyr/zephyr_<case>.elf for the board's runner:
+# the archives of the bare-metal port's build, linked by Zephyr's.
+zephyr-nrf54l15: $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused
+
+zephyr-nrf54l15-archives: configure-nrf54l15
+	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15' --target smlmicro \
+	    smlm_run_lines $(ZEPHYR_CASES:%=smlm_zephyr_%)
+
+# The firmware of case $(1), named zephyr_$(2).
+zephyr_firmware = $(ZEPHYR_BUILD) --app runtime/ports/zephyr/firmware \
+	--module runtime/ports/zephyr --out '$(abspath $(BUILD))/zephyr/zephyr_$(2)' \
+	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(foreach archive,ports/nrf54l15/libsmlm_zephyr_$(1) libsmlm_run_lines libsmlmicro,$(abspath $(BUILD))/runtime/nrf54l15/$(archive).a))'
+
+$(ZEPHYR_CASES:%=zephyr-nrf54l15-%): zephyr-nrf54l15-%: zephyr-nrf54l15-archives
+	$(call zephyr_firmware,$*,$*) $(patsubst seed_%,-DSMLM_SEED=%,$(filter seed_%,$*))
+
+# The seed of the port's check of its options: with the stack's limit turned
+# off the build fails and names the option.
+zephyr-nrf54l15-refused: zephyr-nrf54l15-archives
+	$(call zephyr_firmware,fault,refused) -DCONFIG_HW_STACK_PROTECTION=n 2>&1 | \
+	    grep 'SMLMicro needs CONFIG_HW_STACK_PROTECTION,'
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
 # set to a clang with libFuzzer): each fuzz target under libFuzzer

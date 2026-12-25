@@ -59,7 +59,7 @@ What follows from it:
 - **Sub-modes of power and the sleep instruction.** The kernel's idle thread sleeps; the controller asks for constant latency around its events. The port asks for neither, except in a board's own reset sequence (section 24).
 - **Memory protection.** The kernel programs the unit. The port places the loop in a region the kernel already maps as code ("Memory").
 
-A board's file may hold one thing more: a write that the silicon's errata require and that Zephyr does not make. It is a fact of that silicon, stated in the board's section with its erratum, made once at boot through the vendor's own predicate, and it shares no register with anything Zephyr writes.
+A board's file may hold two things more. One is a write that the silicon's errata require and that Zephyr does not make: a fact of that silicon, stated in the board's section with its erratum, made once at boot through the vendor's own predicate, and sharing no register with anything Zephyr writes. The other is what the run format wants of a boot in the chip's own terms, the reset reasons, read and cleared once, and whether a watchdog runs.
 
 ### The engine thread and its priority
 
@@ -132,13 +132,13 @@ Whether a fetch or a read elsewhere in RRAM stalls while a word is written is un
 
 ### Building
 
-The runtime archive is the one the bare-metal port of the core uses: built by the runtime's clang with the core's CPU, floating-point unit and ABI flags, with no Zephyr header in sight. The port is a Zephyr module in `runtime/ports/zephyr`: its glue, which Zephyr's toolchain compiles as plain C (section 14), a board file for each board, and the import of the archive as a prebuilt library. Zephyr's build makes the final link. A missing part fails that link or a test; what neither shows is an option that a conflict changed while the build succeeded. So the port states the options it relies on, the stack limit, the memory protection and the kernel's record of a fault among them, and the build fails when the resolved configuration differs.
+The runtime archive is the one the bare-metal port of the core uses: built by the runtime's clang with the core's CPU, floating-point unit and ABI flags, with no Zephyr header in sight. The port is a Zephyr module in `runtime/ports/zephyr`: its glue, which Zephyr's toolchain compiles as plain C (section 14), a board file for each board, and the import of the archive as a prebuilt library. The two compilers give an enumerated type different widths, so none crosses between the glue and the rest of the port, which the runtime's compiler builds with the archive; the glue also gives the names under which the Arm run-time ABI calls the four memory functions, which Zephyr's minimal C library lacks. Zephyr's build makes the final link. A missing part fails that link or a test; what neither shows is an option that a conflict changed while the build succeeded. So the port states the options it relies on, the stack limit, the memory protection and the kernel's record of a fault among them, and the build fails when the resolved configuration differs.
 
 The Zephyr workspace and its toolchain are pinned inputs, fetched in the explicit fetch step and verified, never in the tree, and Zephyr's build runs as a subprocess with a deadline. Only the Zephyr targets of the top-level build invoke it; the core build and the host suites of `make gate` do not know the workspace exists, and a Zephyr target without its workspace refuses by naming the missing input.
 
 ### What `make board` runs
 
-The board's runner is the bare-metal port's (section 24, "Unattended control"): it identifies, loads and resets through the debugger and takes its verdict from the console in the run format of `spec/run`. The Zephyr firmware writes that format through Zephyr's UART driver and keeps the execution identifier in memory the kernel neither copies nor clears. On the Zephyr build the suite runs:
+The board's runner is the bare-metal port's (section 24, "Unattended control"): it identifies, loads and resets through the debugger and takes its verdict from the console in the run format of `spec/run`. The Zephyr firmware writes that format through Zephyr's UART driver, polled, with Zephyr's own log and banner off. On the Zephyr build the suite runs:
 
 - the port's tests: the clock, the alarm, the idle and the doorbell, posting from a handler and from a thread, a second initialization after the port made the arenas quiet, a fault;
 - the shared test of compiled programs and the scripted schedules, whose traces equal `smlm`'s;
@@ -159,12 +159,12 @@ Bluetooth's kinds and their names are not designed here. This is what any such d
 
 ## Invariants
 
-1. **The port owns no hardware.** Holds because its glue includes no device header and calls only the kernel and Zephyr's driver interfaces. Broken by a port file that writes a register or connects an interrupt. Checked by the build check that only a board's erratum file may include a device header, with a seeded include that it catches.
+1. **The port owns no hardware.** Holds because its glue includes no device header and calls only the kernel and Zephyr's driver interfaces. Broken by a port file that writes a register or connects an interrupt. Checked by the build check that only a board's file may include a device header, with a seeded include that it catches.
 2. **Nothing of the firmware runs below the engine thread but the kernel's idle thread, and nothing shares its priority.** Holds because the firmware's configuration is the port's. Broken by a configuration that adds a thread there, such as a deferred logger. Checked by the record of the built image's threads and priorities that the board suite compares with the port's list.
 3. **The alarm fires on the clock's own count.** Holds because the timer's time and `now` are the same kernel count. Broken by a timer set in another unit. Checked by the alarm test.
 4. **Nothing of ours changes the bytes lent to the engine.** Holds because the port references no flash interface and the three ranges share no byte; that Zephyr's own writers stay in the storage partition is the premise of "Flash". Broken by a backend of ours that writes outside the storage partition, or a partition moved over the firmware. Checked by the build check, the link, the storage mapping of the built firmware and the digests after writes.
 5. **A process's end never ends the link.** Holds because the link's state is in Zephyr's host and the driver's own storage, a reset touches only the holder's state, and only the firmware's quiet retires the radio. Broken by a driver whose reset disconnects. Checked by the lamp's fault case.
-6. **No Zephyr type or name crosses to programs or to `smlmicro.h`.** Holds because only the module's glue includes Zephyr's headers. Checked by the existing build check on vendor headers, extended to Zephyr's.
+6. **No Zephyr type or name crosses to programs or to `smlmicro.h`.** Holds because only the module's glue includes Zephyr's headers. Checked by the build check that only the glue includes Zephyr's headers, with a seeded include that it catches.
 
 ## Interfaces
 

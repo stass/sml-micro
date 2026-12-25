@@ -19,6 +19,7 @@
  * Seeds: SMLM_APP_SEED_WRONG_WORD expects another word,
  * SMLM_APP_SEED_NO_START never starts the apps, and SMLM_APP_SEED_ROOM_ENOUGH
  * gives the process that must fill its heap one that holds its data.
+ * SMLM_APP_FIRST_ALONE runs the first program and nothing after it.
  */
 
 #include <stdbool.h>
@@ -49,6 +50,12 @@ static_assert(NO_OPCODE >= SMLM_ISA_OPCODE_COUNT, "the byte is an opcode");
 #define	EXPECTED(program)	((program)->returned ^ 1u)
 #else
 #define	EXPECTED(program)	((program)->returned)
+#endif
+
+#ifdef SMLM_APP_FIRST_ALONE
+#define	FIRST_ALONE		true
+#else
+#define	FIRST_ALONE		false
 #endif
 
 #ifdef SMLM_APP_SEED_ROOM_ENOUGH
@@ -355,6 +362,8 @@ smlm_port_test_run(void)
 		if (!smlm_port_test_report(smlm_app_programs[i].name,
 		    test_program(&smlm_app_programs[i])))
 			return (false);
+		else if (FIRST_ALONE)
+			return (true);
 	return (smlm_port_test_report("refused_images",
 	    test_refused_images()) &&
 	    smlm_port_test_report("heap_limit_beside_return",

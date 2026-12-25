@@ -1,0 +1,58 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * What the nRF54L15 needs beside Zephyr: the write that an erratum asks for
+ * and Zephyr does not make, the chip's own word of reset reasons, which the
+ * runner reads, and the hold of constant latency for a reset by software.
+ * The one source of the port that includes a device header.
+ */
+
+#include <errno.h>
+#include <hal/nrf_reset.h>
+#include <hal/nrf_wdt.h>
+#include <nrf_sys_event.h>
+#include <nrfx.h>
+#include <zephyr/init.h>
+
+#include "smlm_zephyr.h"
+
+/*
+ * The register that keeps the peripheral power domain on, erratum 38's
+ * workaround: a wake while the domain goes idle can reset the chip.  The MDK
+ * gives it no name, and nothing of Zephyr's writes it.
+ */
+#define	SMLM_NRF54L15_ERRATUM_38_FORCE_ON	((volatile uint32_t *)0x500CAC04u)
+
+static int
+keep_peripheral_domain_on(void)
+{
+	if (nrf54l_errata_38())
+		*SMLM_NRF54L15_ERRATUM_38_FORCE_ON = 1;
+	return (0);
+}
+
+SYS_INIT(keep_peripheral_domain_on, EARLY, 0);
+
+smlm_zephyr_boot_t
+smlm_zephyr_board_boot(void)
+{
+	smlm_zephyr_boot_t boot = {
+		.reset_reasons = nrf_reset_resetreas_get(NRF_RESET),
+		.watchdog_running = nrf_wdt_started_check(NRF_WDT30) ||
+		    nrf_wdt_started_check(NRF_WDT31),
+	};
+
+	nrf_reset_resetreas_clear(NRF_RESET, boot.reset_reasons);
+	return (boot);
+}
+
+/* A reset by software is to be made in constant latency: erratum 63. */
+bool
+smlm_zephyr_board_reset_ready(void)
+{
+	return (nrf_sys_event_request_global_constlat() == 0);
+}

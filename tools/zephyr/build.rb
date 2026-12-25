@@ -96,7 +96,7 @@ module ZephyrBuild
     ["cmake", "-G", "Ninja", "-S", application(options), "-B", options.out,
      "-DBOARD=#{options.board}", "-DZEPHYR_MODULES=#{modules.join(';')}",
      "-DPython3_EXECUTABLE=#{executable(ZephyrInputs::PACKAGES.python)}",
-     "-DUSE_CCACHE=0", *options.arguments]
+     "-DBUILD_VERSION=v#{ZephyrInputs::VERSION}", "-DUSE_CCACHE=0", *options.arguments]
   end
 
   def executable(name)

@@ -1,0 +1,6 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+
+/* RAM ends at 192 KB, below what the coprocessor may use. */
+&cpuapp_sram_app {
+	reg = <0x60 (DT_SIZE_K(192) - 0x60)>;
+};

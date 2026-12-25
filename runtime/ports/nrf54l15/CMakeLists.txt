@@ -287,6 +287,7 @@ if(SMLM_APP_IMAGES)
 	set_tests_properties(${seed} PROPERTIES PASS_REGULAR_EXPRESSION
 	    "stack bound: undeclared_target: the address of unnamed_call")
 endif()
+include(${PROJECT_SOURCE_DIR}/ports/zephyr/archives.cmake)
 foreach(seed IN ITEMS high_first cut_time)
 	smlm_nrf54l15_firmware(nrf54l15_seed_${seed} test_port.c clock
 	    seed_${seed} ${smlm_nrf54l15_memory})
