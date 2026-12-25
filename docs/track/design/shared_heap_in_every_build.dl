@@ -1,6 +1,5 @@
 item(id: :shared_heap_in_every_build, title: "Whether a heap left out shares the app's default memory in every build, or only in the build that smlm run makes", severity: :medium) {
   tag(name: :design).
-  asks(question: "A project file states no heap. Option A (design 12 as written, recommended by its author): every build gives each such process an equal share of 88 KiB, about 84 KB for one process and 24 KB each for three. Option B (the consultation's): only the build that smlm run makes for a board does, and smlmc build keeps 8,192 bytes a process. Which?").
   body(text: """
     Design 12, "The shared heap", and design 16, "The default class". Both options write the
     figure into the image at build, size it to the smallest arena of a release (128 KiB) and not
@@ -16,4 +15,5 @@ item(id: :shared_heap_in_every_build, title: "Whether a heap left out shares the
     HeapLimit when its project is built for a host, and the build gains an input that says which
     of the two builds it is.
     """).
+  closed(as: :done, note: "Owner, 24 December 2026: option A, every build shares the app's default memory.").
 }
