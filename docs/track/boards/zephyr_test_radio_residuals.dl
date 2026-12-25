@@ -1,0 +1,12 @@
+item(id: :zephyr_test_radio_residuals, title: "What the Zephyr port's radio and flash checks leave out", severity: :low) {
+  idea(name: :loaded_bytes_in_range, claim: "A check of the linked firmware that every loaded segment lies in the firmware's range catches a section placed by its own address outside the link's flash region, which the link's region does not bound; the storage seed moved to another region settles it", verdict: :untested, evidence: "").
+  body(text: """
+    Found in review of the test firmware with Zephyr's Bluetooth. The link holds what goes into
+    its flash region to the firmware's range; a linker script that names another region, as a
+    devicetree node for memory makes, is not held. The masked stretch of the console's byte and
+    of a driver's signal to its thread is not in the case of masked stretches: the console's was
+    seen only through the controller's interrupt, which stayed in time beside it. The seed that
+    keeps settings in a loaded program's range leaves them there on a board whose flash is not
+    put back afterwards. A run that faults leaves the radio as it was, and one that ends turns it off.
+    """).
+}

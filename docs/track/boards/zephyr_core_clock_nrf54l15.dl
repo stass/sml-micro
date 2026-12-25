@@ -1,6 +1,6 @@
 item(id: :zephyr_core_clock_nrf54l15, title: "Under Zephyr without a radio the nRF54L15's core runs 0.28 percent fast", severity: :low) {
   tag(name: :portability).
-  idea(name: :crystal_not_started, claim: "Zephyr starts the crystal of the core's clock only when someone asks for it, as the controller does, so without a radio the core runs by the chip's own oscillator; the measurement of the programs with the crystal requested at boot, its windows then within 50 millionths, settles it", verdict: :untested, evidence: "").
+  idea(name: :crystal_not_started, claim: "Zephyr starts the crystal of the core's clock only when someone asks for it, as the controller does, so without a radio the core runs by the chip's own oscillator; the measurement of the programs with the crystal requested at boot, its windows then within 50 millionths, settles it", verdict: :inconclusive, evidence: "records:measurements/2026-12-25-advertising-beside-the-engine-on-the-nrf54l15.md@3b37c2b: advertising leaves the mean rate at 0.27 to 0.28 percent fast, since the controller holds the crystal for its events alone; a run with the crystal requested throughout is still to be made").
   body(text: """
     By the kernel's clock the core ran at 128.36 MHz in records:measurements/2026-12-25-floats-stack-and-speed-under-zephyr-on-the-nrf54l15.md@c17168f,
     where the bare-metal port, which starts the crystal, agrees with its own clock. No count of

@@ -1,8 +1,8 @@
 item(id: :zephyr_stop_bound_under_radio, title: "Stops under Zephyr with the radio on have no guaranteed time and no measured one, nRF54L15", severity: :medium) {
   serves(criterion: "inputs for Z1").
   tag(name: :hypothesis).
-  idea(name: :stop_measured_per_load, claim: "Under Zephyr on the nRF54L15 the longest time from a stop request to the return of smlm_run, taken under each load design 24 names and under those loads together, is stable enough to gate: a second set of windows stays within what the first set gave; the radio off and advertising at Z1.N6, a connection, a pairing and settings writes at Z1.N10 settle it with the figures", verdict: :untested, evidence: "").
-  idea(name: :lengthening_separates_interference, claim: "The lengthening of a fixed stretch of engine work, whose time with the radio off is known, gives what handlers and threads above the engine take well enough to fit U and J of design 16; Zephyr's own accounting of threads cannot, since it charges a handler's time to the thread it interrupts (kernel/usage.c of v4.5.0). A handler and a thread, each busy for a known time and recovered within a stated error at Z1.N6, settle it; until then the board states the longest stop alone", verdict: :untested, evidence: "").
+  idea(name: :stop_measured_per_load, claim: "Under Zephyr on the nRF54L15 the longest time from a stop request to the return of smlm_run, taken under each load design 24 names and under those loads together, is stable enough to gate: a second set of windows stays within what the first set gave; the radio off and advertising at Z1.N6, a connection, a pairing and settings writes at Z1.N10 settle it with the figures", verdict: :untested, evidence: "records:measurements/2026-12-25-advertising-beside-the-engine-on-the-nrf54l15.md@3b37c2b: without the radio 31.1 to 31.3 us in three runs; advertising, 121 to 127 us in six sets of windows, gated at 200; a connection, a pairing and settings writes are open").
+  idea(name: :lengthening_separates_interference, claim: "The lengthening of a fixed stretch of engine work, whose time with the radio off is known, gives what handlers and threads above the engine take well enough to fit U and J of design 16; Zephyr's own accounting of threads cannot, since it charges a handler's time to the thread it interrupts (kernel/usage.c of v4.5.0). A handler and a thread, each busy for a known time and recovered within a stated error at Z1.N6, settle it; until then the board states the longest stop alone", verdict: :confirmed, evidence: "records:measurements/2026-12-25-advertising-beside-the-engine-on-the-nrf54l15.md@3b37c2b: 1,000 us of a handler came back as 1,012 to 1,031 us and of a thread as 1,034 to 1,046; advertising gives U 0.003 and J 333 us").
   idea(name: :radio_share_is_small, claim: "With one connection at the shortest interval the firmware's configuration admits and writes and notifications of full length, what runs above the engine takes under a fifth of the processor; U in Z1.N10's record settles it", verdict: :untested, evidence: "").
   idea(name: :flash_write_stalls_reads, claim: "A write of Zephyr's settings to RRAM delays the engine by no more than the write's own time, stalls no fetch elsewhere in RRAM beyond it, and changes no byte outside the storage partition; the longest stop under settings writes and the digests of the admitted images afterwards, at Z1.N10, settle it", verdict: :untested, evidence: "").
   body(text: """
@@ -10,7 +10,7 @@ item(id: :zephyr_stop_bound_under_radio, title: "Stops under Zephyr with the rad
     thread, and nothing of ours bounds that code. Fuel still bounds the engine's own work. The
     time of a stop is therefore a measurement for each named load and not a guarantee, stated
     in the form of design 16 (under a kernel) with an envelope of two figures, U and J, fitted
-    to the measurement. Nothing is measured. The bare-metal figure, 504 microseconds, is not
-    this build's.
+    to the measurement. Measured are no radio and advertising (design 24). C, whose bare-metal
+    figure is 504 microseconds, was not taken anew by its rows for this build.
     """).
 }

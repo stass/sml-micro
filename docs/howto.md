@@ -4352,7 +4352,12 @@ Run from repo root.
   A missed deadline = fault reason 3 (kernel oops). Case that measures w/o the radio first:
   `SMLM_ZEPHYR_RADIO_WAITS`. Flash: firmware's range = `slot0_partition` of `firmware/boards/`'s
   overlay, `glue/flash.c` = the ranges are apart, `zephyr-nrf54l15-flash` = its seeds, rule
-  `zephyr_flash` = no source of the port names the flash interface.
+  `zephyr_flash` = no source of the port names the flash interface. Figures: `radio_stop`
+  (stops, lengthening; limits at its top), `radio_masked`; `zephyr-nrf54l15-programs` also makes
+  `radio_programs` (cycles before and beside the radio), `zephyr-nrf54l15-hours` an hour of sleeps
+  with and without erratum 38's write. Trap: DWT's counter is lost in a sleep; start it again.
+  Trap: the probe's reset halts a live radio -> controller's oops -> its record is cut off, so
+  the ready line begins with a newline.
   Floats: case `float` (`test_float.c`; pass = `arm-m/float_steps.c`; what
   disturbs = `firmware/source.c` + `registers.c`). Engine thread's stack:
   `thread_stack.rb` (rules of `arm-m/stack_bound.rb` over what `engine_thread`
