@@ -10,13 +10,15 @@
  * and of two saved states; and the one way they call the interpreter, under a
  * watchdog that names a call that never returns.
  *
- * The watchdog is a timer of the program's CPU time that ticks every
- * second.  A call that is still running at a tick, when no call has begun
- * since the tick before, has run for at least a second: no call of a test
- * comes near that, so the watchdog writes what the call was for to stderr
- * and aborts.  A run that escapes its fuel (a call commits only steps it has
- * paid for) thus aborts within two seconds of CPU time, naming the call,
- * instead of at the test runner's timeout.  The timer starts at the first call.
+ * The watchdog is a timer of the program's CPU time that ticks every ten
+ * seconds.  A call that is still running at a tick, when no call has begun
+ * since the tick before, has run for at least that long.  The longest call of
+ * a test spends about a million units of fuel, which takes a sanitized build
+ * on a busy host a second or more and never ten, so the watchdog writes what
+ * the call was for to stderr and aborts.  A run that escapes its fuel (a call
+ * commits only steps it has paid for) thus aborts within twenty seconds of CPU
+ * time, naming the call, instead of at the test runner's timeout.  The timer
+ * starts at the first call.
  */
 
 #ifndef SMLM_SUPPORT_H

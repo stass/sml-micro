@@ -81,8 +81,8 @@ module Soak
   # libFuzzer's limit on one input, in seconds, far above what an input
   # of any target takes: the container target reads at most 4 KiB once;
   # the admission target makes at most SMLM_FUZZ_MAX_CALLS calls of at most
-  # SMLM_FUZZ_MAX_QUANTUM fuel, and support.h's watchdog aborts a call that
-  # runs a second.  An input past it is a timeout finding.
+  # SMLM_FUZZ_MAX_QUANTUM fuel, so an input past it is a timeout finding, a
+  # call that escapes its fuel among them.
   INPUT_TIMEOUT = 10
 
   # How long a part may run past its own bound before it is killed and

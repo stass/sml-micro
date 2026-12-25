@@ -21,6 +21,9 @@
 #include "support.h"
 #include "unstopped.h"
 
+/* The CPU time between two ticks of the watchdog (support.h). */
+#define	TICK_SECONDS	10
+
 /*
  * The watchdog's message, built in a buffer of its own: the handler may
  * call only async-signal-safe functions, so no printf.
@@ -268,25 +271,25 @@ static void
 start_watchdog(void)
 {
 	struct sigaction action;
-	struct itimerval every_second;
+	struct itimerval every_tick;
 
 	memset(&action, 0, sizeof(action));
 	action.sa_handler = on_tick;
 	action.sa_flags = SA_RESTART;
 	sigemptyset(&action.sa_mask);
-	every_second = (struct itimerval){
-		.it_interval = { .tv_sec = 1 },
-		.it_value = { .tv_sec = 1 },
+	every_tick = (struct itimerval){
+		.it_interval = { .tv_sec = TICK_SECONDS },
+		.it_value = { .tv_sec = TICK_SECONDS },
 	};
 	if (sigaction(SIGVTALRM, &action, NULL) != 0 ||
-	    setitimer(ITIMER_VIRTUAL, &every_second, NULL) != 0)
+	    setitimer(ITIMER_VIRTUAL, &every_tick, NULL) != 0)
 		abort();
 	watchdog_started = true;
 }
 
 /*
- * A tick: a call running with none begun since the last tick has run for a
- * second or more.
+ * A tick: a call running with none begun since the last tick has run for
+ * TICK_SECONDS or more.
  */
 static void
 on_tick(int number SMLM_UNUSED)
@@ -306,7 +309,9 @@ on_tick(int number SMLM_UNUSED)
 		add_text(&m, " under the ");
 		add_text(&m, smlm_strategy_name(watching.strategy));
 		add_text(&m, " strategy");
-		add_text(&m, " has run for a second of CPU time without "
+		add_text(&m, " has run for ");
+		add_number(&m, TICK_SECONDS);
+		add_text(&m, " seconds of CPU time without "
 		    "returning: a run that escapes its fuel?");
 		if (watching.seed != 0) {
 			add_text(&m, "; rerun with SMLM_SEED=");
