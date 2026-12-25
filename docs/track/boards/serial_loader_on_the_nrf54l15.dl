@@ -1,23 +1,38 @@
 item(id: :serial_loader_on_the_nrf54l15, title: "What the load mode rests on that the nRF54L15's board has not shown", severity: :medium) {
   serves(criterion: "inputs for Z1").
+  needs(on: :zephyr_firmware_watchdog).
   tag(name: :design).
   idea(name: :write_without_the_controller, claim: "A Zephyr firmware that holds the open controller and never opens it writes RRAM through the flash driver at once, with no request to the controller; settled by a write of 100 KB through a flash area in such a firmware, timed, beside the same write while the controller advertises",
        verdict: :untested, evidence: "").
-  idea(name: :frame_line_arrives_whole, claim: "The debug chip's serial port delivers a line of a frame's length to the UART whole, a thousand times of a thousand, at 115200 baud and at 1,000,000 baud, the host sending one line and waiting for an answer",
+  idea(name: :whole_blocks_take_hold, claim: "A write of whole 16-byte blocks through Zephyr's flash driver, with its default buffer of one block, has taken hold when the call returns: read back after a reset that follows the call at once, it is whole, a thousand times of a thousand; a write that is not of whole blocks is refused",
+       verdict: :untested, evidence: "").
+  idea(name: :reset_sequence_under_zephyr, claim: "A reset that the firmware makes under Zephyr with constant latency held, as erratum 63 asks, leaves no peripheral of the earlier start running: the next start finds no transfer outstanding and no interrupt pending, a hundred times of a hundred, the UART and the flash driver having been busy at the reset",
+       verdict: :untested, evidence: "").
+  idea(name: :frame_line_arrives_whole, claim: "The debug chip's serial port delivers a line of a frame's length to the UART whole, a thousand times of a thousand, at 115200 baud and at 1,000,000 baud, the host sending one line and waiting for an answer; the turn of the line is timed",
        verdict: :untested, evidence: "").
   idea(name: :bridge_listed_on_every_host, claim: "macOS, Linux and FreeBSD each list the debug chip with its vendor, product, serial number and the device names of its two serial ports, without a port being opened; settled by reading each host's list with the board attached",
        verdict: :untested, evidence: "").
-  idea(name: :opening_the_port_does_nothing_else, claim: "Opening the debug chip's serial port, which asserts DTR, enables its lines and neither resets nor halts the chip; settled by a firmware that counts its starts while the port is opened and closed a hundred times",
+  idea(name: :opening_the_port_does_nothing_else, claim: "Opening the debug chip's serial port, which asserts DTR, enables its lines and neither resets nor halts the chip nor moves a pin that the board's table offers to a program; settled by a firmware that counts its starts and watches the flow-control pins while the port is opened and closed a hundred times",
        verdict: :untested, evidence: "").
   body(text: """
     Design 28's loader over a serial port is designed from Zephyr v4.5.0's sources and the
-    board's user guide, without a run on the board. Plan row Z1.N15 measures the four claims
-    here, with the time RRAM takes to write, before the loader is put on the board (Z1.N16).
-    Read and relied on: the flash driver asks the controller only when the controller's ticker
-    is initialized (drivers/flash/soc_flash_nrf_rram.c line 300,
-    subsys/bluetooth/controller/flash/soc_flash_nrf_ticker.c line 284); where the ticker is
-    initialized was not traced. Not read from pinned sources: what the design says of MCUboot's
-    serial recovery, esptool, STK500, MicroPython and CircuitPython; none of them carries a
-    decision that would change if a detail were otherwise.
+    board's documents, without a run on the board. Plan row Z1.N15 measures the claims here,
+    with the time RRAM takes to write, before the loader is put on the board (Z1.N16).
+
+    Read: the flash driver asks the controller only when the controller's ticker is
+    initialized, and the ticker is initialized when the host opens the controller
+    (drivers/flash/soc_flash_nrf_rram.c line 300; subsys/bluetooth/controller/flash/
+    soc_flash_nrf_ticker.c line 284, hci/hci_driver.c line 1008, ll_sw/ull.c line 647). The
+    driver takes writes of whole 16-byte blocks alone (soc_flash_nrf_rram.c lines 425 to 440).
+
+    A residual of finding the board (design 28, what smlm learns): the bridge's USB identity
+    does not say which board is behind it, so smlm opens the serial port of any board with the
+    same debug chip and listens. It sends nothing there. What the opening does to such a
+    board's pins is the last idea above; if it does more than enable the lines, the table of
+    bridges needs a narrower rule or the person's choice of a port.
+
+    The external review of the design is records:reviews/2026-12-24-serial-loader-design-review-astra.md@e2459ff.
+    Its eight high findings are answered in design 28; of the medium ones this residual is what
+    stays open.
     """).
 }

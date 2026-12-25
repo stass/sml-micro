@@ -9,8 +9,9 @@ item(id: :nrf54l15_console_rate, title: "Whether the nRF54L15 console should run
     for a measured time that needs it.
 
     Loading over the serial port (design 28) is such a need: frames travel at the console's
-    rate, about 1.4 characters for each byte of an image, so the wire alone takes 1.2 s for
-    10 KB and 12 s for 100 KB at 115200 baud, and 0.14 s and 1.4 s at 1 Mbaud. The ready-made
-    firmware of this board takes the faster rate if the console holds at it.
+    rate, four characters for three bytes of an image and each frame's fixed part and answer,
+    so the wire takes at least 1.2 s for 10 KB and 12 s for 100 KB at 115200 baud, and 0.13 s
+    and 1.3 s at 1 Mbaud. The ready-made firmware of this board takes the faster rate if the
+    console holds at it; plan row Z1.N15 qualifies the rate before spec/slot states it.
     """).
 }
