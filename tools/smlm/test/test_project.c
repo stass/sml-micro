@@ -227,7 +227,8 @@ test_refused_device(smlm_unit_t *unit)
 	SMLM_CHECK(unit, refusal(PLACES, "refused requested_pin_in_use\n"
 	    "need 00000002\nholder 00000001\n", "0.1"));
 	SMLM_CHECK(unit, says("blink.toml:6: bus = \"I2C\\x1b[2J\": lamp has D7 "
-	    "already, on line 5, and the two are one pin or share one. Give "
+	    "already, on line 5, and the two are one pin or share a part of "
+	    "the chip. Give "
 	    "each its own.\n" NOT_UNTIL));
 	SMLM_CHECK(unit, refusal(PLACES, "refused firmware_unit_requested\n"
 	    "need 00000000\nreserved\n", "0.1"));

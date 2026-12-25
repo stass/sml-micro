@@ -168,17 +168,44 @@ put_missing(line_t *l)
 	put_names(l);
 }
 
-/* Two units on one pin: a line of a bus, or one pad under two names. */
+static bool
+has_pin(const smlm_unit_t *unit, uint16_t pin)
+{
+	for (uint32_t i = 0; i < unit->pin_count; i++)
+		if (unit->pins[i] == pin)
+			return (true);
+	return (false);
+}
+
+/*
+ * Two units on one pin.  A unit's first pin is its pad.  One pad has two
+ * names; or it is a line of a bus, or has a counter in another of its uses; or
+ * the pin that both have is the pad of neither, as a counter behind two pads.
+ */
+static const char *
+shared_words(const smlm_board_t *board, uint32_t entry, uint32_t holder)
+{
+	const smlm_unit_t *asked, *held;
+
+	if (board == NULL || entry >= board->device_count ||
+	    holder >= board->device_count)
+		return (" is the same pin as ");
+	asked = &board->units[board->devices[entry].unit];
+	held = &board->units[board->devices[holder].unit];
+	if (asked->pin_count <= 1 && held->pin_count <= 1)
+		return (" is the same pin as ");
+	return ((asked->pin_count > 0 && has_pin(held, asked->pins[0])) ||
+	    (held->pin_count > 0 && has_pin(asked, held->pins[0])) ?
+	    " shares a pin with " : " shares a part of the chip with ");
+}
+
 static void
 put_shared_pin(line_t *l)
 {
-	const smlm_board_t *board = l->words->board;
 	const uint32_t holder = l->refusal->holder_entry;
 
 	put_entry(l, l->refusal->entry);
-	put(l, board != NULL && holder < board->device_count &&
-	    board->units[board->devices[holder].unit].pin_count > 1 ?
-	    " is a line of " : " is the same pin as ");
+	put(l, shared_words(l->words->board, l->refusal->entry, holder));
 	put_entry(l, holder);
 	put_holder(l, ", which ", " uses");
 }

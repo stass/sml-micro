@@ -187,7 +187,7 @@ say_holder(FILE *to, const project_need_t *need, const project_need_t *holder)
 	if (holder->line != 0)
 		fprintf(to, ", on line %" PRIu32, holder->line);
 	fputs(strcmp(need->asked_untrusted, holder->asked_untrusted) == 0 ?
-	    "." : ", and the two are one pin or share one.", to);
+	    "." : ", and the two are one pin or share a part of the chip.", to);
 	fputs(" Give each its own.", to);
 }
 

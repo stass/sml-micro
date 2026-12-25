@@ -52,7 +52,8 @@
  (deps
   (:files
    %{workspace_root}/basis/kinds/color_led.toml
-   %{workspace_root}/basis/kinds/pin.toml))
+   %{workspace_root}/basis/kinds/pin.toml
+   %{workspace_root}/basis/kinds/pwm.toml))
  (action
   (with-stdout-to
    %{target}

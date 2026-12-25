@@ -131,7 +131,7 @@ fun follow (knob, led, self : msg Process.mailbox) =
       ; ColorLed.show led
       ; follow (knob, led, self) )
 
-fun main ({knob : Analog.input, led : ColorLed.strip}, self) =
+fun main ({knob : Analog.input, led : ColorLed.strip}, self) : unit =
   ( ignore (Process.sendEvery (self, Time.fromMilliseconds 50, Tick))
   ; follow (knob, led, self) )
 ```
@@ -177,7 +177,7 @@ fun fade (led, self : msg Process.mailbox, level, step) =
         fade (led, self, level, step)
       end
 
-fun main ({led : Pwm.output}, self) =
+fun main ({led : Pwm.output}, self) : unit =
   ( ignore (Process.sendEvery (self, Time.fromMilliseconds 10, Tick))
   ; fade (led, self, 0, 1) )
 ```
@@ -205,7 +205,7 @@ CircuitPython opens `pwmio.PWMOut(pin, frequency=500)` and sets `duty_cycle` fro
 |---|---|---|---|
 | `Pwm.set (output, period, high)` | two `i32`, in nanoseconds | `Ok ()`, or `Err Pwm.Set.Range`, having changed nothing: a period outside what the port makes, a high time below 0 or above the period, or one strictly between them that the counter would round to either end | 2 |
 
-Nanoseconds are the unit and no promise of that precision: the wave has the nearest period and high time that the output's counter makes at the finest count that holds the period, and each port states that count. A high time of 0 is a pad held low and one equal to the period a pad held high, both exactly. A change takes effect at the end of a period, and no pulse ever has another width than the old or the new, which a servo needs. A change of the high time alone keeps the wave's beat. A change of the period ends the old wave with a whole period, and the new one begins with a whole pulse; between them the pad is low for as long as the port takes to load its counter, microseconds that each port states. Several sets before a period's end leave the last one's wave, and a set that comes in the microseconds of a load may leave the pad low for one period of the wave it replaces. An end acts at once and may cut a pulse: a program that must not cut one sets a high time of 0 and lets a period pass. A constant level has no period, so a high time of 0 or of the whole period changes no beat, and going from one constant level to the same leaves the pad as it is. From the start of the apps until the first `set` the pad is not driven, as a pin's is (section 13). The end policies are a pin's, with the same default: `release`, `low`, `high` and `hold`, under which the wave goes on; an entry admits `hold` only where the counter runs on with nothing of the driver at work, once a load that was due at the end is done.
+Nanoseconds are the unit and no promise of that precision: the wave has the nearest period and high time that the output's counter makes at the finest count that holds the period, and each port states that count. A high time of 0 is a pad held low and one equal to the period a pad held high, both exactly. A change takes effect at the end of a period, and no pulse ever has another width than the old or the new, which a servo needs. A change of the high time alone keeps the wave's beat. A change of the period ends the old wave with a whole period, and the new one begins with a whole pulse; between them the pad is low for as long as the port takes to load its counter, microseconds that each port states. Several sets before a period's end leave the last one's wave, and a set that meets the very end of a period may leave the pad low for one period more. An end acts at once and may cut a pulse: a program that must not cut one sets a high time of 0 and lets a period pass. A constant level has no period, so a high time of 0 or of the whole period changes no beat, and going from one constant level to the same leaves the pad as it is. From the start of the apps until the first `set` the pad is not driven, as a pin's is (section 13). The end policies are a pin's, with the same default: `release`, `low`, `high` and `hold`, under which the wave goes on; an entry admits `hold` only where the counter runs on with nothing of the driver at work, once a load that was due at the end is done.
 
 **Time, not a part of 65535.** A servo's position is a time, a tone's pitch is the inverse of one, and a brightness is a part, which one multiplication makes of a period, as the example does. A duty from 0 to 65535 would need the period stated elsewhere, in the project file, where a tone cannot change it, or in a second operation, and a servo's millisecond would be a part of a period that the program must know anyway. An `i32` of nanoseconds reaches 2.1 s and resolves the RP2040's counter, whose count is 8 ns.
 

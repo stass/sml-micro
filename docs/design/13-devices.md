@@ -218,7 +218,7 @@ A policy that states nothing lets no request through. An image built with `led =
 ```
 blink: led = "D77": this board has no output pin D77. It has: D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 A0 A1 A2 A3 LED
 fan: power = "D7": D7 is in use by the app blink (led)
-lamp: led = "D2": D2 is a line of I2C0, which the app weather uses (thermo)
+lamp: led = "D2": D2 shares a pin with I2C0, which the app weather uses (thermo)
 ```
 
 **How other systems let a user choose a pin** (appendix C, [K1] to [K7]):

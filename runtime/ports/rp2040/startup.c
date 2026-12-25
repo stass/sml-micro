@@ -95,7 +95,8 @@
  */
 #define PERIPHERALS	(RESETS_RESET_TIMER_BITS |			\
 	RESETS_RESET_DMA_BITS | RESETS_RESET_PIO0_BITS |		\
-	RESETS_RESET_IO_BANK0_BITS | RESETS_RESET_PADS_BANK0_BITS)
+	RESETS_RESET_IO_BANK0_BITS | RESETS_RESET_PADS_BANK0_BITS |	\
+	RESETS_RESET_PWM_BITS)
 
 /* The linker script's symbols (rp2040.ld). */
 extern uint32_t smlm_rp2040_stack_top[];
@@ -122,10 +123,10 @@ typedef void (*vector_t)(void);
  * VTOR: the initial stack pointer, reset, and HardFault for every fault and
  * every exception or interrupt nothing enabled.  PendSV is the firmware's,
  * for tests that run code in a handler; the timer's first and third alarms are
- * the engine's and a test device's, the USB controller's interrupt the
- * console's, and the first programmable I/O block's two the ends of the color
- * LEDs' frames (all weak below).  The second alarm ends the idle's sleep, where
- * its handler never runs.
+ * the engine's and a test device's, the PWM block's interrupt the PWM outputs',
+ * the USB controller's the console's, and the first programmable I/O block's two
+ * the ends of the color LEDs' frames (all weak below).  The second alarm ends the
+ * idle's sleep, where its handler never runs.
  */
 #define FAULT	smlm_rp2040_force_reset
 [[gnu::section(".vectors"), gnu::used]]
@@ -136,7 +137,7 @@ static const vector_t smlm_rp2040_vectors[16 + 32] = {
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,		/* 8 to 13 */
 	smlm_rp2040_pendsv, FAULT,				/* 14, 15 */
 	smlm_rp2040_alarm_irq, FAULT, smlm_rp2040_device_irq,	/* IRQ 0 to 2 */
-	FAULT, FAULT, smlm_rp2040_usb,				/* 3 to 5 */
+	FAULT, smlm_rp2040_pwm_irq, smlm_rp2040_usb,		/* 3 to 5 */
 	FAULT, smlm_rp2040_generator_0,				/* 6, 7 */
 	smlm_rp2040_generator_1,				/* 8 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 9 to 15 */
@@ -145,8 +146,8 @@ static const vector_t smlm_rp2040_vectors[16 + 32] = {
 };
 #undef FAULT
 static_assert(TIMER_IRQ_0 + SMLM_RP2040_ALARM_ENGINE == 0 &&
-    TIMER_IRQ_0 + SMLM_RP2040_ALARM_DEVICE == 2 && USBCTRL_IRQ == 5 &&
-    PIO0_IRQ_0 == 7 && PIO0_IRQ_1 == 8,
+    TIMER_IRQ_0 + SMLM_RP2040_ALARM_DEVICE == 2 && PWM_IRQ_WRAP == 4 &&
+    USBCTRL_IRQ == 5 && PIO0_IRQ_0 == 7 && PIO0_IRQ_1 == 8,
     "the handlers' places in the table");
 
 /*
@@ -278,6 +279,13 @@ smlm_rp2040_usb(void)
 	smlm_rp2040_force_reset();
 }
 
+/* The wrap of a PWM slice in a firmware with no PWM output. */
+[[gnu::weak]] void
+smlm_rp2040_pwm_irq(void)
+{
+	smlm_rp2040_force_reset();
+}
+
 /* The engine's alarm in a firmware with no engine. */
 [[gnu::weak]] void
 smlm_rp2040_alarm_irq(void)
@@ -391,6 +399,15 @@ witness_start(uint32_t reason, uint32_t early_left)
 	smlm_rp2040_witness.early_left = early_left;
 }
 
+void
+smlm_rp2040_set_priority(uint32_t irq, uint32_t priority)
+{
+	const uint32_t shift = 8u * (irq % 4u);
+
+	nvic_hw->ipr[irq / 4u] =
+	    (nvic_hw->ipr[irq / 4u] & ~(0xffu << shift)) | priority << shift;
+}
+
 /* Phase 3, after the copy: all that calls pico-sdk or reads statics. */
 [[noreturn, gnu::noinline]] static void
 phase_three(uint32_t reason)
@@ -403,10 +420,9 @@ phase_three(uint32_t reason)
 	reset_block(PERIPHERALS);
 	unreset_block_wait(PERIPHERALS);
 	nvic_hw->ipr[TIMER_IRQ_0 / 4u] = SMLM_RP2040_ALARM_PRIORITIES;
-	nvic_hw->ipr[PIO0_IRQ_0 / 4u] =
-	    SMLM_RP2040_LOWEST_PRIORITY << 8u * (PIO0_IRQ_0 % 4u);
-	nvic_hw->ipr[PIO0_IRQ_1 / 4u] =
-	    SMLM_RP2040_LOWEST_PRIORITY << 8u * (PIO0_IRQ_1 % 4u);
+	smlm_rp2040_set_priority(PWM_IRQ_WRAP, SMLM_RP2040_PWM_PRIORITY);
+	smlm_rp2040_set_priority(PIO0_IRQ_0, SMLM_RP2040_LOWEST_PRIORITY);
+	smlm_rp2040_set_priority(PIO0_IRQ_1, SMLM_RP2040_LOWEST_PRIORITY);
 	start_guard();
 	witness_start(reason, early_left);
 

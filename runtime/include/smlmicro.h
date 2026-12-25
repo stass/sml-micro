@@ -319,9 +319,10 @@ struct smlm_device {
  * What occupies pins: one pin in one direction, or a bus with all its parts.
  * A pin is a number that the board gives anything that one unit at a time can
  * have, a pad or a DMA channel; the board's functions that contend for it state
- * the same number.  A unit that the firmware uses itself admits no binding, nor
- * does another unit that has one of its pins, and its entries are listed so that
- * a refusal can say whose the pin is.
+ * the same number, and one that is wired to a pad states the pad first.  A unit
+ * that the firmware uses itself admits no binding, nor does another unit that has
+ * one of its pins, and its entries are listed so that a refusal can say whose the
+ * pin is.
  */
 struct smlm_unit {
 	const uint16_t	*pins;		/* null without one */

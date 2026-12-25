@@ -260,9 +260,9 @@ test_names(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, whole_reports(&reader, 0), 1);
 	SMLM_CHECK(unit, strstr(said.bytes, "D77") == NULL);
 	for (uint32_t i = 0; i < smlm_board.device_count; i++) {
-		if (smlm_board.units[smlm_board.devices[i].unit].firmware != 0 ||
-		    smlm_board.devices[i].kind !=
-		    &smlm_kinds_table[SMLM_KINDS_KIND_Pin_output])
+		if (smlm_board.devices[i].kind !=
+		    &smlm_kinds_table[SMLM_KINDS_KIND_Pin_output] ||
+		    smlm_board.units[smlm_board.devices[i].unit].firmware != 0)
 			continue;
 		SMLM_CHECK(unit, names < SMLM_SLOT_REPORT_NAMES);
 		SMLM_CHECK(unit, strcmp(reader.report.names[names++].untrusted,

@@ -9,7 +9,8 @@
  * of the maker's files) takes to a pad at the board's edge or to the I2C
  * connector, and to no part of the board but a pull-up, under the name of the
  * maker's pinout, D0 to A3; and, from TX on, under the one that the board prints
- * there where that is another: 7 for D7.
+ * there where that is another: 7 for D7.  Each is listed as an output pin and as
+ * a PWM output.
  *
  * GPIO 17 is the data input of the board's color LED, a part whose pixel is
  * green, red, blue: NEOPIXEL on the maker's pinout, and LED as on every board
@@ -21,8 +22,7 @@
  * console's connector, have pins of their own, which are no GPIO.
  */
 
-#include "generator.h"
-#include "pins.h"
+#include "board.h"
 
 #define	OUTPUTS(ROW)	\
 	ROW(D0, "D0", 0)	\
@@ -60,16 +60,11 @@
 	ROW(PRINTED_MO, "MO", 19)	\
 	ROW(PRINTED_MI, "MI", 20)
 
-/* The pins past the GPIOs: the generator of the board's LED. */
-enum {
-	GPIOS = 30,
-	LED_GENERATOR = GPIOS,
-	PINS
-};
 #define	LED_GPIO	17
 
 enum {
 	OUTPUTS(SMLM_PIN_NUMBER)
+	OUTPUTS(SMLM_PWM_NUMBER)
 	UNIT_LED
 };
 
@@ -77,7 +72,8 @@ SMLM_RP2040_GENERATOR(led_generator, 0, 1);
 
 static const smlm_unit_t units[] = {
 	OUTPUTS(SMLM_PIN_UNIT)
-	SMLM_COLOR_LED_UNIT(UNIT_LED, LED_GPIO, LED_GENERATOR)
+	OUTPUTS(SMLM_RP2040_PWM_UNIT)
+	SMLM_COLOR_LED_UNIT(UNIT_LED, LED_GPIO, SMLM_RP2040_FIRST_GENERATOR)
 };
 
 #define	LED_ENTRY(printed)						\
@@ -87,6 +83,7 @@ static const smlm_unit_t units[] = {
 
 static const smlm_device_t devices[] = {
 	OUTPUTS(SMLM_PIN_ENTRY)
+	OUTPUTS(SMLM_PWM_ENTRY)
 	LED_ENTRY("NEOPIXEL")
 	LED_ENTRY("LED")
 };
@@ -94,5 +91,5 @@ static const smlm_device_t devices[] = {
 const smlm_board_t smlm_board = {
 	.devices = devices, .units = units,
 	.device_count = SMLM_PIN_COUNT(devices),
-	.unit_count = SMLM_PIN_COUNT(units), .pin_count = PINS
+	.unit_count = SMLM_PIN_COUNT(units), .pin_count = SMLM_RP2040_PIN_COUNT
 };

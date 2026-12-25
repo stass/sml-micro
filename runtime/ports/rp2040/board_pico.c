@@ -8,13 +8,14 @@
  * The table of the Raspberry Pi Pico: each GPIO that its pinout (RP-008309-DS-1)
  * takes to a contact at the board's edge, under the name that the board prints
  * there, and the LED, lit while GPIO 25 is high.  A contact printed with two
- * names at once, as GP26_A0, is listed under each of the two.
+ * names at once, as GP26_A0, is listed under each of the two.  Each is listed as
+ * an output pin and as a PWM output.
  *
  * Left out: GPIO 23, the mode of the voltage regulator; and GPIO 24 and 29,
  * which sense the supplies.  None of the three reaches the board's edge.
  */
 
-#include "pins.h"
+#include "board.h"
 
 #define	OUTPUTS(ROW)	\
 	ROW(GP0, "GP0", 0)	\
@@ -50,18 +51,21 @@
 
 enum {
 	OUTPUTS(SMLM_PIN_NUMBER)
+	OUTPUTS(SMLM_PWM_NUMBER)
 };
 
 static const smlm_unit_t units[] = {
 	OUTPUTS(SMLM_PIN_UNIT)
+	OUTPUTS(SMLM_RP2040_PWM_UNIT)
 };
 
 static const smlm_device_t devices[] = {
 	OUTPUTS(SMLM_PIN_ENTRY)
+	OUTPUTS(SMLM_PWM_ENTRY)
 };
 
 const smlm_board_t smlm_board = {
 	.devices = devices, .units = units,
 	.device_count = SMLM_PIN_COUNT(devices),
-	.unit_count = SMLM_PIN_COUNT(units), .pin_count = 30
+	.unit_count = SMLM_PIN_COUNT(units), .pin_count = SMLM_RP2040_PIN_COUNT
 };

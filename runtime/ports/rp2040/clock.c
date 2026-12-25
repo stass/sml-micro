@@ -34,6 +34,7 @@
 #include <stdint.h>
 
 #include "hardware/structs/nvic.h"
+#include "hardware/structs/pwm.h"
 #include "hardware/structs/timer.h"
 #include "hardware/sync.h"
 
@@ -233,8 +234,9 @@ smlm_rp2040_init_scripted(smlm_engine_t **out, const smlm_arena_t arenas[],
 /*
  * Every line but the console's and those of the color LEDs' generators, which
  * reach no engine, disabled, after which no handler that could reach the
- * engine starts; the timer's alarms and interrupts off and cleared; and only
- * then the engine forgotten.  The counter keeps counting.
+ * engine starts; the timer's alarms and interrupts off and cleared, and no load
+ * of a PWM slice due; and only then the engine forgotten.  The counter keeps
+ * counting.
  */
 void
 smlm_rp2040_quiesce(void)
@@ -243,6 +245,7 @@ smlm_rp2040_quiesce(void)
 	__dsb();
 	__isb();
 	timer_hw->inte = 0;
+	pwm_hw->inte = 0;
 	for (uint32_t alarm = 0; alarm < SMLM_RP2040_ALARMS; alarm++)
 		smlm_rp2040_alarm_off(alarm);
 	atomic_store_explicit(&served, NULL, memory_order_relaxed);

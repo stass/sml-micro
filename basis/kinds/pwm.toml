@@ -1,0 +1,14 @@
+# The kinds of a pin of a board that makes pulses by a counter.
+
+structure = "Pwm"
+
+# A wave that goes on with no work of the program: a period and the time in it
+# that the pin is high, both in nanoseconds.  Until the first set the pin is not
+# driven.  A change takes effect at the end of a period, and no pulse has another
+# width than the old wave's or the new one's.
+[kind.output]
+ends = ["release", "low", "high", "hold"]
+default_end = "release"
+
+[kind.output.operations]
+set = { form = "call", arguments = ["i32", "i32"], price = 2, errors = { Range = [] } }

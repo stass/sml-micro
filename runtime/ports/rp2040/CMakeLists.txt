@@ -223,8 +223,9 @@ smlm_need_kinds("the tables of the RP2040's boards")
 foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
     engine_hang exchange_probed exchange_unmasked fast_pulses short_latch)
 	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c
-	    pin.c color_led.c board_kb2040.c
+	    pin.c pwm.c color_led.c board_kb2040.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins)
@@ -372,6 +373,18 @@ set(pins ${PROJECT_SOURCE_DIR}/ports/arm-m/test_pins.c test_pin.c)
 smlm_rp2040_port_test(pins "${pins}" engine)
 smlm_rp2040_port_test(seed_wrong_pin "${pins}" engine SMLM_PINS_SEED_WRONG_PIN)
 smlm_rp2040_port_test(pins_pico "${pins};board_pico.c" engine)
+
+# The PWM outputs, each wave measured through its pad by a state machine, with
+# the seeds of a high time one count off and of a period written while the wave
+# runs.
+smlm_rp2040_port_test(pwm test_pwm.c engine)
+smlm_rp2040_port_test(seed_high_one_off "test_pwm.c;pwm.c" engine
+    SMLM_RP2040_SEED_HIGH_ONE_OFF)
+smlm_rp2040_port_test(seed_wave_at_once "test_pwm.c;pwm.c" engine
+    SMLM_RP2040_SEED_WAVE_AT_ONCE)
+# No engine runs in these: the room is the test's own.
+set_target_properties(rp2040_pwm rp2040_seed_high_one_off
+    rp2040_seed_wave_at_once PROPERTIES SMLM_ARENA_BYTES 98304)
 
 # The float vectors through the runtime's own steps, with its seed.
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/float_steps.cmake)

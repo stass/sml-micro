@@ -75,9 +75,11 @@ test_table(void)
 		{ DEVICE(Bus_device) },
 		{ DEVICE(ColorLed_strip) },
 		{ DEVICE(Pin_output) },
+		{ DEVICE(Pwm_output) },
 	};
 	const smlm_board_t board = { .devices = devices, .units = &unit,
-	    .device_count = 5, .unit_count = 1 };
+	    .device_count = sizeof(devices) / sizeof(devices[0]),
+	    .unit_count = 1 };
 	smlm_config_t cfg = { .fast_bytes = 0, .normal_bytes = 65536,
 	    .apps = 1, .kinds = smlm_kinds_table,
 	    .kind_count = SMLM_KINDS_COUNT, .board = &board };
@@ -94,7 +96,7 @@ test_table(void)
 			    kind->parameters[i].greatest };
 	}
 
-	REQUIRE(SMLM_KINDS_COUNT == 5);
+	REQUIRE(SMLM_KINDS_COUNT == board.device_count);
 	REQUIRE(smlm_size_arenas(&arena, 1, &cfg) == SMLM_OK);
 	cfg.kind_count--;
 	REQUIRE(smlm_size_arenas(&arena, 1, &cfg) == SMLM_ERR_CONFIG);

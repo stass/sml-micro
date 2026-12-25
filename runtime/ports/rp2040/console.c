@@ -304,11 +304,7 @@ smlm_rp2040_usb(void)
 void
 smlm_rp2040_console_init(void)
 {
-	const uint32_t shift = 8u * (USBCTRL_IRQ % 4u);
-
-	nvic_hw->ipr[USBCTRL_IRQ / 4u] =
-	    (nvic_hw->ipr[USBCTRL_IRQ / 4u] & ~(0xffu << shift)) |
-	    SMLM_RP2040_LOWEST_PRIORITY << shift;
+	smlm_rp2040_set_priority(USBCTRL_IRQ, SMLM_RP2040_LOWEST_PRIORITY);
 	(void)tud_init(0);
 }
 

@@ -102,6 +102,12 @@ void	smlm_rp2040_generator_1(void);
 /* The priority of an interrupt that may wait, USB's and a frame's end. */
 #define SMLM_RP2040_LOWEST_PRIORITY	0xc0u
 
+/* The priority of one line, whose register word it shares with three others. */
+void	smlm_rp2040_set_priority(uint32_t irq, uint32_t priority);
+
+/* The PWM block's interrupt, the wrap of a slice, its handler's name. */
+void	smlm_rp2040_pwm_irq(void);
+
 /* The timer's microseconds since reset, read race-free from its raw halves. */
 uint64_t	smlm_rp2040_now_us(void);
 

@@ -50,6 +50,10 @@ let act_of_line classes line =
     | Some bits -> Exact.of_unsigned_int64 bits
     | None -> bad ()
   in
+  (* A number of a signed type, or up to the greatest u64. *)
+  let integer text =
+    if String.starts_with ~prefix:"-" text then Exact.of_int (number text) else unsigned text
+  in
   let address slot generation : Value.address =
     { slot = number slot; generation = number generation }
   in
@@ -115,7 +119,7 @@ let act_of_line classes line =
               | [] -> bad ()
             in
             let arguments, answers = split [] crossed in
-            let numbers = List.map unsigned in
+            let numbers = List.map integer in
             Called
               { device = number device; operation = number operation;
                 arguments = numbers arguments; answers = numbers answers }

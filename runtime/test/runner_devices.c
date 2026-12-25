@@ -16,9 +16,10 @@
 #define	COLOR_LED_STRIP_ID						\
 	{ 0xbd, 0xc7, 0xae, 0x49, 0x32, 0x27, 0x8f, 0xd1 }
 #define	PIN_OUTPUT_ID	{ 0x0e, 0xff, 0x75, 0x3d, 0xb2, 0x15, 0xf5, 0x22 }
+#define	PWM_OUTPUT_ID	{ 0x4c, 0x63, 0xee, 0x04, 0x09, 0x62, 0xaf, 0xcc }
 #define	PROBE_ID	{ 0x71, 0xcb, 0x84, 0x6b, 0x72, 0xfb, 0x54, 0x9f }
 
-enum { COLOR_LED_STRIP, PIN_OUTPUT, PROBE, RUNNER_KINDS };
+enum { COLOR_LED_STRIP, PIN_OUTPUT, PWM_OUTPUT, PROBE, RUNNER_KINDS };
 
 /* Each table is in the order of the operations' names. */
 static const smlm_operation_t strip_operations[] = {
@@ -27,6 +28,8 @@ static const smlm_operation_t strip_operations[] = {
 	{ .results = 1, .units = 1 } };				/* show */
 static const smlm_operation_t pin_operations[] = {
 	{ .arguments = 1, .units = 1 } };
+static const smlm_operation_t pwm_operations[] = {
+	{ .arguments = 2, .results = 1, .units = 2 } };
 static const smlm_operation_t probe_operations[] = {
 	{ .units = 0 },						/* drop */
 	{ .results = 2, .form = SMLM_FORM_TAKE_PREFIX, .units = 1 }, /* part */
@@ -50,6 +53,8 @@ static const smlm_kind_t runner_kinds[RUNNER_KINDS] = {
 	    .identification = COLOR_LED_STRIP_ID },
 	[PIN_OUTPUT] = { .operations = pin_operations, .operation_count = 1,
 	    .end_count = 4, .identification = PIN_OUTPUT_ID },
+	[PWM_OUTPUT] = { .operations = pwm_operations, .operation_count = 1,
+	    .end_count = 4, .identification = PWM_OUTPUT_ID },
 	[PROBE] = { .operations = probe_operations, .operation_count = 8,
 	    .end_count = 1, .identification = PROBE_ID } };
 
@@ -111,6 +116,20 @@ pin_set(void *state, uint32_t on, uint32_t b, uint32_t c)
 	print_call(state, 0);
 	printf(" %" PRIu32 " =\n", on);
 	return (0);
+}
+
+/* As a counter of 8 ns to a count that makes periods up to a second. */
+static uint64_t
+pwm_set(void *state, uint32_t first, uint32_t second, uint32_t c)
+{
+	const int32_t period = (int32_t)first, high = (int32_t)second;
+	const uint32_t status = period < 1000 || period > 1000000000 ||
+	    high < 0 || high > period ? 1 : 0;
+
+	(void)c;
+	print_call(state, 0);
+	printf(" %" PRId32 " %" PRId32 " = %" PRIu32 "\n", period, high, status);
+	return (status);
 }
 
 static uint64_t
@@ -211,11 +230,12 @@ static const smlm_range_t strip_admits[STRIP_PARAMETERS] = { { 0, 0 },
 static smlm_device_call_t *const strip_calls[] = { strip_length, strip_set,
 	strip_show };
 static smlm_device_call_t *const pin_calls[] = { pin_set };
+static smlm_device_call_t *const pwm_calls[] = { pwm_set };
 static smlm_device_call_t *const probe_calls[] = { probe_drop, never,
 	probe_read, probe_ready, never, probe_named, never, probe_wide };
 static smlm_device_call_t *const *const runner_calls[RUNNER_KINDS] = {
 	[COLOR_LED_STRIP] = strip_calls, [PIN_OUTPUT] = pin_calls,
-	[PROBE] = probe_calls };
+	[PWM_OUTPUT] = pwm_calls, [PROBE] = probe_calls };
 
 static uint32_t
 class_needs(const smlm_sections_t *sections, uint32_t index)

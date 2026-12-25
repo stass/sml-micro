@@ -392,7 +392,7 @@ static const struct {
 	const char		*line;
 } refused_beside[] = {
 	{ ASK(PIN_ID, "led", "D2", 4), SMLM_RULE_REQUESTED_PIN_IN_USE, 0,
-	    0, "lamp: led = \"D2\": D2 is a line of I2C0, which the app "
+	    0, "lamp: led = \"D2\": D2 shares a pin with I2C0, which the app "
 	    "weather uses (thermo)" },
 	{ ASK(PIN_ID, "power", "D7", 4),
 	    SMLM_RULE_REQUESTED_PLACES_TAKEN, 1, 0,

@@ -175,6 +175,10 @@ module Rp2040Suite
     plain_case("the color LED's signal and the rainbow", "color_led", outcome(:passed)),
     plain_case("the color LED, seed: pulses too short", "seed_fast_pulses", failed_at("alone: a pulse out of tolerance")),
     plain_case("the color LED, seed: a latch time cut short", "seed_short_latch", failed_at("alone: the latch cut short")),
+    plain_case("PWM outputs, every pulse measured", "pwm", outcome(:passed)),
+    plain_case("PWM outputs, seed: a high time one count longer", "seed_high_one_off", failed_at("board_pwm: asked, period")),
+    plain_case("PWM outputs, seed: a period written under a pulse", "seed_wave_at_once",
+               failed_at("board_pwm: a pulse of neither wave, cycles")),
     returning_case("compiled programs, seed: the engine hangs", "seed_engine_hang", hung_after(/\Alist ok\z/, AFTER_A_TEST)),
     *SCRIPTS.map { |name, *ends| plain_case("scripted #{name}", "script_#{name}", script(name, *ends)) },
     plain_case("scripted, seed: one record changed", "script_seed_changed", method(:script_seed))

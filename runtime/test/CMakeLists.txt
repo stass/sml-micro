@@ -1382,7 +1382,8 @@ function(smlm_board_program name table pin test images)
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/${test}.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
-	    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c unused_pads.c
 	    ${PROJECT_SOURCE_DIR}/ports/${table}.c
 	    ${images})
 	smlm_color_leds_on_host(${name} ${table})
@@ -1423,6 +1424,30 @@ smlm_board_test(test_pins_seed_wrong_pin posix/board_desk D7 test_pins
     SMLM_PINS_SEED_WRONG_PIN)
 set_tests_properties(test_pins_seed_wrong_pin PROPERTIES
     PASS_REGULAR_EXPRESSION "board_pins: with one high")
+# The drivers of a pad's other kinds, over a port that the test scripts, and what
+# the tables of the RP2040's boards admit of them.  The seed leaves the counter
+# out of a PWM output's unit, and its second pad is admitted.
+function(smlm_pad_kinds_test name table first second other)
+	add_executable(${name} pad_kinds.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/rp2040/${table}.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/ports/rp2040)
+	target_compile_definitions(${name} PRIVATE FIRST="${first}"
+	    SECOND="${second}" OTHER="${other}" ${ARGN})
+	target_link_libraries(${name} PRIVATE smlm_container_samples
+	    smlm_test_base smlmicro smlm_tables smlm_kinds)
+	smlm_color_leds_on_host(${name} rp2040/${table})
+	add_test(NAME ${name} COMMAND ${name})
+endfunction()
+smlm_pad_kinds_test(test_pad_kinds_kb2040 board_kb2040 D4 D5 D6)
+smlm_pad_kinds_test(test_pad_kinds_pico board_pico GP4 GP5 GP6)
+smlm_pad_kinds_test(test_pad_kinds_seed_slice_left_out board_kb2040 D4 D5 D6
+    SMLM_RP2040_SEED_SLICE_LEFT_OUT)
+set_tests_properties(test_pad_kinds_seed_slice_left_out PROPERTIES
+    PASS_REGULAR_EXPRESSION "test_two_at_once")
+
 target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_link_libraries(test_run PRIVATE smlm_container_samples)
 target_link_libraries(test_messages PRIVATE smlm_container_samples)
@@ -1750,6 +1775,8 @@ function(smlm_ready_test name test)
 		target_sources(${name} PRIVATE
 		    ${PROJECT_SOURCE_DIR}/ports/readymade/report.c
 		    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
+		    unused_pads.c
 		    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c)
 		target_include_directories(${name} PRIVATE
 		    ${PROJECT_SOURCE_DIR}/ports/pins

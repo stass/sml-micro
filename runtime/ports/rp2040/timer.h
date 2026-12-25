@@ -37,6 +37,9 @@ enum {
 	0x80u << 8 * SMLM_RP2040_ALARM_WAKE)
 static_assert(TIMER_IRQ_0 == 0, "the alarms' lines share a priority word");
 
+/* The PWM outputs', as a device's: before the console and after the engine. */
+#define SMLM_RP2040_PWM_PRIORITY	0x40u
+
 /*
  * arm makes the alarm interrupt once the counter has reached at, and off
  * stops it and clears an interrupt it raised.  reached, for the handler,

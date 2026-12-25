@@ -3842,6 +3842,21 @@ Run from repo root.
   over two functions of the port, `smlm_pin_release` + `smlm_pin_drive`
   (`<port>/pin.c`, which says how it numbers pins); its state for a pin = the
   pin's place in `smlm_pin_ends`.
+  `Pwm.output` alike: `ports/pins/pwm_driver.c` over `smlm_pwm_release`,
+  `smlm_pwm_level` + `smlm_pwm_wave` (contract in `pwm.h`; host tests script the
+  three: `runtime/test/pad_kinds.c`, or `unused_pads.c`). Unit of an entry = pad
+  first, then its counter; RP2040's pin numbers past the GPIOs (slices) =
+  `rp2040/board.h`. RP2040: `rp2040/pwm.c` (a new period is loaded by the wrap's
+  handler while the slice's level is 0), counts in `pwm_wave.h` (pure, host test
+  `rp2040_pwm_wave_*`). Board test `rp2040_pwm` (`test_pwm.c`): a PIO state
+  machine + DMA hand over the length of every high + low time of a pad, 2 cycles
+  a step, nothing wired; another slice cannot count the pad: a GPIO reaches its
+  own slice alone.
+  **To add a kind of the release:** `basis/kinds/NAME.toml`, listed in
+  `compiler/lib/basis/dune`; its identification in `test_kind.ml` (printed by the
+  failing test), its header in `test_cli.ml`; a fake of it in
+  `runtime/test/runner_devices.c` + an app in `runtime/test/device_apps/`; the
+  driver's functions in `arm-m/stack_targets.txt`.
   **To add a board:** (1) fetch the maker's schematic + pinout into the sources
   volume, version + SHA-256 in appendix C; (2) write `board_<name>.c` from
   another's: a `ROW(id, "printed", pin)` for each contact that reaches no part

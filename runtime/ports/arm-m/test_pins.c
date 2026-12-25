@@ -28,7 +28,7 @@ unit_of(uint32_t entry)
 	return (&smlm_board.units[smlm_board.devices[entry].unit]);
 }
 
-/* An output pin that the firmware does not use itself. */
+/* An output pin that the firmware leaves to apps. */
 static bool
 is_free(uint32_t entry)
 {
