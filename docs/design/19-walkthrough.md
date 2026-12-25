@@ -77,24 +77,26 @@ blink/blink.toml   which pin is which
 blink/blink.sml    the program
 $ cd blink                           # and set led = "D7" in blink.toml
 $ smlm run
-Built blink, 1,912 bytes.
+Built blink, 256 bytes.
 Found a KB2040 running SMLMicro 0.1.
 Running. led is D7. It starts by itself whenever the board has power.
+Ctrl-C ends this command and leaves the program running.
 ^C
+The program runs on. To stop it: smlm stop
 $ smlm run                           # with led = "D77"
-blink.toml:2: led = "D77": this board has no output pin D77. It has: D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 A0 A1 A2 A3
+blink.toml:2: led = "D77": this board has no output pin D77. It has: D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 SDA SCL SCK MOSI MISO A0 A1 A2 A3 TX RX 2 3 4 5 6 7 8 9 10 CLK MO MI
 The board runs no program until this is put right.
 $ smlm run                           # with a division by zero in line 6
 Running. led is D7.
-blink.sml:6: the process main stopped: it divided by zero (Div).
-D7 is off. The board is ready: fix the program and run it again.
+blink.sml:6: the process main stopped: it divided by zero (DivideByZero).
+The program stopped. The board is ready: fix the program and run it again.
 $ smlm run                           # with a list that grows at every tick
 Running. led is D7.
 blink.sml:5: the process main stopped: it ran out of heap (HeapLimit).
 Its heap is 8192 bytes, the default. To try more, add to blink.toml:
     [[process]]
     heap_space_bytes = 16384
-D7 is off. The board is ready.
+The program stopped. The board is ready: fix the program and run it again.
 $ smlm stop
 Stopped. The board has no program and starts none at power on.
 ```
@@ -108,6 +110,12 @@ This board does not run SMLMicro yet. Hold BOOTSEL, plug it in, and drag the fil
 The board is in its loader and holds no SMLMicro. Drag the file for your board, such as smlmicro-0.1-kb2040.uf2, onto its drive, RPI-RP2.
 The board did not go into its loader. Hold BOOTSEL, plug it in, and run this again.
 The write did not finish. What the board holds is not known until it reports: run this again.
+blink.toml:2: led = "D7": lamp has D7 already, on line 3. Give each its own.
+blink.toml:9: heap_space_bytes = 300000: the program needs more memory than this board has, and this is its largest size.
+The board was unplugged. The program starts again when the board has power.
+There is no project file, a file NAME.toml, in this directory. Run smlm run where the project is.
+There are 2 project files in this directory: blink.toml lamp.toml. Keep one project in a directory.
+blink.toml needs its program, blink.sml, beside it, and there is none.
 The board has no program. Run it again.
 The program on the board is damaged. Run it again.
 The board runs SMLMicro 0.1 and this smlm builds for 0.2. Drag the file for your board, such as smlmicro-0.2-kb2040.uf2, onto the board, or use smlm 0.1.
