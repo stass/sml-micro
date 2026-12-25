@@ -1017,7 +1017,7 @@ let awaited : Ssa_ir.operation -> awaited option = function
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
-      | Build_step _ | Fn _ | Match _ | Decide _ | Region_block _ )
+      | Build_step _ | Fn _ | Match _ | Decide _ | Region_block _ | Scoped_call _ )
   | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       None
 
@@ -1233,7 +1233,7 @@ let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
   | Build_step (Seal { placement = _ }) -> Selected { nothing with steps = [ seal_step ] }
   | Message_step step -> Selected (message_step scratch step)
   | Call _ | Call_value _ | Call_with_environment _ -> By_convention
-  | Fault _ | Match _ | Decide _ | Region_block _ ->
+  | Fault _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
 
 (* A region's entry is ENTER, which reads the region's limit, a 32-bit
@@ -1314,7 +1314,7 @@ let infix (operation : Ssa_ir.operation) =
       | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _ | Fn _
       | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
           None)
   | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> None
 
@@ -1415,7 +1415,7 @@ let leaf_window (computation : Core_ir.computation) =
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
   | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Fn _ | Fault _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
       None
 
 let call_window (operation : Ssa_ir.operation) =

@@ -91,7 +91,7 @@ let sites_of declarations bindings =
       | Call { callee; region = _; arguments; contract = _ } -> given callee arguments
       | Fn { code; placement = _; captures } -> given code captures
       | Operation _ | Integer_operation _ | Convert _ | Fault _
-      | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+      | Call_with_environment _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
       | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
@@ -156,7 +156,7 @@ and rewrite calls code_of (computation : Core_ir.computation) :
       | Some code ->
           Core_ir.direct_call_with_environment call ~callee:code ~environment ~arguments
       | None -> computation)
-  | Call_value _
+  | Call_value _ | Scoped_call _
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _ | Read_ref _
   | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _

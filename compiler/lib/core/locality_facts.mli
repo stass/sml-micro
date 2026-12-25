@@ -49,9 +49,9 @@
     - a constant of a borrowing type: a value of its own where it is used,
       [standalone], with its [closure] row where it is a closure object;
     - a fault and an operation on scalars: [standalone] for any borrowing
-      leaf they define.
-
-    Not printed: [scoped], which the core program has no form for. *)
+      leaf they define;
+    - a scoped call: a direct call of the native function of its operation, as
+      for the other primitives, and the type of its callback [scoped]. *)
 
 (** One row of the schema, its columns in the schema's order and named as
     the schema names them, each symbol without its leading colon.  The
@@ -66,6 +66,7 @@ module Row : sig
     | Type_param of { type_ : string; index : int; mark : Core_type.mark }
     | Type_result of { type_ : string; index : int; mark : Core_type.mark }
     | Type_region of string
+    | Scoped of string
     | Type_param_function of { type_ : string; index : int; of_ : string }
     | Type_result_function of { type_ : string; index : int; of_ : string }
     | Value of { id : string; fn : string }

@@ -4,8 +4,6 @@
 # callback is built at the scoped callback type, whose result is unmarked, so
 # its body may not let the result borrow from the marked parameter (rule 4).
 #
-#   val withFrame : rx * (local bytes -> bytes) -> bytes     (* Rx.withFrame, native *)
-#
 #   fun peek rx = Rx.withFrame (rx, fn frame => Bytes.slice (frame, 0, 4))
 
 # The scoped callback type of the loan: local bytes -> bytes.
@@ -15,10 +13,10 @@ fntype(id: :frame_cb) {
   type_result(index: 1, mark: :plain).
 }
 
-# Rx.withFrame : rx * (local bytes -> bytes) -> bytes
+# Rx.withFrame : rx * local (local bytes -> bytes) -> bytes
 fntype(id: :withFrame_t) {
   type_param(index: 1, mark: :plain).
-  type_param(index: 2, mark: :plain).
+  type_param(index: 2, mark: :local).
   type_param_function(index: 2, of: :frame_cb).
   type_result(index: 1, mark: :plain).
 }

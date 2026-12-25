@@ -77,7 +77,7 @@ let work (instruction : Ssa_ir.instruction) =
         | Length _ | Check_field _ | Fault _ | Call _ | Call_with_environment _ | Fn _
         | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Build _
-        | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ )
+        | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ )
       | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ),
       _ ->
       Other

@@ -498,7 +498,7 @@ let addressed facts ranges (computation : Core_ir.computation) : Core_ir.computa
   | Reverse_bytes _ | Length _ | Check_field _ | Fault _ | Call _ | Call_with_environment _ | Fn _
   | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
-  | Region_block _ ->
+  | Region_block _ | Scoped_call _ ->
       computation
 
 (* [ranges] after [instruction], and the instruction from now on: none

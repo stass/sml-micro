@@ -307,7 +307,7 @@ and binding names taken (binding : Core_ir.binding) : Core_ir.binding =
         let expanded (rule : Core_ir.rule) = expanded names taken rule ~body:rule.body in
         Core_ir.Match { subjects; rules = List.map expanded rules }
     | ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
+      | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Decide _
       | Region_block _ ) as other ->

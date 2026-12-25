@@ -60,7 +60,7 @@ let callees (block : Core_ir.block) =
       | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
           [ callee ]
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _
-      | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+      | Call_value _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
@@ -105,7 +105,7 @@ let builds_closure state (func : Core_ir.func) =
          in that region. *)
       | Fn { placement = In _; code = _; captures = _ }
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+      | Call_with_environment _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
@@ -213,7 +213,7 @@ and rewrite state once removed reversed (b : Core_ir.binding) =
   | Call { region = Some _; callee = _; arguments = _; contract = _ }
   | Call_value { region = Some _; callee = _; applied = _; arguments = _ }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_with_environment _
-  | Fn _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+  | Fn _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
   | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->

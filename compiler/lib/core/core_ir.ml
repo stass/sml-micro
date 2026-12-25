@@ -79,6 +79,14 @@ type call_with_environment = {
 
 type fn = { code : Core_name.func; placement : placement; captures : operand list }
 
+type scoped_call = {
+  operation : Device_kind.call;
+  need : int;
+  device : operand;
+  arguments : operand list;
+  callback : operand;
+}
+
 type call_value = {
   callee : operand;
   applied : applied;
@@ -179,6 +187,7 @@ type computation =
   | Call_with_environment of call_with_environment
   | Fn of fn
   | Call_value of call_value
+  | Scoped_call of scoped_call
   | Construct of construct
   | New_ref of new_ref
   | Read_ref of { ref : operand; leaf : int }
@@ -315,6 +324,9 @@ let fn (_ : Core_name.authority) ~code ~placement ~captures = Fn { code; placeme
 let call_value (_ : Core_name.authority) ~callee ~applied ~region ~arguments =
   Call_value { callee; applied; region; arguments }
 
+let scoped_call (_ : Core_name.authority) ~operation ~need ~device ~arguments ~callback =
+  Scoped_call { operation; need; device; arguments; callback }
+
 let construct (_ : Core_name.authority) ~constructor ~placement ~payload =
   Construct { constructor; placement; payload }
 
@@ -361,6 +373,12 @@ let expect (_ : Core_name.authority) = Message_step Expect
 
 let reply (_ : Core_name.authority) ~target ~serial ~message ~value =
   Message_step (Reply { target; serial; message; value })
+
+let device_arguments (operation : Device_kind.operation) =
+  List.map
+    (fun (scalar : Device_kind.scalar) : Core_type.leaf ->
+      match scalar with Bool -> Bool | Integer integer -> Integer integer)
+    operation.arguments
 
 let device_call (_ : Core_name.authority) ~device ~need ~operation ~arguments ~takes ~answers =
   Message_step (Device_call { device; need; operation; arguments; takes; answers })
@@ -567,7 +585,7 @@ let rebuild_sub_blocks ~guard:in_guard f computation =
       Decide { joins = List.map join joins; tree }
   | Region_block { region; limit; body } -> Region_block { region; limit; body = f body }
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
-  | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+  | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
       computation
@@ -609,6 +627,9 @@ let map_operands f computation =
   | Fn { code; placement; captures } -> Fn { code; placement; captures = fs captures }
   | Call_value { callee; applied; region; arguments } ->
       Call_value { callee = f callee; applied; region; arguments = fs arguments }
+  | Scoped_call { operation; need; device; arguments; callback } ->
+      Scoped_call
+        { operation; need; device = f device; arguments = fs arguments; callback = f callback }
   | Construct { constructor; placement; payload } ->
       Construct { constructor; placement; payload = fs payload }
   | New_ref { placement; contents } -> New_ref { placement; contents = fs contents }
@@ -723,7 +744,8 @@ let rec renamed_in ~from ~into block =
       | Build_step (Copy _ | Put _)
       | Message_step
           ( Send _ | Receive_by _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Watch _ | Cancel _ | Expect
-          | Reply _ | Own_address | Service_address _ ) ) as computation ->
+          | Reply _ | Own_address | Service_address _ )
+      | Scoped_call _ ) as computation ->
         computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _
     | Freeze _ | Read_element _ | Write_element _ | Length _
@@ -790,7 +812,7 @@ let copy_block names block ~free ~step =
         let body = copy_block body in
         Region_block { region = fresh; limit; body = renamed_in ~from:region ~into:fresh body }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
-    | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+    | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
         map_operands operand computation
@@ -951,7 +973,7 @@ let body_in_place (callee : func) call =
   let called, passed =
     match call with
     | Call { callee; region; _ } | Call_with_environment { callee; region; _ } -> (callee, region)
-    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Call_value _ | Construct _
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Call_value _ | Scoped_call _ | Construct _
     | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->

@@ -82,7 +82,7 @@ let shown (instruction : Ssa_ir.instruction) : (place * Core_ir.operand) list =
       ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
       | Fn _ | Call_value _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
-      | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ) ->
+      | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ) ->
       []
 
 let defines (instruction : Ssa_ir.instruction) operand =

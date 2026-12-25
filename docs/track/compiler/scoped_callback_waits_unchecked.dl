@@ -11,4 +11,5 @@ item(id: :scoped_callback_waits_unchecked, title: "No row checks that the callba
     Needs, before the first scoped call is compiled: the callback judged as a function annotated
     @nosuspend is, a diagnostic that names the operation, and a negative test for each wait.
     """).
+  closed(as: :done, note: "Effect_summary.check holds every closure code of the type of a scoped call's callback to no wait; the diagnostic stands at the function and names the operation and the path to the receive or the sleep. Negative tests in compiler/test/test_devices.ml.").
 }

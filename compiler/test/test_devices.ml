@@ -59,9 +59,12 @@ let with_probe = entry "{d : Probe.device}"
 
 let no_scope operation =
   Printf.sprintf
-    "Probe.device.%s is not compiled yet: the engine has no instruction for an operation whose \
+    "Probe.device.%s is not compiled yet: the compiler makes no code for an operation whose \
      driver lends memory to a callback"
     operation
+
+let waits operation path =
+  Printf.sprintf "may be the callback of Probe.device.%s, which must not wait, but %s" operation path
 
 let thirteen =
   "{" ^ String.concat ", " (List.init 13 (Printf.sprintf "d%d : Pin.output")) ^ "}"
@@ -127,6 +130,36 @@ let refusals =
     ("a field that is no device", entry "{d : Probe.device, n : int}" "()", "expected unit * t mailbox");
     ("a kind left open", entry "{d : 'k Process.device}" "()", "polymorphic type");
     ("more devices than a process has", entry thirteen "()", "takes 13 devices, and a process has at most 12");
+    ( "a callback that receives",
+      with_probe "ignore (Probe.take (d, fn _ => case Process.receive self of M => 1))",
+      waits "take" "fn -> a receive waits at p.sml:2:" );
+    ( "a callback that receives until a deadline",
+      with_probe
+        "ignore (Probe.take (d, fn _ => case Process.receiveBy (self, Time.deadline \
+         (Time.fromSeconds 1)) of SOME M => 1 | NONE => 2))",
+      waits "take" "fn -> receiveBy -> a receive waits at " );
+    ( "a callback that sleeps",
+      with_probe
+        "ignore (Probe.send (d, 0w1, fn w => (Process.sleep (Time.fromSeconds 1); \
+         Buffer.buildInto (w, <<1:u8>>))))",
+      waits "send" "fn -> sleep -> a sleep waits at " );
+    ( "a callback that waits in a function it calls",
+      "fun next self = case Process.receive self of M => 1\n\
+       fun count (input, self) = Bytes.length input + next self\n"
+      ^ with_probe "ignore (Probe.part (d, fn input => count (input, self)))",
+      waits "part" "fn -> count -> next -> a receive waits at p.sml:2:" );
+    ( "a function that waits, named as the callback",
+      "fun pause (_ : local bytes) = (Process.sleep (Time.fromSeconds 1); 1)\n"
+      ^ with_probe "ignore (Probe.part (d, pause))",
+      waits "part" "pause -> pause -> sleep -> a sleep waits at " );
+    ( "a wait before the operation and after it",
+      with_probe
+        "(ignore (Process.receive self); ignore (Probe.take (d, fn _ => 1)); \
+         Process.sleep (Time.fromSeconds 1))",
+      no_scope "take" );
+    ( "a scoped call in a function that allocates nothing",
+      "@noalloc\nfun f d = ignore (Probe.take (d, fn _ => 1))\n" ^ with_probe "f d",
+      "the scoped call Probe.device.take allocates in a region" );
     ( "a kind that no class is handed",
       "fun f (p, on) = Pin.set (p, on)\n" ^ with_probe "List.app (fn p => f (p, true)) []",
       "Pin.output.set can never run: no process class of the app is handed a device" ) ]

@@ -32,7 +32,7 @@ let loads (instruction : Ssa_ir.instruction) =
       | Fn _ | Call_value _ | Construct _ | New_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _
-      | Match _ | Decide _ | Region_block _ )
+      | Match _ | Decide _ | Region_block _ | Scoped_call _ )
   | Load_field _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       false
 

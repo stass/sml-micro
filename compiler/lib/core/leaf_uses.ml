@@ -40,7 +40,7 @@ and computation visit span (c : Core_ir.computation) =
       visit (Integer at) span
   | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Load_window _ | Build _ | Build_step _ | Message_step _
-  | Call_with_environment _ | Fn _ | Call_value _ -> ()
+  | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ -> ()
   | Match { subjects = _; rules } -> List.iter (rule visit) rules
   | Decide { joins; tree = decision } ->
       List.iter (join visit) joins;

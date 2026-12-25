@@ -268,6 +268,12 @@ let leaf_text cx (computation : Core_ir.computation) =
         (Printf.sprintf "call %s %s %s" through (operand_text cx callee)
            (operands_text cx arguments))
         region
+  | Scoped_call { operation; need; device; arguments; callback } ->
+      Printf.sprintf "%s of need %d on device %s"
+        (applied
+           ("scoped " ^ Device_kind.spelled operation)
+           (List.map (operand_text cx) (arguments @ [ callback ])))
+        need (operand_text cx device)
   | Construct { constructor; placement; payload } ->
       placed
         (applied
@@ -412,7 +418,7 @@ and binding cx depth (binding : Core_ir.binding) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _
-  | Call_with_environment _ | Fn _ | Call_value _ ->
+  | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ ->
       line cx depth (start ^ leaf_text cx binding.computation)
 
 and rule cx depth (rule : Core_ir.rule) =

@@ -74,7 +74,7 @@ let counts program =
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
           (closures, calls))
     (0, 0) (computations f.body)
 
@@ -137,7 +137,7 @@ let own_structure_kept () =
         | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
         | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
         | Read_element _ | Write_element _ | Length _
-        | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+        | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
             (closures, calls))
       (0, 0) (computations f.body)
   in

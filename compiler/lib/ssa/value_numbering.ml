@@ -91,7 +91,7 @@ let same_computation (a : Core_ir.computation) (b : Core_ir.computation) =
       | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
-      | Message_step _ | Match _ | Decide _ | Region_block _ ),
+      | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ),
       _ ) ->
       false
 
@@ -146,7 +146,7 @@ let wanted (func : Ssa_ir.func) =
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Length _ | Load_window _ | Reverse_bytes _
     | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
-    | Region_block _ ->
+    | Region_block _ | Scoped_call _ ->
         wanted
   in
   let of_terminator wanted (terminator : Ssa_ir.terminator) =
@@ -200,7 +200,7 @@ let worth_reuse cx facts (computation : Core_ir.computation) found defined =
   | Call _ | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
   | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
-  | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+  | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
       not (List.for_all2 (wanted_apart cx) found.values defined)
 
 (* Rewriting *)
@@ -281,7 +281,7 @@ let step cx facts (instruction : Ssa_ir.instruction) =
               in
               ({ facts with held }, Some instruction)
           | [] | _ :: _ :: _ -> (facts, Some instruction))
-      | Call _ | Call_with_environment _ | Call_value _ | Match _ | Decide _ | Region_block _ ->
+      | Call _ | Call_with_environment _ | Call_value _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
           ({ facts with held = written () }, Some instruction)
       | Construct { constructor; payload; placement = _ } -> (
           match instruction.defined with

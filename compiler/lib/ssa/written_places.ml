@@ -80,7 +80,7 @@ let holds { objects; by_func = _ } places (read : Core_ir.computation) =
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Write_element _ | Length _ | Load_window _
   | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-  | Decide _ | Region_block _ ->
+  | Decide _ | Region_block _ | Scoped_call _ ->
       false
 
 let of_func functions callee =
@@ -101,7 +101,7 @@ let written objects called (operation : Ssa_ir.operation) =
       | Write_element { array; index = _; addend = _; value = _ } ->
           Places (Place_set.singleton (place objects array 0))
       | Call { callee; _ } | Call_with_environment { callee; _ } -> called callee
-      | Call_value _ | Match _ | Decide _ | Region_block _ -> Everything
+      | Call_value _ | Match _ | Decide _ | Region_block _ | Scoped_call _ -> Everything
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Construct _ | New_ref _
       | Read_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _

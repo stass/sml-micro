@@ -39,6 +39,12 @@ module LocalityFacts
   # has the call that enters it here, appended to its source; one with no
   # entry fails the run, as does an entry whose case prints nothing.
   DRIVERS = {
+    "accept_callback_in_region" => over_bytes("sendIn (General.unreachable (), 0w1, b)"),
+    "accept_writer_used_in_callback" => "fun main () = hello (General.unreachable (), 0w1)",
+    "reject_writer_escapes_callback" =>
+      "fun main () = leak (General.unreachable (), 0w1, ref (General.unreachable ()), ref NONE)",
+    "reject_writer_returned_in_err" => "fun main () = leak (General.unreachable (), 0w1)",
+    "reject_r3_loan_callback_returns_slice" => "fun main () = peek (General.unreachable ())",
     "accept_received_message_read" => "fun main () = size (General.unreachable ())",
     "accept_send_local" => over_bytes("report (General.unreachable (), b)"),
     "reject_received_message_leaves_region" => "fun main () = size (General.unreachable ())",
@@ -105,20 +111,14 @@ module LocalityFacts
   # run. The reasons are read from the programs; the run does not check
   # that the refusal is for the construct named, so a case refused for
   # another stays deferred unnoticed when its item lands.
-  SCOPED = "scoped calls (Tx.send, Rx.withFrame) and the writer of Buffer: M9b.2a"
-  BITS = "bit syntax: M7.1"
   SPECIFIED = "a line that declares a native by its specification, which is no source"
   IMPORTED = "a native no Basis structure has (Sched.later, Histogram.fill, Histogram.maximum), " \
              "which only an import declares: M9a.2"
   DEFERRED = {
     "accept_region_closure_returns_heap_capture" => "#{SPECIFIED}; #{IMPORTED}",
     "accept_summarize" => IMPORTED,
-    "accept_writer_used_in_callback" => "#{SCOPED}; #{BITS}",
-    "reject_r3_loan_callback_returns_slice" => "#{SPECIFIED}; #{SCOPED}",
     "reject_region_closure_over_param_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}",
-    "reject_region_closure_result_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}",
-    "reject_writer_escapes_callback" => SCOPED,
-    "reject_writer_returned_in_err" => SCOPED
+    "reject_region_closure_result_at_plain_type" => "#{SPECIFIED}; #{IMPORTED}"
   }.freeze
 
   # The cases whose facts take `Bytes.copyIn` for a native function, which
@@ -375,26 +375,41 @@ module LocalityFacts
     end
   end
 
+  # TEXT with the first mark FROM of a RELATION of the types of callbacks made
+  # TO; TEXT where there is none.
+  def self.remarked(text, relation, from:, to:)
+    types = text.scan(/^scoped\(type: (:\w+)\)/).flatten
+    text.sub(/^(#{relation}\(type: (?:#{Regexp.union(types)}), index: \d+, mark: ):#{from}\b/) { "#{$1}:#{to}" }
+  end
+
   # What each seeded fault does to a print, and what the run must report:
   # a relation name the schema does not have (an engine error), a function's
   # row removed (a dangling reference), and two rows removed that an
-  # integrity constraint reads, which must report that constraint by name.
+  # integrity constraint reads, which must report that constraint by name;
+  # and in the type of a scoped operation's callback the mark dropped from
+  # what is lent, or one added to what comes back, each of which its own
+  # constraint reports.
   FAULTS = {
     "a relation name" => [->(text) { text.sub(/^fn\(/, "fn_corrupt(") }, "fn_corrupt"],
     "a function's row" => [->(text) { text.sub(/^fn\([^\n]*\n/, "") }, "no row of fn begins"],
     "a parameter's row" => [->(text) { text.sub(/^param\([^\n]*\n/, "") }, "constraint value_undefined holds"],
-    "a direct call's row" => [->(text) { text.sub(/^direct\([^\n]*\n/, "") }, "constraint call_target holds"]
+    "a direct call's row" => [->(text) { text.sub(/^direct\([^\n]*\n/, "") }, "constraint call_target holds"],
+    "the mark of what a callback is lent" =>
+      [->(text) { remarked(text, "type_param", from: "local", to: "plain") }, "constraint scoped_parameter_not_local holds"],
+    "the mark of what a callback gives" =>
+      [->(text) { remarked(text, "type_result", from: "plain", to: "local") }, "constraint scoped_result_local holds"]
   }.freeze
 
-  # Each fault must make the run report what it names, on a print that has
-  # a call and a parameter.
+  # Each fault must make the run report what it names, on the first print
+  # that has what it corrupts.
   def self.seeded_faults(specification, prints, directory)
-    path = prints.find { (text = File.read(_1)).match?(/^call\(/) && text.match?(/^param\(/) } ||
-           abort("facts: no print has a call and a parameter")
-    text = File.read(path)
+    texts = prints.to_h { [_1, File.read(_1)] }
     fault = File.join(directory, "seeded_fault.facts.dl")
     FAULTS.each do |name, (corrupt, reported)|
-      File.write(fault, corrupt.call(text))
+      path, corrupted = texts.lazy.map { |path, text| [path, corrupt.call(text)] }
+                             .find { |path, text| text != texts[path] }
+      abort "seeded fault: no print has #{name}" unless path
+      File.write(fault, corrupted)
       found = specification.problems(fault)
       next if found.any? { _1.downcase.include?(reported) }
 

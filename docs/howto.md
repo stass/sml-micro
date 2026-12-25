@@ -1428,10 +1428,18 @@ each test's comment names its seed).
   lent = `Bounds`, no `Closed`; a device lent already can only decline
   (`Already_lent`). A long operation = a fill, a `Signal`, a take. Tests +
   kinds `Stream`/`I2c`: `test/test_lent_bytes.ml` (`App_fixture.app ~kinds`). Compiled
-  code: `Lower` refuses (`Scoped_operation`); a runner's record has no line for either
-  act (`app_differential.ml`).
+  code: `Lower` makes a `Core_ir.Scoped_call`, which the checks of the core program
+  judge, and `Ssa_build` refuses (its error, said by `Driver.ssa`); a runner's
+  record has no line for either act (`app_differential.ml`).
   A step that places operands at a run of results = `Slots.place_run
   ~shared`.
+* Scoped calls in the core program: `Core_ir.Scoped_call` = status, word, leaves of
+  the callback's results. `Core_check` `Scoped_interface` = the three properties of the
+  callback's type + what the form lends (a mark dropped in `Initial.device_operation`
+  = compiler error, never a user's diagnostic); `Locality_facts` prints `scoped` +
+  a native named after the operation (dots -> `_`); `Effect_summary` gives it
+  `Region_allocation` and refuses every waiting closure code of the callback's type
+  (`Callback_of`, at the function; tests: `test_devices.ml` "a callback that ...").
 * Reply targets in the compiler (`Reply` in `basis/process.sml`): types
   `Types.Reply_to` (leaves u32 word, u64 serial) + `reply_token` (own type, one u32
   leaf; `=` on both token types = `Equal_integer U32` via `Primitive.kind`);
@@ -1475,8 +1483,7 @@ each test's comment names its seed).
   raw operations (`Primitive.Device_operation`, typed by `Device_kind.answers`:
   words, status first) + types (`Types.Device`, `Types.Kind NAME`); `Infer.app
   ~kinds` types them after the Basis. `Process_entry.form` = the devices of an
-  entry, `Mono.needs` = the image's needs; `Core_ir.Device_call` -> `DEVICE`. A new
-  form's instruction: `Lower` refuses it (`Scoped_operation`) until selected.
+  entry, `Mono.needs` = the image's needs; `Core_ir.Device_call` -> `DEVICE`.
   Runners' devices: `runtime/test/runner_devices.c`, kinds of tests
   `App_fixture.kinds` (a changed declaration = new identification bytes there).
 * `Locality_facts` (lib/core; M6.5c) = the validated core program as
@@ -1515,15 +1522,16 @@ each test's comment names its seed).
   binding: compiler ids differ) to the spec's
   on the case's own facts; or refused by the front end w/ the diagnostic
   of its one rule (`FRONT_END`: region_not_innermost); or in `DEFERRED`
-  w/ the item bringing what it uses (one that lowering refuses as not
-  offered has its `main` in `REFUSED_DRIVERS`). `VIEW_ORIGIN` = cases whose facts give
+  w/ the item bringing what it uses. Kinds a case may name (`Tx.send` a fill,
+  `Rx.withFrame` a take): `dump.ml`; a device = `General.unreachable ()` in the
+  driver. `VIEW_ORIGIN` = cases whose facts give
   `Bytes.copyIn` a second origin, the view (tracker
   `locality_cases_copy_origin`). A deferred
   case the front end accepts fails the run: its item landed, so add a
   `DRIVERS` entry and drop the entry. A later stage stopping a case, a case
   w/ no `main`, or a `DRIVERS` entry that prints nothing fails the run.
   Seeded faults: a relation name, a removed `fn`, `param` and `direct`
-  row; a deferred case left out, a built case named deferred, a built
+  row, a mark changed in a callback's type; a deferred case left out, a built case named deferred, a built
   reject case's findings dropped. A case using `bytes` only as a type
   declares `type bytes = u8 vector` in its program. A new case needs a
   `main` (`DRIVERS`) or a `DEFERRED` entry. Trap: a region component of an

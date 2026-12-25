@@ -24,6 +24,10 @@
 
 type self_tail_call = Jump_to_entry | Tail_call
 
+type not_compiled = { operation : Device_kind.call; span : Span.t }
+
+exception Not_compiled of not_compiled
+
 module Func_map = Map.Make (struct
   type t = Core_name.func
 
@@ -277,6 +281,8 @@ let rec bindings fx block place continuation (rest : Core_ir.binding list)
           else instruction fx block place continuation binding computation rest result
       | Match _ ->
           invalid_arg "Ssa_build: a match is left after match compilation"
+      | Scoped_call { operation; need = _; device = _; arguments = _; callback = _ } ->
+          raise (Not_compiled { operation; span = binding.span })
       | Region_block opened ->
           region_block fx block place continuation binding opened rest result)
 
@@ -534,7 +540,7 @@ let rec callees (block : Core_ir.block) =
       | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _
       | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
-      | Region_block _ -> [])
+      | Region_block _ | Scoped_call _ -> [])
       @ List.concat_map (fun (_, nested) -> callees nested) (Core_tree.sub_blocks binding.computation))
     block.bindings
 
@@ -550,7 +556,7 @@ let shared (functions : Core_ir.func list) =
   let counts = List.fold_left calls_of Func_map.empty functions in
   fun name -> Func_map.find_opt name counts <> Some 1
 
-let program self names checked : Ssa_ir.program =
+let built self names checked : Ssa_ir.program =
   let program = Core_check.program checked in
   let continuations = One_continuation.derive checked in
   let verdict (func : Core_ir.func) =
@@ -576,3 +582,8 @@ let program self names checked : Ssa_ir.program =
     objects = program.objects;
     flat_refs = [];
   }
+
+let program self names checked =
+  match built self names checked with
+  | program -> Ok program
+  | exception Not_compiled refusal -> Error refusal

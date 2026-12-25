@@ -41,7 +41,7 @@ let index (facts : Locality_facts.t) =
       | Param { fn; index; value; mark = _ } -> Hashtbl.replace x.params (fn, index) value
       | Return { fn; index; value } -> Hashtbl.replace x.returns (fn, index) value
       | Indirect { call; target = _ } -> Hashtbl.replace x.indirect call ()
-      | Fn _ | Native _ | Ascribed _ | Fntype _ | Type_param _ | Type_result _ | Type_region _
+      | Fn _ | Native _ | Ascribed _ | Fntype _ | Type_param _ | Type_result _ | Type_region _ | Scoped _
       | Type_param_function _ | Type_result_function _ | Value _ | Function _ | Block _
       | Within _ | Tail _ | Env _ | Heap_alloc _ | Region_alloc _ | Standalone _ | Flow _
       | Call_result _ | Block_result _ | Part _ | Store _ | Closure _ | Capture _ | Call _

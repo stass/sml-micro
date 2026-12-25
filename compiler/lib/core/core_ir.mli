@@ -203,6 +203,18 @@ type call_value = private {
   arguments : operand list;
 }
 
+(** A take or a fill of the kind of the app's need numbered [need], on the
+    device that [device], a [u32], names among those of the process, with
+    [arguments] for the driver.  [callback] is the function value that runs
+    while the driver lends. *)
+type scoped_call = private {
+  operation : Device_kind.call;
+  need : int;
+  device : operand;
+  arguments : operand list;
+  callback : operand;
+}
+
 type construct = private {
   constructor : constructor;
   placement : placement;
@@ -454,6 +466,15 @@ type computation =
           wrote as [applied]: the arguments are the leaves of its type's
           parameters, [region] the region it passes where the type passes
           one, and it defines the leaves of its results *)
+  | Scoped_call of scoped_call
+      (** asks the driver once; where it lends, runs the callback on what is
+          lent and closes the scope.  It defines the status, a [u32] that is 0
+          where the callback ran and else the number of the case that the
+          driver declined with, the [u32] that the case carries, and the
+          leaves of the callback's results, which hold no value of their types
+          where it declined.  The callback's type has the three properties of
+          a scoped interface: every parameter that borrows is marked
+          [local], no result is, and it takes no region *)
   | Construct of construct
       (** the constructor applied to its payload leaves, placed at
           [placement]; it defines one leaf of the datatype instance *)
@@ -856,6 +877,18 @@ val call_value :
   applied:applied ->
   region:Core_name.region option ->
   arguments:operand list ->
+  computation
+
+(** The leaves of the arguments that an operation of a device takes. *)
+val device_arguments : Device_kind.operation -> Core_type.leaf list
+
+val scoped_call :
+  Core_name.authority ->
+  operation:Device_kind.call ->
+  need:int ->
+  device:operand ->
+  arguments:operand list ->
+  callback:operand ->
   computation
 
 val construct :

@@ -30,7 +30,6 @@
 
 type reason =
   | Constant_too_large
-  | Scoped_operation of Device_kind.call
   | Kind_not_handed of Device_kind.call
   | Ref_pattern
   | Function_constant
@@ -52,11 +51,6 @@ let describe_error error =
          constants, more than a program's top-level values may hold"
         max_constant_nodes
   | Ref_pattern -> "a ref pattern is not compiled yet"
-  | Scoped_operation call ->
-      Printf.sprintf
-        "%s is not compiled yet: the engine has no instruction for an operation \
-         whose driver lends memory to a callback, only for one of the form call"
-        (Device_kind.spelled call)
   | Kind_not_handed call ->
       Printf.sprintf
         "%s can never run: no process class of the app is handed a device of the kind \
@@ -1601,7 +1595,7 @@ and constant_closure cx span (leaf : Core_type.leaf)
             Closure code
         | ( ( Fn { placement = Heap | In _; code = _; captures = _ }
             | Operation _ | Integer_operation _ | Convert _ | Fault _
-            | Call _ | Call_with_environment _ | Call_value _ | Construct _
+            | Call _ | Call_with_environment _ | Call_value _ | Scoped_call _ | Construct _
             | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
             | Length _
@@ -1903,17 +1897,11 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Receive { form = Closing_target; origin }, [ token; deadline ] ->
       lower_receive_by ~name cx builder exp result primitive ~arg_ty ~origin ~closes:(Some token)
         deadline
-  | Device_operation ({ called; kind; number } as call), device :: arguments
-    when Device_kind.is_call call -> (
-      match List.find_index (String.equal kind) cx.state.processes.needs with
-      | None -> refuse (Kind_not_handed call) exp.span
-      | Some need ->
-          let takes =
-            List.map
-              (fun (scalar : Device_kind.scalar) : Core_type.leaf ->
-                match scalar with Bool -> Bool | Integer integer -> Integer integer)
-              called.arguments
-          in
+  | Device_operation ({ called; kind; number } as call), device :: arguments -> (
+      match (List.find_index (String.equal kind) cx.state.processes.needs, called.form) with
+      | None, _ -> refuse (Kind_not_handed call) exp.span
+      | Some need, Call ->
+          let takes = Core_ir.device_arguments called in
           let answers =
             List.map
               (fun integer : Core_type.leaf -> Integer integer)
@@ -1934,8 +1922,19 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
           define cx builder name exp.span (result @ kept)
             (Core_ir.device_call cx.state.authority ~device ~need ~operation:number ~arguments
                ~takes ~answers:(answers @ kept))
-          |> List.filteri (fun index _ -> index < count))
-  | Device_operation call, _ -> refuse (Scoped_operation call) exp.span
+          |> List.filteri (fun index _ -> index < count)
+      | Some need, (Take | Take_prefix | Fill) ->
+          let count = List.length called.arguments in
+          let callback =
+            match List.filteri (fun index _ -> index >= count) arguments with
+            | [ callback ] -> callback
+            | [] | _ :: _ :: _ ->
+                Internal_error.at exp.span "a scoped operation without its one callback"
+          in
+          compute builder
+            (Core_ir.scoped_call cx.state.authority ~operation:call ~need ~device
+               ~arguments:(List.filteri (fun index _ -> index < count) arguments)
+               ~callback))
   | Device_watch, device :: value ->
       let message = message_of cx exp primitive ~arg_ty in
       define cx builder name exp.span result
@@ -2068,7 +2067,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Bytes_seal | Bytes_seal_in
       | Expect | Reply
       | Receive { form = Waiting | Into_region | Until_instant | Closing_target; origin = _ }
-      | Instant_after | Sleep | Timer _ | Device_watch | Cancel | Own_address | Service_address
+      | Instant_after | Sleep | Timer _ | Device_operation _ | Device_watch | Cancel | Own_address | Service_address
       | Service_number _ ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
@@ -3140,7 +3139,7 @@ let constant_closures state (program : Core_ir.program) : Core_ir.program =
               closures
         | ( ( Fn { placement = Heap | In _; code = _; captures = _ }
             | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-            | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+            | Call_with_environment _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
             | Freeze _ | Read_element _ | Write_element _ | Length _
             | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
@@ -3222,7 +3221,7 @@ let unreachable_value_calls (state : state) (program : Core_ir.program) :
       when not (Call_limits.value_call_fits layout (callee_type callee)) ->
         { binding with computation = Fault Unreachable }
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-    | Call_with_environment _ | Call_value _ | Fn _ | Construct _ | New_ref _
+    | Call_with_environment _ | Call_value _ | Scoped_call _ | Fn _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->

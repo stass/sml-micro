@@ -19,6 +19,34 @@ let write path text =
   Out_channel.with_open_bin path (fun channel ->
       Out_channel.output_string channel text)
 
+(* The kinds whose operations lend memory to a callback that a program or a case
+   may name: Tx.send fills, and Rx.withFrame takes. *)
+let kinds =
+  let structure name kind operation =
+    ( String.lowercase_ascii name ^ ".toml",
+      Printf.sprintf
+        "structure = \"%s\"\n[kind.%s]\nends = [\"drop\"]\ndefault_end = \"drop\"\n\
+         [kind.%s.operations]\n%s\n"
+        name kind kind operation )
+  in
+  match
+    Kinds.with_product
+      [
+        structure "Tx" "writer"
+          "send = { form = \"fill\", arguments = [\"u8\"], price = 1, errors = { Busy = [] } }";
+        structure "Rx" "reader"
+          "withFrame = { form = \"take\", price = 1, errors = { Empty = [] } }";
+      ]
+  with
+  | Ok kinds -> kinds
+  | Error reason -> failwith reason
+
+let needs =
+  List.concat_map
+    (fun ({ kinds; _ } : Device_kind.structure) ->
+      List.map (fun ({ name; _ } : Device_kind.t) -> name) kinds)
+    kinds
+
 let first_line message = List.hd (String.split_on_char '\n' message)
 
 (* The rows of the facts of the core program of [text], or the diagnostic of the
@@ -32,7 +60,7 @@ let facts ~path text =
   let* closed =
     Result.map_error
       (fun e -> (`Refused, Type_error.describe e))
-      (Basis_fixture.closed parsed)
+      (Infer.app ~basis:(Basis.declarations ()) ~kinds ~services:[] parsed)
   in
   let* checked =
     Result.map_error
@@ -57,7 +85,7 @@ let facts ~path text =
   in
   let* core =
     later Lower.describe_error
-      (Lower.program ~processes:{ messages = Some messages; services = []; needs = [] }
+      (Lower.program ~processes:{ messages = Some messages; services = []; needs }
          (snd (Core_name.program_names ()))
          (Combinator_expansion.of_checked checked) mono)
   in

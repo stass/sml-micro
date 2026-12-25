@@ -464,7 +464,7 @@ let scalar_operands (computation : Core_ir.computation) =
       [ operand ]
   | Load_window { owner; offset; _ } -> [ owner; offset ]
   | Fault _ | Call _ | Fn _ | Call_value _ | Call_with_environment _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
-  | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+  | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
       []
 
 (* An operation, an integer operation, a conversion, a window load, a
@@ -630,7 +630,7 @@ let constructed (operation : Ssa_ir.operation) =
       | Call_with_environment _ | Fn _ | Call_value _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _
-      | Message_step _ | Match _ | Decide _ | Region_block _ ->
+      | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
           None)
 
 (* A constant in the index of an element: none, or one that a signed byte
@@ -792,7 +792,7 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
   | Length indexed ->
       ignore (elements cx scope span ~writable:false indexed);
       check_gives span ~defined:instruction.defined [ Core_check.index_type ]
-  | Match _ | Decide _ | Fault _ | Region_block _ ->
+  | Match _ | Decide _ | Fault _ | Region_block _ | Scoped_call _ ->
       fail Leaf_computation span
         "a match, a decision, a fault or a region block is not an \
          instruction"));
@@ -1082,7 +1082,7 @@ let build_part (operation : Ssa_ir.operation) =
       | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _
-      | Build _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+      | Build _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
           Elsewhere)
 
 (* [open_build state instruction]: the placement of the build open after

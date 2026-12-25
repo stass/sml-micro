@@ -17,9 +17,9 @@ fntype(id: :cb_t) {
   type_result(index: 1, mark: :plain).
 }
 
-# Tx.send : tx * done * (local writer -> (unit, writer) result) -> status
+# Tx.send : tx * done * local (local writer -> (unit, writer) result) -> status
 fntype(id: :send_t) {
-  type_param(index: 3, mark: :plain).
+  type_param(index: 3, mark: :local).
   type_param_function(index: 3, of: :cb_t).
 }
 fn(id: :txSend) { native(type: :send_t). }

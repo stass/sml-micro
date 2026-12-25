@@ -27,6 +27,10 @@ type invariant =
           by the words of its integer, and together no more than a byte or
           bit string holds, whole bytes for [bytes]; and a write to an
           open build is no wider than a field may be *)
+  | Scoped_interface
+      (** the callback of a scoped call takes what its operation lends, each
+          parameter that borrows marked [local], marks no result [local], and
+          takes no region: so it keeps nothing of what is lent *)
   | Exact_leaves
       (** a call, a constructor, a constant, a match, a jump, a case's
           fields and a block give and take exactly as many leaves as their

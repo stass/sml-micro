@@ -27,12 +27,13 @@
     A computation is classified by an exhaustive match, so a computation
     added to the core IR is classified where it is added.  Opening a
     region, calls and every computation that builds no object have no
-    effect of their own. *)
+    effect of their own; a scoped call, which places what the driver lends
+    in a region of its scope, has [Region_allocation]. *)
 
 (** [Heap_allocation]: an object built in the collected heap: a closure,
     a constructor whose value is an object built from its payload, a ref
     or an array, or the objects of a received message.  [Region_allocation]:
-    one of those placed in a region.  [Waiting]: a receive, which waits while
+    one of those placed in a region, or a scoped call.  [Waiting]: a receive, which waits while
     the mailbox is empty, or a sleep. *)
 type kind = Heap_allocation | Region_allocation | Waiting
 
@@ -84,27 +85,40 @@ val visits : t -> int
     function of the summarized program. *)
 val witness : t -> Core_name.func -> kind -> witness option
 
-(** An annotation broken: [func] carries [annotation] in its
-    [Core_ir.func.annotations] and has [kind], which the annotation
-    forbids, because of [witness]. *)
+(** What forbids a function an effect: an annotation that it carries in its
+    [Core_ir.func.annotations], or that a value of it may be the callback of
+    a scoped call of these operations, which may not wait while the driver
+    lends. *)
+type rule =
+  | Annotated of Core_ir.effect_annotation
+  | Callback_of of Device_kind.call list
+
+(** [func] has [kind], which [rule] forbids, because of [witness]. *)
 type violation = {
   func : Core_name.func;
-  annotation : Core_ir.effect_annotation;
+  rule : rule;
   kind : kind;
   witness : witness;
 }
 
 (** [check layout checked] is every violation of the annotations the
-    functions of [checked] carry, as [program] takes its arguments: in the
+    functions of [checked] carry, and of what its scoped calls ask of their
+    callbacks, as [program] takes its arguments: in the
     order of the functions, then of [kind], each kind a function has
     reported once, at the first of its annotations that forbids it.  Each function holds its own annotations, so every instance
-    lowering made of an annotated function is checked, and nothing else
-    is.  [checked] is summarized only when one of its functions carries an
-    annotation. *)
+    lowering made of an annotated function is checked.  A closure code may be
+    the callback of an operation where its closure type is that of the
+    callback of a scoped call of the operation, as a call through a value
+    may enter it.  [checked] is summarized only when one of its functions
+    carries an annotation or makes a scoped call. *)
 val check : Layout.t -> Core_check.t -> violation list
 
-(** [describe violation] is the diagnostic without its location, which is
-    the annotation's: the annotation, then the path of calls from its
+(** Where the diagnostic of a violation stands: at the annotation, or at the
+    function that may be the callback. *)
+val place : violation -> Span.t
+
+(** [describe violation] is the diagnostic without its location: the
+    annotation or the operations that call back, then the path of calls from its
     function to the operation, and the operation's location, as in
     ["rx is annotated @noheap, but rx -> decode -> map -> the
     constructor :: allocates on the heap at a.sml:3:9"]. *)

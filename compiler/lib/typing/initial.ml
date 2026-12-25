@@ -69,7 +69,9 @@ let one_variable build = function
 
 (* What an operation of a device is typed as where it is still the driver's
    answer: a call's words, or for a scope the status, the word that a case
-   carries and what the callback returned. *)
+   carries and what the callback returned.  The operation runs its callback and
+   keeps nothing of it, so the closure is [local], as what is lent is to the
+   callback. *)
 let device_operation ({ kind; called; _ } : Device_kind.call) =
   let scalar : Device_kind.scalar -> Types.t = function
     | Bool -> bool
@@ -81,7 +83,7 @@ let device_operation ({ kind; called; _ } : Device_kind.call) =
   let scoped ~lent ~returned =
     marked_tuple
       (List.map (fun operand -> (operand, plain)) operands
-      @ [ (marked (lent, local) (returned, plain), plain) ])
+      @ [ (marked (lent, local) (returned, plain), local) ])
       (Types.tuple [ word; word; returned ], plain)
   in
   match called.form with

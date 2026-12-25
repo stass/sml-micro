@@ -292,9 +292,9 @@ let locality_checked layout checked =
            (Locality_diagnostic.diagnostics facts findings))
   | exception Invalid_argument what -> Internal_error.unlocated what
 
-(* Refuses each violation of an annotation that a function of [checked],
-   the core program the locality rules accepted, carries: at the
-   annotation, with its path.  The check runs before every optimization,
+(* Refuses, in [checked], the core program the locality rules accepted, each
+   violation of an annotation, at the annotation, and each function that may
+   be the callback of a scoped call and waits, at the function, with its path.  The check runs before every optimization,
    so no optimization or off switch of one changes its verdict; no later
    stage gives a function an effect its summary lacks, so the verdict
    holds for the emitted code. *)
@@ -305,7 +305,7 @@ let effects_held layout checked =
       refuse_each
         (List.map
            (fun (violation : Effect_summary.violation) ->
-             at violation.annotation.span (Effect_summary.describe violation))
+             at (Effect_summary.place violation) (Effect_summary.describe violation))
            violations)
 
 (* The shapes of the objects of [checked] and of its messages. *)
@@ -363,9 +363,19 @@ let validated_ssa stage (verdict : (Ssa_check.t, Ssa_check.failure) result) =
    held to [captures], those of the core program the locality verdict
    read, and the layout of its objects. *)
 let ssa options layout names captures decided =
+  let form =
+    match Ssa_build.program Jump_to_entry names decided with
+    | Ok form -> form
+    | Error { operation; span } ->
+        refuse
+          (at span
+             (Device_kind.spelled operation
+             ^ " is not compiled yet: the compiler makes no code for an operation whose driver \
+                lends memory to a callback, only for one of the form call"))
+  in
   let built =
     validated_ssa ""
-      (Ssa_check.check captures (Ssa_build.program Jump_to_entry names decided))
+      (Ssa_check.check captures form)
   in
   let folded =
     validated_ssa "after switch folding: " (Switch_folding.program options.switches built)

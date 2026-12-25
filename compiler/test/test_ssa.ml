@@ -25,6 +25,12 @@ let at line =
     start = { line; column = 1 };
     stop = { line; column = 2 } }
 let names, authority = Core_name.program_names ()
+
+(* The SSA form of a program that makes no scoped call. *)
+let built_exn self names checked =
+  match Ssa_build.program self names checked with
+  | Ok ssa -> ssa
+  | Error { operation; _ } -> invalid_arg (Device_kind.spelled operation ^ " has no SSA form")
 let datatypes = Core_type.supply ()
 let u32 n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
 let i32 n = Core_ir.Constant (Integer { integer = I32; value = Exact.of_int n })
@@ -459,7 +465,7 @@ let opened region : Core_ir.region_block =
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-  | Decide _ ->
+  | Decide _ | Scoped_call _ ->
       Alcotest.fail "a region block maker made another operation"
 
 let enter_region region : Ssa_ir.instruction =
@@ -955,7 +961,7 @@ let built_and_folded ?(program_names = Core_name.program_names ()) self
     if List.equal String.equal (verdicts checked) (verdicts decided) then Ok ()
     else Error "One_continuation: match compilation changed a verdict"
   in
-  let ssa = Ssa_build.program self names decided in
+  let ssa = built_exn self names decided in
   (* [refused stage failure] names the program [stage] gave Ssa_check: the
      SSA form, or the folding of that form, which is listed. *)
   let refused stage (failure : Ssa_check.failure) =
@@ -1059,7 +1065,7 @@ let self_jump () =
                     invalid_arg "Test_ssa: a function value is not compiled yet"
                 | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
                 | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _
-                | Fault _ | Match _ | Decide _ | Region_block _ ->
+                | Fault _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
                     false)
               block.instructions)
           main.blocks))
@@ -1223,7 +1229,7 @@ let calls (func : Ssa_ir.func) =
                    invalid_arg "Test_ssa: a function value is not compiled yet"
                | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
                | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _
-               | Fault _ | Match _ | Decide _ | Region_block _ ->
+               | Fault _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
                    false)
              block.instructions)
       in
@@ -1336,7 +1342,7 @@ let chain_against_label_order () =
   match Core_check.check program with
   | Error failure -> Alcotest.fail failure.what
   | Ok checked -> (
-      let ssa = Ssa_build.program Jump_to_entry names checked in
+      let ssa = built_exn Jump_to_entry names checked in
       match (Ssa_check.check Ssa_check.no_captures ssa, ssa.functions) with
       | Error failure, _ -> Alcotest.fail failure.what
       | Ok _, [ func ] ->
@@ -1418,7 +1424,7 @@ let tree_steps () =
             | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
             | Read_element _ | Write_element _ | Length _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-            | Decide _ | Region_block _ ->
+            | Decide _ | Region_block _ | Scoped_call _ ->
                 false)
           block.instructions)
       f.blocks
@@ -1595,7 +1601,7 @@ let instruction_calls (func : Ssa_ir.func) =
                  invalid_arg "Test_ssa: a function value is not compiled yet"
              | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
              | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _
-             | Fault _ | Match _ | Decide _ | Region_block _ ->
+             | Fault _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
                  false)
            block.instructions)
        func.blocks)
@@ -1707,7 +1713,7 @@ let rec leaf_bindings (block : Core_ir.block) =
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
           (count + 1, fault)
       | Fault _ -> (count, true)
-      | Decide _ | Region_block _ ->
+      | Decide _ | Region_block _ | Scoped_call _ ->
           List.fold_left
             (fun (count, fault) (_, inner) ->
               let inner, inner_fault = leaf_bindings inner in
@@ -1813,7 +1819,7 @@ let rec calls_in_place verdict (block : Core_ir.block) =
           match verdict callee with
           | One_continuation.In_place -> count + 1
           | Own | Unreached -> count)
-      | Decide _ | Region_block _ ->
+      | Decide _ | Region_block _ | Scoped_call _ ->
           List.fold_left
             (fun count (_, inner) -> count + calls_in_place verdict inner)
             count (Core_tree.sub_blocks binding.computation)
@@ -1937,7 +1943,7 @@ let instruction_form (i : Ssa_ir.instruction) =
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
       None
 
 let terminator_form (t : Ssa_ir.terminator) =
@@ -2077,7 +2083,7 @@ let seeded seed program (i : Ssa_ir.instruction) : Core_ir.computation option =
       | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
       | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ) ) ->
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ) ) ->
       None
 
 let capture_dropped () =
@@ -2168,7 +2174,7 @@ let allocation_of : Core_ir.computation -> _ = function
   | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
   | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
       None
 
 let var_of : Core_ir.operand -> _ = function Var var -> Some var | Constant _ -> None
@@ -2181,7 +2187,7 @@ let read_of : Core_ir.computation -> _ = function
   | Convert _ | Fault _ | Call _ | Construct _ | New_ref _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Write_ref _
   | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
-  | Match _ | Decide _ | Region_block _ ->
+  | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
       None
 
 (* [instructions program]: every instruction of [program]. *)
@@ -2405,7 +2411,7 @@ let direct_code_closed () =
     | Convert _ | Fault _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
     | Length _
-    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+    | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
         None
   in
   let closure_of_g (block : Ssa_ir.block) =

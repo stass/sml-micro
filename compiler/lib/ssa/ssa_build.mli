@@ -51,6 +51,9 @@
     the off switch of the optimization.  Both run the same. *)
 type self_tail_call = Jump_to_entry | Tail_call
 
+(** A scoped call of [operation], at [span]. *)
+type not_compiled = { operation : Device_kind.call; span : Span.t }
+
 (** [program self names checked] is the SSA form of [checked], whose
     values [names] numbered; the new values it makes come from [names].
     [checked] must hold no match, as match compilation leaves it: a match
@@ -71,5 +74,7 @@ type self_tail_call = Jump_to_entry | Tail_call
     ([Tail_call_value], [Tail_call_with_environment]) as a call of a
     function of its own is.  A plain call of closure code breaks the
     core checker's one-entry rule: a compiler error, raised as
-    [Internal_error.Stop] at the call and never repaired. *)
-val program : self_tail_call -> Core_name.supply -> Core_check.t -> Ssa_ir.program
+    [Internal_error.Stop] at the call and never repaired.  The error
+    is the first scoped call, which has no SSA form. *)
+val program :
+  self_tail_call -> Core_name.supply -> Core_check.t -> (Ssa_ir.program, not_compiled) result

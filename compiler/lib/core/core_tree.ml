@@ -50,7 +50,7 @@ let sub_blocks (c : Core_ir.computation) =
           joins
   | Region_block { region = _; limit = _; body } -> [ (Region_body, body) ]
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
@@ -93,6 +93,8 @@ let own_uses (c : Core_ir.computation) =
   | Fn { captures; code = _; placement = _ } -> plain captures
   | Call_value { callee; arguments; applied = _; region = _ } ->
       (callee, true) :: plain arguments
+  | Scoped_call { device; arguments; callback; operation = _; need = _ } ->
+      plain ((device :: arguments) @ [ callback ])
   | Construct { payload; constructor = _; placement = _ } -> plain payload
   | New_ref { contents; placement = _ } -> plain contents
   | Build build -> plain (Core_ir.build_operands build)
@@ -133,7 +135,7 @@ let opens_region block =
       match b.computation with
       | Region_block _ -> true
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+      | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ ->

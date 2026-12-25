@@ -24,6 +24,7 @@ module Row = struct
     | Type_param of { type_ : string; index : int; mark : Core_type.mark }
     | Type_result of { type_ : string; index : int; mark : Core_type.mark }
     | Type_region of string
+    | Scoped of string
     | Type_param_function of { type_ : string; index : int; of_ : string }
     | Type_result_function of { type_ : string; index : int; of_ : string }
     | Value of { id : string; fn : string }
@@ -77,6 +78,7 @@ module Row = struct
     | Type_result { type_; index; mark = m } ->
         fact "type_result" [ ("type", s type_); ("index", i index); ("mark", mark m) ]
     | Type_region type_ -> fact "type_region" [ ("type", s type_) ]
+    | Scoped type_ -> fact "scoped" [ ("type", s type_) ]
     | Type_param_function { type_; index; of_ } ->
         fact "type_param_function" [ ("type", s type_); ("index", i index); ("of", s of_) ]
     | Type_result_function { type_; index; of_ } ->
@@ -177,6 +179,7 @@ type state = {
   mutable natives : String_set.t;
   mutable sources : Source.t String_map.t;  (** what each symbol but a type's stands for *)
   mutable type_rows : Row.t list;
+  mutable scoped : String_set.t;  (** the types of callbacks, each with its [scoped] row *)
   mutable native_rows : Row.t list;
   mutable rows : Row.t list;
   mutable related : String_set.t;  (** the texts of the rows [relate] has printed *)
@@ -354,6 +357,19 @@ let operand_value st place (o : Core_ir.operand) =
           Some id
       | Some _ | None -> None)
 
+(* The type of the callback of a scoped call, said to be one, once. *)
+let scoped_type st (callback : Core_ir.operand) =
+  match operand_leaf callback with
+  | Some (Function f) ->
+      let type_ = function_type st f in
+      if not (String_set.mem type_ st.scoped) then begin
+        st.scoped <- String_set.add type_ st.scoped;
+        st.type_rows <- Scoped type_ :: st.type_rows
+      end
+  | Some (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner
+         | Writer) | None ->
+      invalid_arg "Locality_facts: a callback is a function value"
+
 let borrowing_value st place operand =
   match operand_value st place operand with
   | Some value -> value
@@ -444,6 +460,10 @@ let primitive_marks named =
       (List.exists Types.is_region components, operand_marks, whole result)
   | (Variable _ | Tuple _ | Record _ | Constructed _ | Function _), _ -> refuse ()
 
+(* The name of a primitive as a symbol: that of an operation of a device is
+   written with dots. *)
+let symbol_of name = String.map (function '.' -> '_' | c -> c) name
+
 (* A direct call of the primitive [named], a native function read
    through the marks of its type: [operands] holds the operands of each
    component of its parameter that is no region, in order, each marked
@@ -461,7 +481,7 @@ let native st place ~tail ~defined ?region named operands =
   let arguments = List.concat operands in
   let results = List.map (fun _ -> result) defined in
   let type_ = call_type st ~region:(Option.is_some region) ~marks ~arguments ~results ~defined in
-  let fn = Primitive.name named ^ "_" ^ type_ in
+  let fn = symbol_of (Primitive.name named) ^ "_" ^ type_ in
   through_type st fn (fun fn -> [ Row.Native { fn; type_ } ]);
   call st place ~tail
     ~target:(fun call -> Row.Direct { call; callee = fn })
@@ -497,7 +517,7 @@ and nested st place ~tail (c : Core_ir.computation) =
     match c with
     | Region_block { region; limit = _; body = _ } -> Some (region_name st region)
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-    | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+    | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
     | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
     | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ ->
@@ -555,6 +575,10 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       call st place ~tail
         ~target:(fun call -> Row.Indirect { call; target })
         ~environment:None ~region ~arguments ~defined
+  | Scoped_call { operation; need = _; device; arguments; callback } ->
+      scoped_type st callback;
+      native (Device_operation operation)
+        ([ device ] :: List.map (fun argument -> [ argument ]) arguments @ [ [ callback ] ])
   | Fn { code; placement; captures } ->
       List.iter
         (fun v ->
@@ -868,6 +892,7 @@ let facts layout checked : t =
       natives = String_set.empty;
       sources = String_map.empty;
       type_rows = [];
+      scoped = String_set.empty;
       native_rows = [];
       rows = [];
       related = String_set.empty;

@@ -106,7 +106,15 @@ let compiled ?(switches = Switch_folding.Fold) ?(refs = Local_refs.Keep_refs) ?(
   let ssa_refused stage (failure : Ssa_check.failure) =
     "Ssa_check: " ^ stage ^ Ssa_check.invariant_name failure.invariant
   in
-  let* built = Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_check.captures accepted) (Ssa_build.program self names decided)) in
+  let* form =
+    Result.map_error
+      (fun ({ operation; _ } : Ssa_build.not_compiled) ->
+        Device_kind.spelled operation ^ " has no SSA form")
+      (Ssa_build.program self names decided)
+  in
+  let* built =
+    Result.map_error (ssa_refused "") (Ssa_check.check (Ssa_check.captures accepted) form)
+  in
   let* folded = Result.map_error (ssa_refused "after switch folding: ") (Switch_folding.program switches built) in
   let* held =
     Result.map_error (ssa_refused "after local refs: ") (Local_refs.program refs names folded)

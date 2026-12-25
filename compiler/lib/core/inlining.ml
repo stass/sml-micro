@@ -70,7 +70,7 @@ let named_by (computation : Core_ir.computation) =
   | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
       [ callee ]
   | Fn { code; placement = _; captures = _ } -> [ code ]
-  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_value _ | Construct _
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call_value _ | Scoped_call _ | Construct _
   | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
   | Decide _ | Region_block _ ->
@@ -116,7 +116,7 @@ let rec called ~in_guards (block : Core_ir.block) =
       | Call { callee; region = None; arguments = _; contract = _ } -> [ callee ]
       | Call { region = Some _; callee = _; arguments = _; contract = _ }
       | Call_with_environment _ | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _
-      | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+      | Call_value _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
           List.concat_map
@@ -169,7 +169,7 @@ let matching_nodes (computation : Core_ir.computation) =
         0 rules
   | Decide { joins; tree } -> List.length joins + tree_nodes tree
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
-  | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+  | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _ | Load_window _
   | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Region_block _ ->
       0
@@ -234,7 +234,7 @@ let rec with_callees ~in_blocks other_callee bindings =
             | None -> binding.computation)
         | Call { region = Some _; callee = _; arguments = _; contract = _ }
         | Call_with_environment _ | Fn _ | Operation _ | Integer_operation _ | Convert _ | Fault _
-        | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+        | Call_value _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
         | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
         | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
             in_blocks (with_callees ~in_blocks other_callee) binding.computation
@@ -468,7 +468,7 @@ type part =
 
 let part (binding : Core_ir.binding) =
   match binding.computation with
-  | Call _ | Call_with_environment _ | Call_value _ | Fn _ | Region_block _ -> Enters
+  | Call _ | Call_with_environment _ | Call_value _ | Scoped_call _ | Fn _ | Region_block _ -> Enters
   | Match { subjects; rules } -> Matches (subjects, rules)
   | Fault _ -> Faults
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | New_ref _ | Read_ref _

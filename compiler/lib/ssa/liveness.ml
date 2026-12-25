@@ -56,7 +56,7 @@ let operands span ~parameters (operation : Ssa_ir.operation) =
   | Read_element { indexed; index; addend = _ } -> [ indexed; index ]
   | Write_element { array; index; addend = _; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
-  | Fault _ | Match _ | Decide _ | Region_block _ ->
+  | Fault _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
       Internal_error.at span
         "liveness met an instruction that is not a leaf computation")
 

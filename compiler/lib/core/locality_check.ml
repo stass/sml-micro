@@ -252,7 +252,7 @@ let index rows =
       (* Rows no rule here reads: the function-position rows are read by
          integrity alone, known code by the identity check of a call's
          environment. *)
-      | Fntype _ | Type_region _ | Type_param_function _ | Type_result_function _ | Known_code _ ->
+      | Fntype _ | Type_region _ | Scoped _ | Type_param_function _ | Type_result_function _ | Known_code _ ->
           ())
     rows;
   let code = List.rev !fns |> List.filter (fun f -> not (Hashtbl.mem p.through_type f)) in

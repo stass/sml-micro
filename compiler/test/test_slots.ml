@@ -1703,7 +1703,7 @@ let constructors (ssa : Ssa_ir.program) =
                     "Test_slots: the generator's programs make no function \
                      value"
               | Operation _ | Integer_operation _ | Convert _ | Call _ | Fault _ | Match _
-              | Decide _ | Region_block _ ->
+              | Decide _ | Region_block _ | Scoped_call _ ->
                   count)
             count block.instructions)
         count func.blocks)

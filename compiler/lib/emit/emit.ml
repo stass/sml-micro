@@ -385,7 +385,7 @@ let destination (operation : Ssa_ir.operation) :
       | Load_window _ | Reverse_bytes _ | Check_field _
       | Build { place = Appended_to _; _ }
       | Build_step (Copy _ | Put _ | Seal _)
-      | Message_step _ | Match _ | Decide _ | Region_block _ )
+      | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ )
   | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       None
 
@@ -488,7 +488,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
               ( Send { destination = To_process _; _ } | Receive _ | Receive_by _ | Instant_after _
               | Sleep _ | Timer _ | Device_call _ | Watch _ | Cancel _ | Expect | Reply _ | Own_address )
           | Match _
-          | Decide _ | Region_block _ )
+          | Decide _ | Region_block _ | Scoped_call _ )
       | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
           ());
       let past = lazy (new_past cx) in
@@ -550,7 +550,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements roots =
       | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
       | Length _
-      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ )
+      | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ )
   | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
       Internal_error.at (Place.span instruction.place) "emission met a call slot of no call"
 

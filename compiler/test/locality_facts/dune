@@ -11,7 +11,7 @@
 
 (executable
  (name dump)
- (libraries syntax typing core eval lower basis_testing))
+ (libraries syntax typing core eval lower driver basis_testing))
 
 (rule
  (alias runtest)

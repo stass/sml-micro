@@ -1633,7 +1633,7 @@ let copy_renames_its_own () =
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-    | Decide _ ->
+    | Decide _ | Scoped_call _ ->
         Alcotest.fail "the copy holds no region block"
   in
   let sum_binding = only "the block's bindings" opened.body.bindings in
@@ -1644,7 +1644,7 @@ let copy_renames_its_own () =
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-    | Decide _ | Region_block _ ->
+    | Decide _ | Region_block _ | Scoped_call _ ->
         Alcotest.fail "the block's copy holds no operation"
   in
   let sum_copy = only "what the inner binding defines" sum_binding.defined in
@@ -1733,7 +1733,7 @@ let copy_renames_a_decision () =
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-    | Region_block _ ->
+    | Region_block _ | Scoped_call _ ->
         Alcotest.fail "the copy holds no decision"
   in
   let guard_copy, pass =
@@ -1754,7 +1754,7 @@ let copy_renames_a_decision () =
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-    | Decide _ | Region_block _ ->
+    | Decide _ | Region_block _ | Scoped_call _ ->
         Alcotest.fail "the join's copy holds no operation"
   in
   let same what copy original =
@@ -1770,7 +1770,7 @@ let copy_renames_a_decision () =
     | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-    | Decide _ | Region_block _ ->
+    | Decide _ | Region_block _ | Scoped_call _ ->
         Alcotest.fail "the guard's copy holds no operation"
   in
   fresh "the guard's value is a new variable" tested_copy tested;
@@ -1834,7 +1834,7 @@ let clone_returns_the_copy () =
     | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
     | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _
-    | Decide _ | Region_block _ ->
+    | Decide _ | Region_block _ | Scoped_call _ ->
         false
   in
   Alcotest.(check bool) "the clone has the name given" true
@@ -2185,6 +2185,80 @@ let given_refusals =
           (Core_name.var_text colored) );
   ]
 
+(* ---- Scoped calls ---- *)
+
+(* The program with a function more, which makes a scoped call of the operation
+   of [form] with a callback of the type [interface], and gives what the call
+   defines. *)
+let scoping form (interface : Core_type.function_type) =
+  let called : Device_kind.operation =
+    { operation = "lend"; form; arguments = [ Bool ]; results = []; errors = []; price = 1 }
+  in
+  let device = var "device" u32 40 and flag = var "flag" Bool 40 in
+  let callback = var "callback" (Function interface) 40 in
+  let leaves = u32 :: u32 :: interface.results in
+  let given = List.map (fun leaf -> var "given" leaf 41) leaves in
+  let call =
+    Core_ir.scoped_call authority
+      ~operation:{ kind = "Probe.device"; number = 0; called }
+      ~need:0 ~device:(Var device) ~arguments:[ Var flag ] ~callback:(Var callback)
+  in
+  let parameters = [ device; flag; callback ] in
+  let scope =
+    Core_ir.func authority ~region:None
+      ~name:(Core_name.func names "scope" (at 40))
+      ~captured:[] ~parameters ~results:leaves
+      ~marks:(Core_type.unmarked ~parameters ~results:leaves)
+      ~annotations:[]
+      ~body:{ bindings = [ bind given call 41 ]; result = List.map (fun v -> Core_ir.Var v) given }
+  in
+  { accepted with functions = accepted.functions @ [ scope ] }
+
+let interface ?(passes_region = false) parameters results =
+  Core_type.function_type ~passes_region ~parameters ~results
+
+let lent_bytes : (Core_type.leaf * Core_type.mark) list =
+  [ (Owner, Local); (Integer I32, Local); (Integer I32, Local) ]
+
+let scoped_calls =
+  let good name form interface =
+    Alcotest.test_case name `Quick (fun () ->
+        match Core_check.check (scoping form interface) with
+        | Ok _ -> ()
+        | Error failure -> Alcotest.fail failure.what)
+  in
+  let bad name form interface what =
+    refused name (scoping form interface)
+      (Core_check.Scoped_interface, 41, "the callback of Probe.device.lend " ^ what)
+  in
+  [
+    good "a take whose callback gives a byte string" Take
+      (interface lent_bytes [ (Owner, Plain); (Integer I32, Plain); (Integer I32, Plain) ]);
+    good "a take of a prefix" Take_prefix (interface lent_bytes [ (Integer I32, Plain) ]);
+    good "a fill" Fill (interface [ (Writer, Local) ] [ (Datatype shape, Plain) ]);
+    bad "a writer that is not local" Fill
+      (interface [ (Writer, Plain) ] [ (Datatype shape, Plain) ])
+      "may keep what is lent: a parameter is not local";
+    bad "bytes that are not local" Take
+      (interface ((Core_type.Owner, Core_type.Plain) :: List.tl lent_bytes) [])
+      "may keep what is lent: a parameter is not local";
+    bad "a result that is local" Take
+      (interface lent_bytes [ (Owner, Local); (Integer I32, Plain); (Integer I32, Plain) ])
+      "may give back what is lent: a result is local";
+    bad "a callback that takes a region" Take
+      (interface ~passes_region:true lent_bytes [])
+      "takes a region, and the scope's has no name";
+    bad "a writer where bytes are lent" Take
+      (interface [ (Writer, Local) ] [])
+      "takes other leaves than are lent";
+    bad "a count of another type" Take_prefix (interface lent_bytes [ (u32, Plain) ])
+      "gives what its close does not read";
+    bad "a fill closed with no datatype" Fill (interface [ (Writer, Local) ] [ (u32, Plain) ])
+      "gives what its close does not read";
+    bad "a call, which lends nothing" Call (interface lent_bytes [])
+      "is of an operation that lends nothing";
+  ]
+
 let () =
   Alcotest.run "core"
     [
@@ -2217,4 +2291,5 @@ let () =
         :: Alcotest.test_case "the widths and displacement at a window's edges" `Quick window_edges
         :: window_refusals );
       ("values a tree gives", given_accepted @ given_refusals);
+      ("scoped calls", scoped_calls);
     ]

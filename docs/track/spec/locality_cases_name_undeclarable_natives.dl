@@ -5,8 +5,7 @@ item(id: :locality_cases_name_undeclarable_natives, title: "Four locality cases 
     reject_region_closure_over_param_at_plain_type and reject_region_closure_result_at_plain_type
     (Sched.later) call native functions that no Basis structure has. A program cannot declare a
     native: the grammar has no body-less function, and a sealed structure prints `ascribed`, not
-    `native`. The three Sched.later cases, and reject_r3_loan_callback_returns_slice for
-    Rx.withFrame (a scoped native M9b.2a must bring), write the native's specification as a line of
+    `native`. The three Sched.later cases write the native's specification as a line of
     the program (`val later : ...`), which the front end refuses as no source. The agreement run (compiler/test/locality_facts/check.rb) names them as deferred to
     the synchronous imports, the only way a program gets a native outside the Basis, and to
     `Bytes`, which they also use. Whether imports can state those marked types is not settled, so

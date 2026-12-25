@@ -8,4 +8,5 @@ item(id: :writer_escape_through_callback_error, title: "G5 owes negative cases f
     Both cases are in the G5 matrix (Err w by rule 4, a closure over w in the error by rule 2); closes
     with the spec alignment.
     """).
+  closed(as: :done, note: "spec/locality reject_writer_returned_in_err and the fourth callback of reject_writer_escapes_callback, both compiled in the agreement run. A writer has one representation, a leaf of its own.").
 }

@@ -155,7 +155,7 @@ and binding cx substitution reversed (b : Core_ir.binding) =
             }
             :: reversed ))
   | Operation _ | Integer_operation _ | Convert _ | Fault _
-  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
@@ -167,7 +167,7 @@ and computation cx substitution (c : Core_ir.computation) : Core_ir.computation 
   let op = operand substitution in
   match c with
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+  | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
@@ -351,7 +351,8 @@ and direct_binding applied (b : Core_ir.binding) =
   | Call_with_environment _ | Fn _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
-  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+  | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _
+  | Scoped_call _ | Match _ | Decide _ | Region_block _ ->
       Some { b with computation = Core_ir.map_sub_blocks (direct applied) b.computation }
 
 (* The variables [body] passes as an argument of a call of a combinator. *)
@@ -368,7 +369,7 @@ let combinator_arguments combinators body =
               match o with Var var -> Some var | Constant _ -> None)
             arguments
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-      | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _
+      | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Length _
       | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
@@ -395,7 +396,7 @@ let only_applied combinators (original : Core_ir.func) (expanded : Core_ir.func)
       | ( ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
           | Call_with_environment _
           | Fn { placement = Heap | In _; code = _; captures = _ }
-          | Call_value _ | Construct _
+          | Call_value _ | Scoped_call _ | Construct _
           | New_ref _ | Read_ref _ | Write_ref _ | New_array _
           | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
           | Length _
@@ -430,7 +431,7 @@ let program authority names combinators (p : Core_ir.program) =
             match b.computation with
             | Fn { code; placement = _; captures = _ } -> Some code
             | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-            | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+            | Call_with_environment _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
             | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
             | Freeze _ | Read_element _ | Write_element _ | Length _
             | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _

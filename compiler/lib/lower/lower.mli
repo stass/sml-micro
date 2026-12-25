@@ -30,8 +30,6 @@ type reason =
           such uses, their shared parts unfolded, number more than
           [max_constant_nodes] (tracker
           [lowering_value_constants_stopgap]) *)
-  | Scoped_operation of Device_kind.call
-      (** an operation of a device whose driver lends memory to a callback *)
   | Kind_not_handed of Device_kind.call
       (** an operation of a kind that no class of the app has a device of *)
   | Ref_pattern

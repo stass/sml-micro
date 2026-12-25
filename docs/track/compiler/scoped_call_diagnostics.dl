@@ -1,0 +1,14 @@
+item(id: :scoped_call_diagnostics, title: "What the diagnostics on a scoped call say and do not say", severity: :low) {
+  body(text: """
+    From the review of scoped calls in the core program. (1) The operation stands in the made
+    structure of its kind, so a refusal at it is located at "the kinds of device:1:1", not at the
+    program's call: the one of code that is not made yet, and the one under @noalloc, `f -> take ->
+    the scoped call Probe.device.take allocates in a region at the kinds of device:1:1`. The span of
+    the call that enters the made function is wanted. (2) A callback that waits is said to be that of
+    every operation whose callback has its type, though it is given to one. (3) A named function given
+    as a callback is in the path twice, `pause -> pause -> sleep`, as its closure's code and itself;
+    and one annotated @nosuspend is reported at the use and at the annotation. (4) No test has a
+    callback stored in a ref or a datatype that waits, which is refused, or in test_core.ml a scoped
+    call with a wrong device, argument or defined leaf.
+    """).
+}

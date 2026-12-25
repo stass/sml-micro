@@ -41,6 +41,7 @@ class TestLocality < Minitest::Test
     "accept_call_after_block" => [],
     "accept_region_closure_over_recursive_function" => [],
     "accept_results_by_position" => [],
+    "accept_callback_in_region" => [],
     "accept_writer_used_in_callback" => [],
     "accept_use_demo" => [],
     "accept_count_standalone" => [],

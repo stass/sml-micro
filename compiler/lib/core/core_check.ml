@@ -66,6 +66,7 @@ type invariant =
   | Operand_type
   | Operation_type
   | Whole_build
+  | Scoped_interface
   | Exact_leaves
   | Constant_range
   | Total_switch
@@ -87,6 +88,7 @@ let invariant_name = function
   | Operand_type -> "operand type"
   | Operation_type -> "operation type"
   | Whole_build -> "whole build"
+  | Scoped_interface -> "scoped interface"
   | Exact_leaves -> "exact leaves"
   | Constant_range -> "constant range"
   | Total_switch -> "total switch"
@@ -133,7 +135,7 @@ let roles (program : Core_ir.program) : Core_name.func -> role =
     | Call_with_environment { callee; region = _; environment = _; arguments = _ } ->
         Func_set.add callee names
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-    | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
+    | Call_value _ | Scoped_call _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
     | Write_element _ | Length _
     | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
@@ -785,7 +787,7 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
         (match field_width_fault field.bits with
         | None -> Ok ([ Integer at ], [])
         | Some what -> Error what)
-  | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _
+  | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _ | Scoped_call _
   | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _
   | Length _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
@@ -927,7 +929,7 @@ let closures_defined (binding : Core_ir.binding) =
   | Fn { code; placement = _; captures = _ } ->
       List.map (fun closure -> (closure, code)) binding.defined
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
-  | Call_with_environment _ | Call_value _ | Construct _ | New_ref _
+  | Call_with_environment _ | Call_value _ | Scoped_call _ | Construct _ | New_ref _
   | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
   | Read_element _ | Write_element _ | Length _
   | Load_window _ | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
@@ -988,6 +990,44 @@ let check_known_captures cx span (func : Core_ir.func) captured =
 
 (* The walk.  [result_types] is the types of the leaves a computation or a
    block must give. *)
+
+let is_one_datatype : Core_type.leaf list -> bool = function
+  | [ Datatype _ ] -> true
+  | []
+  | ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
+    | Function _ )
+    :: _ ->
+      false
+
+(* The type of the callback of a scoped call of [operation], held to what the
+   operation lends and closes with and to the three properties that keep what is
+   lent inside the call. *)
+let scoped_interface span (operation : Device_kind.call) (callback : Core_type.leaf) =
+  let broken what =
+    fail Scoped_interface span
+      (Printf.sprintf "the callback of %s %s" (Device_kind.spelled operation) what)
+  in
+  let equal = List.equal Core_type.equal in
+  match callback with
+  | Function interface ->
+      let lent, closes =
+        match operation.called.form with
+        | Take -> (Core_ir.view_leaves, fun _ -> true)
+        | Take_prefix -> (Core_ir.view_leaves, equal [ index_type ])
+        | Fill -> ([ Core_type.Writer ], is_one_datatype)
+        | Call -> broken "is of an operation that lends nothing"
+      in
+      if not (equal interface.parameters lent) then broken "takes other leaves than are lent";
+      if not (closes interface.results) then broken "gives what its close does not read";
+      let marked_as mark leaf (given : Core_type.mark) = given = mark || not (Core_type.borrows leaf) in
+      if not (List.for_all2 (marked_as Local) interface.parameters interface.marks.parameter_marks)
+      then broken "may keep what is lent: a parameter is not local";
+      if not (List.for_all2 (marked_as Plain) interface.results interface.marks.result_marks) then
+        broken "may give back what is lent: a result is local";
+      if interface.passes_region then broken "takes a region, and the scope's has no name";
+      interface
+  | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer ->
+      broken "is no function value"
 
 let rec check_block cx scope span ~result_types (block : Core_ir.block) =
   let scope = List.fold_left (check_binding cx) scope block.bindings in
@@ -1135,6 +1175,12 @@ and check_computation cx scope span ~result_types
           fail Operand_type span
             (Printf.sprintf "a call through a leaf of type %s"
                (Core_type.text other)))
+  | Scoped_call { operation; need = _; device; arguments; callback } ->
+      check_operands cx scope span ~what:"the operands of the scoped call"
+        (Integer U32 :: Core_ir.device_arguments operation.called)
+        (device :: arguments);
+      let interface = scoped_interface span operation (operand_type cx scope span callback) in
+      check_gives span ~result_types (Integer U32 :: Integer U32 :: interface.results)
   | Construct { constructor; placement; payload } ->
       check_placement scope span ~what:"the constructor" placement;
       let payload_types = constructor_payload cx span constructor in

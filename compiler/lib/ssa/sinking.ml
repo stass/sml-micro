@@ -68,7 +68,7 @@ let may_collect layout collecting (operation : Ssa_ir.operation) =
       | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _
       | Freeze _ | Read_element _ | Write_element _ | Length _ | Load_window _ | Reverse_bytes _
       | Check_field _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
-      | Region_block _ )
+      | Region_block _ | Scoped_call _ )
   | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ -> (
       match Select.computation layout operation with
       | By_convention -> true
@@ -118,7 +118,7 @@ let barrier layout collecting moved ~in_steps (operation : Ssa_ir.operation) ~ke
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Build _
       | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Message_step _ | Match _
-      | Decide _ | Region_block _ )
+      | Decide _ | Region_block _ | Scoped_call _ )
   | Load_field _ | Read_flat _ | Write_flat _ ->
       if may_collect layout collecting operation then Collects { kept } else No_barrier
 
@@ -262,7 +262,7 @@ let harmless layout collecting (instruction : Ssa_ir.instruction) =
       | Fault _ | Call _ | Call_with_environment _ | Fn _ | Call_value _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _
       | Read_element _ | Write_element _ | Load_window _ | Reverse_bytes _ | Check_field _
-      | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ ->
+      | Build _ | Build_step _ | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ ->
           false)
 
 let work layout collecting ~parameters (instruction : Ssa_ir.instruction) =
@@ -767,7 +767,7 @@ let read_in_build_steps (blocks : Ssa_ir.block array) =
         | Call_with_environment _ | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _
         | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
         | Write_element _ | Length _ | Load_window _ | Reverse_bytes _ | Check_field _ | Build _
-        | Message_step _ | Match _ | Decide _ | Region_block _ )
+        | Message_step _ | Match _ | Decide _ | Region_block _ | Scoped_call _ )
     | Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _ ->
         read
   in
