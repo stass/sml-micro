@@ -5065,11 +5065,21 @@ collect_full_heap(smlm_unit_t *unit, uint32_t heap)
 	return (found);
 }
 
+/* The units that a pass over the bitmap of a heap of words takes. */
+static uint32_t
+stretches(uint32_t words)
+{
+	const uint32_t bitmap = (words + 31) / 32;
+
+	return ((bitmap + SMLM_SCHED_BITMAP_STRETCH - 1) /
+	    SMLM_SCHED_BITMAP_STRETCH);
+}
+
 /*
  * A collection of a full heap of one process's share of the default memory takes
- * no longer step than one of the least heap, and more units by exactly the words
- * of the bitmap that it has more, once in each phase that passes over the bitmap:
- * a phase that did several words in a unit, or none, would take other units.
+ * no longer step than one of the least heap, and more units by exactly what its
+ * bitmap has more: in the phase that computes, which writes a count for each word
+ * of the bitmap, the words, and in each other phase the stretches of them.
  */
 static void
 test_collect_shared_heap(smlm_unit_t *unit)
@@ -5078,7 +5088,8 @@ test_collect_shared_heap(smlm_unit_t *unit)
 	const uint32_t share = (SMLM_BUDGET_DEFAULT_MEMORY_BYTES -
 	    SMLM_BUDGET_DEFAULT_STACK_BYTES - SMLM_BUDGET_DEFAULT_SCRATCH_BYTES -
 	    SMLM_BUDGET_DEFAULT_MAILBOX_BYTES) / 4;
-	const uint32_t more = (share - least) / 32;
+	const uint32_t words = (share - least) / 32;
+	const uint32_t runs = stretches(share) - stretches(least);
 	const full_heap_t small = collect_full_heap(unit, least);
 	const full_heap_t large = collect_full_heap(unit, share);
 
@@ -5086,7 +5097,7 @@ test_collect_shared_heap(smlm_unit_t *unit)
 	    phase++) {
 		SMLM_CHECK_EQ(unit, large.longest[phase], small.longest[phase]);
 		SMLM_CHECK_EQ(unit, large.units[phase] - small.units[phase],
-		    more);
+		    phase == SMLM_SCHED_COLLECTOR_STEP_COMPUTE ? words : runs);
 	}
 }
 
