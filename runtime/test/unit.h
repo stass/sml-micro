@@ -61,6 +61,9 @@ void	smlm_unit_fail(smlm_unit_t *unit, const char *file, int line,
 void	smlm_unit_fail_eq(smlm_unit_t *unit, const char *file, int line,
     const char *expr, intmax_t got, intmax_t want);
 
+/* Whether a check of the running case failed: a long case ends there. */
+bool	smlm_unit_failed(const smlm_unit_t *unit);
+
 /*
  * A zeroed allocation of exactly bytes, or of one byte for none, so that an
  * access past what a test asked for is a sanitizer report.  When memory

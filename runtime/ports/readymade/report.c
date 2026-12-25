@@ -16,8 +16,9 @@ static_assert(SMLM_HEALTH_CALLERS == SMLM_SLOT_REPORT_CALLERS,
 /* ---- a line ------------------------------------------------------------- */
 
 /*
- * The one writer of a line's bytes.  Every line of the format is shorter than the
- * line's room, so a line that is not is a fault of the firmware's own words.
+ * The one writer of a line's bytes.  The line's room holds every line of the
+ * format with the newline that goes before an opening one, so a line that it does
+ * not hold is a fault of the firmware's own words.
  */
 static void
 put(smlm_ready_report_t *r, char c)

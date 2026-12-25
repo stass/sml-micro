@@ -12,6 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "loader_line.h"
+
 /* The report's text as it grows. */
 typedef struct writer writer_t;
 
@@ -41,6 +43,25 @@ put_identity(writer_t *w, const smlm_slot_identity_t *identity)
 {
 	put(w, "smlmicro %08" PRIx32 " %s %s\n", identity->format,
 	    identity->version.untrusted, identity->board.untrusted);
+}
+
+/* The line of a command's result, in the identity line's place. */
+static void
+put_result(writer_t *w, const smlm_slot_report_t *report)
+{
+	const char *version = report->identity.version.untrusted;
+	const char *board = report->identity.board.untrusted;
+	const size_t length = smlm_loader_line_write(&(smlm_loader_line_t){
+	    .kind = SMLM_SLOT_LOADER_LINE_RESULT, .number = report->number,
+	    .format = report->identity.format,
+	    .version = { (const uint8_t *)version, strlen(version) },
+	    .board = { (const uint8_t *)board, strlen(board) } },
+	    (uint8_t *)w->text + w->length, SMLM_FUZZ_SLOT_TEXT - w->length);
+
+	if (length == 0)
+		abort();
+	w->length += length;
+	w->text[w->length] = '\0';
 }
 
 static const char *
@@ -139,7 +160,10 @@ smlm_fuzz_slot_write(const smlm_slot_report_t *report,
 {
 	writer_t w = { .text = text };
 
-	put_identity(&w, &report->identity);
+	if (report->number != 0)
+		put_result(&w, report);
+	else
+		put_identity(&w, &report->identity);
 	if (report->slot == SMLM_SLOT_SLOT_STATE_NONE)
 		put(&w, "none\n");
 	else if (report->slot == SMLM_SLOT_SLOT_STATE_FOREIGN)

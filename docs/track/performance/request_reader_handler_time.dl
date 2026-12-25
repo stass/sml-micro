@@ -1,0 +1,11 @@
+item(id: :request_reader_handler_time, title: "What the reader of the load request costs in the UART's handler is unmeasured", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    smlm_request_reader_take (runtime/ports/readymade/restart.c) runs above the engine. Every
+    newline, an empty line's too, has the tag looked up and, for a line of 23 bytes at most, its
+    CRC-32 taken bit by bit. The room bounds it; under a flood of newlines at the console's rate the
+    share of the processor it takes is not known.
+    """).
+  idea(name: :length_before_the_reader, claim: "Dropping a line whose length is not the request's before it is read makes a flood of short lines cost under a tenth of a request each, by the cycle counter on the nRF54L15", verdict: :untested,
+    evidence: "Not measured: no board firmware links the reader yet.").
+}

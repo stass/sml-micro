@@ -1706,15 +1706,87 @@ foreach(seed_case IN ITEMS
 	set(name test_slot_seed_${seed})
 	add_executable(${name} test_slot.c fuzz_slot.c
 	    ${PROJECT_SOURCE_DIR}/src/slot_header.c
-	    ${PROJECT_SOURCE_DIR}/src/slot_report.c)
+	    ${PROJECT_SOURCE_DIR}/src/slot_report.c
+	    ${PROJECT_SOURCE_DIR}/src/loader_line.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
 	    ${PROJECT_SOURCE_DIR}/include)
-	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_run_lines smlm_tables)
 	target_compile_definitions(${name} PRIVATE SMLM_SLOT_SEED_${seed_macro}
 	    "SMLM_FUZZ_SLOT_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/slot\"")
 	add_test(NAME ${name} COMMAND ${name} ${case})
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
 	    "FAIL ${case}: .*test_slot\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The loader over a serial port (ports/readymade: loader, restart) on a board of
+# the host's (loader_board.h): the vectors that the specification judged
+# (smlm_loader_vectors.h), test_loader, the fuzz target of what the board reads
+# (fuzz_loader.h), whose committed findings test_loader reads, and
+# fuzz_loader_seeds, which writes its seed corpus.
+set(smlm_loader_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/loader)
+add_custom_command(
+    OUTPUT ${smlm_loader_vectors_dir}/smlm_loader_vectors.h
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/loader_vectors.rb
+        ${smlm_loader_vectors_dir}
+    DEPENDS ${smlm_tables_inputs}
+    COMMENT "Generating the loader vectors of spec/slot"
+    VERBATIM)
+add_library(smlm_loader_vectors INTERFACE
+    ${smlm_loader_vectors_dir}/smlm_loader_vectors.h)
+target_include_directories(smlm_loader_vectors INTERFACE
+    ${smlm_loader_vectors_dir})
+set(smlm_loader_sources ${PROJECT_SOURCE_DIR}/ports/readymade/loader.c
+    ${PROJECT_SOURCE_DIR}/ports/readymade/restart.c)
+add_library(smlm_loader STATIC ${smlm_loader_sources})
+target_compile_options(smlm_loader PRIVATE ${SMLM_FREESTANDING})
+target_include_directories(smlm_loader
+    PUBLIC ${PROJECT_SOURCE_DIR}/ports/readymade
+    PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(smlm_loader PUBLIC smlm_slot)
+add_library(smlm_fuzz_loader STATIC fuzz_loader.c loader_board.c)
+target_include_directories(smlm_fuzz_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(smlm_fuzz_loader PUBLIC smlm_loader)
+target_link_libraries(test_loader PRIVATE smlm_fuzz_loader smlm_loader_vectors)
+target_compile_definitions(test_loader PRIVATE
+    "SMLM_FUZZ_LOADER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/loader\"")
+add_executable(fuzz_loader_seeds fuzz_loader_seeds.c)
+target_link_libraries(fuzz_loader_seeds PRIVATE smlm_fuzz_loader)
+
+# The seeded faults of the loader: test_loader built over sources compiled with
+# one fault, which passes only if the named case fails, for the reason named: the
+# slot's rule that the board saw broken, or the check of test_loader.c.  Begin's
+# bound, end's count, a line's check, the last block's fill, the reading back of
+# an erase and the end of a transfer whose write failed left out; and a mark
+# taken after any reset.
+foreach(seed_case IN ITEMS
+    "loader_seed_no_capacity|test_too_long|broken: a write past the slot"
+    "loader_seed_end_uncounted|test_every_order|broken: a header over a part of an image"
+    "loader_seed_check|test_request|choice.number is [0-9]+, expected 0"
+    "loader_seed_no_fill|test_loads|broken: a write that is not of whole blocks"
+    "loader_seed_no_read_back|test_every_order|answer.kind is [0-9]+, expected [0-9]+"
+    "loader_seed_failure_kept|test_every_order|answer.rule is [0-9]+, expected [0-9]+"
+    "restart_seed_any_reset|test_starts|choice.number is [0-9]+, expected 0")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	list(GET seed_case 2 reason)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_${seed})
+	add_executable(${name} test_loader.c fuzz_loader.c loader_board.c
+	    ${smlm_loader_sources} ${PROJECT_SOURCE_DIR}/src/loader_line.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/ports/readymade)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_slot
+	    smlm_loader_vectors)
+	target_compile_definitions(${name} PRIVATE SMLM_${seed_macro}
+	    "SMLM_FUZZ_LOADER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/loader\"")
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "${reason}.*FAIL ${case}: |FAIL ${case}: .*test_loader\\.c:[0-9]+: ${reason}")
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
@@ -2844,6 +2916,10 @@ if(SMLM_FUZZER)
 	target_link_libraries(fuzz_slot PRIVATE smlm_slot)
 	target_link_options(fuzz_slot PRIVATE -fsanitize=fuzzer)
 
+	add_executable(fuzz_loader fuzz_loader.c loader_board.c)
+	target_link_libraries(fuzz_loader PRIVATE smlm_loader)
+	target_link_options(fuzz_loader PRIVATE -fsanitize=fuzzer)
+
 	add_executable(fuzz_board_text fuzz_board_text.c)
 	target_link_libraries(fuzz_board_text PRIVATE smlm_board)
 	target_link_options(fuzz_board_text PRIVATE -fsanitize=fuzzer)
@@ -2882,6 +2958,7 @@ if(SMLM_FUZZER)
 	        --fuzz shapes:$<TARGET_FILE:fuzz_shapes>:$<TARGET_FILE:fuzz_shapes_seeds>
 	        --fuzz run_line:$<TARGET_FILE:fuzz_run_line>:$<TARGET_FILE:fuzz_run_line_seeds>
 	        --fuzz slot:$<TARGET_FILE:fuzz_slot>:$<TARGET_FILE:fuzz_slot_seeds>
+	        --fuzz loader:$<TARGET_FILE:fuzz_loader>:$<TARGET_FILE:fuzz_loader_seeds>
 	        --fuzz board_text:$<TARGET_FILE:fuzz_board_text>:$<TARGET_FILE:fuzz_board_text_seeds>
 	        --fuzz schemas:$<TARGET_FILE:fuzz_schemas>:$<TARGET_FILE:fuzz_schemas_seeds>
 	        --fuzz tables:$<TARGET_FILE:fuzz_tables>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
@@ -2893,7 +2970,7 @@ if(SMLM_FUZZER)
 	add_dependencies(soak fuzz_admission fuzz_admission_seeds
 	    fuzz_container fuzz_container_seeds fuzz_trace fuzz_trace_seeds
 	    fuzz_shapes fuzz_shapes_seeds fuzz_run_line fuzz_run_line_seeds
-	    fuzz_slot fuzz_slot_seeds fuzz_board_text fuzz_board_text_seeds
+	    fuzz_slot fuzz_slot_seeds fuzz_loader fuzz_loader_seeds fuzz_board_text fuzz_board_text_seeds
 	    fuzz_schemas fuzz_schemas_seeds fuzz_tables
 	    fuzz_messages fuzz_decode test_schedules)
 endif()

@@ -60,18 +60,20 @@ struct smlm_slot_process {
 };
 
 /*
- * A report.  digest and load are a present slot's: load is the kind of the
- * line that gives the load's outcome, damaged, refused or app.  A refused
- * image has rule and, if has_need, need; held_by is then holder, with the
- * need holder, or reserved, or 0 when the refusal is not of a thing in use;
- * and names are the board's.  An admitted app has app and its processes, of
- * which the board left left_out unsaid.  A member that the report did not
- * state is zero.
+ * A report.  number is that of the command which the board's start ended, or 0
+ * for a start that ended none.  digest and load are a present slot's: load is
+ * the kind of the line that gives the load's outcome, damaged, refused or app.
+ * A refused image has rule and, if has_need, need; held_by is then holder,
+ * with the need holder, or reserved, or 0 when the refusal is not of a thing
+ * in use; and names are the board's.  An admitted app has app and its
+ * processes, of which the board left left_out unsaid.  A member that the
+ * report did not state is zero.
  */
 typedef struct smlm_slot_report smlm_slot_report_t;
 
 struct smlm_slot_report {
 	smlm_slot_identity_t	identity;
+	uint32_t		number;
 	smlm_slot_slot_state_t	slot;
 	uint8_t			digest[SMLM_SLOT_HEADER_DIGEST_SIZE];
 	smlm_slot_line_kind_t	load;
@@ -104,8 +106,9 @@ typedef enum smlm_slot_reading {
  * A reader of a stream of reports.  Its report is to be read only when a byte
  * gave WHOLE, or for its identity OTHER_FORMAT, and before the next byte.
  * last is the kind of the report's last line, or 0 outside a report.  line
- * holds the start of the line that is arriving; of one past its room it holds
- * more than any line of the format has, which is therefore none.
+ * holds the start of the line that is arriving, whose room is that of every line
+ * a board says; of one past its room it holds more than any line of the format
+ * has, which is therefore none.
  */
 typedef struct smlm_slot_reader smlm_slot_reader_t;
 
@@ -113,7 +116,7 @@ struct smlm_slot_reader {
 	smlm_slot_report_t	report;
 	smlm_slot_line_kind_t	last;
 	size_t			length;
-	uint8_t			line[SMLM_SLOT_LINE_BYTES];
+	uint8_t			line[SMLM_SLOT_ANSWER_LINE_BYTES];
 };
 
 /* Prepares a reader for the first byte of a stream. */
@@ -121,7 +124,8 @@ void	smlm_slot_reader_begin(smlm_slot_reader_t *reader);
 
 /*
  * Takes the stream's next byte.  Bytes outside a report are passed over, and
- * an identity line starts a report wherever it stands.
+ * an identity line starts a report wherever it stands, as does the line of a
+ * command's result in its place.
  */
 smlm_slot_reading_t	smlm_slot_reader_take(smlm_slot_reader_t *reader,
     uint8_t byte);

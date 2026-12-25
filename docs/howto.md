@@ -4617,8 +4617,14 @@ Run from repo root.
   `state_line()` in the reader and the writer in `fuzz_slot.c`; a change
   of place, capacity, header or lines raises `format`. The loader over a
   serial port (request, frames, answers, states, mark, deadline):
-  `spec/slot/loader.dl`, read with `slot.dl`; not rendered to C yet. Its
-  model: `spec/tla/Loader.tla`.
+  `spec/slot/loader.dl`, read with `slot.dl`, rendered into the same
+  `smlm_slot.h`. Its lines, both ways, one reader + writer for board and
+  computer: `runtime/src/loader_line.{h,c}` (`smlm_loader_line_read`,
+  `_write`; a new field = `number_of()`/`read_field()`/`put_field()`). States,
+  refusals, starts = test data only: `tools/gen/loader_vectors.rb DIR` ->
+  `smlm_loader_vectors.h` (the spec judges every line in every state). A
+  report opened by a `result` line: `smlm_slot_report_t.number`. Model:
+  `spec/tla/Loader.tla`.
 * `smlm new NAME` (a first project): `tools/smlm/new_project.{h,c}` writes
   `NAME/NAME.sml` + `NAME/NAME.toml`, the bytes of
   `examples/blink/blink.{sml,toml}` put in by `#embed` (a change of
@@ -4663,7 +4669,17 @@ Run from repo root.
   console): board-neutral `runtime/ports/readymade/`: `start.{h,c}` = slot's
   bytes -> image or none, engine sized to the arena, policy "any entry";
   `report.{h,c}` = the report's lines, piece by piece, one snapshot each
-  (`smlm_ready_report_next`/`_took`/`_wake`). RP2040 main:
+  (`smlm_ready_report_next`/`_took`/`_wake`). Board loaded over its serial
+  port, no RP2040 code: `restart.{h,c}` = mode of a start
+  (`smlm_restart_choose`), the mark's one writer, normal mode's request
+  reader (`smlm_request_reader_take`, for the UART handler);
+  `loader.{h,c}` = load mode over a `smlm_loader_port_t` the port fills
+  (`smlm_loader_begin`, then `smlm_loader_pass` per loop pass;
+  `smlm_loader_result_line` = what to hand `smlm_ready_report_begin` as
+  identity after a `done` mark). Host: `runtime/test/loader_board.{h,c}` =
+  a port that records + judges each write; `test_loader` + `test_loader_seed_*`,
+  `test_restart_seed_*`; fuzz target `fuzz_loader`, findings
+  `runtime/test/fuzz/loader/`. RP2040 main:
   `runtime/ports/rp2040/ready.c`; one firmware per board =
   `smlm_rp2040_ready(NAME TABLE BOARD)` in the port's CMakeLists.txt
   (`rp2040_ready`, `rp2040_ready_pico`; `_watched` counts D7's changes in

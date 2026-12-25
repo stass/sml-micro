@@ -45,8 +45,9 @@ struct smlm_ready_state {
 };
 
 /*
- * The firmware's side of the console.  identity is the identity line, a string,
- * and the tables are the engine's.  engine is null unless its app was admitted.
+ * The firmware's side of the console.  identity is the line that opens each
+ * report, a string: the identity line, or the line of a command's result in its
+ * place.  The tables are the engine's.  engine is null unless its app was admitted.
  * opening is the opening of the console that is served, 0 while it is closed.
  * While telling, last is the kind of the report's last line, index how many
  * processes or entries of the board's table are behind it and names how many of
@@ -70,7 +71,7 @@ struct smlm_ready_report {
 	uint32_t		 callers;
 	uint32_t		 sent;
 	uint32_t		 length;
-	char			 line[SMLM_SLOT_LINE_BYTES + 1];
+	char			 line[SMLM_SLOT_ANSWER_LINE_BYTES];
 	smlm_ready_state_t	 state;
 };
 

@@ -322,12 +322,14 @@ target_link_libraries(smlm_run_lines PUBLIC smlm_tables)
 target_compile_options(smlm_run_lines PRIVATE ${SMLM_FREESTANDING})
 
 # The readers of the app slot's header and of the ready-made firmware's report,
-# and the digest by which the header names the image.
+# the lines of the loader over a serial port, and the digest by which the header
+# names the image.
 add_library(smlm_slot STATIC ${PROJECT_SOURCE_DIR}/src/slot_header.c
-    ${PROJECT_SOURCE_DIR}/src/slot_report.c ${PROJECT_SOURCE_DIR}/src/sha256.c)
+    ${PROJECT_SOURCE_DIR}/src/slot_report.c
+    ${PROJECT_SOURCE_DIR}/src/loader_line.c ${PROJECT_SOURCE_DIR}/src/sha256.c)
 target_include_directories(smlm_slot INTERFACE
     ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_slot PUBLIC smlm_tables)
+target_link_libraries(smlm_slot PUBLIC smlm_run_lines smlm_tables)
 target_compile_options(smlm_slot PRIVATE ${SMLM_FREESTANDING})
 
 # The host tools over the runtime, hosted C built for the machine the build

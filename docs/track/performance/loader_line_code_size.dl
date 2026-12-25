@@ -1,0 +1,11 @@
+item(id: :loader_line_code_size, title: "The reader and writer of the serial loader's lines are most of the load mode's code", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Compiled for a Cortex-M33 by the pinned device clang, runtime/src/loader_line.c is 7.6 KB at -O2
+    and 4.0 KB at -Os, beside 2.1 KB and 1.9 KB for ports/readymade/loader.c and restart.c. It reads
+    and writes both sides of the format from its tables, of which a board needs the reading of the
+    lines to it and the writing of those from it. No firmware links it yet.
+    """).
+  idea(name: :size_optimized_loader, claim: "Built at -Os in the firmware, the load mode's three files are under 6 KB, and a load takes no longer, since the wire sets its time", verdict: :untested,
+    evidence: "5.9 KB at -Os compiled apart; not linked, and no load timed.").
+}

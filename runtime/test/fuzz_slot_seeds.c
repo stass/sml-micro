@@ -43,6 +43,8 @@ int
 main(int argc, char **argv)
 {
 	const char *none = IDENTITY "none\nend\n";
+	const char *result = "result d6ba7cea 00000007 00000001 0.1.0 Pico\n"
+	    "none\nend\n";
 	const char *refused = PRESENT "refused in_use\nneed 00000002\n"
 	    "name GP0\nname GP1\nend\n";
 	const char *runs = PRESENT "app running\n"
@@ -65,6 +67,8 @@ main(int argc, char **argv)
 	    IDENTITY, strlen(IDENTITY));
 	failed |= write_seed(argv[1], "report_none", SMLM_FUZZ_SLOT_REPORT, none,
 	    strlen(none));
+	failed |= write_seed(argv[1], "report_result", SMLM_FUZZ_SLOT_REPORT,
+	    result, strlen(result));
 	failed |= write_seed(argv[1], "report_refused", SMLM_FUZZ_SLOT_REPORT,
 	    refused, strlen(refused));
 	failed |= write_seed(argv[1], "report_runs", SMLM_FUZZ_SLOT_REPORT, runs,

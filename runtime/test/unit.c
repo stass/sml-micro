@@ -38,6 +38,12 @@ smlm_unit_fail_eq(smlm_unit_t *unit, const char *file, int line,
 	    file, line, expr, got, want);
 }
 
+bool
+smlm_unit_failed(const smlm_unit_t *unit)
+{
+	return (unit->failed);
+}
+
 void *
 smlm_unit_alloc(size_t bytes)
 {

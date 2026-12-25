@@ -12,6 +12,7 @@
  */
 
 #include "slot_report.h"
+#include "loader_line.h"
 
 /*
  * A field as it stands in the line, count bytes at at; number is the value of
@@ -25,11 +26,16 @@ struct value {
 	uint32_t	 number;
 };
 
-/* A line of the format: its kind, and a value for each field of that kind. */
+/*
+ * A line of the format: its kind, and a value for each field of that kind.  The
+ * line of a command's result is an identity line that has the command's number;
+ * number is 0 for every other line.
+ */
 typedef struct line line_t;
 
 struct line {
 	smlm_slot_line_kind_t	kind;
+	uint32_t		number;
 	value_t			values[SMLM_SLOT_LINE_FIELD_COUNT + 1];
 };
 
@@ -175,6 +181,7 @@ parse_line(const uint8_t *bytes, size_t count, line_t *line)
 	smlm_slot_form_t form;
 
 	line->kind = kind_of_tag(bytes, at);
+	line->number = SMLM_SLOT_NO_NUMBER;
 	if (line->kind == 0)
 		return (false);
 	for (uint32_t position = 1;
@@ -193,6 +200,30 @@ parse_line(const uint8_t *bytes, size_t count, line_t *line)
 		at = end;
 	}
 	return (at == count);
+}
+
+/*
+ * Reads a line of count bytes, its newline left out, as the line of a command's
+ * result, which stands for an identity line.
+ */
+static bool
+parse_result(uint8_t *bytes, size_t count, line_t *line)
+{
+	smlm_loader_line_t result;
+	value_t *values = line->values;
+
+	if (!smlm_loader_line_read(bytes, count, SMLM_SLOT_SIDE_TO_HOST,
+	    &result) || result.kind != SMLM_SLOT_LOADER_LINE_RESULT ||
+	    result.number == SMLM_SLOT_NO_NUMBER)
+		return (false);
+	line->kind = SMLM_SLOT_LINE_KIND_IDENTITY;
+	line->number = result.number;
+	values[SMLM_SLOT_LINE_FIELD_IDENTITY_FORMAT].number = result.format;
+	values[SMLM_SLOT_LINE_FIELD_IDENTITY_VERSION] = (value_t){
+	    .at = result.version.untrusted, .count = result.version.count };
+	values[SMLM_SLOT_LINE_FIELD_IDENTITY_BOARD] = (value_t){
+	    .at = result.board.untrusted, .count = result.board.count };
+	return (true);
 }
 
 /* A value holds less than a line, so it fits with its zero byte. */
@@ -334,6 +365,7 @@ state_line(smlm_slot_report_t *report, const line_t *line)
 		*report = (smlm_slot_report_t){ 0 };
 #endif
 		report->identity = identity_of(line);
+		report->number = line->number;
 		return (true);
 	case SMLM_SLOT_LINE_KIND_NONE:
 		report->slot = SMLM_SLOT_SLOT_STATE_NONE;
@@ -400,7 +432,8 @@ static smlm_slot_reading_t
 take_line(smlm_slot_reader_t *reader, size_t length)
 {
 	line_t line;
-	bool parsed = parse_line(reader->line, length, &line);
+	bool parsed = parse_line(reader->line, length, &line) ||
+	    parse_result(reader->line, length, &line);
 	bool opens = parsed && line.kind == SMLM_SLOT_LINE_KIND_IDENTITY;
 	if (!opens && reader->last == 0)
 		return (SMLM_SLOT_READING_MORE);
@@ -427,7 +460,7 @@ smlm_slot_reader_take(smlm_slot_reader_t *reader, uint8_t byte)
 	size_t length = reader->length;
 
 	if (byte != '\n') {
-		if (length < SMLM_SLOT_LINE_BYTES - 1)
+		if (length < sizeof(reader->line) - 1)
 			reader->line[reader->length++] = byte;
 		return (SMLM_SLOT_READING_MORE);
 	}
