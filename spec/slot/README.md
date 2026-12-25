@@ -13,7 +13,7 @@ The program is `slot.dl`, and `loader.dl` over it for the serial port, whose cas
 | `header_field`; `layout`, `field`, `header_offset` | The header's fields in order; their offsets and the header's size are derived | "The slot" |
 | `chip`, `chip_figure`, `erase_way` | Where a chip's flash is mapped, the smallest flash of a supported board, the erase unit and how a unit is erased, the write block, and the place of the slot | "The slot" |
 | `identity_place`, `kept_range` | On a chip with a loader of its own, the bytes the chip fixes at a firmware's start and the place of the identity line; the ranges of a chip's flash that belong to the firmware and to Zephyr's storage | "What the firmware says"; design 30, "Flash" |
-| `loader_constant`, `serial_chip` | The bytes of a frame, the bounds of a line each way, the report's interval, the load mode's deadline; the chips loaded over their serial port | "The loader over a serial port" |
+| `loader_constant`, `serial_chip` | The bytes of a frame, the bounds of a line each way, the report's interval, the load mode's deadline; the chips loaded over their serial port, with the port's rate | "The loader over a serial port" |
 | `loader_alphabet`, `shape`, `word_of`, `loader_line`, `loader_field`, `field_name`, `loader_line_field`, `names_board`, `opens_report`, `loader_longest`, `loader_bound` | The request, the four frames, the loader's three lines and the line that opens the report of a result: their fields, forms and longest length, and the room of the request's reader | "The frames", "One number for a command" |
 | `header_write`, `load_wire` | The header with its fill, in whole write blocks; the characters and the time of the largest load | "The frames", "Costs" |
 | `loader_state`, `admits`, `request_outcome`, `leads`, `after_failure`, `refused_in`, `refusal`; `arrival`, `dropped`, `judged` | The load mode's states with the lines each admits and where they lead, what is dropped, the rules that refuse a frame, and the judgment of a frame by them | "The frames" |
@@ -73,10 +73,10 @@ A unit's bytes are what the decision looks at: the header's fields, and whether 
 - **A chip added leaves `format` as it is.** What a writer of this format knows of the other chips still holds.
 - **The check is a line's first field,** since a line that names the board ends in text.
 - **A line's tag has one meaning on the port,** so `end` is spelled `publish` and the report's last line keeps `end`.
-- **A frame brings 384 bytes:** 24 write blocks of the nRF54L15 and 128 groups of base64, so only the last frame has padding. The largest load is then 396,140 characters with its answers, 34.4 s at 115,200 baud and 4.0 s at 1,000,000; what longer frames would save as measured is in design 28, "The rate".
+- **A frame brings 384 bytes:** 24 write blocks of the nRF54L15 and 128 groups of base64, so only the last frame has padding. The largest load is then 396,140 characters with its answers, 4.0 s at the nRF54L15's 1,000,000 baud; what longer frames would save as measured is in design 28, "The rate".
 - **A data frame may be shorter than the most,** if it is whole write blocks or ends the image: the loader keeps no part of a block between frames.
 - **The refusal `memory` has no case,** since a frame's fields do not decide it.
-- **The console's rate is left out** until a board's firmware has it. The nRF54L15's board is qualified at 1,000,000 baud (design 28, "The rate"); `slowest_baud` bounds the deadline alone.
+- **The console's rate is a column of `serial_chip`:** the nRF54L15's board is qualified at 1,000,000 baud (design 28, "The rate"), and the deadline is held against that rate. The board's test firmware, through which nothing is loaded, has a rate of its own. A second board with this chip and another rate would give the relation a board's column.
 
 ## Findings
 

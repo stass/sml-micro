@@ -206,7 +206,7 @@ class TestLoader < Minitest::Test
 
   # As in TestSlot: each rule's sample, and everything its edits break.
   SAMPLES = {
-    serial_chip_unknown: [[["serial_chip(chip: :nrf54l15).", "serial_chip(chip: :nrf54l15).\nserial_chip(chip: :nrf52840)."]],
+    serial_chip_unknown: [[["serial_chip(chip: :nrf54l15, baud: 1000000).", "serial_chip(chip: :nrf54l15, baud: 1000000).\nserial_chip(chip: :nrf52840, baud: 1000000)."]],
                           [[:serial_chip_unknown, :nrf52840]]],
     word_long: [[["brought_by(name: :watchdog).", "brought_by(name: :watchdog_of_the_chip)."]],
                 [[:word_long, "watchdog_of_the_chip"]]],
@@ -227,7 +227,7 @@ class TestLoader < Minitest::Test
     header_not_blocks: [[["w = (b + u - 1) / u * u", "w = b + u - u"]], [[:header_not_blocks, :nrf54l15]]],
     data_not_blocks: [[["name: :data_bytes, value: 384", "name: :data_bytes, value: 381"]], [[:data_not_blocks, :nrf54l15]]],
     data_not_groups: [[["name: :data_bytes, value: 384", "name: :data_bytes, value: 368"]], [[:data_not_groups]]],
-    deadline_short: [[["name: :load_deadline_ms, value: 120000", "name: :load_deadline_ms, value: 60000"]],
+    deadline_short: [[["name: :load_deadline_ms, value: 120000", "name: :load_deadline_ms, value: 7900"]],
                      [[:deadline_short, :nrf54l15]]],
     line_undecided: [[["refused_in(state: :asked, line: :data, rule: :no_begin).\n", ""]], [[:line_undecided, :asked, :data]]],
     line_decided_twice: [[["refused_in(state: :asked, line: :data", "refused_in(state: :asked, line: :clear, rule: :no_begin).\nrefused_in(state: :asked, line: :data"]],
@@ -341,10 +341,12 @@ class TestLoader < Minitest::Test
   end
 
   def test_figures
+    rates = model.rows(:constant).select { _1.name.end_with?("_console_baud") }
+    assert_equal [[:nrf54l15_console_baud, 1_000_000]], rates.map { [_1.name, _1.value] }
     longest = model.rows(:loader_longest).to_h { [_1.line, _1.bytes] }
     assert_equal({ request: 23, begin: 98, data: 545, end: 26, clear: 24, opening: 149, expects: 35, refuses: 43,
                    result: 132 }, longest)
     assert_equal [[:nrf54l15, 48]], model.rows(:header_write).map { [_1.chip, _1.bytes] }
-    assert_equal [[396_140, 34_387]], model.rows(:load_wire).map { [_1.characters, _1.ms] }
+    assert_equal [[396_140, 3_961]], model.rows(:load_wire).map { [_1.characters, _1.ms] }
   end
 end

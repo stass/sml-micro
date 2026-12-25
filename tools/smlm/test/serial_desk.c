@@ -19,8 +19,8 @@
 #include "smlmicro.h"
 
 enum {
-	/* Ten bits of a byte at 115200 baud, in nanoseconds. */
-	BYTE_NS = 86806,
+	/* Ten bits of a byte at the console's rate, in nanoseconds. */
+	BYTE_NS = 1000000000 / (SMLM_SLOT_NRF54L15_CONSOLE_BAUD / 10),
 	/* A start, from the reset to the first line. */
 	START_US = 50000,
 	WATCHDOG_US = 8000000,
@@ -30,8 +30,8 @@ enum {
 
 desk_t	desk;
 
-static const serial_bridge_t	bridge = { .port = 1, .baud = 115200,
-	.capacity = BOARD_CAPACITY };
+static const serial_bridge_t	bridge = { .port = 1,
+	.baud = SMLM_SLOT_NRF54L15_CONSOLE_BAUD, .capacity = BOARD_CAPACITY };
 
 uint32_t
 desk_random(void)
@@ -359,6 +359,10 @@ open_port(void *context, const serial_port_t *port, board_port_t *out)
 		out->error = EACCES;
 		snprintf(out->group_untrusted, sizeof(out->group_untrusted),
 		    "dialout");
+		return (-1);
+	}
+	if (desk.ports[number] == DESK_RATELESS) {
+		out->error = EINVAL;
 		return (-1);
 	}
 	desk.open[number] = true;

@@ -4325,8 +4325,9 @@ Run from repo root.
 * nRF54L15 console at 1,000,000 baud (design 28, "The rate"; the test firmware
   stays at 115200): Zephyr's async UART API, not `uart_irq_*`, which loses bytes
   beside the radio; start the receiver again on `UART_RX_DISABLED`, since each
-  change of the port's rate gives framing errors. Host: macOS
-  `termios` + `stty` refuse the rate -> `ioctl` `IOSSIOSPEED` behind the raw
+  change of the port's rate gives framing errors. Host: `console_open_port`
+  (`tools/smlm/console.c`) sets it on each system; by hand on macOS, whose
+  `termios` + `stty` refuse the rate, `ioctl` `IOSSIOSPEED` behind the raw
   settings; send nothing for 10 ms behind the opening. Probe firmware + host
   scripts (lines, flash, cuts, resets, pads):
   records:measurements/2026-12-25-serial-loader-on-the-nrf54l15/scripts@7bceb90.
@@ -4723,15 +4724,21 @@ Run from repo root.
   signals; temporary directory); `picotool.{h,c}` = the one builder of
   `picotool` commands (range inside the slot, `--bus --address` of the one
   device) + readers of its output; `tool_run.{h,c}` = any run of another
-  program (argv, deadline, its group killed); `console.{h,c}` = serial,
-  read only; `usb_devices_{macos,linux,freebsd}.c` = the list (IOKit,
-  sysfs, sysctl `dev.umass|umodem.N`; `usb_text.c` reads the last).
+  program (argv, deadline, its group killed); `console.{h,c}` = serial:
+  the RP2040's read only, or a port at its board's rate;
+  `usb_devices_{macos,linux,freebsd}.c` = the list (IOKit, sysfs, sysctl
+  `dev.umass|umodem.N`; `usb_text.c` reads the last).
   Board on a serial port (nRF54L15): `serial_board.{h,c}` = listening,
   request, frames, starting over, over `board_host_t`'s port calls
   (`board_work.h` = the command shared w/ `board.c`; `stay()` is common);
+  a rate without a case in `speed_of` (`console.c`) is refused on Linux
+  (`test_port_rate` opens at the one bridge's rate: a second one w/ another
+  rate joins it). A pseudo-terminal takes 1,000,000 baud on macOS + Linux; FreeBSD's answers
+  success and stays at 115,200;
   `board_lines.{h,c}` = reader of single lines (who the board is, the
   loader's answers); `serial_ports.{h,c}` = the table of bridges (new
-  debug chip = one row, w/ its source, never a serial number) + the pick of
+  debug chip = one row, w/ its source, never a serial number; the rate = the
+  chip's `serial_chip` row in `spec/slot/loader.dl`) + the pick of
   a device's n-th port; the lists: `usb_devices_*.c` `serial_ports_list`.
   Test `test_serial_board` (seeds `test_serial_board_seed_*`) over
   `test/serial_desk.{h,c}`: the load mode's real code behind two timed

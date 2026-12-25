@@ -283,7 +283,41 @@ test_port(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !console_write(fd, sent, sizeof(sent), 100));
 	(void)close(fd);
 	SMLM_CHECK_EQ(unit, console_open_port("/dev/null", 115200), -1);
-	SMLM_CHECK_EQ(unit, console_open_port("/dev/null", 9601), -1);
+	SMLM_CHECK(unit, errno != EINVAL);
+}
+
+/*
+ * A port has the rate that it was opened at, a board's, or it is refused:
+ * FreeBSD holds a pseudo-terminal at 115200 baud and answers that the rate was
+ * set.
+ */
+static void
+test_port_rate(smlm_unit_t *unit)
+{
+	const uint32_t baud = serial_bridge_of(0x1366, 0x1069)->baud;
+	const int board = posix_openpt(O_RDWR | O_NOCTTY);
+	struct termios t;
+	int fd;
+
+	SMLM_CHECK(unit, board != -1 && grantpt(board) == 0 &&
+	    unlockpt(board) == 0);
+	fd = console_open_port(ptsname(board), baud);
+#ifdef __FreeBSD__
+	SMLM_CHECK_EQ(unit, fd, -1);
+	SMLM_CHECK_EQ(unit, errno, EINVAL);
+	fd = console_open_port(ptsname(board), 115200);
+	SMLM_CHECK(unit, fd != -1 && tcgetattr(fd, &t) == 0);
+	SMLM_CHECK(unit, cfgetospeed(&t) == 115200);
+#else
+	SMLM_CHECK(unit, fd != -1 && tcgetattr(fd, &t) == 0);
+#ifdef __linux__	/* whose termios has a name for it, no number */
+	SMLM_CHECK(unit, cfgetospeed(&t) == B1000000);
+#else
+	SMLM_CHECK(unit, cfgetospeed(&t) == baud);
+#endif
+#endif
+	(void)close(fd);
+	(void)close(board);
 }
 
 /* The bridge's port is the one whose interface comes in its turn. */
@@ -475,6 +509,7 @@ static const smlm_unit_case_t	cases[] = {
 	SMLM_UNIT_CASE(test_run_openly),
 	SMLM_UNIT_CASE(test_console),
 	SMLM_UNIT_CASE(test_port),
+	SMLM_UNIT_CASE(test_port_rate),
 	SMLM_UNIT_CASE(test_bridge_ports),
 	SMLM_UNIT_CASE(test_version),
 	SMLM_UNIT_CASE(test_last_line),

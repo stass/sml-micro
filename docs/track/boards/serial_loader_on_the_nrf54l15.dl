@@ -19,7 +19,9 @@ item(id: :serial_loader_on_the_nrf54l15, title: "What the load mode rests on tha
     (Z1.N16), from macOS and without an engine
     (records:measurements/2026-12-25-serial-loader-on-the-nrf54l15-corrections.md@ef5202f).
     Open: that Linux and FreeBSD list the bridge, to be read from each host's list with the
-    board attached, and that lines arrive whole from them at 1,000,000 baud; that a request
+    board attached; that smlm's own opening of the port (Z1.N16a) sets 1,000,000 baud on the
+    debug chip on each of the three, macOS through the request that Z1.N15's scripts made, and
+    that lines arrive whole from Linux and FreeBSD at that rate; that a request
     arrives whole beside a running engine, which masks interrupts for up to 15 us; and what a
     loss of power amid a write leaves, where resets alone were tried.
 

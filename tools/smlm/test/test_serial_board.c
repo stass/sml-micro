@@ -153,16 +153,28 @@ static void
 test_closed_ports(smlm_unit_t *unit)
 {
 	lay();
-	desk.port_count = 2;
+	desk.port_count = 3;
 	desk.ports[0] = DESK_HELD;
 	desk.ports[1] = DESK_FORBIDDEN;
+	desk.ports[2] = DESK_RATELESS;
 	SMLM_CHECK_EQ(unit, stop(), BOARD_NOT_ONE);
 	SMLM_CHECK(unit, says("No board found.\n"
 	    "The serial port /dev/cu.port0 is in use by another program, such as "
 	    "a serial terminal. Close that program and run this again.\n"
 	    "The serial port /dev/cu.port1 is open to the group dialout alone, "
 	    "and your account is not in it. Add it, log in again and run this "
-	    "again.\n"));
+	    "again.\n"
+	    "The serial port /dev/cu.port2 does not take 1000000 baud, the rate "
+	    "of the board's console. Unplug the board, plug it in and run this "
+	    "again. If the port says the same, this computer cannot use a board "
+	    "on it.\n"));
+
+	/* The board on the port beside it is found all the same. */
+	lay();
+	desk.port_count = 2;
+	desk.ports[0] = DESK_RATELESS;
+	desk.ports[1] = DESK_BOARD;
+	SMLM_CHECK_EQ(unit, run(SMALL), BOARD_RUNS);
 	desk_clear();
 }
 

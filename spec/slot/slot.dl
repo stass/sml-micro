@@ -97,7 +97,8 @@ relation kept_range(chip: symbol, name: symbol, offset: integer, bytes: integer)
 kept_range(chip: :nrf54l15, name: :firmware, offset: 0, bytes: 794624).
 kept_range(chip: :nrf54l15, name: :storage, offset: 1523712, bytes: 36864).
 
-# A chip's figures for the C, as absolute addresses and byte counts.
+# A chip's figures for the C: absolute addresses and byte counts, and the
+# rate that loader.dl states.
 relation chip_figure(chip: symbol, name: string, value: integer) lone per (chip, name).
 
 chip_figure(chip: c, name: "_erase_bytes", value: e) if chip(name: c, erase_bytes: e).

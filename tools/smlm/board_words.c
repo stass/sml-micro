@@ -88,6 +88,12 @@ say_ports(FILE *to, const board_outcome_t *o)
 			fputs(" is in use by another program, such as a serial "
 			    "terminal. Close that program and run this again.\n",
 			    to);
+		} else if (port->error == EINVAL) {
+			fprintf(to, " does not take %" PRIu32 " baud, the rate "
+			    "of the board's console. Unplug the board, plug it "
+			    "in and run this again. If the port says the same, "
+			    "this computer cannot use a board on it.\n",
+			    port->baud);
 		} else if (port->group_untrusted[0] != '\0') {
 			fputs(" is open to the group ", to);
 			put(to, port->group_untrusted);

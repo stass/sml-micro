@@ -17,9 +17,10 @@ static const serial_bridge_t	bridges[] = {
 	 * The J-Link OB of Nordic's nRF54L15-PDK, under SEGGER's vendor
 	 * number.  Its product number, and that the second of its two serial
 	 * ports carries the chip's console and the first is silent, were read
-	 * on the board; the rate is the one its firmware's console has.
+	 * on the board.
 	 */
-	{ .vendor = 0x1366, .product = 0x1069, .port = 1, .baud = 115200,
+	{ .vendor = 0x1366, .product = 0x1069, .port = 1,
+	    .baud = SMLM_SLOT_NRF54L15_CONSOLE_BAUD,
 	    .capacity = SMLM_SLOT_NRF54L15_CAPACITY },
 };
 

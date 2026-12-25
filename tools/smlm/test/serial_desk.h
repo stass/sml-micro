@@ -43,6 +43,7 @@ typedef enum desk_port {
 	DESK_ANOTHER,		/* a second board, which only says who it is */
 	DESK_HELD,		/* a port that another program holds */
 	DESK_FORBIDDEN,		/* a port of a group that the person is not in */
+	DESK_RATELESS,		/* a port that does not take the rate */
 } desk_port_t;
 
 #define	DESK_PORTS	3

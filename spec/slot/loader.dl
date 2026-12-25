@@ -18,12 +18,14 @@ loader_constant(name: :frame_line_bytes, value: 576).     # past the longest lin
 loader_constant(name: :answer_line_bytes, value: 160).    # the same of every line to the computer, a report's too
 loader_constant(name: :report_interval_ms, value: 1000).  # from the end of one report, or opening line, to the next
 loader_constant(name: :load_deadline_ms, value: 120000).  # the life of a load mode that was asked for
-loader_constant(name: :slowest_baud, value: 115200).      # no console of such a board is slower
 
-# The chips whose boards load over their serial port.
-relation serial_chip(chip: symbol).
+# The chips whose boards load over their serial port, and the rate of that
+# port, which the firmware and the computer both set.
+relation serial_chip(chip: symbol, baud: 1..0xFFFFFFFF) lone per chip.
 
-serial_chip(chip: :nrf54l15).
+serial_chip(chip: :nrf54l15, baud: 1000000).
+
+chip_figure(chip: c, name: "_console_baud", value: r) if serial_chip(chip: c, baud: r).
 
 forbid serial_chip_unknown if serial_chip(chip: c), not chip(name: c).
 
@@ -186,14 +188,14 @@ forbid data_not_blocks if
 forbid data_not_groups if loader_constant(name: :data_bytes, value: b), q = b / 3, q * 3 != b.
 
 # The characters of the largest load, each frame with its answer, and the
-# time that they take on the slowest console at ten bits a character. Half
+# time that they take at the port's rate, ten bits a character. Half
 # of the deadline is for the turns of the line, the memory and lost frames.
 relation load_wire(chip: symbol, characters: integer, ms: integer) lone per chip.
 
 load_wire(chip: c, characters: n, ms: t) if
-  serial_chip(chip: c), chip(name: c, capacity: k), loader_constant(name: :data_bytes, value: b),
+  serial_chip(chip: c, baud: r), chip(name: c, capacity: k), loader_constant(name: :data_bytes, value: b),
   loader_longest(line: :data, bytes: d), loader_longest(line: :expects, bytes: e),
-  loader_constant(name: :slowest_baud, value: r), n = (k + b - 1) / b * (d + e), t = n * 10000 / r.
+  n = (k + b - 1) / b * (d + e), t = n * 10000 / r.
 
 forbid deadline_short if
   load_wire(chip: c, ms: t), loader_constant(name: :load_deadline_ms, value: d), d < 2 * t.

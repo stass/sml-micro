@@ -66,17 +66,20 @@ struct board_program {
 };
 
 /*
- * A serial port on which no board was heard.  error is the number of the
- * system's reason why it did not open, or 0 for one that was listened to; group
- * is the one that may open it, where the person not being in it is the reason, or
- * "".  Both texts are of the system's making, and untrusted.
+ * A serial port on which no board was heard.  baud is the rate that a board's
+ * console has there.  error is the number of the system's reason why the port
+ * did not open, EINVAL being that it does not take that rate, or 0 for one that
+ * was listened to; group is the one that may open it, where the person not being
+ * in it is the reason, or "".  Both texts are of the system's making, and
+ * untrusted.
  */
 typedef struct board_port board_port_t;
 
 struct board_port {
-	char	path_untrusted[SERIAL_PORT_PATH];
-	int	error;
-	char	group_untrusted[32];
+	char		path_untrusted[SERIAL_PORT_PATH];
+	uint32_t	baud;
+	int		error;
+	char		group_untrusted[32];
 };
 
 /*

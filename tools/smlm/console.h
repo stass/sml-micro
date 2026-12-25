@@ -22,8 +22,9 @@ int	console_open(const char *path);
 
 /*
  * The descriptor of the port at path, to read and to write at that rate, or -1
- * with the reason in errno.  While it is open no other program can open the
- * port, unless the system lets that one do anything.
+ * with the reason in errno, which is EINVAL where the port does not take the
+ * rate.  While it is open no other program can open the port, unless the system
+ * lets that one do anything.
  */
 int	console_open_port(const char *path, uint32_t baud);
 

@@ -15,8 +15,8 @@
 /* Waits, in milliseconds, and how often a command is begun. */
 enum {
 	/*
-	 * One interval between two reports, and the longest of them, which is
-	 * a second's worth of characters on the slowest console.
+	 * One interval between two reports, and the longest of them, with room
+	 * to spare.
 	 */
 	LISTEN_MS = 3 * SMLM_SLOT_REPORT_INTERVAL_MS,
 	/* Of that, on one port before the next has its turn. */
@@ -194,6 +194,7 @@ count_heard(board_outcome_t *o, const serial_ports_t *ports,
 		o->ports[o->port_count] = all[i].opened;
 		memcpy(o->ports[o->port_count].path_untrusted,
 		    ports->items[i].path_untrusted, SERIAL_PORT_PATH);
+		o->ports[o->port_count].baud = ports->items[i].bridge->baud;
 		o->port_count++;
 	}
 	return (heard);

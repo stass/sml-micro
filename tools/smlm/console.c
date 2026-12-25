@@ -17,6 +17,9 @@
 
 #include <sys/ioctl.h>
 
+#ifdef __APPLE__
+#include <IOKit/serial/ioss.h>	/* IOSSIOSPEED */
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -59,28 +62,80 @@ console_open(const char *path)
 	return (fd);
 }
 
-/* A rate that has no name here is refused. */
-static bool
-speed_of(uint32_t baud, speed_t *speed)
+/* What termios calls the rate, or B0 for one that has no name here. */
+static speed_t
+speed_of(uint32_t baud)
 {
-	*speed = B115200;
-	return (baud == 115200);
+#ifdef __linux__
+	switch (baud) {
+	case 115200:
+		return (B115200);
+	case 1000000:
+		return (B1000000);
+	default:
+		return (B0);
+	}
+#else
+	return (baud);
+#endif
+}
+
+/*
+ * As set_raw(), at a rate that termios refused, by a request of the driver's
+ * own where the system has one.  That request sets the rate alone, so the rest
+ * is set first, at a rate that termios takes.
+ */
+static int
+set_raw_by_driver(int fd, speed_t speed)
+{
+#ifdef __APPLE__
+	if (set_raw(fd, B115200) == -1)
+		return (-1);
+	if (ioctl(fd, IOSSIOSPEED, &speed) == 0)
+		return (0);
+	/* The driver's other word for a refusal, and a driver without it. */
+	if (errno == EDEVERR || errno == ENOTTY)
+		errno = EINVAL;
+#else
+	(void)fd;
+	(void)speed;
+	errno = EINVAL;
+#endif
+	return (-1);
+}
+
+/* As set_raw(), at that rate; EINVAL where the port does not take it. */
+static int
+set_raw_at(int fd, uint32_t baud)
+{
+	const speed_t speed = speed_of(baud);
+	struct termios t;
+
+	if (speed == B0) {
+		errno = EINVAL;
+		return (-1);
+	}
+	if (set_raw(fd, speed) == -1)
+		return (errno == EINVAL ? set_raw_by_driver(fd, speed) : -1);
+	/* A system may answer that all is done and keep another rate. */
+	if (tcgetattr(fd, &t) == -1)
+		return (-1);
+	if (cfgetispeed(&t) != speed || cfgetospeed(&t) != speed) {
+		errno = EINVAL;
+		return (-1);
+	}
+	return (0);
 }
 
 int
 console_open_port(const char *path, uint32_t baud)
 {
-	speed_t speed;
-	int fd, error;
+	const int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+	int error;
 
-	if (!speed_of(baud, &speed)) {
-		errno = EINVAL;
-		return (-1);
-	}
-	fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
 	if (fd == -1)
 		return (-1);
-	if (ioctl(fd, TIOCEXCL) == -1 || set_raw(fd, speed) == -1) {
+	if (ioctl(fd, TIOCEXCL) == -1 || set_raw_at(fd, baud) == -1) {
 		error = errno;
 		(void)close(fd);
 		errno = error;
