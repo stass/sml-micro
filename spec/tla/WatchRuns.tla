@@ -38,4 +38,16 @@ RoomGrows ==
     Installed \o <<Attempted("Nothing"), Sleeps>> \o Changed(0, 0)
     \o Woken \o <<Attempted("TooLittle"), Sleeps>> \o Changed(0, 0)
     \o Woken \o <<Attempted("Frame"), Sleeps>>
+
+\* A holder that ends and is started again. The signal that comes between the
+\* two is observed while there is no watch: it reaches neither process, and
+\* the new one has the message of its own watch and no other. The byte that
+\* came is still there, and the next signal is the new process's.
+SignalBetween ==
+    Installed \o <<Attempted("Nothing"), <<"Restart", [installed |-> 0]>> >>
+    \o Changed(0, 0)
+    \o << <<"Return", [idle |-> 0]>>, <<"ClearBell", [set |-> 1]>>,
+          <<"Observe", [set |-> 1]>>, <<"Install", [installed |-> 1]>>,
+          Received, Attempted("TooLittle"), Sleeps>>
+    \o Changed(0, 0) \o Woken \o <<Attempted("Frame"), Sleeps>>
 =============================================================================

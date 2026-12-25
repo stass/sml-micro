@@ -398,6 +398,7 @@ Watch                 Watch_broken_owes_what_remains.cfg   LIVENESS:ComesToRest 
 Watch                 Watch_broken_told_after_busy_only.cfg VIOLATION:Told                             plain  always
 WatchRuns             WatchRuns_merged_then_loss.cfg       VIOLATION:Unfinished                       scenario always
 WatchRuns             WatchRuns_room_grows.cfg             VIOLATION:Unfinished                       scenario always
+WatchRuns             WatchRuns_signal_between.cfg         VIOLATION:Unfinished                       scenario always
 Loader                Loader.cfg                           PASS                                       plain    always
 Loader                Loader_deep.cfg                      PASS                                       plain    deep
 Loader                Loader_progress.cfg                  PASS                                       plain    always

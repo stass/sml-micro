@@ -600,6 +600,7 @@ its first line the setup, then each step with its parameters.
 | `DeviceRuns_given_up` | The engine given up with a scope open, a device not quiet and a native operation behind it |
 | `WatchRuns_merged_then_loss` | Merged changes, an attempt that takes nothing, a loss with a frame behind it |
 | `WatchRuns_room_grows` | A frame that finds too little room, and room that grows |
+| `WatchRuns_signal_between` | A signal between the end of a holder and the watch of the next: neither is told by it |
 
 ### What it leaves out
 
