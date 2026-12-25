@@ -63,25 +63,47 @@ forbid header_gap if header_field(position: p, name: n), not header_offset(posit
 # ---------------------------------------------------------------- the slot's place
 #
 # Per chip: where its flash is mapped, the smallest flash of a supported
-# board, the flash's erase unit, the bytes that the chip fixes at the start
-# of a firmware (on the RP2040 the second-stage loader's 256 and the
-# vector table's 192), where the identity line stands, where the slot
-# stands and the most bytes of its image. The offsets are from flash_base.
-# The firmware ends at or below the slot.
+# board, the flash's erase unit and write block, how a unit is erased, where
+# the slot stands and the most bytes of its image. The offsets are from
+# flash_base. The firmware ends at or below the slot.
+
+relation erase_way(name: symbol).
+
+erase_way(name: :command).  # the flash erases a unit
+erase_way(name: :fill).     # a write of the erased value over the unit
 
 relation chip(name: symbol, flash_base: 0x00..0xFFFFFFFF, flash_bytes: integer, erase_bytes: integer,
-              start_bytes: integer, identity_offset: integer, slot_offset: integer, capacity: integer)
+              erase: erase_way, write_bytes: integer, slot_offset: integer, capacity: integer)
   lone per name.
 
 chip(name: :rp2040, flash_base: 0x10000000, flash_bytes: 2097152, erase_bytes: 4096,
-     start_bytes: 448, identity_offset: 512, slot_offset: 1048576, capacity: 262144).
+     erase: :command, write_bytes: 256, slot_offset: 1048576, capacity: 262144).
+chip(name: :nrf54l15, flash_base: 0, flash_bytes: 1560576, erase_bytes: 4096,
+     erase: :fill, write_bytes: 16, slot_offset: 794624, capacity: 262144).
+
+# On a chip with a loader of its own the identity line lies in the
+# firmware's flash too: the bytes that the chip fixes at the start of a
+# firmware (on the RP2040 the second-stage loader's 256 and the vector
+# table's 192), and where the line stands.
+relation identity_place(chip: symbol, start_bytes: integer, identity_offset: integer) lone per chip.
+
+identity_place(chip: :rp2040, start_bytes: 448, identity_offset: 512).
+
+# Ranges of a chip's flash that belong to something else: on the nRF54L15
+# the first partitions of Zephyr's map, where the firmware is linked, and
+# its storage partition.
+relation kept_range(chip: symbol, name: symbol, offset: integer, bytes: integer) lone per (chip, name).
+
+kept_range(chip: :nrf54l15, name: :firmware, offset: 0, bytes: 794624).
+kept_range(chip: :nrf54l15, name: :storage, offset: 1523712, bytes: 36864).
 
 # A chip's figures for the C, as absolute addresses and byte counts.
 relation chip_figure(chip: symbol, name: string, value: integer) lone per (chip, name).
 
 chip_figure(chip: c, name: "_erase_bytes", value: e) if chip(name: c, erase_bytes: e).
+chip_figure(chip: c, name: "_write_bytes", value: w) if chip(name: c, write_bytes: w).
 chip_figure(chip: c, name: "_identity_address", value: b + i) if
-  chip(name: c, flash_base: b, identity_offset: i).
+  chip(name: c, flash_base: b), identity_place(chip: c, identity_offset: i).
 chip_figure(chip: c, name: "_header_address", value: b + s) if
   chip(name: c, flash_base: b, slot_offset: s).
 chip_figure(chip: c, name: "_image_address", value: b + s + e) if
@@ -91,20 +113,27 @@ chip_figure(chip: c, name: "_capacity", value: k) if chip(name: c, capacity: k).
 constant(name: n, value: v) if
   chip_figure(chip: c, name: f, value: v), n = symbol(cat(string(c), f)).
 
-# The slot is whole erase units, header's and image's, inside the smallest flash.
+# The slot is whole erase units, header's and image's, inside the smallest
+# flash and over no range that something else has.
 forbid slot_unaligned if chip(name: c, slot_offset: s, erase_bytes: e), q = s / e, q * e != s.
 forbid capacity_unaligned if chip(name: c, capacity: k, erase_bytes: e), q = k / e, q * e != k.
 forbid capacity_empty if chip(name: c, capacity: k), k < 1.
 forbid slot_past_flash if
   chip(name: c, flash_bytes: f, erase_bytes: e, slot_offset: s, capacity: k), s + e + k > f.
+forbid slot_over_kept if
+  chip(name: c, erase_bytes: e, slot_offset: s, capacity: k), kept_range(chip: c, name: n, offset: o, bytes: b),
+  s < o + b, o < s + e + k.
 forbid header_past_unit if layout(name: :header, bytes: b), chip(name: c, erase_bytes: e), b > e.
+forbid unit_not_blocks if chip(name: c, erase_bytes: e, write_bytes: w), q = e / w, q * w != e.
 
 # The identity line has room for the longest line inside the firmware's
 # first erase unit, past what the chip fixes there, and so below the slot.
-forbid identity_over_start if chip(name: c, start_bytes: s, identity_offset: i), i < s.
+forbid identity_over_start if identity_place(chip: c, start_bytes: s, identity_offset: i), i < s.
 forbid identity_past_unit if
-  chip(name: c, erase_bytes: e, identity_offset: i), constant(name: :line_bytes, value: m), i + m > e.
-forbid slot_over_identity if chip(name: c, erase_bytes: e, slot_offset: s), s < e.
+  chip(name: c, erase_bytes: e), identity_place(chip: c, identity_offset: i),
+  constant(name: :line_bytes, value: m), i + m > e.
+forbid slot_over_identity if
+  chip(name: c, erase_bytes: e, slot_offset: s), identity_place(chip: c), s < e.
 
 # ---------------------------------------------------------------- the slot's states
 #

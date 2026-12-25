@@ -5,12 +5,15 @@
 #
 #   ruby -I tools/strata/lib spec/slot/test_slot.rb
 #
+# TestLoader has the loader over a serial port, loader.dl.
+#
 # Every case asserts its complete list of findings. A forbidden sample is
 # the specification with a few edits, refused by the rule it breaks and any
 # other rule the same edit breaks, each listed.
 
 require "minitest/autorun"
 require "strata"
+require "zlib"
 
 class TestSlot < Minitest::Test
   DIR = __dir__
@@ -21,7 +24,7 @@ class TestSlot < Minitest::Test
   # The bindings that name what a finding is about, per constraint.
   KEYS = {
     header_gap: %i[n], slot_unaligned: %i[c], capacity_unaligned: %i[c], capacity_empty: %i[c],
-    slot_past_flash: %i[c], header_past_unit: %i[c], identity_over_start: %i[c], identity_past_unit: %i[c],
+    slot_past_flash: %i[c], slot_over_kept: %i[c n], unit_not_blocks: %i[c], header_past_unit: %i[c], identity_over_start: %i[c], identity_past_unit: %i[c],
     slot_over_identity: %i[c], state_differs: %i[u], state_not_one: %i[u], magic_reads_erased: [],
     present_past_flash: %i[u], whole_differs: %i[r],
     number_not_fixed: %i[f], state_word_long: %i[w], state_without_words: %i[f],
@@ -36,11 +39,16 @@ class TestSlot < Minitest::Test
   SAMPLES = {
     header_gap: [[["header_field(position: 4", "header_field(position: 5"]], [[:header_gap, :digest]]],
     slot_unaligned: [[["slot_offset: 1048576", "slot_offset: 1048577"]], [[:slot_unaligned, :rp2040]]],
-    capacity_unaligned: [[["capacity: 262144)", "capacity: 262143)"]], [[:capacity_unaligned, :rp2040]]],
-    capacity_empty: [[["capacity: 262144)", "capacity: 0)"]], [[:capacity_empty, :rp2040]]],
+    capacity_unaligned: [[["slot_offset: 1048576, capacity: 262144)", "slot_offset: 1048576, capacity: 262143)"]], [[:capacity_unaligned, :rp2040]]],
+    capacity_empty: [[["slot_offset: 1048576, capacity: 262144)", "slot_offset: 1048576, capacity: 0)"]], [[:capacity_empty, :rp2040]]],
     slot_past_flash: [[["flash_bytes: 2097152", "flash_bytes: 1310720"]], [[:slot_past_flash, :rp2040]]],
     header_past_unit: [[["name: :digest, size: 32", "name: :digest, size: 5000"], ["size: 1..32", "size: 1..5000"]],
-                       [[:header_past_unit, :rp2040]]],
+                       %i[nrf54l15 rp2040].map { [:header_past_unit, _1] }],
+    unit_not_blocks: [[["write_bytes: 16,", "write_bytes: 24,"]], [[:unit_not_blocks, :nrf54l15]]],
+    slot_over_storage: [[["name: :storage, offset: 1523712", "name: :storage, offset: 1048576"]],
+                        [[:slot_over_kept, :nrf54l15, :storage]]],
+    slot_over_firmware: [[["name: :firmware, offset: 0, bytes: 794624", "name: :firmware, offset: 0, bytes: 794625"]],
+                         [[:slot_over_kept, :nrf54l15, :firmware]]],
     identity_over_start: [[["identity_offset: 512", "identity_offset: 256"]], [[:identity_over_start, :rp2040]]],
     identity_past_unit: [[["identity_offset: 512", "identity_offset: 3969"]], [[:identity_past_unit, :rp2040]]],
     slot_over_identity: [[["slot_offset: 1048576", "slot_offset: 0"]], [[:slot_over_identity, :rp2040]]],
@@ -160,13 +168,183 @@ class TestSlot < Minitest::Test
     assert_equal declared.sort, KEYS.keys.sort
   end
 
-  # The figures that both sides hold: the header's bytes and the RP2040's slot.
+  # The figures that both sides hold: the header's bytes and each chip's slot.
   def test_figures
     model = PROGRAM.database.check!
     offsets = model.rows(:field).to_h { [_1.name, [_1.offset, _1.size]] }
     assert_equal({ magic: [0, 4], format: [4, 4], length: [8, 4], digest: [12, 32] }, offsets)
     constants = model.rows(:constant).to_h { [_1.name, _1.value] }
+    assert_equal [0xC2000, 0xC3000, 0x40000, 4096, 16],
+                 constants.values_at(:nrf54l15_header_address, :nrf54l15_image_address, :nrf54l15_capacity,
+                                     :nrf54l15_erase_bytes, :nrf54l15_write_bytes)
     assert_equal [0x10000200, 0x10100000, 0x10101000, 0x40000],
                  constants.values_at(:rp2040_identity_address, :rp2040_header_address, :rp2040_image_address, :rp2040_capacity)
+  end
+end
+
+class TestLoader < Minitest::Test
+  DIR = __dir__
+  SLOT = File.read(File.join(DIR, "slot.dl"))
+  LOADER = File.read(File.join(DIR, "loader.dl"))
+  CASES = [File.join(DIR, "cases", "arrivals.dl")].freeze
+
+  # The bindings that name what a finding is about, per constraint.
+  KEYS = {
+    serial_chip_unknown: %i[c], word_long: %i[w], shape_unknown: %i[l n], loader_field_gap: %i[l p],
+    loader_text_not_last: %i[l], line_unchecked: %i[l], line_unnumbered: %i[l], loader_tag_not_letters: %i[t],
+    tag_taken: %i[t], frame_bound_short: %i[l], answer_bound_short: %i[l], header_not_blocks: %i[c],
+    data_not_blocks: %i[c], data_not_groups: [], deadline_short: %i[c],
+    line_undecided: %i[s l], line_decided_twice: %i[s l], admits_an_answer: %i[l], request_not_admitted: %i[s],
+    unasked_takes_frame: %i[l], data_without_begin: %i[s], end_before_last_byte: %i[s],
+    verdict_differs: %i[a v], verdict_not_one: %i[a], report_line_longer: [], opens_as_another: %i[k],
+    opens_without_board: %i[l], failure_keeps_transfer: %i[s], leads_nowhere: %i[s l], request_undecided: %i[m o],
+    own_request_enters: [], start_not_one: %i[r k],
+    mark_after_other_reset: %i[r k], load_mode_unasked: %i[r], watchdog_starts_normal: []
+  }.freeze
+
+  FOUND = %i[done load no_mark].freeze
+
+  # As in TestSlot: each rule's sample, and everything its edits break.
+  SAMPLES = {
+    serial_chip_unknown: [[["serial_chip(chip: :nrf54l15).", "serial_chip(chip: :nrf54l15).\nserial_chip(chip: :nrf52840)."]],
+                          [[:serial_chip_unknown, :nrf52840]]],
+    word_long: [[["brought_by(name: :watchdog).", "brought_by(name: :watchdog_of_the_chip)."]],
+                [[:word_long, "watchdog_of_the_chip"]]],
+    shape_unknown: [[["name: :rule, shape: :refusal", "name: :rule, shape: :reason"]], [[:shape_unknown, :refuses, :rule]]],
+    loader_field_gap: [[["line: :begin, position: 4", "line: :begin, position: 5"]], [[:loader_field_gap, :begin, 5]]],
+    loader_text_not_last: [[["line: :begin, position: 3, name: :length, shape: :word",
+                              "line: :begin, position: 3, name: :length, shape: :text"]], [[:loader_text_not_last, :begin]]],
+    line_unchecked: [[["name: :check, shape: :word) if loader_line(name: l).",
+                       "name: :check, shape: :word) if loader_line(name: l), l != :data."]], [[:line_unchecked, :data]]],
+    line_unnumbered: [[["name: :number, shape: :word) if loader_line(name: l).",
+                        "name: :number, shape: :word) if loader_line(name: l), l != :result."]], [[:line_unnumbered, :result]]],
+    loader_tag_not_letters: [[['tag: "expects"', 'tag: "expects_"']], [[:loader_tag_not_letters, "expects_"]]],
+    loader_tag_empty: [[['tag: "expects"', 'tag: ""']], [[:loader_tag_not_letters, ""]]],
+    tag_taken: [[['tag: "publish"', 'tag: "end"']], [[:tag_taken, "end"]]],
+    frame_bound_short: [[["name: :data_bytes, value: 384", "name: :data_bytes, value: 480"]], [[:frame_bound_short, :data]]],
+    answer_bound_short: [[["name: :answer_line_bytes, value: 160", "name: :answer_line_bytes, value: 149"]],
+                         [[:answer_bound_short, :opening]]],
+    header_not_blocks: [[["w = (b + u - 1) / u * u", "w = b + u - u"]], [[:header_not_blocks, :nrf54l15]]],
+    data_not_blocks: [[["name: :data_bytes, value: 384", "name: :data_bytes, value: 381"]], [[:data_not_blocks, :nrf54l15]]],
+    data_not_groups: [[["name: :data_bytes, value: 384", "name: :data_bytes, value: 368"]], [[:data_not_groups]]],
+    deadline_short: [[["name: :load_deadline_ms, value: 120000", "name: :load_deadline_ms, value: 60000"]],
+                     [[:deadline_short, :nrf54l15]]],
+    line_undecided: [[["refused_in(state: :asked, line: :data, rule: :no_begin).\n", ""]], [[:line_undecided, :asked, :data]]],
+    line_decided_twice: [[["refused_in(state: :asked, line: :data", "refused_in(state: :asked, line: :clear, rule: :no_begin).\nrefused_in(state: :asked, line: :data"]],
+                         [[:line_decided_twice, :asked, :clear]]],
+    admits_an_answer: [[["admits(state: :receiving, line: :data).", "admits(state: :receiving, line: :data).\nadmits(state: :receiving, line: :expects)."]],
+                       [[:admits_an_answer, :expects], [:leads_nowhere, :receiving, :expects]]],
+    request_not_admitted: [[["admits(state: s, line: :request) if loader_state(name: s).",
+                             "admits(state: s, line: :request) if loader_state(name: s, numbered: 1)."]],
+                           [[:request_not_admitted, :unasked]]],
+    unasked_takes_frame: [[["admits(state: s, line: :clear) if loader_state(name: s, numbered: 1).",
+                            "admits(state: s, line: :clear) if loader_state(name: s)."]], [[:unasked_takes_frame, :clear]]],
+    data_without_begin: [[["refused_in(state: :asked, line: :data, rule: :no_begin).", "admits(state: :asked, line: :data)."]],
+                         [[:data_without_begin, :asked]]],
+    end_before_last_byte: [[["refused_in(state: :receiving, line: :end, rule: :incomplete).", "admits(state: :receiving, line: :end)."]],
+                           [[:end_before_last_byte, :receiving]]],
+    report_line_longer: [[["name: :answer_line_bytes, value: 160", "name: :answer_line_bytes, value: 120"]],
+                         [[:report_line_longer], *%i[opening result].map { [:answer_bound_short, _1] }]],
+    opens_as_another: [[["opens_report(line: :result, as: :identity)", "opens_report(line: :result, as: :none)"]],
+                       [[:opens_as_another, :none]]],
+    opens_without_board: [[["opens_report(line: :result, as", "opens_report(line: :expects, as"]],
+                          [[:opens_without_board, :expects]]],
+    failure_keeps_transfer: [[["after_failure(state: :asked)", "after_failure(state: :complete)"]],
+                             [[:failure_keeps_transfer, :complete]]],
+    leads_nowhere: [[["leads(state: s, line: :end, to: :reset) if admits(state: s, line: :end).\n", ""]],
+                    [[:leads_nowhere, :complete, :end]]],
+    request_undecided: [[["request_outcome(mode: :normal, own: 1, outcome: :drop).", ""]], [[:request_undecided, :normal, 1]]],
+    own_request_enters: [[["request_outcome(mode: :normal, own: 1, outcome: :drop).", "request_outcome(mode: :normal, own: 1, outcome: :enter)."]],
+                         [[:own_request_enters]]],
+    start_not_one: [[["not mark_taken(reason: r, mark: k), r != :watchdog.", "not mark_taken(reason: r, mark: k), r != :watchdog, r != :hand."]],
+                    FOUND.map { [:start_not_one, :hand, _1] }],
+    mark_after_other_reset: [[["mark_taken(reason: :software, mark: k) if", "mark_taken(reason: :power, mark: k) if mark_kind(name: k).\nmark_taken(reason: :software, mark: k) if"]],
+                             %i[done load].map { [:mark_after_other_reset, :power, _1] }],
+    load_mode_unasked: [[["r = :watchdog.\nstart(", "r != :software, r != :power, r != :hand.\nstart("],
+                         ["not mark_taken(reason: r, mark: k), r != :watchdog.", "not mark_taken(reason: r, mark: k), r != :watchdog, r != :other."]],
+                        [[:load_mode_unasked, :other]]],
+    watchdog_starts_normal: [[["mode: :load, numbered: 0) if", "mode: :normal, numbered: 0) if"]], [[:watchdog_starts_normal]]]
+  }.freeze
+
+  # Faults of the judgment of a frame, and the cases that then differ.
+  CASE_FAULTS = {
+    "b > k." => ["b > k + 1.", [[:verdict_differs, :begin_too_long, :too_long]]],
+    "h + b > n." => ["h + b > n + 1.", [[:verdict_differs, :data_one_past, :past_length]]],
+    "o != h." => ["o > h.", [[:verdict_differs, :data_repeated, :offset]]],
+    "h + b < n, chip" => ["h + b != n, chip", %i[data_one_past data_past_length].map { [:verdict_not_one, _1] }],
+    "n != m." => ["n > m + 1.", [[:verdict_differs, :data_of_another, :dropped]]]
+  }.freeze
+
+  def program(edits = [])
+    slot = edits.reduce(LOADER) do |text, (from, to)|
+      raise "#{from.inspect} is not once in loader.dl" unless text.scan(from).size == 1
+
+      text.sub(from) { to }
+    end
+    Strata.program(text: SLOT + slot)
+  end
+
+  def findings(database)
+    database.check.findings.map do |finding|
+      next finding.inspect unless finding.is_a?(Strata::Violation)
+
+      [finding.label, *KEYS.fetch(finding.label).map { finding.bindings[_1] }]
+    end.uniq.sort_by(&:to_s)
+  end
+
+  def model = program.database(files: CASES).check!
+
+  def test_loader_has_no_findings = assert_empty(findings(program.database(files: CASES)))
+
+  SAMPLES.each do |name, (edits, expected)|
+    define_method("test_refused_#{name}") do
+      assert_equal expected.sort_by(&:to_s), findings(program(edits).database)
+    end
+  end
+
+  def test_case_faults
+    CASE_FAULTS.each do |from, (to, expected)|
+      assert_equal expected.sort_by(&:to_s), findings(program([[from, to]]).database(files: CASES))
+    end
+  end
+
+  def test_every_rule_is_broken
+    broken = (SAMPLES.values + CASE_FAULTS.values).flat_map(&:last)
+    declared = LOADER.scan(/^forbid (\w+)/).flatten.uniq.map(&:to_sym)
+    assert_equal declared.sort, broken.map(&:first).uniq.sort
+    assert_equal declared.sort, KEYS.keys.sort
+  end
+
+  def test_every_verdict_and_state_has_a_case
+    assert_equal model.rows(:verdict).map(&:name).sort - [:memory], model.rows(:judged).map(&:verdict).uniq.sort
+    assert_equal %i[asked complete receiving unasked], model.rows(:arrives_in).map(&:state).uniq.sort
+  end
+
+  def test_starts
+    starts = model.rows(:start).to_h { [[_1.reason, _1.mark], [_1.mode, _1.numbered]] }
+    others = %i[power hand other].product(FOUND).to_h { [_1, [:normal, 0]] }
+    watchdog = FOUND.to_h { [[:watchdog, _1], [:load, 0]] }
+    assert_equal({ %i[software load] => [:load, 1], %i[software done] => [:normal, 1], %i[software no_mark] => [:normal, 0],
+                   **others, **watchdog }, starts)
+  end
+
+  # The longest line of each kind, spelled out from its fields.
+  def test_longest_lines
+    texts = { word: "ffffffff", digest: "f" * 64, name: "v" * 48, text: "b" * 48, bytes: ["\xff" * 384].pack("m0"),
+              brought_by: "w" * 16, refusal: "r" * 16 }
+    model.rows(:loader_line).each do |line|
+      fields = model.rows(:loader_field, line: line.name).sort_by(&:position)
+      rest = [line.tag, *fields.drop(1).map { texts.fetch(_1.shape) }]
+      text = [rest.first, format("%08x", Zlib.crc32(rest.join(" "))), *rest.drop(1)].join(" ")
+      assert_equal model.rows(:loader_longest, line: line.name).first.bytes, "#{text}\n".bytesize, line.name
+    end
+  end
+
+  def test_figures
+    longest = model.rows(:loader_longest).to_h { [_1.line, _1.bytes] }
+    assert_equal({ request: 23, begin: 98, data: 545, end: 26, clear: 24, opening: 149, expects: 35, refuses: 43,
+                   result: 132 }, longest)
+    assert_equal [[:nrf54l15, 48]], model.rows(:header_write).map { [_1.chip, _1.bytes] }
+    assert_equal [[396_140, 34_387]], model.rows(:load_wire).map { [_1.characters, _1.ms] }
   end
 end

@@ -1,0 +1,95 @@
+# Lines as they arrive, and what the loader makes of each. bytes: of begin
+# the length it states, of data the bytes it brings.
+
+arrival(id: :begin_first, chip: :nrf54l15, mine: 7, begun: 0, length: 0, have: 0, line: :begin, number: 7, spelled: 1, offset: 0, bytes: 4096).
+expected_verdict(arrival: :begin_first, verdict: :taken).
+
+arrival(id: :begin_again, chip: :nrf54l15, mine: 7, begun: 1, length: 4096, have: 384, line: :begin, number: 7, spelled: 1, offset: 0, bytes: 4096).
+expected_verdict(arrival: :begin_again, verdict: :taken).
+
+arrival(id: :begin_largest, chip: :nrf54l15, mine: 7, begun: 0, length: 0, have: 0, line: :begin, number: 7, spelled: 1, offset: 0, bytes: 262144).
+expected_verdict(arrival: :begin_largest, verdict: :taken).
+
+arrival(id: :begin_too_long, chip: :nrf54l15, mine: 7, begun: 0, length: 0, have: 0, line: :begin, number: 7, spelled: 1, offset: 0, bytes: 262145).
+expected_verdict(arrival: :begin_too_long, verdict: :too_long).
+
+arrival(id: :begin_empty, chip: :nrf54l15, mine: 7, begun: 0, length: 0, have: 0, line: :begin, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :begin_empty, verdict: :taken).
+
+arrival(id: :data_before_begin, chip: :nrf54l15, mine: 7, begun: 0, length: 0, have: 0, line: :data, number: 7, spelled: 1, offset: 0, bytes: 384).
+expected_verdict(arrival: :data_before_begin, verdict: :no_begin).
+
+arrival(id: :data_first, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 0, line: :data, number: 7, spelled: 1, offset: 0, bytes: 384).
+expected_verdict(arrival: :data_first, verdict: :taken).
+
+arrival(id: :data_repeated, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 384, line: :data, number: 7, spelled: 1, offset: 0, bytes: 384).
+expected_verdict(arrival: :data_repeated, verdict: :offset).
+
+arrival(id: :data_skips, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 384, line: :data, number: 7, spelled: 1, offset: 768, bytes: 232).
+expected_verdict(arrival: :data_skips, verdict: :offset).
+
+arrival(id: :data_last, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 768, line: :data, number: 7, spelled: 1, offset: 768, bytes: 232).
+expected_verdict(arrival: :data_last, verdict: :taken).
+
+arrival(id: :data_past_length, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 768, line: :data, number: 7, spelled: 1, offset: 768, bytes: 242).
+expected_verdict(arrival: :data_past_length, verdict: :past_length).
+
+arrival(id: :data_part_block, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 0, line: :data, number: 7, spelled: 1, offset: 0, bytes: 100).
+expected_verdict(arrival: :data_part_block, verdict: :part_block).
+
+arrival(id: :data_short_blocks, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 0, line: :data, number: 7, spelled: 1, offset: 0, bytes: 16).
+expected_verdict(arrival: :data_short_blocks, verdict: :taken).
+
+arrival(id: :data_after_last, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 1000, line: :data, number: 7, spelled: 1, offset: 1000, bytes: 16).
+expected_verdict(arrival: :data_after_last, verdict: :offset).
+
+arrival(id: :end_before_begin, chip: :nrf54l15, mine: 7, begun: 0, length: 0, have: 0, line: :end, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :end_before_begin, verdict: :no_begin).
+
+arrival(id: :end_early, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 768, line: :end, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :end_early, verdict: :incomplete).
+
+arrival(id: :end_whole, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 1000, line: :end, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :end_whole, verdict: :taken).
+
+arrival(id: :end_empty, chip: :nrf54l15, mine: 7, begun: 1, length: 0, have: 0, line: :end, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :end_empty, verdict: :taken).
+
+arrival(id: :clear_first, chip: :nrf54l15, mine: 7, begun: 0, length: 0, have: 0, line: :clear, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :clear_first, verdict: :taken).
+
+arrival(id: :clear_amid, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 384, line: :clear, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :clear_amid, verdict: :taken).
+
+arrival(id: :data_one_past, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 768, line: :data, number: 7, spelled: 1, offset: 768, bytes: 233).
+expected_verdict(arrival: :data_one_past, verdict: :past_length).
+
+arrival(id: :data_to_capacity, chip: :nrf54l15, mine: 7, begun: 1, length: 262144, have: 261760, line: :data, number: 7, spelled: 1, offset: 261760, bytes: 384).
+expected_verdict(arrival: :data_to_capacity, verdict: :taken).
+
+arrival(id: :data_too_much, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 0, line: :data, number: 7, spelled: 1, offset: 0, bytes: 400).
+expected_verdict(arrival: :data_too_much, verdict: :dropped).
+
+arrival(id: :data_misspelled, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 0, line: :data, number: 7, spelled: 0, offset: 0, bytes: 384).
+expected_verdict(arrival: :data_misspelled, verdict: :dropped).
+
+arrival(id: :data_of_another, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 0, line: :data, number: 8, spelled: 1, offset: 0, bytes: 384).
+expected_verdict(arrival: :data_of_another, verdict: :dropped).
+
+arrival(id: :begin_unasked, chip: :nrf54l15, mine: 0, begun: 0, length: 0, have: 0, line: :begin, number: 7, spelled: 1, offset: 0, bytes: 4096).
+expected_verdict(arrival: :begin_unasked, verdict: :dropped).
+
+arrival(id: :clear_of_none, chip: :nrf54l15, mine: 0, begun: 0, length: 0, have: 0, line: :clear, number: 0, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :clear_of_none, verdict: :dropped).
+
+arrival(id: :request_unasked, chip: :nrf54l15, mine: 0, begun: 0, length: 0, have: 0, line: :request, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :request_unasked, verdict: :taken).
+
+arrival(id: :request_again, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 384, line: :request, number: 7, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :request_again, verdict: :taken).
+
+arrival(id: :request_of_another, chip: :nrf54l15, mine: 7, begun: 1, length: 1000, have: 384, line: :request, number: 8, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :request_of_another, verdict: :taken).
+
+arrival(id: :request_of_none, chip: :nrf54l15, mine: 7, begun: 0, length: 0, have: 0, line: :request, number: 0, spelled: 1, offset: 0, bytes: 0).
+expected_verdict(arrival: :request_of_none, verdict: :dropped).

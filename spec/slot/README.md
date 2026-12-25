@@ -1,8 +1,8 @@
 # spec/slot
 
-The app slot of a board's flash and what the ready-made firmware says about it: the slot's place and capacity on each chip, the header in the slot's first erase unit, the states that unit puts the slot in, the place of the identity line in the firmware's flash, and the lines of the firmware's report with the order they stand in. Run with `ruby -I tools/strata/lib spec/slot/test_slot.rb`.
+The app slot of a board's flash and what the ready-made firmware says about it: the slot's place and capacity on each chip, the header in the slot's first erase unit, the states that unit puts the slot in, the place of the identity line in the firmware's flash, and the lines of the firmware's report with the order they stand in; and, for a board whose chip has no loader of its own, the lines that load it over its serial port, the states of its load mode and the mark that brings a start into it. Run with `ruby -I tools/strata/lib spec/slot/test_slot.rb`.
 
-The program is `slot.dl`; the cases of the header's unit are `cases/units.dl` and those of a report's order `cases/reports.dl`. Design 28 keeps the contract: who writes the slot and in which order, what the firmware does with each state, and what `smlm` tells a person. `tools/gen/gen.rb` renders the tables into `smlm_slot.h`, for the firmware and for `smlm`: the constants, the header's offsets and its one writer (`smlm_slot_put_header`), and the lines with their fields, forms and order. The readers over them are `runtime/src/slot_header.c` and `runtime/src/slot_report.c`.
+The program is `slot.dl`, and `loader.dl` over it for the serial port, whose cases are `cases/arrivals.dl`; the cases of the header's unit are `cases/units.dl` and those of a report's order `cases/reports.dl`. Design 28 keeps the contract: who writes the slot and in which order, what the firmware does with each state, and what `smlm` tells a person. `tools/gen/gen.rb` renders the tables into `smlm_slot.h`, for the firmware and for `smlm`: the constants, the header's offsets and its one writer (`smlm_slot_put_header`), and the lines with their fields, forms and order. The readers over them are `runtime/src/slot_header.c` and `runtime/src/slot_report.c`. The tables of `loader.dl` are not rendered: the source that names them in `tools/gen/tables.rb` comes with their first reader.
 
 ## Relations and the design they come from
 
@@ -11,7 +11,13 @@ The program is `slot.dl`; the cases of the header's unit are `cases/units.dl` an
 | `constant` | The slot's format number, the header's magic, the byte that erased flash reads as, the bounds of a line and of the processes and names of a report; and, derived, each chip's addresses and capacity | "The slot", "What the firmware says" |
 | `text_constant` | The constant start of the identity line of this format, for the firmware that keeps the line in flash | "What the firmware says" |
 | `header_field`; `layout`, `field`, `header_offset` | The header's fields in order; their offsets and the header's size are derived | "The slot" |
-| `chip`, `chip_figure` | Where a chip's flash is mapped, the smallest flash of a supported board, the erase unit, the bytes the chip fixes at a firmware's start, and the places of the identity line and of the slot | "The slot", "What the firmware says" |
+| `chip`, `chip_figure`, `erase_way` | Where a chip's flash is mapped, the smallest flash of a supported board, the erase unit and how a unit is erased, the write block, and the place of the slot | "The slot" |
+| `identity_place`, `kept_range` | On a chip with a loader of its own, the bytes the chip fixes at a firmware's start and the place of the identity line; the ranges of a chip's flash that belong to the firmware and to Zephyr's storage | "What the firmware says"; design 30, "Flash" |
+| `loader_constant`, `serial_chip` | The bytes of a frame, the bounds of a line each way, the report's interval, the load mode's deadline; the chips loaded over their serial port | "The loader over a serial port" |
+| `loader_alphabet`, `shape`, `word_of`, `loader_line`, `loader_field`, `names_board`, `opens_report`, `loader_longest` | The request, the four frames, the loader's three lines and the line that opens the report of a result: their fields, forms and longest length | "The frames", "One number for a command" |
+| `header_write`, `load_wire` | The header with its fill, in whole write blocks; the characters and the time of the largest load | "The frames", "Costs" |
+| `loader_state`, `admits`, `request_outcome`, `leads`, `after_failure`, `refused_in`, `refusal`; `arrival`, `dropped`, `judged` | The load mode's states with the lines each admits and where they lead, what is dropped, the rules that refuse a frame, and the judgment of a frame by them | "The frames" |
+| `mark_field`, `mark_kind`, `reset_reason`, `mark_taken`, `start` | The mark's bytes and kinds, and how a start goes on for each reason of a reset and each mark | "The request and the mark", "When the firmware fails" |
 | `slot_state`, `decided`, `unit_erased`, `holds_header` | The three states and the bytes of the header's unit that give each | "The slot" |
 | `alphabet`, `form`, `app_state`, `process_state`, `state_word` | The forms of a field | "What the firmware says" |
 | `line_kind`, `field_of`, `line_field`, `longest` | The lines, their fields in order, and the longest line of each kind | "What the firmware says" |
@@ -21,6 +27,7 @@ The program is `slot.dl`; the cases of the header's unit are `cases/units.dl` an
 |---|---|
 | `header_gap`, `header_past_unit` | A header field with no offset; a header larger than its erase unit |
 | `slot_unaligned`, `capacity_unaligned`, `capacity_empty`, `slot_past_flash` | A slot that is not whole erase units inside the smallest flash |
+| `slot_over_kept`, `unit_not_blocks` | A slot over the firmware's range or the storage partition; an erase unit that is not whole write blocks |
 | `identity_over_start`, `identity_past_unit`, `slot_over_identity` | An identity line over what the chip fixes at the start, past the firmware's first erase unit, or inside the slot |
 | `state_differs`, `state_not_one`, `present_past_flash`, `magic_reads_erased` | A case decided otherwise than it states; a unit of no state or of two; a present header whose image ends past the flash; a magic that erased flash reads as |
 | `number_not_fixed`, `state_word_long`, `state_without_words` | A number of no fixed width; a state its form has no room for; a form of states with none |
@@ -30,6 +37,19 @@ The program is `slot.dl`; the cases of the header's unit are `cases/units.dl` an
 | `repeat_unbounded`, `repeat_without_bound` | A line that may repeat without a count; a count with no figure |
 | `whole_differs` | A case's report taken as whole otherwise than it states |
 | `state_unsaid`, `state_line_out_of_place`, `second_line_no_state` | A state that no line says; a state's line elsewhere than second; a second line that says no state |
+| `serial_chip_unknown`, `shape_unknown`, `word_long` | A serial chip or a field's form that nothing states; a word its form has no room for |
+| `line_unchecked`, `line_unnumbered`, `loader_field_gap`, `loader_text_not_last` | A line without its check or its number in their places; a gap in its fields; text that is not last |
+| `loader_tag_not_letters`, `tag_taken` | A tag that is not 1 to 16 lower-case letters; one that a line of the report has, whose echo would then be a line to the board |
+| `frame_bound_short`, `answer_bound_short`, `report_line_longer` | A line that fills the reader's room, on either side; a line of a report longer than the computer's reader of the port holds |
+| `opens_as_another`, `opens_without_board` | A report of a result that opens in another place than the identity line's, or does not say the board |
+| `header_not_blocks`, `data_not_blocks`, `data_not_groups` | A header's write that is not whole write blocks; a full frame that is not whole write blocks, or whose base64 needs padding |
+| `deadline_short` | A deadline under twice the wire's time of the largest load |
+| `line_undecided`, `line_decided_twice`, `admits_an_answer`, `request_not_admitted`, `unasked_takes_frame` | A line that a state neither admits nor refuses, or both; a loader that admits its own answers, refuses a request, or takes a frame without a number |
+| `request_undecided`, `own_request_enters` | A mode that says nothing of a request; a late request that stops the program its own command started, or a transfer |
+| `leads_nowhere`, `failure_keeps_transfer` | A line that is taken and leads to no state; a transfer that goes on after a failed erase or write |
+| `data_without_begin`, `end_before_last_byte` | A state that writes before begin, or a header over a part of an image |
+| `verdict_differs`, `verdict_not_one` | A case's frame judged otherwise than it states, or by two rules |
+| `start_not_one`, `mark_after_other_reset`, `load_mode_unasked`, `watchdog_starts_normal` | A start that goes no way or two; a mark taken after a loss of power or a reset by hand; a load mode that nothing asked for; a failure that starts the program again |
 
 The tests break each rule by an edit of the specification, listing everything the edit breaks, and plant three faults in the decision (a length that nothing bounds, a unit called erased for its header's bytes alone, an erased unit that is foreign as well) and two in the order (a damaged image that runs, a second name refused). The cases use every pair of lines that the order allows, and the names of the rules and faults that other specifications state are held to the field that carries them.
 
@@ -49,6 +69,15 @@ A unit's bytes are what the decision looks at: the header's fields, and whether 
 - **A process is `live` whether it runs or waits.** Which of the two changes at every turn, and each change would be cause for a report.
 - **The capacity is 256 KiB at 1 MiB** on the RP2040: four times the largest image expected, inside the Pico's 2 MiB, with 1 MiB below it for the firmware.
 
+- **The capacity is 256 KiB at 0xC2000** on the nRF54L15, the start of the second image partition of Zephyr's map, which ends at 0x174000, where the storage partition begins. The storage partition and the range below the slot are `kept_range`.
+- **A chip added leaves `format` as it is.** What a writer of this format knows of the other chips still holds.
+- **The check is a line's first field,** since a line that names the board ends in text.
+- **A line's tag has one meaning on the port,** so `end` is spelled `publish` and the report's last line keeps `end`.
+- **A frame brings 384 bytes:** 24 write blocks of the nRF54L15 and 128 groups of base64, so only the last frame has padding. The largest load is then 396,140 characters with its answers, 34.4 s at 115,200 baud; frames twice as long would save a twentieth.
+- **A data frame may be shorter than the most,** if it is whole write blocks or ends the image: the loader keeps no part of a block between frames.
+- **The refusal `memory` has no case,** since a frame's fields do not decide it.
+- **The console's rate is left out** until a board's measurement qualifies it; `slowest_baud` bounds the deadline alone.
+
 ## Findings
 
 1. **A whole report had no end.** Design 28 let a line follow on a later pass and had `smlm` wait for "a whole report", with nothing to tell one from a part. Resolved: a report closes with a line of its own, and says what held at its first line, so it always ends and never mixes two states; design 28 says so.
@@ -56,3 +85,9 @@ A unit's bytes are what the decision looks at: the header's fields, and whether 
 3. **A cut line ran into the next report.** A report for a console opened anew, behind part of a line, would lend that part to its identity line. Resolved: a newline goes before the identity line on the console; design 28 says so.
 4. **A process's state changes at every turn.** Design 28 reported section 14's state, which tells running from waiting, and wrote a report at each change of what it says. Resolved: `live` covers both, and since an app that spawns changes its slots as often as it likes, changes are said at most once in an interval; design 28 says so. The interval is the firmware's.
 5. **Bytes after a header.** Design 28 called a unit present for its header alone, and foreign for "anything else". Resolved: erased flash follows the header; design 28 says so.
+6. **A command could not go on after a reset amid its load.** Design 28 had `smlm` start over with begin, which only a loader of the same number answers: after the load mode's deadline, the watchdog's reset or an end that was carried out, each begin fell on deaf ears; and with one answer late, each later one answered an earlier try. The model `spec/tla/Loader.tla` shows both. Resolved: `smlm` starts over with the request, which every start answers, and a normal start drops a request of the command it has ended (`request_outcome`); design 28 says so.
+7. **A result could go unheard.** After an end that was carried out, `smlm` could be waiting for another line while the board reports the result. The same model shows it. Resolved: the report with the command's number ends the command whatever `smlm` waits for; design 28 says so.
+8. **The dropped, the damaged and the failed.** Design 28 did not say what becomes of a frame with another number or of one in a load mode without a number, answered a damaged frame in one place and dropped it in another, and named no state after a write that fails. Resolved: the first three are dropped without an answer, and a failed operation ends the transfer; design 28 says so.
+9. **The identity line had no place for a number.** Design 28 kept the line's shape and also had it carry a number. Resolved: `opening` and `result` are lines of their own that end in its fields; design 28 says so.
+10. **A refusal named the offset expected,** which `smlm` starts over without reading, and which does not exist before begin. Resolved: it names its rule alone; design 28 says so.
+11. **Several reasons for one reset.** Design 28 sent a start after the watchdog's reset to the load mode and said nothing of one that the chip records beside another reason. Resolved: a loss of power and the reset pin come first, then the watchdog, then software alone; design 28 says so.

@@ -4556,7 +4556,10 @@ Run from repo root.
   reader), findings `runtime/test/fuzz/slot/`. New line kind/field: edit
   `spec/slot/slot.dl` (`line_kind`, `field_of`, `follow`), then
   `state_line()` in the reader and the writer in `fuzz_slot.c`; a change
-  of place, capacity, header or lines raises `format`.
+  of place, capacity, header or lines raises `format`. The loader over a
+  serial port (request, frames, answers, states, mark, deadline):
+  `spec/slot/loader.dl`, read with `slot.dl`; not rendered to C yet. Its
+  model: `spec/tla/Loader.tla`.
 * `smlm new NAME` (a first project): `tools/smlm/new_project.{h,c}` writes
   `NAME/NAME.sml` + `NAME/NAME.toml`, the bytes of
   `examples/blink/blink.{sml,toml}` put in by `#embed` (a change of

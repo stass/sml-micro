@@ -1,0 +1,388 @@
+# spec/slot, the loader over a serial port: what the ready-made firmware of
+# a board whose chip has no loader of its own reads from its console, what
+# it answers, the states of its load mode with the lines that each admits,
+# and the mark that brings a start into that mode. It is read together with
+# slot.dl, whose forms and identity line it uses.
+#
+# A line is as slot.dl states it, and every line here has a check: its
+# first field, the CRC-32 of spec/run over the line's other bytes, which are
+# those before the newline without the check and the space before it.
+
+# ---------------------------------------------------------------- constants
+
+relation loader_constant(name: symbol, value: 0..0xFFFFFFFF) lone per name.
+
+loader_constant(name: :no_number, value: 0).              # stands for no command: none draws it, no request has it
+loader_constant(name: :data_bytes, value: 384).           # the most bytes of the image in one frame
+loader_constant(name: :frame_line_bytes, value: 576).     # past the longest line to the board, its newline included
+loader_constant(name: :answer_line_bytes, value: 160).    # the same of every line to the computer, a report's too
+loader_constant(name: :report_interval_ms, value: 1000).  # from the end of one report, or opening line, to the next
+loader_constant(name: :load_deadline_ms, value: 120000).  # the life of a load mode that was asked for
+loader_constant(name: :slowest_baud, value: 115200).      # no console of such a board is slower
+
+# The chips whose boards load over their serial port.
+relation serial_chip(chip: symbol).
+
+serial_chip(chip: :nrf54l15).
+
+forbid serial_chip_unknown if serial_chip(chip: c), not chip(name: c).
+
+# ---------------------------------------------------------------- the forms of a field
+
+# Those of slot.dl; base64 is the standard alphabet with + and / of RFC 4648,
+# part 4; a word is the name of a member of the field's closed set.
+relation loader_alphabet(name: symbol).
+
+loader_alphabet(name: n) if alphabet(name: n), n != :state.
+loader_alphabet(name: :base64).
+loader_alphabet(name: :word).
+
+relation shape(name: symbol, alphabet: loader_alphabet, least: 1..1024, most: 1..1024) lone per name.
+
+shape(name: n, alphabet: a, least: l, most: m) if
+  form(name: n, alphabet: a, least: l, most: m), a != :state.
+
+# With its padding, three bytes in four characters; the bits that a
+# last group leaves over are zero, so every run of bytes has one spelling.
+shape(name: :bytes, alphabet: :base64, least: 4, most: m) if
+  loader_constant(name: :data_bytes, value: b), m = (b + 2) / 3 * 4.
+
+# A word of a closed set.
+relation word_of(shape: symbol, word: string).
+
+shape(name: :brought_by, alphabet: :word, least: 1, most: 16).
+shape(name: :refusal, alphabet: :word, least: 1, most: 16).
+
+relation brought_by(name: symbol).  # what brought the load mode
+
+brought_by(name: :request).
+brought_by(name: :watchdog).
+
+word_of(shape: :brought_by, word: w) if brought_by(name: n), w = string(n).
+word_of(shape: :refusal, word: w) if refusal(name: n), w = string(n).
+
+forbid word_long if word_of(shape: s, word: w), shape(name: s, most: m), length(w) > m.
+
+# ---------------------------------------------------------------- the lines
+
+relation side(name: symbol).
+
+side(name: :to_board).
+side(name: :to_host).
+
+relation loader_line(name: symbol, side: side, tag: string) lone per name, lone per tag.
+
+loader_line(name: :request, side: :to_board, tag: "load").      # enter the load mode for this command
+loader_line(name: :begin, side: :to_board, tag: "begin").       # start a transfer, whatever came before
+loader_line(name: :data, side: :to_board, tag: "data").         # the image's bytes from this offset on
+loader_line(name: :end, side: :to_board, tag: "publish").       # write the header, then reset
+loader_line(name: :clear, side: :to_board, tag: "clear").       # erase the header, then reset
+loader_line(name: :opening, side: :to_host, tag: "loader").     # the load mode, for this command or for none
+loader_line(name: :expects, side: :to_host, tag: "expects").    # the offset that the next bytes start at
+loader_line(name: :refuses, side: :to_host, tag: "refuses").    # the frame changed nothing but by its rule
+loader_line(name: :result, side: :to_host, tag: "result").      # opens each report of the start that ends a command
+
+relation loader_field(line: loader_line, position: 1..8, name: symbol, shape: symbol)
+  lone per (line, position), lone per (line, name).
+
+loader_field(line: l, position: 1, name: :check, shape: :word) if loader_line(name: l).
+loader_field(line: l, position: 2, name: :number, shape: :word) if loader_line(name: l).
+loader_field(line: :begin, position: 3, name: :length, shape: :word).
+loader_field(line: :begin, position: 4, name: :digest, shape: :digest).
+loader_field(line: :data, position: 3, name: :offset, shape: :word).
+loader_field(line: :data, position: 4, name: :bytes, shape: :bytes).
+loader_field(line: :expects, position: 3, name: :offset, shape: :word).
+loader_field(line: :refuses, position: 3, name: :rule, shape: :refusal).
+loader_field(line: :opening, position: 3, name: :brought_by, shape: :brought_by).
+
+# The two lines that say who the board is end in the identity line's fields.
+relation names_board(line: loader_line, before: 2..4) lone per line.
+
+names_board(line: :opening, before: 3).
+names_board(line: :result, before: 2).
+
+loader_field(line: l, position: q, name: n, shape: f) if
+  names_board(line: l, before: b), opening(kind: k), field_of(kind: k, position: p, name: n, form: f), q = b + p.
+
+forbid shape_unknown if loader_field(line: l, name: n, shape: f), not shape(name: f).
+forbid loader_field_gap if
+  loader_field(line: l, position: p), p > 3, q = p - 1, not loader_field(line: l, position: q).
+forbid loader_text_not_last if
+  loader_field(line: l, position: p, shape: f), shape(name: f, alphabet: :printable), q = p + 1,
+  loader_field(line: l, position: q).
+
+# A command's lines carry its number and their check, at the same places.
+forbid line_unchecked if loader_line(name: l), not loader_field(line: l, position: 1, name: :check, shape: :word).
+forbid line_unnumbered if loader_line(name: l), not loader_field(line: l, position: 2, name: :number, shape: :word).
+
+# A tag is 1 to 16 letters, and says one thing on the port whichever way it
+# goes: an echo of the firmware's own lines is no line to the board.
+relation loader_tag_letter(tag: string, at: integer).
+
+loader_tag_letter(tag: t, at: j) if
+  loader_line(tag: t), tag_position(at: j), j <= length(t), c = substr(t, j, 1), letter(char: c).
+
+forbid loader_tag_not_letters if loader_line(tag: t), n = count { loader_tag_letter(tag: t) }, n != length(t).
+forbid loader_tag_not_letters if loader_line(tag: t), length(t) < 1.
+forbid tag_taken if loader_line(tag: t), line_kind(tag: t).
+
+relation loader_longest(line: loader_line, bytes: integer) lone per line.
+
+loader_longest(line: l, bytes: b) if
+  loader_line(name: l, tag: t), s = sum(m) { loader_field(line: l, shape: f), shape(name: f, most: m) },
+  n = count { loader_field(line: l) }, b = length(t) + s + n + 1.
+
+# As in slot.dl, a line that fills the reader's room was cut.
+forbid frame_bound_short if
+  loader_line(name: l, side: :to_board), loader_longest(line: l, bytes: b),
+  loader_constant(name: :frame_line_bytes, value: m), b >= m.
+forbid answer_bound_short if
+  loader_line(name: l, side: :to_host), loader_longest(line: l, bytes: b),
+  loader_constant(name: :answer_line_bytes, value: m), b >= m.
+forbid report_line_longer if
+  constant(name: :line_bytes, value: b), loader_constant(name: :answer_line_bytes, value: m), b > m.
+
+# The line that stands in the identity line's place in a report, so what may
+# follow the identity line follows it.
+relation opens_report(line: loader_line, as: line_kind) one.
+
+opens_report(line: :result, as: :identity).
+
+forbid opens_as_another if opens_report(as: k), not opening(kind: k).
+forbid opens_without_board if opens_report(line: l), not names_board(line: l).
+
+# ---------------------------------------------------------------- the memory's units
+
+# The header with its fill of erased bytes, in whole write blocks.
+relation header_write(chip: symbol, bytes: integer) lone per chip.
+
+header_write(chip: c, bytes: w) if
+  serial_chip(chip: c), chip(name: c, write_bytes: u), layout(name: :header, bytes: b), w = (b + u - 1) / u * u.
+
+forbid header_not_blocks if
+  header_write(chip: c, bytes: w), chip(name: c, write_bytes: u), q = w / u, q * u != w.
+
+# A full frame is whole write blocks, and whole groups of base64.
+forbid data_not_blocks if
+  serial_chip(chip: c), chip(name: c, write_bytes: u), loader_constant(name: :data_bytes, value: b),
+  q = b / u, q * u != b.
+forbid data_not_groups if loader_constant(name: :data_bytes, value: b), q = b / 3, q * 3 != b.
+
+# The characters of the largest load, each frame with its answer, and the
+# time that they take on the slowest console at ten bits a character. Half
+# of the deadline is for the turns of the line, the memory and lost frames.
+relation load_wire(chip: symbol, characters: integer, ms: integer) lone per chip.
+
+load_wire(chip: c, characters: n, ms: t) if
+  serial_chip(chip: c), chip(name: c, capacity: k), loader_constant(name: :data_bytes, value: b),
+  loader_longest(line: :data, bytes: d), loader_longest(line: :expects, bytes: e),
+  loader_constant(name: :slowest_baud, value: r), n = (k + b - 1) / b * (d + e), t = n * 10000 / r.
+
+forbid deadline_short if
+  load_wire(chip: c, ms: t), loader_constant(name: :load_deadline_ms, value: d), d < 2 * t.
+
+# ---------------------------------------------------------------- the load mode's states
+#
+# numbered: the load mode was asked for by a command. begun: a begin has
+# taken hold and no operation has failed since. whole: every byte of the
+# length that begin stated has come.
+
+relation loader_state(name: symbol, numbered: 0..1, begun: 0..1, whole: 0..1) lone per name.
+
+loader_state(name: :unasked, numbered: 0, begun: 0, whole: 0).    # the watchdog brought it
+loader_state(name: :asked, numbered: 1, begun: 0, whole: 0).
+loader_state(name: :receiving, numbered: 1, begun: 1, whole: 0).
+loader_state(name: :complete, numbered: 1, begun: 1, whole: 1).
+
+# The lines that a state admits. A request with the loader's own number is
+# answered by the opening line and changes nothing; one with another number
+# leaves for a load mode of its own.
+relation admits(state: loader_state, line: loader_line).
+
+admits(state: s, line: :request) if loader_state(name: s).
+admits(state: s, line: :begin) if loader_state(name: s, numbered: 1).
+admits(state: s, line: :clear) if loader_state(name: s, numbered: 1).
+admits(state: :receiving, line: :data).
+admits(state: :complete, line: :end).
+
+# What each mode does with a request; own: its number is the start's. A
+# normal start that carries a number has ended that command.
+relation request_outcome(mode: start_mode, own: 0..1, outcome: symbol) lone per (mode, own).
+
+request_outcome(mode: :normal, own: 0, outcome: :enter).    # the mark, then the reset
+request_outcome(mode: :normal, own: 1, outcome: :drop).     # its report says the result
+request_outcome(mode: :load, own: 0, outcome: :enter).
+request_outcome(mode: :load, own: 1, outcome: :opening).    # the opening line again
+
+relation own_or_not(own: 0..1).
+
+own_or_not(own: 0).
+own_or_not(own: 1).
+
+forbid request_undecided if start_mode(name: m), own_or_not(own: o), not request_outcome(mode: m, own: o).
+forbid own_request_enters if request_outcome(own: 1, outcome: :enter).
+
+# Where a line that is taken leads: end and clear, and a request with
+# another number, to a reset. Of two states, the one whose facts hold then.
+relation leads(state: loader_state, line: loader_line, to: symbol).
+
+leads(state: s, line: :request, to: s) if
+  loader_state(name: s, numbered: 1), request_outcome(mode: :load, own: 1, outcome: :opening).
+leads(state: s, line: :request, to: :reset) if
+  loader_state(name: s), request_outcome(mode: :load, own: 0, outcome: :enter).
+leads(state: s, line: :begin, to: t) if admits(state: s, line: :begin), loader_state(name: t, begun: 1).
+leads(state: s, line: :data, to: t) if admits(state: s, line: :data), loader_state(name: t, begun: 1).
+leads(state: s, line: :end, to: :reset) if admits(state: s, line: :end).
+leads(state: s, line: :clear, to: :reset) if admits(state: s, line: :clear).
+
+# An erase or a write that failed leads here, whatever the state was.
+relation after_failure(state: loader_state) one.
+
+after_failure(state: :asked).
+
+forbid failure_keeps_transfer if after_failure(state: s), loader_state(name: s, begun: 1).
+forbid leads_nowhere if admits(state: s, line: l), not leads(state: s, line: l).
+
+# Why a frame with the loader's number, a right check and fields of their
+# forms is refused. Any other frame is dropped without an answer.
+relation refusal(name: symbol).
+
+refusal(name: :no_begin).       # data or end, and no transfer is open
+refusal(name: :too_long).       # begin states more bytes than the slot holds
+refusal(name: :offset).         # data for another offset than the one expected
+refusal(name: :past_length).    # data past the length that begin stated
+refusal(name: :part_block).     # data that is not whole write blocks and does not end the image
+refusal(name: :incomplete).     # end before the last byte
+refusal(name: :memory).         # an erase or a write failed; the transfer is over
+
+relation refused_in(state: loader_state, line: loader_line, rule: refusal) lone per (state, line).
+
+refused_in(state: :asked, line: :data, rule: :no_begin).
+refused_in(state: :asked, line: :end, rule: :no_begin).
+refused_in(state: :receiving, line: :end, rule: :incomplete).
+refused_in(state: :complete, line: :data, rule: :offset).
+
+relation frame(line: loader_line).
+
+frame(line: l) if loader_line(name: l, side: :to_board), l != :request.
+
+forbid line_undecided if
+  loader_state(name: s, numbered: 1), loader_line(name: l, side: :to_board),
+  not admits(state: s, line: l), not refused_in(state: s, line: l).
+forbid line_decided_twice if admits(state: s, line: l), refused_in(state: s, line: l).
+forbid admits_an_answer if admits(line: l), loader_line(name: l, side: :to_host).
+forbid request_not_admitted if loader_state(name: s), not admits(state: s, line: :request).
+forbid unasked_takes_frame if admits(state: s, line: l), frame(line: l), loader_state(name: s, numbered: 0).
+forbid data_without_begin if admits(state: s, line: :data), loader_state(name: s, begun: 0).
+forbid end_before_last_byte if admits(state: s, line: :end), loader_state(name: s, whole: 0).
+
+# A line as it arrives. mine: the loader's number. begun, length and have:
+# the transfer's, have being the offset expected. number, offset and bytes:
+# the line's. spelled: its check is right and each field has its form.
+relation arrival(id: symbol, chip: symbol, mine: integer, begun: 0..1, length: integer, have: integer,
+                 line: loader_line, number: integer, spelled: 0..1, offset: integer, bytes: integer)
+  lone per id.
+relation verdict(name: symbol).
+relation expected_verdict(arrival: symbol, verdict: verdict) lone per arrival.
+
+verdict(name: :taken).
+verdict(name: :dropped).
+verdict(name: r) if refusal(name: r).
+
+relation dropped(arrival: symbol).
+
+dropped(arrival: a) if arrival(id: a, spelled: 0).
+dropped(arrival: a) if arrival(id: a, number: z), loader_constant(name: :no_number, value: z).
+dropped(arrival: a) if arrival(id: a, line: l, mine: m, number: n), frame(line: l), n != m.
+dropped(arrival: a) if arrival(id: a, line: :data, bytes: b), loader_constant(name: :data_bytes, value: m), b > m.
+
+# A transfer of no bytes is complete at its begin.
+relation arrives_in(arrival: symbol, state: loader_state).
+
+arrives_in(arrival: a, state: :unasked) if arrival(id: a, mine: z), loader_constant(name: :no_number, value: z).
+arrives_in(arrival: a, state: :asked) if arrival(id: a, begun: 0, mine: m), m > 0.
+arrives_in(arrival: a, state: :receiving) if arrival(id: a, begun: 1, length: n, have: h), h < n.
+arrives_in(arrival: a, state: :complete) if arrival(id: a, begun: 1, length: n, have: h), h = n.
+
+relation breaks(arrival: symbol, rule: refusal).
+
+breaks(arrival: a, rule: r) if
+  arrival(id: a, line: l), arrives_in(arrival: a, state: s), refused_in(state: s, line: l, rule: r).
+breaks(arrival: a, rule: :too_long) if
+  arrival(id: a, chip: c, line: :begin, bytes: b), chip(name: c, capacity: k), b > k.
+breaks(arrival: a, rule: :offset) if
+  arrival(id: a, line: :data, have: h, offset: o), arrives_in(arrival: a, state: :receiving), o != h.
+breaks(arrival: a, rule: :past_length) if
+  arrival(id: a, line: :data, length: n, have: h, offset: h, bytes: b),
+  arrives_in(arrival: a, state: :receiving), h + b > n.
+breaks(arrival: a, rule: :part_block) if
+  arrival(id: a, chip: c, line: :data, length: n, have: h, offset: h, bytes: b),
+  arrives_in(arrival: a, state: :receiving), h + b < n, chip(name: c, write_bytes: u), q = b / u, q * u != b.
+
+relation judged(arrival: symbol, verdict: verdict).
+
+judged(arrival: a, verdict: :dropped) if dropped(arrival: a).
+judged(arrival: a, verdict: r) if breaks(arrival: a, rule: r), not dropped(arrival: a).
+judged(arrival: a, verdict: :taken) if arrival(id: a), not breaks(arrival: a), not dropped(arrival: a).
+
+forbid verdict_differs if expected_verdict(arrival: a, verdict: v), not judged(arrival: a, verdict: v).
+forbid verdict_not_one if arrival(id: a), n = count { judged(arrival: a) }, n != 1.
+
+# ---------------------------------------------------------------- the mark
+#
+# A few bytes that a reset by software keeps, in the order of their fields
+# and little-endian. The check is the CRC-32 of spec/run over the bytes
+# before it.
+
+relation mark_field(position: 1..4, name: symbol, size: 1..8) lone per position, lone per name.
+
+mark_field(position: 1, name: :kind, size: 4).
+mark_field(position: 2, name: :number, size: 4).
+mark_field(position: 3, name: :check, size: 4).
+
+# value: what the field kind holds.
+relation mark_kind(name: symbol, value: 0x00..0xFFFFFFFF) lone per name, lone per value.
+
+mark_kind(name: :load, value: 0x4C6C6D73).  # the bytes "smlL": a load mode for this number
+mark_kind(name: :done, value: 0x446C6D73).  # the bytes "smlD": the command of this number was carried out
+
+# Why the chip says it was reset, the first that holds of: a loss of power;
+# hand, the reset pin; the watchdog; software, and no other reason; other.
+relation reset_reason(name: symbol).
+
+reset_reason(name: :power).
+reset_reason(name: :hand).
+reset_reason(name: :software).
+reset_reason(name: :watchdog).
+reset_reason(name: :other).
+
+# What a start finds in the mark's bytes: a mark whose check passes, or none.
+relation found(mark: symbol).
+
+found(mark: :no_mark).
+found(mark: k) if mark_kind(name: k).
+
+relation mark_taken(reason: reset_reason, mark: symbol).
+
+mark_taken(reason: :software, mark: k) if mark_kind(name: k).
+
+# How each start goes on; numbered: with the mark's number. Every start
+# clears the mark, taken or not.
+relation start_mode(name: symbol).
+
+start_mode(name: :normal).
+start_mode(name: :load).
+
+relation start(reason: reset_reason, mark: symbol, mode: start_mode, numbered: 0..1).
+
+start(reason: r, mark: :load, mode: :load, numbered: 1) if mark_taken(reason: r, mark: :load).
+start(reason: r, mark: :done, mode: :normal, numbered: 1) if mark_taken(reason: r, mark: :done).
+start(reason: r, mark: k, mode: :load, numbered: 0) if
+  reset_reason(name: r), found(mark: k), not mark_taken(reason: r, mark: k), r = :watchdog.
+start(reason: r, mark: k, mode: :normal, numbered: 0) if
+  reset_reason(name: r), found(mark: k), not mark_taken(reason: r, mark: k), r != :watchdog.
+
+forbid start_not_one if reset_reason(name: r), found(mark: k), n = count { start(reason: r, mark: k) }, n != 1.
+forbid mark_after_other_reset if start(reason: r, mark: k, numbered: 1), r != :software.
+forbid load_mode_unasked if start(reason: r, mark: k, mode: :load, numbered: 0), r != :watchdog.
+forbid watchdog_starts_normal if start(reason: :watchdog, mark: k, mode: :normal).
