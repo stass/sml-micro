@@ -27,7 +27,7 @@
  * one for each program of spec/isa with a shape table, then the calls on
  * devices.  The samples of spec/image's shape rules are test_admission's.
  */
-#define	SMLM_FUZZ_DEVICE_SEEDS	4
+#define	SMLM_FUZZ_DEVICE_SEEDS	7
 #define	SMLM_FUZZ_SEED_COUNT \
 	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]) + \
 	    sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]) + \

@@ -1057,7 +1057,7 @@ class TestLayout < Minitest::Test
     rows = RESULTS.flat_map { |name| model.rows(name).map { [name, _1.to_h] } }
                   .select { self.class.builtin_shape?(model, _1.last) }
     expected = [
-      [:box, { shape: :loan_descriptor, words: 3, bytes: 16 }],
+      [:box, { shape: :loan_descriptor, words: 1, bytes: 8 }],
       [:bitmap, { shape: :loan_descriptor, index: 0, bits: 0 }],
       [:shape, { id: :byte_string, kind: :builtin }],
       [:shape, { id: :bit_string, kind: :builtin }],

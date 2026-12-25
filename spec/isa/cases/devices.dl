@@ -1,8 +1,8 @@
 # Calls on devices, under a table of three kinds: a pin of one argument, a bus
 # whose operations have three arguments and two results, more results than
-# arguments, neither, and none that a call runs, since it is a take, and a kind of
-# one operation at the dearest price. The
-# image has three needs, two of them of one kind. Function 0 ends each span in
+# arguments, neither, and three that no call runs, one of each other form, and a
+# kind of one operation at the dearest price. The images have four needs, of two
+# of the kinds. In the first, function 0 ends each span in
 # its frame's last slot, and its device's word too; function 1 does so at the
 # greatest slot that an operand names.
 device_operation(kind: :pin, number: 0, form: :call, arguments: 1, results: 0, units: 1).
@@ -10,11 +10,14 @@ device_operation(kind: :bus, number: 0, form: :call, arguments: 3, results: 2, u
 device_operation(kind: :bus, number: 1, form: :call, arguments: 0, results: 2, units: 0).
 device_operation(kind: :bus, number: 2, form: :call, arguments: 0, results: 0, units: 2).
 device_operation(kind: :bus, number: 3, form: :take, arguments: 0, results: 2, units: 2).
+device_operation(kind: :bus, number: 4, form: :take_prefix, arguments: 3, results: 1, units: 13).
+device_operation(kind: :bus, number: 5, form: :fill, arguments: 1, results: 1, units: 4).
 device_operation(kind: :slow, number: 0, form: :call, arguments: 1, results: 1, units: 13).
 program(id: :devices, role: :test) {
   need(number: 0, kind: :pin).
   need(number: 1, kind: :bus).
   need(number: 2, kind: :pin).
+  need(number: 3, kind: :bus).
   function(id: 0, last_slot: 5) {
     code(at: 0, size: 6, value: 0x6A0500000000).   # DEVICE r5,r0,n0,0
     code(at: 6, size: 6, value: 0x6A0305010000).   # DEVICE r3,r5,n1,0
@@ -25,5 +28,32 @@ program(id: :devices, role: :test) {
   function(id: 1, last_slot: 255) {
     code(at: 0, size: 6, value: 0x6AFFFF020000).   # DEVICE r255,r255,n2,0
     code(at: 6, size: 2, value: 0x0700).           # HALT r0
+  }
+}
+# Scoped calls, among the same kinds. Function 0 holds one of a take whose slots
+# end with the frame, then one of a take_prefix, with a branch behind the first
+# to its opening, and a call beside them. Function 1 makes one at the greatest
+# slot that has room for it, with the greatest slot as the device's.
+program(id: :scoped_calls, role: :test) {
+  need(number: 0, kind: :pin).
+  need(number: 1, kind: :bus).
+  need(number: 2, kind: :pin).
+  need(number: 3, kind: :bus).
+  function(id: 0, last_slot: 6) {
+    code(at: 0, size: 6, value: 0x250200010003).   # OPEN r2,r0,n1,3
+    code(at: 6, size: 2, value: 0x2302).           # CALLC r2
+    code(at: 8, size: 5, value: 0x2602010003).     # CLOSE r2,n1,3
+    code(at: 13, size: 4, value: 0x0502F3FF).      # JNZ r2,-13
+    code(at: 17, size: 6, value: 0x250100030004).  # OPEN r1,r0,n3,4
+    code(at: 23, size: 2, value: 0x2301).          # CALLC r1
+    code(at: 25, size: 5, value: 0x2601030004).    # CLOSE r1,n3,4
+    code(at: 30, size: 6, value: 0x6A0100030001).  # DEVICE r1,r0,n3,1
+    code(at: 36, size: 2, value: 0x0700).          # HALT r0
+  }
+  function(id: 1, last_slot: 255) {
+    code(at: 0, size: 6, value: 0x25FBFF030003).   # OPEN r251,r255,n3,3
+    code(at: 6, size: 2, value: 0x23FB).           # CALLC r251
+    code(at: 8, size: 5, value: 0x26FB030003).     # CLOSE r251,n3,3
+    code(at: 13, size: 2, value: 0x0700).          # HALT r0
   }
 }

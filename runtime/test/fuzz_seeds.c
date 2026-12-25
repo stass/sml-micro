@@ -26,7 +26,9 @@ static const uint8_t schedule[] = { 2, 1, 0, SMLM_ISA_MAXSTEP,
 
 /*
  * The calls on devices: each operation of the target's table that is a call,
- * then a need and an operation that it lacks and an operation of another form.
+ * then a need and an operation that it lacks and an operation of another form;
+ * and a scoped call of each form that has one, then one that a branch enters and
+ * one without its closing.
  */
 static smlm_vector_t device_vectors[SMLM_FUZZ_DEVICE_SEEDS];
 
@@ -34,15 +36,21 @@ static const smlm_vector_t *
 device_vector(size_t i)
 {
 	static const char *const names[] = { "devices/calls",
-	    "devices/need", "devices/operation", "devices/form" };
-	/* A frame of four slots at PC 0. */
+	    "devices/need", "devices/operation", "devices/form",
+	    "devices/scopes", "devices/entered", "devices/apart" };
+	/* A frame at PC 0 of four slots, and of the five of a scoped call. */
 	static const uint8_t table[] = { 0, 0, 0, 3 };
+	static const uint8_t scope_table[] = { 0, 0, 0, 4 };
 	static const smlm_isa_reason_t refusals[] = { 0,
 	    SMLM_ISA_REASON_NEED_OUT_OF_RANGE,
 	    SMLM_ISA_REASON_OPERATION_OUT_OF_RANGE,
-	    SMLM_ISA_REASON_OPERATION_OF_OTHER_FORM };
+	    SMLM_ISA_REASON_OPERATION_OF_OTHER_FORM, 0,
+	    SMLM_ISA_REASON_BRANCH_TARGET_NOT_START,
+	    SMLM_ISA_REASON_SCOPED_CALL_APART };
+	const bool scoped = i >= 4, admitted = i == 0 || i == 4;
 	static smlm_asm_t code[SMLM_FUZZ_DEVICE_SEEDS];
 	smlm_vector_t *v = &device_vectors[i];
+	uint32_t branch = 0;
 
 	if (v->name != NULL)
 		return (v);
@@ -54,19 +62,36 @@ device_vector(size_t i)
 		smlm_op_device(&code[i], 3, 2, SLOW, 0);
 	} else if (i == 1) {
 		smlm_op_device(&code[i], 1, 0, SAMPLE_KINDS, 0);
+	} else if (i == 6) {
+		smlm_op_open(&code[i], 0, 0, BUS, BUS_TAKE);
+		smlm_op_callc(&code[i], 0);
+	} else if (scoped) {
+		smlm_label_t entered = smlm_asm_here(&code[i]);
+
+		for (uint32_t k = BUS_TAKE; k <= BUS_PREFIX; k++) {
+			smlm_op_open(&code[i], 0, 0, BUS, k);
+			if (!admitted)
+				entered = smlm_asm_here(&code[i]);
+			smlm_op_callc(&code[i], 0);
+			smlm_op_close(&code[i], 0, BUS, k);
+		}
+		branch = smlm_asm_next_pc(&code[i]);
+		smlm_op_jnz(&code[i], 0, entered);
 	} else {
 		smlm_op_device(&code[i], 1, 0, BUS,
 		    i == 2 ? BUS_OPERATIONS : BUS_TAKE);
 	}
 	smlm_op_ret(&code[i], 0, 0);
 	*v = (smlm_vector_t){ .name = names[i], .role = SMLM_ISA_ROLE_APP,
-	    .verdict = i == 0 ? SMLM_VECTOR_ADMITTED : SMLM_VECTOR_REFUSED,
-	    .table = table, .table_bytes = sizeof(table),
+	    .verdict = admitted ? SMLM_VECTOR_ADMITTED : SMLM_VECTOR_REFUSED,
+	    .table = scoped ? scope_table : table,
+	    .table_bytes = sizeof(table),
 	    .code = code[i].bytes, .code_bytes = smlm_asm_finish(&code[i]) };
-	if (i != 0)
+	if (!admitted)
 		v->refusal = (smlm_refusal_t){
 		    .kind = SMLM_REFUSAL_INSTRUCTION,
-		    .instruction.rule = refusals[i] };
+		    .instruction.rule = refusals[i],
+		    .instruction.pc.raw = branch };
 	return (v);
 }
 

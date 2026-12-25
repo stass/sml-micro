@@ -2758,15 +2758,22 @@ smlm_deadline_seeds(test_restarts ${restart_seeds})
 # forgotten, all in one call without a poll, the fuel taken from the app's turn,
 # and the fuel in the account of other work; and where several holders have
 # ended, an end that forgets what the others owe, one that goes ahead of them,
-# and a reset started twice.
+# and a reset started twice; and of the scoped calls, the three instructions let
+# stand apart, a branch let in among them, a count below zero, a driver asked for
+# a scope that has no room, and a LEAVE that closes a scope.
 set(device_seeds
-    "STEPS_SEED_DEVICE_OF_ANY_KIND|test_bad_words"
+    "STEPS_SEED_DEVICE_OF_ANY_KIND|test_bad_words|test_scoped_words"
     "PEERS_SEED_ANY_DEVICE|test_bad_words"
     "STEPS_SEED_DRIVER_UNPAID|test_calls|test_bad_words|test_price_and_copies"
     "STEPS_SEED_DEVICE_WRITES_ALL|test_calls"
     "INTERP_SEED_DEVICES_UNWRITTEN|test_first_frame|test_calls"
     "ADMISSION_SEED_NO_OPERATION_SPAN|test_specified"
     "ADMISSION_SEED_ANY_FORM|test_specified"
+    "ADMISSION_SEED_SCOPE_APART|test_specified"
+    "ADMISSION_SEED_SCOPE_ENTERED|test_specified"
+    "STEPS_SEED_COUNT_SIGNED|test_scoped_counts"
+    "STEPS_SEED_ASKED_WITHOUT_ROOM|test_scoped_marks"
+    "OBJECT_SEED_LEAVE_OF_SCOPE|test_scoped_marks"
     "ADMISSION_SEED_ANY_ARGUMENTS|test_needs_refused"
     "BOUND_SEED_PLACE_OF_TWO|test_bindings"
     "BOUND_SEED_FIRMWARE_UNIT|test_bindings"

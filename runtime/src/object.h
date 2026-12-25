@@ -229,7 +229,7 @@ typedef struct smlm_regions_storage smlm_regions_storage_t;
 struct smlm_regions_storage {
 	_Alignas(void *) unsigned char
 	    regions_only[(2 * SMLM_ISA_REGION_MARKS + 4) * sizeof(uint32_t) +
-	    sizeof(void *)];
+	    SMLM_ISA_REGION_MARKS * sizeof(uint16_t) + sizeof(void *)];
 };
 
 /*
@@ -248,7 +248,10 @@ typedef enum smlm_region_outcome {
 	 * or a build open, under which no mark moves: Bounds.
 	 */
 	SMLM_REGION_REFUSED,
-	/* Every mark is in use, or for an exit none is: RegionLimit. */
+	/*
+	 * Every mark is in use, or for an exit the innermost is not of what
+	 * exits, a region or a scope, or there is none: RegionLimit.
+	 */
 	SMLM_REGION_LIMIT,
 } smlm_region_outcome_t;
 
@@ -260,10 +263,9 @@ smlm_region_outcome_t smlm_region_enter(smlm_regions_t *regions,
     uint32_t limit);
 
 /*
- * LEAVE: restores the state the innermost mark saved and frees the mark, so
- * the scratch's frontier moves back and every object of the region is gone.
- * In the debug profile
- * (SMLM_PROFILE_DEBUG) it also writes SMLM_REGION_POISON into every word
+ * LEAVE, of a mark that ENTER made: restores the state the mark saved and frees
+ * it, so the scratch's frontier moves back and every object of the region is
+ * gone.  In the debug profile (SMLM_PROFILE_DEBUG) it also writes SMLM_REGION_POISON into every word
  * the region released, so a read that passes the frontier's guard meets a
  * word no object holds; every other build touches no word.
  */
@@ -310,6 +312,26 @@ bool		smlm_region_mark(const smlm_regions_t *regions, uint32_t level,
  * objects below the frontiers go on.
  */
 typedef struct smlm_objects smlm_objects_t;
+
+/*
+ * A scope is a region that the opening of a scoped call on a device made.  Its
+ * mark holds the word that names the device to the process, and its first object
+ * is the loan descriptor, which holds that word too: a reference to it names the
+ * bytes that the device's driver has lent, and no instruction writes one.
+ *
+ * smlm_scope_ready() says whether a scope can be opened: REFUSED as an ENTER,
+ * LIMIT where no mark is free or the innermost region has no room for the
+ * descriptor.  smlm_scope_open(), after a DONE with nothing between, opens the
+ * scope of device, which is below UINT16_MAX, and returns the reference to its
+ * descriptor.  smlm_scope_innermost() fills *device with that of the scope that a
+ * closing would close: REFUSED as a LEAVE, LIMIT where the innermost mark is
+ * no scope's.  smlm_scope_close(), after a DONE, leaves its region.
+ */
+smlm_region_outcome_t	smlm_scope_ready(const smlm_objects_t *objects);
+uint32_t	smlm_scope_open(smlm_objects_t *objects, uint32_t device);
+smlm_region_outcome_t	smlm_scope_innermost(const smlm_objects_t *objects,
+    uint32_t *device);
+void		smlm_scope_close(smlm_objects_t *objects);
 
 typedef struct smlm_objects_storage smlm_objects_storage_t;
 

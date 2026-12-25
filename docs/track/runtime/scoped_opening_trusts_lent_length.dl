@@ -1,0 +1,9 @@
+item(id: :scoped_opening_trusts_lent_length, title: "A driver that lends more bytes than the interface allows gives a view of fewer", severity: :low) {
+  body(text: """
+    smlm_scope_open_t states that a driver lends at most SMLM_LENT_BYTES_MAX bytes, whose bits fit
+    a word, and open_scope() in runtime/src/steps.h does not look. A driver that breaks this gives
+    the callback a view of the length modulo 2^29, and a take_prefix may then take more than the
+    view showed. Nothing is read outside what the driver lent. The conformance cases of a kind are
+    where a driver is held to it, beside the rule that it lends nothing while it has bytes lent.
+  """).
+}

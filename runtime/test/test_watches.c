@@ -247,7 +247,7 @@ configure(void *state SMLM_UNUSED, const int64_t values[] SMLM_UNUSED,
 }
 
 static smlm_device_call_t *const calls[BUS_OPERATIONS] = { attempt, attempt,
-    attempt, attempt };
+    attempt };
 
 #define	DEVICE(at, printed)						\
 	SAMPLE_DEVICE(BUS, printed, calls, configure, reset, &drivers[at], 1), \

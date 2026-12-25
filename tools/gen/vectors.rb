@@ -189,7 +189,7 @@ module Gen
       isa_cases(IsaSamples::DEVICE_CASES) + sample_vectors(samples)
     end
 
-    # The table of kinds of the case and its program's needs. A kind's
+    # The table of kinds of the case and the needs that its programs share. A kind's
     # identification is its place in the table, from one: spec/isa has none.
     def render_kinds
       model = case_model(IsaSamples::DEVICE_CASES.fetch(0))
@@ -202,7 +202,11 @@ module Gen
         "\t{ .operations = smlm_vector_#{name}_operations, .operation_count = #{rows.size}, .end_count = 1,\n" \
           "\t    .identification = { #{i + 1} } },\n"
       end
-      needs = model.rows(:need).sort_by(&:number).map { kinds.keys.index(_1.kind) }
+      needs, *others = model.rows(:need).group_by(&:prog).values.map do |rows|
+        rows.sort_by(&:number).map { kinds.keys.index(_1.kind) }
+      end
+      raise "the programs that call devices have different needs" unless others.all?(needs)
+
       <<~C
         #{operations.join.chomp}
 

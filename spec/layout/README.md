@@ -126,7 +126,7 @@ Results:
 | Step 7: constructors numbered from zero in declaration order; the number is the tag, the value or the shape tag; null carries no number | `constructor.ord`, `tag` and its keys; `not null_constructor` in `tag`; `forbid constructor_order` |
 | Object layout: a header holds a shape ID and the payload size in words | `object.dl` (header bounds, `forbid header_not_one_word`) |
 | Object layout: a shape has a reference bitmap or an element description, and states whether it is mutable; four shapes are built in | `object.dl` (`description`, `shape_kind`, `builtin_shape`); `shape_class`, `object_kind`, `shape`; the rules of `payload`, `packed`, `run`, `freezes` and `element_slots` keyed on `shape_kind.described`; `forbid shape_without_description` |
-| Object layout, Closures, Records of a scope: boxed datatypes, refs and closures have bitmap shapes; a closure's payload is its captures; the loan descriptor, pointer-free, holds a block index, a generation and a length (Open 12) | `payload`, `box`, `closure`, `capture` |
+| Object layout, Closures, Records of a scope: boxed datatypes, refs and closures have bitmap shapes; a closure's payload is its captures; the loan descriptor, pointer-free, holds the word that names a device (Open 12) | `payload`, `box`, `closure`, `capture` |
 | Object layout: one bitmap bit for each payload word, set where it holds a reference | `box_ref`, `bitmap_length`, `bitmap`, `bound(:bitmap_word_bits)` |
 | Limits: 256 payload words for a bitmap shape; a larger static one is rejected at compile time | `bound(:object_payload_words)`, `bound(:bitmap_words)` (object.dl), `forbid object_too_large` |
 | Object layout: an element description is a packed width or a run of slots; a packed object, and an array of elements of no slot, has a count word; an element instruction moves one element's slots | `packing`, `packed`, `bit_count`, `run`, `count_word`, `element_slots` |
@@ -238,7 +238,7 @@ Shapes. "Count word" is payload word 0 holding the count; "capacity" is the larg
 | Case | Shape | Layout |
 |---|---|---|
 | (every case) | byte string, bit string | Packed a byte wide, count in bytes and in bits; count word; capacity 262,136 bytes, and 2,097,088 bits |
-| | loan descriptor | 3 words, 16 bytes, no reference |
+| | loan descriptor | 1 word, 8 bytes, no reference |
 | | writer record | No payload stated (section 7's) |
 | `lexeme` | `Comma`, an image singleton | 0 words, 4 bytes: a header alone |
 | `reference_wrappers`, `bitmap_words`, `refs_closures`, `arrays_vectors` | `u32 ref` | 1 word, 8 bytes, no reference |
@@ -351,7 +351,7 @@ No decision is impossible to model, and none makes the algorithm ill-defined for
 9. **Records of a scope: the writer record's size.** Section 6 gives it a built-in shape and says it is pointer-free and of fixed size; its words are section 7's, settled with M7.5 (tracker `writer_record_any_image_invariant`). The specification states its shape and no payload.
 10. **Limits: a request's count above 2^31 - 1.** An allocation reads its length as an `int`, so no request holds one; the specification refuses only a negative count with `Bounds`. A unit vector of 2^31 - 1 elements is created, a count word alone.
 11. **Object layout: header bit 31.** The header's encoding is `object.dl`'s, which keeps the top bit clear; no sentence of section 6 says what reads it.
-12. **Records of a scope: the loan descriptor's size.** Section 6 no longer states "a header and three words"; it is this specification's fact, derived from what the descriptor holds: the block index, its generation and its length (References and views), a word each.
+12. **Records of a scope: the loan descriptor's size.** Section 6 no longer states "a header and three words"; it is this specification's fact, derived from what the descriptor holds: the word that names the device whose driver has lent (References and views).
 
 ## Strata features used
 

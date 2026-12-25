@@ -553,6 +553,8 @@ device_in_an_arena(const smlm_arena_t *by_class[CLASSES],
 	return (in_an_arena(by_class, device, sizeof(*device)) ||
 	    in_an_arena(by_class, (const void *)device->calls,
 	    kind->operation_count * sizeof(device->calls[0])) ||
+	    in_an_arena(by_class, device->scopes, device->scopes == NULL ? 0 :
+	    kind->operation_count * sizeof(device->scopes[0])) ||
 	    in_an_arena(by_class, device->state, device->place_bytes == 0 ? 1 :
 	    (size_t)device->places * device->place_bytes) ||
 	    in_an_arena(by_class, device->ready, device->ready == NULL ? 0 :

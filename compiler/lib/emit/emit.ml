@@ -510,7 +510,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection
                      b = second_slot cx ~result ~scratch step.second;
                      target = Lazy.force past })
           | Flow_seq | Flow_cond | Flow_jump | Flow_end | Flow_pause | Flow_return | Flow_call
-          | Flow_tail ->
+          | Flow_tail | Flow_opening ->
               write_step cx ~at ~result ~scratch ~shape ~message ~operation step)
         steps;
       if Lazy.is_val past then put cx ~at (Place (Lazy.force past));
@@ -1205,7 +1205,8 @@ let goes_on = function
   | Instruction { opcode; _ } | Call_named { opcode; _ } -> (
       match (Isa.opcode_info opcode).flow with
       | Flow_return | Flow_end | Flow_tail | Flow_jump -> false
-      | Flow_seq | Flow_cond | Flow_pause | Flow_call | Flow_refusal -> true)
+      | Flow_seq | Flow_cond | Flow_pause | Flow_call | Flow_refusal
+      | Flow_opening -> true)
   | Jump _ -> false
   | Branch _ | Place _ | Root_map _ | Site _ -> true
 
@@ -1454,7 +1455,7 @@ let role cx (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) :
                       verifier counts nothing reserved where an edge lands. *)
                    | Flow_refusal -> Isa_types.Ends
                    | Flow_seq | Flow_cond | Flow_jump | Flow_end | Flow_pause | Flow_return
-                   | Flow_call | Flow_tail ->
+                   | Flow_call | Flow_tail | Flow_opening ->
                        info.balance_effect)
         | By_convention -> []
       in

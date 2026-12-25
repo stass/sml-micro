@@ -2007,7 +2007,8 @@ let well_formed ~functions (func : Code_sections.func) =
         | (_, instruction) :: _ -> (
             match (Isa.opcode_info instruction.Instruction.opcode).flow with
             | Flow_jump | Flow_end | Flow_return | Flow_tail -> false
-            | Flow_seq | Flow_cond | Flow_refusal | Flow_pause | Flow_call -> true)
+            | Flow_seq | Flow_cond | Flow_refusal | Flow_pause | Flow_call | Flow_opening ->
+                true)
         | [] -> true
       in
       if last_falls_through then Some "the code runs off its end"

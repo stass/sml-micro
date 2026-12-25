@@ -982,8 +982,7 @@ meaning_enter(smlm_hot_t *r, const smlm_operands_t *o,
  * LEAVE: the innermost mark restores the region state and is freed, which
  * moves the scratch's frontier back to the mark and so releases every
  * object of the region (smlm_region_leave).  RegionLimit when no mark is
- * in use, Bounds while a build is open.  In the slice every mark is a
- * region's.
+ * in use or a scope made the innermost, Bounds while a build is open.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_leave(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
@@ -4606,6 +4605,156 @@ meaning_device(smlm_hot_t *r, const smlm_operands_t *o,
 	    r->slots[o->b], &r->slots[o->a]))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	return (SMLM_STEP_GO_ON);
+}
+
+/* What an opening did; it wrote a slot but for the faults. */
+typedef enum opening : unsigned char {
+	OPENING_LENT,
+	OPENING_DECLINED,
+	OPENING_BOUNDS,
+	OPENING_LIMIT,
+} opening_t;
+
+/*
+ * Opens the scope of the operation that named says on the device whose word is
+ * word, for the scoped call whose slots begin at a.  What the process lacks is
+ * settled before the driver is asked, so nothing is ever lent that no scope
+ * holds.
+ */
+[[gnu::noinline]] static opening_t
+open_scope(const smlm_process_t *process, smlm_objects_t *objects,
+    uint32_t named, uint32_t word, uint32_t *a)
+{
+	const smlm_kind_t *kind = smlm_code_need_kind(process->code,
+	    named & UINT16_MAX);
+	const smlm_held_t *device = smlm_peer_device(process->peers,
+	    process->slot, word);
+	const smlm_operation_t *operation = &kind->operations[named >> 16];
+	const uint32_t count = operation->arguments;
+	smlm_region_outcome_t ready;
+	smlm_lent_t lent;
+	uint64_t answer;
+
+#ifndef SMLM_STEPS_SEED_DEVICE_OF_ANY_KIND
+	if (device == NULL || device->entry->kind != kind || objects == NULL)
+#else
+	/* The seeded fault of call_device(). */
+	if (device == NULL || objects == NULL)
+#endif
+		return (OPENING_BOUNDS);
+	ready = smlm_scope_ready(objects);
+	if (ready == SMLM_REGION_REFUSED)
+		return (OPENING_BOUNDS);
+#ifndef SMLM_STEPS_SEED_ASKED_WITHOUT_ROOM
+	if (ready == SMLM_REGION_LIMIT)
+		return (OPENING_LIMIT);
+#endif
+	lent = (smlm_lent_t){ .bytes = NULL };
+	answer = device->entry->scopes[named >> 16].open(device->state,
+	    count > 0 ? a[2] : 0, count > 1 ? a[3] : 0, count > 2 ? a[4] : 0,
+	    &lent);
+	if (ready == SMLM_REGION_LIMIT)
+		return (OPENING_LIMIT);
+	if ((uint32_t)answer != 0) {
+		a[0] = (uint32_t)answer;
+		if (operation->results > 1)
+			a[1] = (uint32_t)(answer >> 32);
+		return (OPENING_DECLINED);
+	}
+	smlm_peers_lent(process->peers, device, lent.length);
+	a[2] = smlm_scope_open(objects, word);
+	a[3] = 0;
+	a[4] = 8 * lent.length;
+	return (OPENING_LENT);
+}
+
+/* The bytes of an instruction of op; folds as collects_at(). */
+static inline uint32_t
+bytes_of(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .length = 0 };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return (info.length);
+}
+
+/*
+ * OPEN A,B,n,k: the driver of the device whose word is in B lends bytes for
+ * operation k of the kind of need n, and the process goes on at the call of the
+ * callback; or it refuses, and the process goes on after the closing, which
+ * admission keeps behind that call.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_open(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end)
+{
+	switch (open_scope(r->call->process, r->call->objects,
+	    operation_named(o), r->slots[o->b], &r->slots[o->a])) {
+	case OPENING_LENT:
+		r->at = end;
+		return (SMLM_STEP_GO_ON);
+	case OPENING_DECLINED:
+		r->at = end + bytes_of(SMLM_ISA_OPCODE_CALLC) +
+		    bytes_of(SMLM_ISA_OPCODE_CLOSE);
+		return (SMLM_STEP_GO_ON);
+	case OPENING_LIMIT:
+		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
+	case OPENING_BOUNDS:
+	default:
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	}
+}
+
+/*
+ * Closes the scope of the operation that named says, for the scoped call whose
+ * slots begin at a.  The mark says whose scope it is, so the driver told is the
+ * one that lent, and nothing is told or changed where the step faults.
+ */
+[[gnu::noinline]] static smlm_region_outcome_t
+close_scope(const smlm_process_t *process, smlm_objects_t *objects,
+    uint32_t named, uint32_t *a)
+{
+	const smlm_kind_t *kind = smlm_code_need_kind(process->code,
+	    named & UINT16_MAX);
+	const smlm_held_t *device;
+	smlm_region_outcome_t outcome;
+	uint32_t word, taken;
+
+	if (objects == NULL)
+		return (SMLM_REGION_LIMIT);
+	outcome = smlm_scope_innermost(objects, &word);
+	if (outcome != SMLM_REGION_DONE)
+		return (outcome);
+	device = smlm_peer_device(process->peers, process->slot, word);
+	if (device == NULL)
+		return (SMLM_REGION_REFUSED);
+	taken = device->lent;
+	if (kind->operations[named >> 16].form == SMLM_FORM_TAKE_PREFIX) {
+		taken = a[1];
+#ifdef SMLM_STEPS_SEED_COUNT_SIGNED
+		/* The seeded fault: a count below zero passes. */
+		if ((int32_t)taken > (int32_t)device->lent)
+#else
+		/* A count below zero is above every length as a word. */
+		if (taken > device->lent)
+#endif
+			return (SMLM_REGION_REFUSED);
+	}
+	device->entry->scopes[named >> 16].close(device->state, taken);
+	smlm_scope_close(objects);
+	a[0] = 0;
+	return (SMLM_REGION_DONE);
+}
+
+/*
+ * CLOSE A,n,k: the end of the scope that the opening of its scoped call opened,
+ * by what the callback left in the slot after A.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_close(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (region_moved(r, close_scope(r->call->process,
+	    r->call->objects, operation_named(o), &r->slots[o->a])));
 }
 
 /*

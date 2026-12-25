@@ -1571,8 +1571,9 @@ entry_tiles(uint32_t id, uint32_t entry, uint32_t previous, uint32_t bytes)
 
 /*
  * The first pass over one function: decodes every instruction in order and
- * marks its start.  Stops at the first instruction that breaks a rule of
- * the pass, with its PC and the first rule it breaks.
+ * marks its start, but for the two instructions behind an opening: a scoped
+ * call is entered at its opening alone.  Stops at the first instruction that
+ * breaks a rule of the pass, with its PC and the first rule it breaks.
  */
 static bool
 first_pass(const smlm_code_t *code, const smlm_function_t *function,
@@ -1580,7 +1581,7 @@ first_pass(const smlm_code_t *code, const smlm_function_t *function,
 {
 	smlm_decoded_t decoded;
 	smlm_isa_reason_t least;
-	uint32_t at;
+	uint32_t at, behind = 0;
 
 	/* Every instruction is at least one byte long, so the loop ends. */
 	for (at = function->entry.raw; at < function->end.raw;
@@ -1594,16 +1595,56 @@ first_pass(const smlm_code_t *code, const smlm_function_t *function,
 			*rule = least;
 			return (false);
 		}
-		map_set(map, map_at(function, at));
+#ifndef SMLM_ADMISSION_SEED_SCOPE_ENTERED
+		if (behind == 0)
+#endif
+			map_set(map, map_at(function, at));
+		behind -= behind > 0 ? 1 : 0;
+		if (decoded.row.flow == SMLM_ISA_FLOW_OPENING)
+			behind = 2;
 	}
 	return (true);
 }
 
+/* No instruction of a code section stands here: the section is shorter. */
+#define	NO_CLOSING	UINT32_MAX
+
+/*
+ * The place of the closing of the scoped call whose opening is at at, or
+ * NO_CLOSING: the opening, a closure call of its A and a closing of its A, its
+ * need and its operation stand one behind another in the function.  The role of
+ * A tells what an instruction is: one row has that of a closure call that comes
+ * back, and one that of a closing.
+ */
+static uint32_t
+closing_of(const smlm_code_t *code, const smlm_function_t *function,
+    uint32_t at, const smlm_decoded_t *opening)
+{
+	const uint32_t end = function->end.raw;
+	const uint32_t callback = at + opening->row.length;
+	smlm_isa_reason_t rule;
+	smlm_decoded_t next;
+	uint32_t close;
+
+	if (callback >= end || !decode(code, callback, end, &next, &rule) ||
+	    next.row.a != SMLM_ISA_OPERAND_RECORD_CLOSURE ||
+	    next.o.a != opening->o.a)
+		return (NO_CLOSING);
+	close = callback + next.row.length;
+	if (close >= end || !decode(code, close, end, &next, &rule) ||
+	    next.row.a != SMLM_ISA_OPERAND_SCOPE_RESULT ||
+	    next.o.a != opening->o.a || next.unit != opening->unit ||
+	    next.after != opening->after)
+		return (NO_CLOSING);
+	return (close);
+}
+
 /*
  * The second pass over one function, whose instructions the first pass has
- * admitted: every branch lands on an instruction start of the function,
- * and the last instruction cannot fall through.  Unreachable code is
- * checked as well.
+ * admitted: every branch lands on an instruction that the first pass marked,
+ * the last instruction cannot fall through, and the three instructions of each
+ * scoped call stand together (closing_of()), so that a scope is closed by the
+ * closing of its own operation.  Unreachable code is checked as well.
  */
 static bool
 second_pass(const smlm_code_t *code, const smlm_function_t *function,
@@ -1611,7 +1652,8 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
 {
 	smlm_decoded_t decoded;
 	smlm_isa_reason_t least;
-	uint32_t at;
+	uint32_t at, closing = NO_CLOSING;
+	bool apart;
 
 	for (at = function->entry.raw; at < function->end.raw;
 	    at += decoded.row.length) {
@@ -1625,6 +1667,17 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
 		if (at + decoded.row.length == function->end.raw &&
 		    falls_through(&decoded))
 			breach(&least, SMLM_ISA_REASON_RUNS_OFF_END);
+		apart = decoded.row.a == SMLM_ISA_OPERAND_SCOPE_RESULT &&
+		    at != closing;
+		if (decoded.row.flow == SMLM_ISA_FLOW_OPENING) {
+			closing = closing_of(code, function, at, &decoded);
+			apart = closing == NO_CLOSING;
+		}
+#ifdef SMLM_ADMISSION_SEED_SCOPE_APART
+		apart = false;
+#endif
+		if (apart)
+			breach(&least, SMLM_ISA_REASON_SCOPED_CALL_APART);
 		if (least != NO_BREACH) {
 			*rule = least;
 			return (false);
@@ -1963,14 +2016,34 @@ message_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 }
 
 /*
+ * Whether an instruction whose A has the role runs operations of the form.  A
+ * role that is not here runs none.
+ */
+static bool
+runs_form(smlm_isa_operand_t role, uint32_t form)
+{
+#ifdef SMLM_ADMISSION_SEED_ANY_FORM
+	/* The seeded fault: every instruction runs every form. */
+	if (form < SMLM_FORM_COUNT)
+		return (true);
+#endif
+	if (role == SMLM_ISA_OPERAND_DEVICE_VALUES)
+		return (form == SMLM_FORM_CALL);
+	return ((role == SMLM_ISA_OPERAND_SCOPE ||
+	    role == SMLM_ISA_OPERAND_SCOPE_RESULT) &&
+	    (form == SMLM_FORM_TAKE || form == SMLM_FORM_TAKE_PREFIX));
+}
+
+/*
  * The rules of a call on a device, judged against the kinds of the needs: the
  * trailing unit names a need of the image (need_out_of_range) and the byte
- * after it an operation of its kind (operation_out_of_range) that is a call
- * (operation_of_other_form), whose arguments and results, whichever are more,
- * lie in the frame from A (slot_out_of_frame);
- * an operation of neither names no slot, so its A is zero
- * (unused_field_nonzero).  The seeded fault SMLM_ADMISSION_SEED_NO_OPERATION_SPAN
- * leaves the span out, and SMLM_ADMISSION_SEED_ANY_FORM the form.
+ * after it an operation of its kind (operation_out_of_range) of a form that the
+ * instruction runs (operation_of_other_form).  The ends of a scoped call have
+ * their spans in their rows.  A call's arguments and results, whichever are
+ * more, lie in the frame from A (slot_out_of_frame), and an operation of neither
+ * names no slot, so its A is zero (unused_field_nonzero).  The seeded fault
+ * SMLM_ADMISSION_SEED_NO_OPERATION_SPAN leaves the span out, and
+ * SMLM_ADMISSION_SEED_ANY_FORM the form.
  */
 static void
 operation_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
@@ -1992,10 +2065,10 @@ operation_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 		return;
 	}
 	operation = &kind->operations[decoded->after];
-#ifndef SMLM_ADMISSION_SEED_ANY_FORM
-	if (operation->form != SMLM_FORM_CALL)
+	if (!runs_form(decoded->row.a, operation->form))
 		breach(least, SMLM_ISA_REASON_OPERATION_OF_OTHER_FORM);
-#endif
+	if (decoded->row.a != SMLM_ISA_OPERAND_DEVICE_VALUES)
+		return;
 	slots = operation->arguments > operation->results ?
 	    operation->arguments : operation->results;
 	if (slots == 0 && decoded->o.a != 0)

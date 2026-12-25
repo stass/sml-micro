@@ -80,6 +80,8 @@ static void	 check_call(const smlm_code_t *code, const bool *starts,
     const smlm_process_t *process, smlm_fuel_t given,
     const smlm_call_t *call);
 static uint8_t	*copy(const uint8_t *bytes, size_t n);
+static bool	 scopes_whole(const smlm_code_t *code,
+    const smlm_function_t *function, uint32_t target);
 static bool	 instructions_hold(const smlm_code_t *code,
     const smlm_function_t *function, bool *starts);
 static smlm_start_outcome_t lend(fuzz_process_t *p, const smlm_code_t *code,
@@ -351,13 +353,15 @@ walk_admitted(const smlm_code_t *code, bool *starts)
 	for (id = 0; ok &&
 	    smlm_code_function(code, smlm_function_id(id), &function); id++)
 		ok = instructions_hold(code, &function, starts) &&
+		    scopes_whole(code, &function, UINT32_MAX) &&
 		    branches_land(code, &function, starts);
 	return (ok);
 }
 
 /*
- * Whether the operation that instr names is a call of its need's kind, with its
- * arguments and its results in the frame that ends at slot last.
+ * Whether the operation that instr names is of its need's kind and of a form that
+ * the instruction runs: for a call one with its arguments and its results in the
+ * frame that ends at slot last, and for either end of a scoped call a take.
  */
 static bool
 operation_fits(const smlm_test_instr_t *instr, uint32_t last)
@@ -369,6 +373,9 @@ operation_fits(const smlm_test_instr_t *instr, uint32_t last)
 	    instr->field >= sample_kinds[need].operation_count)
 		return (false);
 	operation = &sample_kinds[need].operations[instr->field];
+	if (instr->opcode.number != SMLM_ISA_OPCODE_DEVICE)
+		return (operation->form == SMLM_FORM_TAKE ||
+		    operation->form == SMLM_FORM_TAKE_PREFIX);
 	return (operation->form == SMLM_FORM_CALL &&
 	    instr->a + operation->arguments <= last + 1 &&
 	    instr->a + operation->results <= last + 1);
@@ -499,6 +506,41 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 	return (true);
 }
 
+/*
+ * The instructions of each scoped call of the function stand together, and none
+ * but the first is at target: a walk of what each instruction asks of the next.
+ */
+static bool
+scopes_whole(const smlm_code_t *code, const smlm_function_t *function,
+    uint32_t target)
+{
+	smlm_test_instr_t instr, opening = { .units = 0 };
+	uint32_t asked = 0, pc;
+
+	for (pc = function->entry.raw; pc < function->end.raw;
+	    pc += instr.units) {
+		if (!smlm_test_instr_at(code, pc, &instr))
+			return (false);
+		if (asked == 2 && (instr.opcode.number !=
+		    SMLM_ISA_OPCODE_CALLC || instr.a != opening.a))
+			return (false);
+		if ((asked == 1) != (instr.opcode.number ==
+		    SMLM_ISA_OPCODE_CLOSE))
+			return (false);
+		if (asked == 1 && (instr.a != opening.a ||
+		    instr.imm != opening.imm || instr.field != opening.field))
+			return (false);
+		if (asked > 0 && pc == target)
+			return (false);
+		asked -= asked > 0 ? 1 : 0;
+		if (instr.opcode.number == SMLM_ISA_OPCODE_OPEN) {
+			opening = instr;
+			asked = 2;
+		}
+	}
+	return (asked == 0);
+}
+
 /* Every branch of the function lands on one of its starts. */
 static bool
 branches_land(const smlm_code_t *code, const smlm_function_t *function,
@@ -515,7 +557,8 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
 			continue;
 		if (instr.target < function->entry.raw ||
 		    instr.target >= function->end.raw ||
-		    !starts[instr.target])
+		    !starts[instr.target] ||
+		    !scopes_whole(code, function, instr.target))
 			return (false);
 	}
 	return (true);

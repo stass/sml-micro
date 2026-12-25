@@ -46,7 +46,7 @@ let calls_of ~entered (code : Code_sections.func) =
             match (Isa.opcode_info instruction.opcode).flow with
             | Flow_call -> call (Some (value Slot_a))
             | Flow_tail -> call None
-            | Flow_seq | Flow_cond | Flow_jump | Flow_end | Flow_pause | Flow_return | Flow_refusal
+            | Flow_seq | Flow_cond | Flow_opening | Flow_jump | Flow_end | Flow_pause | Flow_return | Flow_refusal
               -> []
           in
           calls @ from (pc + Instruction.length instruction)

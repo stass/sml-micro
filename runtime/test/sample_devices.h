@@ -20,7 +20,7 @@
 enum { PIN, BUS, SLOW, SAMPLE_KINDS };
 
 /* The operations of the bus. */
-enum { BUS_ALL, BUS_READ, BUS_POKE, BUS_TAKE, BUS_OPERATIONS };
+enum { BUS_ALL, BUS_READ, BUS_POKE, BUS_TAKE, BUS_PREFIX, BUS_FILL, BUS_OPERATIONS };
 
 #define	PIN_BYTES	{ 'p', 'i', 'n', 0, 1, 2, 3, 4 }
 #define	BUS_BYTES	{ 'b', 'u', 's', 0, 1, 2, 3, 4 }
@@ -32,7 +32,10 @@ static const smlm_operation_t bus_operations[] = {
 	{ .arguments = 3, .results = 2, .units = 5 },
 	{ .arguments = 0, .results = 2, .units = 0 },
 	{ .arguments = 0, .results = 0, .units = 2 },
-	{ .arguments = 0, .results = 2, .form = SMLM_FORM_TAKE, .units = 2 } };
+	{ .arguments = 0, .results = 2, .form = SMLM_FORM_TAKE, .units = 2 },
+	{ .arguments = 3, .results = 1, .form = SMLM_FORM_TAKE_PREFIX,
+	    .units = 13 },
+	{ .arguments = 1, .results = 1, .form = SMLM_FORM_FILL, .units = 4 } };
 static const smlm_operation_t slow_operations[] = {
 	{ .arguments = 1, .results = 1, .units = SMLM_ISA_DEVICE_UNITS_MAX } };
 
@@ -53,6 +56,35 @@ static const smlm_kind_t sample_kinds[SAMPLE_KINDS] = {
 /* The numbers of every end policy that a kind here has at most. */
 static const uint8_t sample_ends[] = { 1, 2, 3, 4 };
 
+/* A driver that lends nothing. */
+static inline uint64_t
+sample_open(void *state, uint32_t first, uint32_t second, uint32_t third,
+    smlm_lent_t *lent)
+{
+	(void)state;
+	(void)first;
+	(void)second;
+	(void)third;
+	(void)lent;
+	return (1);
+}
+
+static inline void
+sample_close(void *state, uint32_t taken)
+{
+	(void)state;
+	(void)taken;
+}
+
+/* The functions of the bus's operations that are no calls. */
+#ifndef SAMPLE_SCOPES
+#define	SAMPLE_SCOPES	{ sample_open, sample_close }
+#endif
+static const smlm_scope_t sample_scopes[BUS_OPERATIONS] = {
+	[BUS_TAKE] = SAMPLE_SCOPES,
+	[BUS_PREFIX] = SAMPLE_SCOPES,
+	[BUS_FILL] = SAMPLE_SCOPES };
+
 /*
  * An entry of a board's table, on the first unit and with no place, which admits
  * the first end policies of its kind, as many as admitted says; a parameter is
@@ -62,6 +94,7 @@ static const uint8_t sample_ends[] = { 1, 2, 3, 4 };
 	.kind = &sample_kinds[(row)], .name = (printed),		\
 	    .calls = (driver), .configure = (configures),		\
 	    .reset = (resets), .state = (at), .ends = sample_ends,	\
+	    .scopes = sample_scopes,					\
 	    .end_count = (admitted)
 
 /* What a bus's entry admits, all that its kind does, and one bus's values. */

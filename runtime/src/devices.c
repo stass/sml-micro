@@ -32,6 +32,7 @@ static_assert(SMLM_FORM_CALL == (int)SMLM_IMAGE_DEVICE_FORM_CALL &&
     SMLM_FORM_FILL == (int)SMLM_IMAGE_DEVICE_FORM_FILL,
     "the table of a host tool and a firmware's number the forms alike");
 
+static bool	asked_whole(const smlm_device_t *device, uint32_t operation);
 static bool	board_whole(const smlm_config_t *cfg,
     const smlm_board_t *board);
 static bool	device_whole(const smlm_config_t *cfg,
@@ -69,6 +70,8 @@ kind_whole(const smlm_kind_t *kind)
 		if (operation->arguments > SMLM_ISA_DEVICE_ARGUMENT_SLOTS ||
 		    operation->results > SMLM_ISA_DEVICE_RESULT_SLOTS ||
 		    operation->form >= SMLM_FORM_COUNT ||
+		    (operation->form != SMLM_FORM_CALL &&
+		    operation->results == 0) ||
 		    operation->units > SMLM_OPERATION_UNITS_MAX)
 			return (false);
 	}
@@ -89,6 +92,22 @@ parameters_whole(const smlm_kind_t *kind)
 	return (true);
 }
 
+/*
+ * Whether device has what its driver is asked the operation by; no instruction
+ * asks for a fill, so nothing is needed of one.
+ */
+static bool
+asked_whole(const smlm_device_t *device, uint32_t operation)
+{
+	if (device->kind->operations[operation].form == SMLM_FORM_CALL)
+		return (device->calls[operation] != NULL);
+	if (device->kind->operations[operation].form == SMLM_FORM_FILL)
+		return (true);
+	return (device->scopes != NULL &&
+	    device->scopes[operation].open != NULL &&
+	    device->scopes[operation].close != NULL);
+}
+
 /* Whether device is of an entry of cfg's kinds, with all its functions. */
 static bool
 device_whole(const smlm_config_t *cfg, const smlm_device_t *device)
@@ -101,7 +120,7 @@ device_whole(const smlm_config_t *cfg, const smlm_device_t *device)
 	    device->reset == NULL || device->configure == NULL)
 		return (false);
 	for (uint32_t i = 0; i < device->kind->operation_count; i++)
-		if (device->calls[i] == NULL)
+		if (!asked_whole(device, i))
 			return (false);
 	return (places_whole(device) && name_whole(device->name) &&
 	    offer_whole(device));

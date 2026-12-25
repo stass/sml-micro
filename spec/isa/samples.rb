@@ -93,13 +93,40 @@ module IsaSamples
     device_results_past_frame: [[:recode, 12, "6A 05 01 01 00 01"]],
     device_word_past_frame: [[:recode, 6, "6A 03 06 01 00 00"]],
     device_no_slot_names_one: [[:recode, 18, "6A 01 01 01 00 02"]],
-    device_need_unknown: [[:recode, 6, "6A 03 05 03 00 00"]],
+    device_need_unknown: [[:recode, 6, "6A 03 05 04 00 00"]],
     device_need_unknown_by_high_byte: [[:recode, 6, "6A 03 05 01 01 00"]],
-    device_operation_unknown: [[:recode, 6, "6A 03 05 01 00 04"]],
+    device_operation_unknown: [[:recode, 6, "6A 03 05 01 00 06"]],
     device_operation_of_other_form: [[:recode, 6, "6A 03 05 01 00 03"]],
     device_operation_of_another_kind: [[:recode, 6, "6A 03 05 00 00 01"]],
     device_cut: [[:cut, 23]],
     device_last: [[:cut, 24]]
+  }.freeze
+
+  # The refused forms of a program of the case devices that makes scoped calls, as those
+  # above.
+  SCOPED_CALL_SAMPLES = {
+    scope_past_frame: [[:recode, 17, "25 03 00 03 00 04"]],
+    scope_device_past_frame: [[:recode, 0, "25 02 07 01 00 03"]],
+    scope_need_unknown: [[:recode, 0, "25 02 00 04 00 03"]],
+    scope_operation_unknown: [[:recode, 0, "25 02 00 01 00 06"]],
+    scope_of_a_call: [[:recode, 0, "25 02 00 01 00 01"]],
+    scope_of_a_fill: [[:recode, 0, "25 02 00 01 00 05"]],
+    call_of_a_take: [[:recode, 30, "6A 01 00 03 00 03"]],
+    call_of_a_fill: [[:recode, 30, "6A 01 00 03 00 05"]],
+    close_of_a_fill: [[:recode, 8, "26 02 01 00 05"]],
+    scope_result_past_frame: [[:recode, 25, "26 06 03 00 04"]],
+    close_of_another_form: [[:recode, 8, "26 02 01 00 04"]],
+    close_of_another_need: [[:recode, 8, "26 02 03 00 03"]],
+    close_at_another_slot: [[:recode, 8, "26 01 01 00 03"]],
+    callback_at_another_slot: [[:recode, 6, "23 01"]],
+    scope_without_callback: [[:recode, 6, "0A 0A"]],
+    scope_not_closed: [[:recode, 25, "00 00 00 00 00"]],
+    close_alone: [[:recode, 0, "00 00 00 00 00 00"]],
+    branch_to_callback: [[:recode, 13, "05 02 F9 FF"]],
+    branch_to_closing: [[:recode, 13, "05 02 FB FF"]],
+    scope_opened_last: [[:cut, 23]],
+    scope_called_last: [[:cut, 25]],
+    scope_closed_last: [[:cut, 30]]
   }.freeze
 
   # The refused forms of a program of the case branch_operands, one program
@@ -389,6 +416,7 @@ module IsaSamples
     **TIMER_SAMPLES.to_h { |name, edits| [name, ["timers", :timers, edits]] },
     **REPLY_SAMPLES.to_h { |name, edits| [name, ["replies", :replies, edits]] },
     **DEVICE_SAMPLES.to_h { |name, edits| [name, ["devices", :devices, edits]] },
+    **SCOPED_CALL_SAMPLES.to_h { |name, edits| [name, ["devices", :scoped_calls, edits]] },
     closure_calls_call_past_frame: ["closure_calls", :closure_calls, [[:recode, 0, "23 02"]]],
     closure_calls_call_last: ["closure_calls", :closure_calls, [[:cut, 2]]],
     closure_calls_tail_count_0: ["closure_calls", :closure_calls, [[:recode, 0, "24 00 00", 1]]],

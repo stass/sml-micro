@@ -510,6 +510,10 @@ void	smlm_peers_serve_watch(const smlm_peers_t *peers,
 void	smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot,
     uint32_t token);
 
+/* Keeps that the driver of device, a row of the record, has lent bytes. */
+void		smlm_peers_lent(const smlm_peers_t *peers,
+    const smlm_held_t *device, uint32_t bytes);
+
 /*
  * Opens a reply target of the process in slot slot: writes its address to the
  * three words at to and its token to the word after them.  False, writing

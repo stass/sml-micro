@@ -61,7 +61,7 @@ reset(void *state SMLM_UNUSED)
 }
 
 static smlm_device_call_t *const calls[BUS_OPERATIONS] = { operate, operate,
-    operate, operate };
+    operate, operate, operate, operate };
 static uint8_t state;
 
 /* A pin, one that is a line of the bus, the firmware's, and the bus twice. */

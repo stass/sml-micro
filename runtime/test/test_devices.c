@@ -28,6 +28,11 @@
 #include "peers.h"
 #include "period.h"
 #include "process_block.h"
+/* The functions of the scoped operations, below. */
+static smlm_scope_open_t	lend;
+static smlm_scope_close_t	take_back;
+#define	SAMPLE_SCOPES	{ lend, take_back }
+
 #include "sample_devices.h"
 #include "scheduler.h"
 #include "smlm_admission_vectors.h"
@@ -76,6 +81,10 @@ typedef struct {
 	uint32_t	operation;
 	uint32_t	given[3];
 	uint64_t	answer;
+	uint32_t	lends;		/* bytes, where answer is 0 */
+	bool		lent;
+	uint32_t	closed;
+	uint32_t	taken;
 } driver_t;
 
 static uint64_t
@@ -94,6 +103,36 @@ asked(void *state, uint32_t operation, uint32_t first, uint32_t second,
 	return (d->busy ? BUSY : d->answer);
 }
 
+/* Lends, or refuses with answer; it lends nothing beside what it has lent. */
+static uint64_t
+lend(void *state, uint32_t first, uint32_t second, uint32_t third,
+    smlm_lent_t *lent)
+{
+	static const uint8_t bytes[] = { 1, 2, 3, 4, 5 };
+	driver_t *d = state;
+	const uint64_t answer = asked(state, 0, first, second, third);
+
+	if (d->lent || d->lends > sizeof(bytes))
+		abort();
+	if (answer != 0)
+		return (answer);
+	d->lent = true;
+	*lent = (smlm_lent_t){ .bytes = bytes, .length = d->lends };
+	return (0);
+}
+
+static void
+take_back(void *state, uint32_t taken)
+{
+	driver_t *d = state;
+
+	if (!d->lent)
+		abort();
+	d->lent = false;
+	d->closed++;
+	d->taken = taken;
+}
+
 /* The numbers of the devices reset since the host was opened, in order. */
 static uint32_t reset_order[16];
 static uint32_t reset_count;
@@ -107,6 +146,7 @@ reset(void *state)
 		abort();
 	reset_order[reset_count++] = d->number;
 	d->resets++;
+	d->lent = false;
 	d->busy = d->stays_busy;
 }
 
@@ -133,7 +173,7 @@ OPERATION(1)
 OPERATION(2)
 
 static smlm_device_call_t *const calls[BUS_OPERATIONS] = { operation_0,
-    operation_1, operation_2, operation_2 };
+    operation_1, operation_2 };
 
 /*
  * The devices of the tests: two pins, a bus, one of the dear kind, a pin that
@@ -368,13 +408,19 @@ static const smlm_binding_t led_and_rx[] = { BIND("led", 0, LED),
 static void
 test_tables_whole(smlm_unit_t *unit)
 {
-	static smlm_device_call_t *const one_missing[] = { operation_0, NULL,
-	    operation_2, operation_2 };
+	static smlm_device_call_t *const one_missing[BUS_OPERATIONS] = {
+	    operation_0, NULL, operation_2 };
+	static const smlm_scope_t none_opens[BUS_OPERATIONS] = {
+	    [BUS_TAKE] = { NULL, take_back },
+	    [BUS_PREFIX] = { lend, take_back } };
+	static const smlm_scope_t none_closes[BUS_OPERATIONS] = {
+	    [BUS_TAKE] = { lend, take_back },
+	    [BUS_PREFIX] = { lend, NULL } };
 	static const char *const names[] = { NULL, "", "a b", "D\x7f",
 	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef" };
 	static const uint16_t beyond[] = { 0, PINS };
 	static const uint8_t high_end[] = { 5 };
-	enum { SAMPLES = 47 };
+	enum { SAMPLES = 51 };
 	/* One operation more than an instruction can name, which the last
 	 * sample leaves out. */
 	static const smlm_operation_t many[SMLM_ISA_OPERAND_VALUES + 1];
@@ -472,6 +518,14 @@ test_tables_whole(smlm_unit_t *unit)
 		case 44: own_units[LED].pins = NULL; break;
 		case 45: own_units[LED].firmware = 2; break;
 		case 46: own.pin_count = PINS - 1; break;
+		case 47: table[SENSOR].scopes = NULL; break;
+		case 48: table[SENSOR].scopes = none_opens; break;
+		case 49: table[SENSOR].scopes = none_closes; break;
+		case 50:
+			/* A take in which its driver has no way to refuse. */
+			operation.form = SMLM_FORM_TAKE;
+			operation.results = 0;
+			break;
 		default:
 			/* The longest name, and the narrowest range. */
 			table[LED].name = names[4] + 1;
@@ -493,7 +547,7 @@ test_tables_apart(smlm_unit_t *unit)
 	/* Room at the arena's end for the largest table that is put there. */
 	enum { LAST_BYTES = 256 };
 
-	for (uint32_t i = 0; i < 12; i++) {
+	for (uint32_t i = 0; i < 13; i++) {
 		smlm_config_t cfg = config();
 		smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
 		smlm_kind_t kind = sample_kinds[PIN];
@@ -539,6 +593,9 @@ test_tables_apart(smlm_unit_t *unit)
 		} else if (i == 11) {
 			device.ends = memcpy(last, sample_ends,
 			    sizeof(sample_ends));
+		} else if (i == 12) {
+			device.scopes = memcpy(last, sample_scopes,
+			    sizeof(sample_scopes));
 		}
 		SMLM_CHECK_EQ(unit, smlm_init(&e, &arena, 1, &cfg, &port),
 		    i == 0 ? SMLM_OK : SMLM_ERR_ARENA_OVERLAP);
@@ -1387,6 +1444,339 @@ test_time_ends(smlm_unit_t *unit)
 	free(m.h.normal);
 }
 
+/* ------------------------------------------------------- scoped calls */
+
+/* A callback's frame: its closure and the view of the lent bytes. */
+enum { CALLBACK_CLOSURE, LENT_OWNER, LENT_OFFSET, LENT_BITS, CALLBACK_FREE };
+
+#define	CALLBACK_SHAPE	SMLM_IMAGE_BUILTIN_SHAPES
+#define	SCRATCH		32u
+/* The slots of the outcome that the holder returns, from the scoped call's. */
+#define	RETURNED	5u
+
+/* One process that makes one scoped call, and what became of it. */
+typedef struct {
+	host_t		h;
+	app_t		a;
+	smlm_result_t	r;
+	uint32_t	slots[RETURNED];
+	smlm_call_t	end;
+} scoped_t;
+
+/* What stands before the scoped call or is the body of its callback. */
+typedef void part_t(smlm_asm_t *code);
+
+static void
+nothing(smlm_asm_t *code)
+{
+	(void)code;
+}
+
+/*
+ * Runs a process with scratch bytes of scratch that holds the bus and then a
+ * pin: before, then the scoped call of operation, on the device whose word is in
+ * the first slot, with a callback of body, which leaves its result in its first
+ * slot, then after; and the end.  lends and answer are the bus's driver's.
+ */
+static void
+scoped_run(smlm_unit_t *unit, scoped_t *s, uint32_t operation,
+    uint32_t scratch, uint32_t lends, uint64_t answer, part_t *before,
+    part_t *body, part_t *after)
+{
+	static const smlm_binding_t rx_and_led[] = {
+	    BIND_BUS("rx", 0, SENSOR), BIND("led", 0, LED) };
+	/* A table of one shape: a closure of function 1 without a payload. */
+	uint8_t shapes[SMLM_IMAGE_SHAPE_HEAD_SIZE + 8] = { 1 };
+	smlm_image_word_field_info_t kind = { .shift = 0 };
+	smlm_image_word_field_info_t link = { .shift = 0 };
+	smlm_image_word_field_info_t last = { .shift = 0 };
+	smlm_class_t *class = &s->a.classes[0];
+	uint8_t table[8];
+	uint32_t words[4], callback;
+	app_t *a = &s->a;
+
+	*s = (scoped_t){ .a = { .needs = { { .kind = BUS_BYTES,
+	    .field = "rx" }, { .kind = PIN_BYTES, .field = "led" } } } };
+	*class = class_of(0, 2);
+	class->scratch_bytes = scratch;
+	smlm_op_alloc(&a->code, 3, 0, CALLBACK_SHAPE);
+	for (uint32_t i = 0; i < 3; i++)
+		smlm_op_li(&a->code, 4 + i, 21 + i);
+	before(&a->code);
+	smlm_op_open(&a->code, 2, 0, 0, operation);
+	smlm_op_callc(&a->code, 2);
+	smlm_op_close(&a->code, 2, 0, operation);
+	after(&a->code);
+	smlm_op_ret(&a->code, 2, RETURNED);
+	callback = smlm_asm_next_pc(&a->code);
+	body(&a->code);
+	smlm_op_ret(&a->code, 0, 1);
+
+	(void)smlm_image_word_field_lookup(SMLM_IMAGE_WORD_FIELD_LAST_SLOT,
+	    &last);
+	(void)smlm_image_word_field_lookup(SMLM_IMAGE_WORD_FIELD_KIND, &kind);
+	(void)smlm_image_word_field_lookup(SMLM_IMAGE_WORD_FIELD_LINK, &link);
+	words[0] = LAST_SLOT << last.shift;
+	words[1] = callback | LAST_SLOT << last.shift;
+	words[2] = (uint32_t)SMLM_IMAGE_SHAPE_KIND_CLOSURE << kind.shift;
+	words[3] = 1u << link.shift;
+	memcpy(table, words, 8);
+	memcpy(shapes + SMLM_IMAGE_SHAPE_HEAD_SIZE, words + 2, 8);
+	a->size = smlm_sample_calling_app(a->code.bytes,
+	    smlm_asm_finish(&a->code), table, sizeof(table), class, 1,
+	    a->needs, shapes, sizeof(shapes), a->image);
+	SMLM_CHECK(unit, a->size != 0);
+	host_open(unit, &s->h);
+	drivers[SENSOR].lends = lends;
+	drivers[SENSOR].answer = answer;
+	SMLM_CHECK_EQ(unit, load(&s->h, a, rx_and_led, 2), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_start(s->h.e), SMLM_OK);
+	s->r = smlm_run(s->h.e, GRANT, SMLM_NEVER);
+	SMLM_CHECK_EQ(unit, s->r.reason, SMLM_RUN_IDLE);
+	SMLM_CHECK(unit, slot_of(&s->h, 0)->process == NULL);
+	memcpy(s->slots, slot_of(&s->h, 0)->stack, sizeof(s->slots));
+	s->end = slot_of(&s->h, 0)->end;
+	/* However it ended, each of its devices is reset once. */
+	SMLM_CHECK(unit, drivers[SENSOR].resets == 1 &&
+	    drivers[LED].resets == 1 && reset_count == 2);
+	SMLM_CHECK_EQ(unit, drivers[LED].calls, 0);
+	free(s->h.normal);
+}
+
+/* The run faulted with fault, the driver opened times and never closed. */
+static void
+check_faulted(smlm_unit_t *unit, const scoped_t *s, smlm_isa_fault_t fault,
+    uint32_t opened)
+{
+	SMLM_CHECK_EQ(unit, s->end.result, SMLM_ISA_RESULT_FAULTED);
+	SMLM_CHECK_EQ(unit, s->end.fault, fault);
+	SMLM_CHECK_EQ(unit, drivers[SENSOR].calls, opened);
+	SMLM_CHECK_EQ(unit, drivers[SENSOR].closed, 0);
+}
+
+static void
+answer_bits(smlm_asm_t *code)
+{
+	smlm_op_mov(code, 0, LENT_BITS);
+}
+
+static void
+answer_owner(smlm_asm_t *code)
+{
+	smlm_op_mov(code, 0, LENT_OWNER);
+}
+
+/*
+ * A take: the callback is handed the view of what was lent, its result stays
+ * where its return left it, and the close takes everything.  Refused, the
+ * callback does not run, the process goes on behind the close with the driver's
+ * two words, and the driver was handed the arguments of a take_prefix.
+ */
+static void
+test_scoped_outcomes(smlm_unit_t *unit)
+{
+	scoped_t s;
+
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, nothing, answer_bits,
+	    nothing);
+	SMLM_CHECK_EQ(unit, s.end.result, SMLM_ISA_RESULT_RETURNED);
+	SMLM_CHECK_EQ(unit, s.slots[0], 0);
+	SMLM_CHECK_EQ(unit, s.slots[1], 40);
+	SMLM_CHECK(unit, drivers[SENSOR].calls == 1 &&
+	    drivers[SENSOR].closed == 1 && drivers[SENSOR].taken == 5);
+
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, UINT64_C(0x4D00000002),
+	    nothing, answer_bits, nothing);
+	SMLM_CHECK_EQ(unit, s.end.result, SMLM_ISA_RESULT_RETURNED);
+	SMLM_CHECK(unit, s.slots[0] == 2 && s.slots[1] == 0x4D &&
+	    s.slots[2] == 21 && s.slots[3] == 22 && s.slots[4] == 23);
+	SMLM_CHECK(unit, drivers[SENSOR].calls == 1 &&
+	    drivers[SENSOR].closed == 0 && drivers[SENSOR].given[0] == 0);
+
+	scoped_run(unit, &s, BUS_PREFIX, SCRATCH, 5, UINT64_C(0x4D00000002),
+	    nothing, answer_bits, nothing);
+	SMLM_CHECK(unit, s.slots[0] == 2 && s.slots[1] != 0x4D);
+	SMLM_CHECK(unit, drivers[SENSOR].given[0] == 21 &&
+	    drivers[SENSOR].given[1] == 22 && drivers[SENSOR].given[2] == 23);
+}
+
+static void
+answer_none(smlm_asm_t *code)
+{
+	smlm_op_li(code, 0, 0);
+}
+
+static void
+answer_all(smlm_asm_t *code)
+{
+	smlm_op_li(code, 0, 5);
+}
+
+static void
+answer_more(smlm_asm_t *code)
+{
+	smlm_op_li(code, 0, 6);
+}
+
+static void
+answer_below_zero(smlm_asm_t *code)
+{
+	smlm_op_li(code, 0, UINT16_MAX);
+	smlm_op_lih(code, 0, UINT16_MAX);
+}
+
+/* The count of a take_prefix, from none to all of what was lent and no other. */
+static void
+test_scoped_counts(smlm_unit_t *unit)
+{
+	scoped_t s;
+
+	scoped_run(unit, &s, BUS_PREFIX, SCRATCH, 5, 0, nothing, answer_none,
+	    nothing);
+	SMLM_CHECK(unit, s.slots[0] == 0 && s.slots[1] == 0 &&
+	    drivers[SENSOR].closed == 1 && drivers[SENSOR].taken == 0);
+	scoped_run(unit, &s, BUS_PREFIX, SCRATCH, 5, 0, nothing, answer_all,
+	    nothing);
+	SMLM_CHECK(unit, s.slots[0] == 0 && s.slots[1] == 5 &&
+	    drivers[SENSOR].closed == 1 && drivers[SENSOR].taken == 5);
+	scoped_run(unit, &s, BUS_PREFIX, SCRATCH, 5, 0, nothing, answer_more,
+	    nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_BOUNDS, 1);
+	scoped_run(unit, &s, BUS_PREFIX, SCRATCH, 5, 0, nothing,
+	    answer_below_zero, nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_BOUNDS, 1);
+}
+
+static void
+enter_region(smlm_asm_t *code)
+{
+	smlm_op_li(code, 7, 8);
+	smlm_op_enter(code, 7);
+}
+
+static void
+enter_every(smlm_asm_t *code)
+{
+	smlm_op_li(code, 7, SCRATCH);
+	for (uint32_t i = 0; i < SMLM_ISA_REGION_MARKS; i++)
+		smlm_op_enter(code, 7);
+}
+
+static void
+leave_region(smlm_asm_t *code)
+{
+	smlm_op_leave(code);
+}
+
+/* What follows a LEAVE that a scope let through faults in another way. */
+static void
+leave_then_fault(smlm_asm_t *code)
+{
+	smlm_op_leave(code);
+	smlm_op_fault(code, SMLM_ISA_FAULT_OVERFLOW);
+}
+
+static void
+begin_build(smlm_asm_t *code)
+{
+	smlm_op_li(code, 7, 8);
+	smlm_op_buildr(code, 7, SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING);
+}
+
+/*
+ * What stops an opening stops it before the driver is asked: no mark, no room
+ * for the descriptor, an open build.  And a scope is closed by its own closing
+ * alone, with no region or build left in it.
+ */
+static void
+test_scoped_marks(smlm_unit_t *unit)
+{
+	scoped_t s;
+
+	scoped_run(unit, &s, BUS_TAKE, 4, 5, 0, nothing, answer_bits, nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_REGION_LIMIT, 0);
+	scoped_run(unit, &s, BUS_TAKE, 8, 5, 0, nothing, answer_bits, nothing);
+	SMLM_CHECK_EQ(unit, s.end.result, SMLM_ISA_RESULT_RETURNED);
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, enter_every, answer_bits,
+	    nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_REGION_LIMIT, 0);
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, nothing, enter_region,
+	    nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_REGION_LIMIT, 1);
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, enter_region,
+	    leave_then_fault, nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_REGION_LIMIT, 1);
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, enter_region,
+	    answer_bits, leave_region);
+	SMLM_CHECK_EQ(unit, s.end.result, SMLM_ISA_RESULT_RETURNED);
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, begin_build,
+	    answer_bits, nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_BOUNDS, 0);
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, nothing, begin_build,
+	    nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_BOUNDS, 1);
+}
+
+static void
+name_pin(smlm_asm_t *code)
+{
+	smlm_op_li(code, 0, 1);
+}
+
+static void
+name_none(smlm_asm_t *code)
+{
+	smlm_op_li(code, 0, 2);
+}
+
+/* No driver is asked for a scope by the word of a pin or of no device. */
+static void
+test_scoped_words(smlm_unit_t *unit)
+{
+	scoped_t s;
+
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, name_pin, answer_bits,
+	    nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_BOUNDS, 0);
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, name_none, answer_bits,
+	    nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_BOUNDS, 0);
+}
+
+static void
+read_lent(smlm_asm_t *code)
+{
+	smlm_op_ldw(code, 0, LENT_OWNER, 8, 0);
+}
+
+/* The slots of the callback's result and after hold the view of what it kept. */
+static void
+read_kept(smlm_asm_t *code)
+{
+	smlm_op_li(code, 4, 0);
+	smlm_op_ldw(code, 3, 3, 8, 0);
+}
+
+/*
+ * No byte is read through a descriptor: not while its scope is open, since
+ * nothing resolves one to the driver's storage, nor through a reference that the
+ * callback returned, which names no object once the region has gone.
+ */
+static void
+test_scoped_reads(smlm_unit_t *unit)
+{
+	scoped_t s;
+
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, nothing, read_lent,
+	    nothing);
+	check_faulted(unit, &s, SMLM_ISA_FAULT_BOUNDS, 1);
+	scoped_run(unit, &s, BUS_TAKE, SCRATCH, 5, 0, nothing, answer_owner,
+	    read_kept);
+	SMLM_CHECK_EQ(unit, s.end.result, SMLM_ISA_RESULT_FAULTED);
+	SMLM_CHECK_EQ(unit, s.end.fault, SMLM_ISA_FAULT_BOUNDS);
+	SMLM_CHECK_EQ(unit, drivers[SENSOR].closed, 1);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_tables_whole),
 	SMLM_UNIT_CASE(test_tables_apart),
@@ -1406,6 +1796,11 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_stop_between_resets),
 	SMLM_UNIT_CASE(test_resets_of_a_halt),
 	SMLM_UNIT_CASE(test_time_ends),
+	SMLM_UNIT_CASE(test_scoped_outcomes),
+	SMLM_UNIT_CASE(test_scoped_counts),
+	SMLM_UNIT_CASE(test_scoped_marks),
+	SMLM_UNIT_CASE(test_scoped_words),
+	SMLM_UNIT_CASE(test_scoped_reads),
 };
 
 int

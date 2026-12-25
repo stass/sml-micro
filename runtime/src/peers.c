@@ -600,6 +600,15 @@ enroll_watch(const smlm_peers_t *peers, const smlm_process_slot_t *s,
 	return (SMLM_ENROLLED);
 }
 
+void
+smlm_peers_lent(const smlm_peers_t *peers, const smlm_held_t *device,
+    uint32_t bytes)
+{
+	smlm_held_t *rows = peers->watches->bound->rows;
+
+	rows[device - rows].lent = bytes;
+}
+
 /* Leaves the source of the devices' signals ready only while one is owed. */
 static void
 rest_watches(const smlm_peers_t *peers)

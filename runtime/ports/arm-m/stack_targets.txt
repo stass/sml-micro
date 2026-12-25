@@ -72,6 +72,9 @@ read_pin: input_read
 set_wave: pwm_set
 convert: analog_read analog_microvolts
 call_strip: strip_set strip_show
+# The two functions of a scoped operation (smlm_scope_t): no driver lends bytes.
+open_scope:
+close_scope:
 reset_tranche: smlm_pin_reset smlm_input_reset smlm_pwm_reset smlm_analog_reset smlm_color_led_reset
 configure_devices: smlm_pin_configure smlm_input_configure smlm_pwm_configure smlm_analog_configure smlm_color_led_configure
 smlm_start: smlm_pin_configure smlm_input_configure smlm_pwm_configure smlm_analog_configure smlm_color_led_configure

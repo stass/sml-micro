@@ -1,0 +1,13 @@
+item(id: :forms_an_instruction_runs_in_c, title: "Which forms of an operation an instruction runs is stated in spec/isa and again in admission.c", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    spec/isa states `runs_form`, the forms of the operations that each instruction runs, and
+    admission's runs_form() derives the same from the role of the instruction's A. The specified
+    programs of spec/isa's case `devices` hold the two together, and a role that the function does
+    not name runs no form, so a new row is refused until it is added there. A column of accepted
+    forms in the generated table of opcodes, as `accepts` is of shape kinds, removes the function:
+    tools/gen's SetColumn takes its element's number from a relation of the same specification,
+    and the numbers of the forms are spec/image's (`device_form`). To do with the fill's opening
+    (M9b.3a), which changes the relation.
+  """).
+}

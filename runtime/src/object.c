@@ -67,6 +67,9 @@ struct smlm_regions {
 	smlm_region_state_t	now;
 	smlm_region_state_t	marks[SMLM_ISA_REGION_MARKS];
 	uint32_t		depth;
+	/* Of each mark, one more than the word of the device whose scope made
+	   it, or 0 for a region's. */
+	uint16_t		scopes[SMLM_ISA_REGION_MARKS];
 };
 
 static_assert(sizeof(smlm_regions_t) <= sizeof(smlm_regions_storage_t),
@@ -192,6 +195,7 @@ static void	put_start(smlm_objects_t *objects, const creation_t *c,
     uint32_t w, bool set);
 static void	poison_released(const smlm_objects_t *objects, uint32_t from,
     uint32_t to);
+static void	unmark(smlm_regions_t *regions);
 static space_t	*space_of(smlm_objects_t *objects, smlm_space_kind_t space);
 static uint32_t	frontier(const smlm_objects_t *objects, smlm_space_kind_t space);
 static uint32_t	room_end(const smlm_objects_t *objects, smlm_space_kind_t space);
@@ -279,6 +283,7 @@ smlm_region_enter(smlm_regions_t *regions, uint32_t limit)
 	if (regions->depth >= SMLM_ISA_REGION_MARKS)
 		return (SMLM_REGION_LIMIT);
 	regions->marks[regions->depth] = regions->now;
+	regions->scopes[regions->depth] = 0;
 	regions->depth++;
 	room = regions->now.ceiling - regions->now.bump;
 	regions->now.ceiling = regions->now.bump + (limit < room ? limit : room);
@@ -288,16 +293,89 @@ smlm_region_enter(smlm_regions_t *regions, uint32_t limit)
 smlm_region_outcome_t
 smlm_region_leave(smlm_regions_t *regions)
 {
-	uint32_t released_end = regions->now.bump;
-
 	if (regions->bound != NULL && moves_refused(regions->bound))
 		return (SMLM_REGION_REFUSED);
 	if (regions->depth == 0)
 		return (SMLM_REGION_LIMIT);
+#ifndef SMLM_OBJECT_SEED_LEAVE_OF_SCOPE
+	/* Seeded fault: without this, a LEAVE closes a scope. */
+	if (regions->scopes[regions->depth - 1] != 0)
+		return (SMLM_REGION_LIMIT);
+#endif
+	unmark(regions);
+	return (SMLM_REGION_DONE);
+}
+
+/* Restores the state that the innermost mark saved and frees the mark. */
+static void
+unmark(smlm_regions_t *regions)
+{
+	uint32_t released_end = regions->now.bump;
+
 	regions->depth--;
 	regions->now = regions->marks[regions->depth];
 	poison_released(regions->bound, regions->now.bump, released_end);
+}
+
+/* The words of a loan descriptor: its header and the word of the device. */
+#define	LOAN_WORDS	(SMLM_IMAGE_OBJECT_HEADER_WORDS + 1)
+
+smlm_region_outcome_t
+smlm_scope_ready(const smlm_objects_t *objects)
+{
+	const smlm_regions_t *regions = objects->regions;
+
+	if (moves_refused(objects))
+		return (SMLM_REGION_REFUSED);
+	if (regions->depth >= SMLM_ISA_REGION_MARKS ||
+	    regions->now.ceiling - regions->now.bump <
+	    LOAN_WORDS * SMLM_IMAGE_WORD_BYTES)
+		return (SMLM_REGION_LIMIT);
 	return (SMLM_REGION_DONE);
+}
+
+/*
+ * The region has the ceiling of the one it lies in.  The object is written whole
+ * before the frontier passes it, as a creation's is, with the bits of its two
+ * words in the map of starts.
+ */
+uint32_t
+smlm_scope_open(smlm_objects_t *objects, uint32_t device)
+{
+	smlm_regions_t *regions = objects->regions;
+	const smlm_shape_id_t shape = {
+	    .raw = SMLM_IMAGE_BUILTIN_SHAPE_LOAN_DESCRIPTOR };
+	const creation_t loan = { .space = SMLM_SPACE_SCRATCH,
+	    .at = frontier(objects, SMLM_SPACE_SCRATCH) };
+
+	regions->marks[regions->depth] = regions->now;
+	regions->scopes[regions->depth] = (uint16_t)(device + 1);
+	regions->depth++;
+	objects->block[loan.at] = header_of(shape, 1).raw;
+	objects->block[loan.at + SMLM_IMAGE_OBJECT_HEADER_WORDS] = device;
+	put_start(objects, &loan, 0, true);
+	put_start(objects, &loan, 1, false);
+	publish(objects, SMLM_SPACE_SCRATCH, loan.at + LOAN_WORDS);
+	return (loan.at * SMLM_IMAGE_WORD_BYTES);
+}
+
+smlm_region_outcome_t
+smlm_scope_innermost(const smlm_objects_t *objects, uint32_t *device)
+{
+	const smlm_regions_t *regions = objects->regions;
+
+	if (moves_refused(objects))
+		return (SMLM_REGION_REFUSED);
+	if (regions->depth == 0 || regions->scopes[regions->depth - 1] == 0)
+		return (SMLM_REGION_LIMIT);
+	*device = regions->scopes[regions->depth - 1] - 1u;
+	return (SMLM_REGION_DONE);
+}
+
+void
+smlm_scope_close(smlm_objects_t *objects)
+{
+	unmark(objects->regions);
 }
 
 /*

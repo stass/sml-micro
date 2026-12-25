@@ -190,9 +190,9 @@ struct smlm_arena {
  * How an operation of a kind runs, a smlm_form of its row: one call of the
  * driver's function; or a scope, in which the driver lends a callback bytes to
  * read, of which the close takes the whole outcome (TAKE) or as many as the
- * callback says (TAKE_PREFIX), or room to write (FILL).  An image that calls an
- * operation of another form than a call is refused; the engine has no
- * instruction for the other three.
+ * callback says (TAKE_PREFIX), or room to write (FILL).  An image that runs an
+ * operation in another way than its form's is refused; the engine has no
+ * instruction for a FILL.
  */
 typedef enum smlm_form {
 	SMLM_FORM_CALL,
@@ -206,7 +206,9 @@ typedef enum smlm_form {
  * An operation of a kind of device: the words of its arguments, at most 3, and
  * of its results, at most 2, its form, a smlm_form_t, and the fuel units that
  * the driver's part takes, at most SMLM_OPERATION_UNITS_MAX, which a call adds
- * to the price of the crossing.
+ * to the price of the crossing.  Of an operation of another form than a call they
+ * are the units of each of its two functions, and it has a result, in which its
+ * driver refuses to lend.
  */
 struct smlm_operation {
 	uint8_t		arguments;
@@ -255,6 +257,38 @@ struct smlm_kind {
 typedef uint64_t smlm_device_call_t(void *state, uint32_t first,
     uint32_t second, uint32_t third);
 
+/* The most bytes that a driver lends at once: their bits fit a word. */
+#define SMLM_LENT_BYTES_MAX	0x1FFFFFFFu
+
+/*
+ * What a driver lends a callback: length bytes at bytes, at most
+ * SMLM_LENT_BYTES_MAX, all received since the device's last reset.  They are of
+ * the driver's own storage, which it leaves alone until the scope is closed or
+ * the device reset.
+ */
+typedef struct smlm_lent {
+	const uint8_t	*bytes;
+	uint32_t	 length;
+} smlm_lent_t;
+
+/*
+ * A driver's two functions for a TAKE or a TAKE_PREFIX, each on the terms of
+ * smlm_device_call_t.  The first is asked to lend.  It answers as a call
+ * does, and a first result that is not 0 is a refusal, as while the device has
+ * bytes lent; with 0 it has filled *lent, and has them lent from then on.  The
+ * second ends that: the callback has returned and taken is how many of the bytes
+ * it took, from the first, all of them for a TAKE.  Where the holder ends before
+ * that the device's reset is all that tells the driver, and takes nothing.
+ */
+typedef uint64_t smlm_scope_open_t(void *state, uint32_t first,
+    uint32_t second, uint32_t third, smlm_lent_t *lent);
+typedef void smlm_scope_close_t(void *state, uint32_t taken);
+
+typedef struct smlm_scope {
+	smlm_scope_open_t	*open;
+	smlm_scope_close_t	*close;
+} smlm_scope_t;
+
 /*
  * A driver's reset of a device, all that tells it that a holder has ended: it
  * ends what the holder began or had not taken and starts the device's end
@@ -301,7 +335,9 @@ struct smlm_range {
 /*
  * An entry of a board's table: one use of one thing that the board has.  Its
  * kind is an entry of the configuration's table of kinds; calls has a function
- * for each operation of the kind, in their order; state is the driver's own,
+ * for each operation of the kind, in their order, null for one that is no call;
+ * scopes has at its place the two functions of one that lends bytes, and is null
+ * where no operation of the kind does; state is the driver's own,
  * which the engine passes on and never follows.  The name is what the board
  * prints beside the thing: 1 to SMLM_NAME_BYTES_MAX printable ASCII characters,
  * no space among them, and a zero byte.  A name stands once with one kind.
@@ -323,6 +359,7 @@ struct smlm_device {
 	const char			*name;
 	const smlm_range_t		*admits;	/* null without one */
 	const uint8_t			*ends;
+	const smlm_scope_t		*scopes;	/* null without one */
 	uint32_t			 end_count;	/* 1 to 255 */
 	uint32_t			 unit;		/* by its place */
 	uint32_t			 places;	/* 1 to 65535 */
@@ -626,11 +663,11 @@ SMLM_LAYOUT_CHECK(kind_size, sizeof(smlm_kind_t) ==
 SMLM_LAYOUT_CHECK(device_state,
     offsetof(smlm_device_t, state) == 3 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(device_places,
-    offsetof(smlm_device_t, places) == 9 * SMLM_PTR + 8);
+    offsetof(smlm_device_t, places) == 10 * SMLM_PTR + 8);
 SMLM_LAYOUT_CHECK(device_place_bytes,
-    offsetof(smlm_device_t, place_bytes) == 9 * SMLM_PTR + 12);
+    offsetof(smlm_device_t, place_bytes) == 10 * SMLM_PTR + 12);
 SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) ==
-    (9 * SMLM_PTR + 16 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+    (10 * SMLM_PTR + 16 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(ready_size, sizeof(smlm_ready_t) == 4);
 SMLM_LAYOUT_CHECK(range_size, sizeof(smlm_range_t) == 16);
 SMLM_LAYOUT_CHECK(unit_size, sizeof(smlm_unit_t) == SMLM_PTR + 8);

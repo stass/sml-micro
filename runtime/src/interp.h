@@ -50,8 +50,8 @@ typedef struct smlm_peers smlm_peers_t;
 
 /*
  * Storage for one process's saved state and its copy of the admitted code,
- * of a size and alignment that hold them on every host: two words for each
- * region mark and room for the rest on a 64-bit host.  The caller provides
+ * of a size and alignment that hold them on every host: two words and a half for
+ * each region mark and room for the rest on a 64-bit host.  The caller provides
  * it and leaves its bytes alone, and does not move it: the start writes it,
  * and the process it returns points into it.
  */
@@ -59,7 +59,7 @@ typedef struct smlm_process_storage smlm_process_storage_t;
 
 struct smlm_process_storage {
 	_Alignas(uint64_t) unsigned char	interpreter_only[104 +
-	    sizeof(smlm_code_storage_t) + 8 * SMLM_ISA_REGION_MARKS];
+	    sizeof(smlm_code_storage_t) + 10 * SMLM_ISA_REGION_MARKS];
 };
 
 /*

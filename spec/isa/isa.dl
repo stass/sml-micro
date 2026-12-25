@@ -98,7 +98,7 @@ forbid record_slot_does_not_fit if
 # rule naming another does not build.
 # ---------------------------------------------------------------------------
 
-relation operand(name: symbol, reads: 0..3, writes: 0..4, immediate: 0..1, counted: 0..1)
+relation operand(name: symbol, reads: 0..5, writes: 0..5, immediate: 0..1, counted: 0..1)
   lone per name.
 operand(name: :none,      reads: 0, writes: 0, immediate: 0, counted: 0).
 operand(name: :read,      reads: 1, writes: 0, immediate: 0, counted: 0).  # a word read
@@ -178,6 +178,15 @@ operand(name: :reply_address, reads: 3, writes: 1, immediate: 0, counted: 0).
 # gives (`device_span`); an operation of neither names no slot, so its A is
 # zero.
 operand(name: :device_values, reads: 1, writes: 1, immediate: 0, counted: 0).
+# The five slots of a scoped call, from the record slot that its three
+# instructions name as A: where the frame record goes, the callback's closure,
+# and the view of the lent bytes, which is the callback's argument. An opening
+# reads the operation's arguments where the view goes, and writes the view, or
+# the outcome of a refusal in the first two. A closing reads the first word of
+# the callback's result, which a return leaves in the second, and writes the
+# outcome in the first.
+operand(name: :scope,         reads: 5, writes: 5, immediate: 0, counted: 0).
+operand(name: :scope_result,  reads: 2, writes: 1, immediate: 0, counted: 0).
 
 relation trailing(name: symbol, bytes: 0..4) lone per name.
 trailing(name: :none, bytes: 0). trailing(name: :k, bytes: 2). trailing(name: :s, bytes: 2).
@@ -238,7 +247,8 @@ forbid window_not_two_slots if
 # its callee; its continuation, the next instruction, must be an instruction
 # of the same function, as the successor of a step that falls through must.
 # :tail (TAILCALL) continues at the entry of its callee in the same frame and
-# does not fall through.
+# does not fall through. :opening (OPEN) advances to the call of its callback, or
+# goes on after the closing of its scoped call where the driver lends nothing.
 # ---------------------------------------------------------------------------
 
 relation flow(name: symbol, falls_through: 0..1, continues: 0..1) lone per name.
@@ -251,6 +261,7 @@ flow(name: :pause, falls_through: 1, continues: 0).
 flow(name: :return, falls_through: 0, continues: 1).
 flow(name: :call,  falls_through: 1, continues: 1).
 flow(name: :tail,  falls_through: 0, continues: 1).
+flow(name: :opening, falls_through: 1, continues: 1).
 
 # ---------------------------------------------------------------------------
 # How the price of a step is set. :table: the opcode's cost is the price of
@@ -646,7 +657,7 @@ forbid element_without_index if
 # What each instruction does to the balance of reserved words, the verifier's
 # at build. RESERVE sets it to its count; an allocation of static size in the
 # heap takes its figure, the words of its object with the header; a call of
-# any kind, a collection point other than RESERVE (a heap allocation of
+# any kind, the opening of a scoped call, a collection point other than RESERVE (a heap allocation of
 # computed size) and an instruction that does not fall through end the
 # reservation, leaving zero; every other passes it on, every region
 # allocation among them, which tests its own room against the ceiling. The
@@ -680,12 +691,13 @@ balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, flow: fl, b: b), b != :payload, flow(name: fl, falls_through: 0).
 balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, flow: :call, b: b), b != :payload.
+balance_effect(mnemonic: m, effect: :ends) if opcode(mnemonic: m, flow: :opening).
 balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, collection_point: 1), m != "RESERVE".
 balance_effect(mnemonic: m, effect: :passes) if
   opcode(mnemonic: m, flow: fl, collection_point: 0), not heap_fixed_payload(mnemonic: m),
   not heap_receive(mnemonic: m),
-  flow(name: fl, falls_through: 1), fl != :call.
+  flow(name: fl, falls_through: 1), fl != :call, fl != :opening.
 
 # LDW A,B,w,d: the window load, the one instruction that reads binary data.
 # B is the base, an owner word and a bit offset; the trailing unit holds the
@@ -962,6 +974,38 @@ opcode(number: 0x6E, mnemonic: "WATCH", trailing: :descriptor, a: :watched_devic
 # row for each operation would make the instruction set grow with the boards.
 opcode(number: 0x6A, mnemonic: "DEVICE", trailing: :operation, a: :device_values, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :operation, collection_point: 0, resumes: 0, test_only: 0).
 
+# OPEN A,B,n,k and CLOSE A,n,k are the first and the last instruction of a
+# scoped call, which is an operation whose driver lends a callback bytes while it
+# runs. Between them stands CALLC A, the call of the callback, and admission
+# keeps the three together: they name one A, the two that name an operation name
+# the same one, and no branch lands on the second or the third. So a scope that
+# has opened is closed by its own closing or ends with its process.
+#
+# OPEN tests the process before it asks the driver: Bounds where a build is open
+# or the word in slot B names no device of the need's kind, then RegionLimit
+# where every mark is in use or the innermost region lacks the room of a loan
+# descriptor. It then asks once, with the operation's arguments from the slots at
+# A + 2. A first word that is not zero is a refusal: the results go to the slots
+# from A and the process goes on after the CLOSE. Otherwise the driver has lent
+# bytes, and the same step opens a region whose mark records the scope and which
+# has the room of the one it lies in, puts the loan descriptor there and writes
+# the view of the bytes to the slots from A + 2: the descriptor, a bit offset of
+# zero and the length in bits.
+#
+# CLOSE faults with Bounds where a build is open, with RegionLimit where the
+# innermost mark is no scope's, before it reads a word of the result, and, for a
+# take_prefix, with Bounds where the word in slot A + 1, read signed, is below
+# zero or above the count of bytes lent. A fault changes nothing. Otherwise it
+# tells the driver, once, how many bytes were taken, all of a take's, leaves the
+# region and writes zero to slot A. The callback's result stays where its return
+# left it, in the slots from A + 1, so slot A tells the two outcomes apart as a
+# call's status does.
+#
+# Each is priced as a call is, with the units of the operation, since each asks
+# the driver once.
+opcode(number: 0x25, mnemonic: "OPEN", trailing: :operation, a: :scope, b: :read, low: 0, high: 0, flow: :opening, faults: 1, cost: 3, pricing: :operation, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x26, mnemonic: "CLOSE", trailing: :operation, a: :scope_result, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :operation, collection_point: 0, resumes: 0, test_only: 0).
+
 # The table of kinds that an image is judged against, which the image does not
 # hold: the operations of a kind of device, each with the slots of its
 # arguments and of its results and the fuel units that its driver's part takes.
@@ -981,9 +1025,26 @@ constant(name: :device_argument_slots, value: 3).
 constant(name: :device_result_slots,   value: 2).
 relation device_operation(kind: symbol, number: 0..255, form: symbol, arguments: integer, results: integer,
                           units: integer) lone per (kind, number), in operation_form(form).
-# The most units that an operation may state: its step costs at most maxstep.
+# The forms of the operations that each instruction runs. None runs a fill,
+# whose room is written through a writer.
+relation runs_form(mnemonic: opcode, form: operation_form).
+runs_form(mnemonic: "DEVICE", form: :call).
+runs_form(mnemonic: "OPEN", form: :take). runs_form(mnemonic: "OPEN", form: :take_prefix).
+runs_form(mnemonic: "CLOSE", form: :take). runs_form(mnemonic: "CLOSE", form: :take_prefix).
+forbid operation_of_no_form if opcode(mnemonic: m, trailing: :operation), not runs_form(mnemonic: m).
+# Admission knows a scoped call's three instructions by their flow and roles.
+forbid scoped_call_of_two_rows if
+  opcode(mnemonic: m, a: r), opcode(mnemonic: n, a: r), m < n, scoped_role(name: r).
+relation scoped_role(name: operand).
+scoped_role(name: :scope). scoped_role(name: :record_closure). scoped_role(name: :scope_result).
+forbid scope_opened_not_closed if
+  opcode(mnemonic: m, flow: :opening), runs_form(mnemonic: m, form: f), not runs_form(mnemonic: "CLOSE", form: f).
+# A driver can always refuse to lend, and says so in the first result.
+forbid scoped_operation_without_refusal if device_operation(form: f, results: 0), f != :call.
+# The most units that an operation may state: each step that names one costs at
+# most maxstep.
 constant(name: :device_units_max, value: s - c) if
-  constant(name: :maxstep, value: s), opcode(mnemonic: "DEVICE", cost: c).
+  constant(name: :maxstep, value: s), c = max(d) { opcode(pricing: :operation, cost: d) }.
 forbid operation_past_registers if
   device_operation(arguments: n), constant(name: :device_argument_slots, value: m), n > m.
 forbid operation_past_registers if
@@ -992,7 +1053,7 @@ forbid operation_above_maxstep if
   device_operation(units: u), constant(name: :device_units_max, value: m), u > m.
 forbid operation_gap if
   device_operation(kind: k, number: n), n > 0, e = n - 1, not device_operation(kind: k, number: e).
-# Only a call on a device names an operation, and it is priced by it.
+# What names an operation is priced by it.
 forbid operation_without_its_price if
   opcode(mnemonic: m, trailing: :operation, pricing: k), k != :operation.
 forbid price_without_its_operation if
@@ -1470,11 +1531,11 @@ relation family_range(family: family, lo: 0..255, hi: 0..255) lone per lo.
 
 family(name: :bringup, behavior: "Bring-up slice").
 family(name: :integers, behavior: "Integers: the operations on words, their second forms on 64-bit values in two slots, the two width operations, the byte reversal and the load of a high half. A check faults before the step writes anything.").
-family(name: :calls, behavior: "Direct call, closure call, tail call, return. Calls check frame bounds.").
+family(name: :calls, behavior: "Direct call, closure call, tail call, return, and the opening and the closing of a scoped call. Calls check frame bounds.").
 family(name: :memory, behavior: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
 family(name: :binary_data, behavior: "Binary data: the window load. A match keeps no state in the VM: its presence tests, comparisons, views of fields and choice among clauses are integer instructions and ordinary branches on slots.").
 family(name: :builders, behavior: "Builds of bytes and bits: the reserves of a region, the heap and a writer, the integer write, the bulk copy, the zero fill and the seal. The value being built is the open build of the process, which the allocation interface holds. A write or a seal with no build open faults, and so does a step that would move a frontier while one is. No rule of admission or of the verifier keeps the steps of a build together.").
-family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, a call on a device, scoped call.").
+family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, a call on a device.").
 family(name: :floats, behavior: "Floating point on f32 in one slot and real in two: arithmetic, square root, rounding to an integral value, comparison, conversions, each operation in each format an opcode of its own. A result depends on the operand patterns alone.").
 family(name: :compare_branch, behavior: "Compare and branch on words, against a slot and against a constant, and the checked addition of a constant. A branch writes nothing and does not fault; the addition faults before it writes.").
 family(name: :poll_profile, behavior: "Explicit poll, profiling and slow-path operations, among them the named language fault. Production images reject test-only instructions.").
@@ -1513,14 +1574,15 @@ forbid test_only_outside_70_7f if
 # enumeration, so each name is stated once.
 # ---------------------------------------------------------------------------
 
-# The fourteen instruction rules, each with its pass and its place in the order
+# The sixteen instruction rules, each with its pass and its place in the order
 # at one PC (`rank`). A refusal is reported for the least by function, then
 # pass, then PC, then rank. The call family adds function_id_out_of_range
 # directly after slot_out_of_frame, and the object family the two rules of a
 # shape operand after it, the field's place judged only once its shape has
 # passed. A descriptor's number is judged beside them, and so are a need's and,
-# once that has passed, an operation's.
-relation reason(name: symbol, pass: 1..2, rank: 1..15) lone per name, lone per rank.
+# once that has passed, an operation's. The second pass, which knows where every
+# instruction starts, judges branches, the end and the scoped calls.
+relation reason(name: symbol, pass: 1..2, rank: 1..16) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
 reason(name: :unused_field_nonzero,      pass: 1, rank: 3).
@@ -1536,6 +1598,7 @@ reason(name: :operation_of_other_form,   pass: 1, rank: 12).
 reason(name: :test_only_in_app,          pass: 1, rank: 13).
 reason(name: :branch_target_not_start,   pass: 2, rank: 14).
 reason(name: :runs_off_end,              pass: 2, rank: 15).
+reason(name: :scoped_call_apart,         pass: 2, rank: 16).
 
 # The three rules of a process class, tried in this order (`rank`) once its
 # code is admitted. They are a closed set of their own, apart from the
@@ -1955,9 +2018,9 @@ device_call(prog: p, fn: f, pc: pc, kind: k, number: o) if
   need(prog: p, number: n, kind: k).
 breach(prog: p, fn: f, pc: pc, reason: :operation_out_of_range) if
   device_call(prog: p, fn: f, pc: pc, kind: k, number: o), not device_operation(kind: k, number: o).
-# DEVICE runs a call; no other form has an instruction.
 breach(prog: p, fn: f, pc: pc, reason: :operation_of_other_form) if
-  device_call(prog: p, fn: f, pc: pc, kind: k, number: o), device_operation(kind: k, number: o, form: m), m != :call.
+  device_call(prog: p, fn: f, pc: pc, kind: k, number: o), device_operation(kind: k, number: o, form: r),
+  instr(prog: p, fn: f, pc: pc, mnemonic: m), not runs_form(mnemonic: m, form: r).
 relation device_span(prog: program, fn: integer, pc: integer, slots: integer).
 device_span(prog: p, fn: f, pc: pc, slots: max(n, r)) if
   device_call(prog: p, fn: f, pc: pc, kind: k, number: o),
@@ -1969,7 +2032,7 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   device_span(prog: p, fn: f, pc: pc, slots: 0),
   operand_at(prog: p, fn: f, pc: pc, value: v, operand: :device_values), v != 0.
-# The price of each call on a device that admission passes.
+# The price of each step that names an operation, where admission passes it.
 relation device_price(prog: program, fn: integer, pc: integer, fuel: integer).
 device_price(prog: p, fn: f, pc: pc, fuel: c + u) if
   device_call(prog: p, fn: f, pc: pc, kind: k, number: o), device_operation(kind: k, number: o, units: u),
@@ -1978,9 +2041,39 @@ device_price(prog: p, fn: f, pc: pc, fuel: c + u) if
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), whole(prog: p, fn: f, pc: pc, mnemonic: m),
   opcode(mnemonic: m, test_only: 1).
-# A branch lands anywhere but on an instruction start of its function.
+# A branch lands anywhere but on an instruction start of its function, or on one
+# of the two instructions behind an opening: a scoped call is entered at its
+# opening alone.
 breach(prog: p, fn: f, pc: pc, reason: :branch_target_not_start) if
   branch(prog: p, fn: f, pc: pc, target: t), not start(prog: p, fn: f, pc: t).
+relation follows(prog: program, fn: integer, pc: integer, next: integer).
+follows(prog: p, fn: f, pc: pc, next: q) if
+  head(prog: p, fn: f, pc: pc, bytes: n), q = pc + n, start(prog: p, fn: f, pc: q).
+relation opening(prog: program, fn: integer, pc: integer).
+opening(prog: p, fn: f, pc: pc) if
+  head(prog: p, fn: f, pc: pc, mnemonic: m), opcode(mnemonic: m, flow: :opening).
+relation behind_opening(prog: program, fn: integer, pc: integer).
+behind_opening(prog: p, fn: f, pc: q) if opening(prog: p, fn: f, pc: o), follows(prog: p, fn: f, pc: o, next: q).
+behind_opening(prog: p, fn: f, pc: c) if
+  opening(prog: p, fn: f, pc: o), follows(prog: p, fn: f, pc: o, next: q), follows(prog: p, fn: f, pc: q, next: c).
+breach(prog: p, fn: f, pc: pc, reason: :branch_target_not_start) if
+  branch(prog: p, fn: f, pc: pc, target: t), behind_opening(prog: p, fn: f, pc: t).
+# The three instructions of a scoped call stand together: a CALLC of the
+# opening's A behind it, then a CLOSE of that A and of the operation. An opening
+# without the two could leave its scope open where another closing finds it, and
+# a closing without its opening could close a scope of another operation.
+relation scoped_call(prog: program, fn: integer, pc: integer, close: integer).
+scoped_call(prog: p, fn: f, pc: o, close: c) if
+  opening(prog: p, fn: f, pc: o), field_value(prog: p, fn: f, pc: o, field: :a, value: a),
+  instr(prog: p, fn: f, pc: o, imm: n), operation_number(prog: p, fn: f, pc: o, number: k),
+  follows(prog: p, fn: f, pc: o, next: q), instr(prog: p, fn: f, pc: q, mnemonic: "CALLC"),
+  field_value(prog: p, fn: f, pc: q, field: :a, value: a),
+  follows(prog: p, fn: f, pc: q, next: c), instr(prog: p, fn: f, pc: c, mnemonic: "CLOSE", imm: n),
+  field_value(prog: p, fn: f, pc: c, field: :a, value: a), operation_number(prog: p, fn: f, pc: c, number: k).
+breach(prog: p, fn: f, pc: pc, reason: :scoped_call_apart) if
+  opening(prog: p, fn: f, pc: pc), not scoped_call(prog: p, fn: f, pc: pc).
+breach(prog: p, fn: f, pc: pc, reason: :scoped_call_apart) if
+  head(prog: p, fn: f, pc: pc, mnemonic: "CLOSE"), not scoped_call(prog: p, fn: f, close: pc).
 # The last instruction of the function can fall through.
 breach(prog: p, fn: f, pc: pc, reason: :runs_off_end) if
   head(prog: p, fn: f, pc: pc, mnemonic: name, bytes: n),

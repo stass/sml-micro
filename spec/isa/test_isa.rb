@@ -130,7 +130,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3F, 0x40, *0x50..0x58, *0x60..0x6E, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xEB], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x26, *0x30..0x3F, 0x40, *0x50..0x58, *0x60..0x6E, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xEB], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, trailing_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, operand_values: 256, call_words: 13, creation_chunk: 12, bulk_chunk: 8, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
                    device_argument_slots: 3, device_result_slots: 2, device_units_max: 13,
@@ -163,8 +163,8 @@ class TestIsa < Minitest::Test
     forms = m.rows(:opcode).map do |row|
       [[row.a, row.b].count { _1 != :none }, kinds.fetch(row.trailing), m.fetch(:length, mnemonic: row.mnemonic).bytes]
     end
-    assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 11, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [2, 2, 5] => 20,
-                   [2, 3, 6] => 15, [2, 4, 7] => 4 }, forms.tally)
+    assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 11, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [1, 3, 5] => 1, [2, 2, 5] => 20,
+                   [2, 3, 6] => 16, [2, 4, 7] => 4 }, forms.tally)
   end
 
   # The roles of an operand field, the bytes each trailing kind adds, and the
@@ -178,7 +178,8 @@ class TestIsa < Minitest::Test
                    element_out: [0, 1, 0, 0], record_closure: [2, 1, 0, 0],
                    base: [2, 0, 0, 0], window_out: [0, 1, 0, 0], view_out: [0, 3, 0, 0], view_in: [3, 0, 0, 0],
                    message_in: [1, 0, 0, 0], message_out: [0, 3, 0, 0], send_address: [2, 1, 0, 0], found_out: [0, 3, 0, 0],
-                   message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0], watched_device: [1, 1, 0, 0], target_out: [0, 4, 0, 0], reply_address: [3, 1, 0, 0], device_values: [1, 1, 0, 0] },
+                   message_by: [3, 4, 0, 0], timer_request: [3, 1, 0, 0], watched_device: [1, 1, 0, 0], target_out: [0, 4, 0, 0], reply_address: [3, 1, 0, 0], device_values: [1, 1, 0, 0],
+                   scope: [5, 5, 0, 0], scope_result: [2, 1, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
     assert_equal({ none: 0, k: 2, s: 2, fn: 2, shape: 2, field: 3, window: 2, indexed: 3, descriptor: 2, operation: 3, field_addend: 4, indexed_addend: 4, byte_at: 2 }, m.rows(:trailing).to_h { [_1.name, _1.bytes] })
     ldw = m.fetch(:opcode, mnemonic: "LDW")
@@ -188,9 +189,9 @@ class TestIsa < Minitest::Test
     assert_equal [64, 1023], %i[window_bits_max window_displacement_max].map { m.fetch(:constant, name: _1).value }
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 ADDOF ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR BUILDW CALL CALLC D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DEVICE DIV DIV64 DIVU DIVU64 ENTER EXPECT F2IM F2IN
+    assert_equal %w[ADDO ADDO64 ADDOF ADDOI ALLOC ALLOCN ALLOCR ALLOCRN BUILD BUILDR BUILDW CALL CALLC CLOSE D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DEVICE DIV DIV64 DIVU DIVU64 ENTER EXPECT F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE LDBY LDE LDEB LDED LDEH LDEHS LDEW LDF LDF2 LDF3 LDW LEAVE LEN MOD MOD64 MULO
-                    MULO64 PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 REPLY RESERVE SEAL SEND SENDS STE STEB STED STEH STEW STF STF2 STF3 SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRUNCW TRYALLOCRN WATCH],
+                    MULO64 OPEN PUT PUT64 PUTV PUTZ QUOT QUOT64 RECV RECVBY RECVR REM REM64 REMU REMU64 REPLY RESERVE SEAL SEND SENDS STE STEB STED STEH STEW STF STF2 STF3 SUBO SUBO64 TAG TAILCALL TAILCALLC TIMER TRUNCW TRYALLOCRN WATCH],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -254,7 +255,7 @@ class TestIsa < Minitest::Test
                   [:unused_field_nonzero, 1], [:immediate_out_of_range, 1], [:slot_out_of_frame, 1],
                   [:function_id_out_of_range, 1], [:shape_not_accepted, 1], [:field_outside_shape, 1], [:descriptor_out_of_range, 1],
                   [:need_out_of_range, 1], [:operation_out_of_range, 1], [:operation_of_other_form, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
-                  [:runs_off_end, 2]],
+                  [:runs_off_end, 2], [:scoped_call_apart, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
     assert_equal %i[entry_function_missing entry_frame_exceeds_stack entry_arguments_exceed_frame],
                  m.rows(:class_rule).sort_by(&:rank).map(&:name)
@@ -1503,9 +1504,45 @@ class TestIsa < Minitest::Test
     narrow = patched("device_span(prog: p, fn: f, pc: pc, slots: max(n, r))" => "device_span(prog: p, fn: f, pc: pc, slots: min(n, r))")
     model = IsaSamples.sample(:device_results_past_frame, rules: narrow).first.check!
     refute_includes refusals(model, :devices).flatten, :slot_out_of_frame
-    formless = patched("form: m), m != :call." => "form: m), m = :fill.")
+    formless = patched('runs_form(mnemonic: "DEVICE", form: :call).' =>
+                       'runs_form(mnemonic: "DEVICE", form: :call). runs_form(mnemonic: "DEVICE", form: :take).')
     model = IsaSamples.sample(:device_operation_of_other_form, rules: formless).first.check!
     assert_equal [], refusals(model, :devices)
+  end
+
+  # A scoped call: what each of its instructions may name, and that the three
+  # stand together, whichever of them is missing, moved or jumped to.
+  def test_scoped_calls
+    m = model("devices")
+    assert_equal [], refusals(m, :scoped_calls)
+    assert_equal [], verifier_breaches(m, :scoped_calls)
+    assert_equal({ "OPEN" => :ends, "CALLC" => :ends, "CLOSE" => :passes },
+                 %w[OPEN CALLC CLOSE].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
+    assert_equal [[0, 0, 5], [0, 8, 5], [0, 17, 16], [0, 25, 16], [0, 30, 3], [1, 38, 5], [1, 46, 5]],
+                 m.rows(:device_price, prog: :scoped_calls).map { [_1.fn, _1.pc, _1.fuel] }.sort
+    {
+      scope_past_frame: [17, :slot_out_of_frame], scope_device_past_frame: [0, :slot_out_of_frame],
+      scope_need_unknown: [0, :need_out_of_range], scope_operation_unknown: [0, :operation_out_of_range],
+      scope_of_a_call: [0, :operation_of_other_form], scope_of_a_fill: [0, :operation_of_other_form],
+      call_of_a_take: [30, :operation_of_other_form], call_of_a_fill: [30, :operation_of_other_form],
+      close_of_a_fill: [8, :operation_of_other_form], scope_result_past_frame: [25, :slot_out_of_frame]
+    }.each do |name, (pc, rule)|
+      program = sample(name).check!
+      assert_includes refusals(program, :scoped_calls), [0, 1, pc, rule], name
+      assert_equal [[0, pc, rule]], first(program, :scoped_calls), name
+    end
+    {
+      close_of_another_form: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
+      close_of_another_need: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
+      close_at_another_slot: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
+      callback_at_another_slot: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
+      scope_without_callback: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
+      scope_not_closed: [[17, :scoped_call_apart]], close_alone: [[8, :scoped_call_apart]],
+      branch_to_callback: [[13, :branch_target_not_start]], branch_to_closing: [[13, :branch_target_not_start]],
+      scope_opened_last: [[17, :runs_off_end], [17, :scoped_call_apart]],
+      scope_called_last: [[17, :scoped_call_apart], [23, :runs_off_end]],
+      scope_closed_last: [[25, :runs_off_end]]
+    }.each { |name, rows| assert_refused(sample(name), :scoped_calls, rows.map { [0, 2, *_1] }, [0, *rows.first]) }
   end
 
   # The table of kinds and the needs of an image, each constraint broken by one
@@ -1515,14 +1552,19 @@ class TestIsa < Minitest::Test
     { operation_past_registers: "device_operation(kind: :more, number: 0, form: :call, arguments: 4, results: 0, units: 1).",
       operation_above_maxstep: "device_operation(kind: :more, number: 0, form: :call, arguments: 0, results: 0, units: 14).",
       operation_gap: "device_operation(kind: :more, number: 1, form: :call, arguments: 0, results: 0, units: 1).",
-      need_gap: "need(prog: :devices, number: 4, kind: :pin).",
-      need_of_no_kind: "need(prog: :devices, number: 3, kind: :none)." }.each do |label, fact|
+      scoped_operation_without_refusal: "device_operation(kind: :more, number: 0, form: :take, arguments: 0, results: 0, units: 1).",
+      need_gap: "need(prog: :devices, number: 5, kind: :pin).",
+      need_of_no_kind: "need(prog: :devices, number: 4, kind: :none)." }.each do |label, fact|
       database = IsaSamples.program.database(files: [file], text: [fact], name: label.to_s)
       assert_equal [label], findings(database).map { _1[1] }, label
     end
     row = 'mnemonic: "DEVICE", trailing: :operation, a: :device_values, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :operation'
     assert_violates :operation_without_its_price, row => row.sub("pricing: :operation", "pricing: :table")
     cancel = 'mnemonic: "CANCEL", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table'
+    assert_violates :operation_of_no_form, 'runs_form(mnemonic: "DEVICE", form: :call).' => ""
+    tail = 'mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :immediate, low: 1'
+    assert_includes findings(patched(tail => tail.sub(":moved", ":record_closure")).database).map { _1[1] }, :scoped_call_of_two_rows
+    assert_violates :scope_opened_not_closed, 'runs_form(mnemonic: "CLOSE", form: :take_prefix).' => ""
     assert_violates :price_without_its_operation, cancel => cancel.sub("pricing: :table", "pricing: :operation")
   end
 

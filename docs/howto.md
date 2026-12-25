@@ -88,6 +88,12 @@ M0 in progress (repo + skeletons). Today:
   (`smlm_engine_mandatory` = the app's account); a restart in a test =
   `restart_limit` of `test_devices.c`'s app. Fuel of a run in
   which a process ends: `test/cleanup_fuel.h`.
+* Scoped calls (OPEN, CALLC, CLOSE; takes only, no fill): admission keeps the three
+  together (`closing_of`, admission.c); a mark of `smlm_regions_t` knows whose
+  scope it is (`smlm_scope_*`, object.c), the device's row how many bytes are lent
+  (`smlm_held_t.lent`); a driver's two functions = `smlm_scope_t`, `scopes` of its
+  board entry. Tests: `test_scoped_*` in `runtime/test/test_devices.c`
+  (`scoped_run` = one scoped call w/ parts before, in, after)
 * Watch of a device (WATCH) = `smlm_peers_watch` (TIMER's walk, `enroll_step`;
   the last step sets the watch + fires it), peers.c. Which device signaled +
   whose turn = `watches.c` (a bit per row of `smlm_bound_t`, one word search);
@@ -3945,7 +3951,7 @@ Run from repo root.
   `make app-images`), `arm-m/test_pins.c` (each entry high alone, nothing may be
   wired) -> firmware `{nrf54l15,alif_hp,rp2040}_{blink,pins}`,
   `rp2040_pins_pico` built only.
-  A driver's functions -> `stack_targets.txt` (`call_device`, `reset_tranche`,
+  A driver's functions -> `stack_targets.txt` (`call_device`, `open_scope` + `close_scope` for a take, `reset_tranche`,
   `configure_devices`, `smlm_reset_devices`); seed `*_seed_stack_driver_unnamed`.
   Traps: a device's state is `void *`, so not const (-Wcast-qual); end policies
   count from 1 (`SMLM_KINDS_END_*`): a zeroed `smlm_binding_t` or request states

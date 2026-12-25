@@ -427,6 +427,7 @@ sample_app(const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
     size_t count, const uint32_t *schemas, size_t schema_words,
     const smlm_sample_need_t *needs, uint32_t restart_limit,
+    const uint8_t *shapes, size_t shapes_bytes,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
 	uint8_t quotas[SMLM_IMAGE_APP_QUOTA_SIZE +
@@ -472,7 +473,7 @@ sample_app(const uint8_t *code, size_t code_bytes,
 		at += need_bytes;
 	}
 	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
-	    (uint32_t)table_bytes, NULL, 0, NULL, 0);
+	    (uint32_t)table_bytes, shapes, (uint32_t)shapes_bytes, NULL, 0);
 	s.process_classes = (uint16_t)count;
 	replace_section(&s,
 	    SMLM_IMAGE_SECTION_KIND_NEEDS_QUOTAS_AND_PROCESS_CLASSES, quotas,
@@ -492,7 +493,7 @@ smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
 	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
-	    schemas, schema_words, NULL, 0, out));
+	    schemas, schema_words, NULL, 0, NULL, 0, out));
 }
 
 size_t
@@ -502,7 +503,7 @@ smlm_sample_devices_app(const uint8_t *code, size_t code_bytes,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
 	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
-	    NULL, 0, needs, 0, out));
+	    NULL, 0, needs, 0, NULL, 0, out));
 }
 
 size_t
@@ -512,7 +513,7 @@ smlm_sample_restarting_app(const uint8_t *code, size_t code_bytes,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
 	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
-	    NULL, 0, needs, limit, out));
+	    NULL, 0, needs, limit, NULL, 0, out));
 }
 
 size_t
@@ -523,5 +524,15 @@ smlm_sample_messaging_devices_app(const uint8_t *code, size_t code_bytes,
     uint8_t out[SMLM_SAMPLE_MAX])
 {
 	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
-	    schemas, schema_words, needs, restart_limit, out));
+	    schemas, schema_words, needs, restart_limit, NULL, 0, out));
+}
+
+size_t
+smlm_sample_calling_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const smlm_sample_need_t *needs, const uint8_t *shapes,
+    size_t shapes_bytes, uint8_t out[SMLM_SAMPLE_MAX])
+{
+	return (sample_app(code, code_bytes, table, table_bytes, classes, count,
+	    NULL, 0, needs, 0, shapes, shapes_bytes, out));
 }
