@@ -4,7 +4,7 @@
 
 - **A device has one holder at a time: the process in one slot of one app.** The slot outlives its processes: each one that starts in it is handed the same devices, as it is handed its mailbox, in a record whose fields are bound to entries of the board's table.
 - **A board is one table, and an app names what it uses as the board prints it.** The table is plain C, written once by whoever supports the board, and lists every usable pin and bus under its printed name. The app's project file says `led = "D7"`, the image carries that as a request, which the loader judges as it judges every byte of an image, and the firmware's policy has the last word. Double use is decided at load, among what is bound and never among what is listed: a pin has one unit, and a device has one holder.
-- **Every operation returns at once.** A long one is a start and a take of its outcome, and the receive loop of section 12 stays the only way to wait.
+- **Every operation returns at once.** A long one is a start and a take of its outcome, and the receive loop of section 12 stays the only way to wait for it.
 - **A device tells the program by a message the program chose**, a hint that carries nothing: what counts is the device's answer to the operation that follows.
 - **Bytes cross only in memory the driver lends**, for one callback. A lent span is private to its device, so no scope has a deadline.
 - **The end of a holder is the reset of each of its devices, and nothing else tells a driver of it.** The engine starts the reset on the host's fuel and forgets it: the device answers `Busy` until it is quiet, then signals.

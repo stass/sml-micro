@@ -112,7 +112,7 @@ Recursion through a function value, and recursion inside a block that is not a t
 
 ### Waiting, preemption and retention
 
-Fuel preemption may interrupt any scope; the regions stay with the paused process. A process may wait in `receive` with regions open, and its scratch stays reserved. The collector treats every object in an open region as live, so a heap object referenced only from a dead scratch object stays allocated until the region exits; the compiler warns when a `receive` can be reached with a region open that holds heap references, and the profiler reports the heap bytes retained through each region and allocation site. A waiting process is not collected until it resumes and reaches a collection point of its own (section 6). A process cannot wait while it holds a loan, because loan callbacks are `@nosuspend`.
+Fuel preemption may interrupt any scope; the regions stay with the paused process. A process may wait in `receive` or `Process.sleep` with regions open, and its scratch stays reserved. The collector treats every object in an open region as live, so a heap object referenced only from a dead scratch object stays allocated until the region exits; the compiler warns when a `receive` can be reached with a region open that holds heap references, and the profiler reports the heap bytes retained through each region and allocation site. A waiting process is not collected until it resumes and reaches a collection point of its own (section 6). A process cannot wait while it holds a loan, because loan callbacks are `@nosuspend`.
 
 ### Resource faults are outside the reference semantics
 
