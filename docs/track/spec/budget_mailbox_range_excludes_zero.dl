@@ -1,0 +1,10 @@
+item(id: :budget_mailbox_range_excludes_zero, title: "spec/budget's process relation has mailbox_bytes from 1, and an image may state 0 for a class with no mailbox", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    spec/budget/budget.dl declares mailbox_bytes: 1..4294967295 in the process relation, while
+    design 12 ("Processes", "Manifest") gives a class that no mailbox operation names no ring,
+    and spec/image and the runtime accept 0 there. A budget case of such a class, which every
+    program of one process without messages is, cannot be stated. Found by the consultation on
+    the shared heap; align with specs_lag_shared_heap.
+    """).
+}

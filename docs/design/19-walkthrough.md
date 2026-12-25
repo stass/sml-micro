@@ -100,9 +100,10 @@ The program stopped. The board is ready: fix the program and run it again.
 $ smlm run                           # with a list that grows at every tick
 Running. led is D7.
 blink.sml:6: the process main stopped: it ran out of heap (HeapLimit).
-Its heap is 8192 bytes, the default. To try more, add to blink.toml:
+Its heap is 88480 bytes, the default for a program of one process: about all that the smallest board has.
+To try more on a board that has more, add to blink.toml:
     [[process]]
-    heap_space_bytes = 16384
+    heap_space_bytes = 176960
 The program stopped. The board is ready: fix the program and run it again.
 $ smlm stop
 Stopped. The board has no program and starts none at power on.

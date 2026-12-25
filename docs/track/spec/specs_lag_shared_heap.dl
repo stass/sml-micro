@@ -1,0 +1,13 @@
+item(id: :specs_lag_shared_heap, title: "spec/budget states a default heap for a class, and design 12 an equal share of the app's default memory", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 12 ("The shared heap") and design 16 ("The default class") give a slot whose class
+    leaves heap_space_bytes out an equal share of the app's default memory, and the least heap
+    where a share would be under it. spec/budget has class_default default_heap_space_bytes
+    alone. Align once, with plan row F1.7d: the app's default memory and the least heap as named
+    facts generated for the compiler, the rule, and a case each of one slot, three slots, a class
+    of three slots, one heap stated and an app past the shares, with a broken sample for the
+    rounding and for a class counted once. spec/image is not touched: an image states a figure
+    as before.
+    """).
+}

@@ -1,0 +1,11 @@
+item(id: :load_clearing_by_default_memory, title: "A load clears about 100 KB for an app built to the default memory, six times what it cleared at the least heap", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :load_clearing_fits_the_start, claim: "Clearing the blocks of an app built to the default memory of 88 KiB takes a small part of the KB2040's watchdog period and of its time from power to the first step; settled by timing the load of such an app on the board, with the bytes cleared counted on a host",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 14 ("Reservation") clears each block when the funnel hands it out, and design 16
+    ("What a larger heap costs") states that the load of an app whose heaps share the default
+    memory clears about 100 KB. A restart resets a heap's records and clears nothing. If the
+    time matters, clear_at_activation has the idea that moves the clearing. Plan row F1.7e.
+    """).
+}

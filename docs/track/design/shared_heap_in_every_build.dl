@@ -1,0 +1,19 @@
+item(id: :shared_heap_in_every_build, title: "Whether a heap left out shares the app's default memory in every build, or only in the build that smlm run makes", severity: :medium) {
+  tag(name: :design).
+  asks(question: "A project file states no heap. Option A (design 12 as written, recommended by its author): every build gives each such process an equal share of 88 KiB, about 84 KB for one process and 24 KB each for three. Option B (the consultation's): only the build that smlm run makes for a board does, and smlmc build keeps 8,192 bytes a process. Which?").
+  body(text: """
+    Design 12, "The shared heap", and design 16, "The default class". Both options write the
+    figure into the image at build, size it to the smallest arena of a release (128 KiB) and not
+    to the attached board, divide equally among the slots that leave the heap out, leave a
+    stated heap as stated, and change neither the image format nor the loader. They differ in
+    one thing.
+    A: one project builds to one image whichever command builds it, and what runs on a board
+    runs the same on a host. Cost: an app of a firmware of several apps that states no heap
+    reserves about 100 KB, so two such apps do not fit a board of 128 KiB together; their files
+    state heaps, and spec/budget names the figures that are defaults.
+    B: the apps of such a firmware fit as they do at 8,192 bytes. Cost: smlm run and smlmc
+    build make different images of one project, a program that ran on its board ends with
+    HeapLimit when its project is built for a host, and the build gains an input that says which
+    of the two builds it is.
+    """).
+}

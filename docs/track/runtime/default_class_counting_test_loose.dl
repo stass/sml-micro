@@ -1,0 +1,11 @@
+item(id: :default_class_counting_test_loose, title: "The counting test of the default class holds it to 18,944 bytes, and design 16 states 16,032 and a test that holds that", severity: :low) {
+  body(text: """
+    Design 16 ("The default class") gives a class at the least heap 16,032 bytes of a 32-bit
+    core and says that a counting test holds the figure. runtime/test/test_processes.c holds
+    the layout to the envelope's 18,944 and begins the app's layout at offset zero, so it leaves
+    out what a load adds: code storage, the constants' start map, the tables of needs and
+    timers, admission's working memory. The counting tests of plan row F1.7e, which hold an
+    app built to the default memory to the smallest arena, need the whole demand of a load.
+    Found by the consultation on the shared heap.
+    """).
+}
