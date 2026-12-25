@@ -163,6 +163,11 @@ module StackBound
     # Whether an address lies in a section of code.
     def in_code?(address) = @code.any? { |s| address >= s.addr && address < s.addr + s.size }
 
+    # The name of the loaded section that holds an address, or nil.
+    def section_at(address)
+      @sections.find { |s| loaded?(s) && address >= s.addr && address < s.addr + s.size }&.name
+    end
+
     def section_symbol?(symbol) = symbol.type == SECTION
 
     private

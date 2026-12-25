@@ -27,9 +27,11 @@ set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv6m-none-eabi)
 set(CMAKE_ASM_COMPILER_TARGET thumbv6m-none-eabi)
 set(SMLM_DEVICE_FLAGS -mcpu=cortex-m0plus -mfloat-abi=soft -mthumb)
-# Each function's frame size in .stack_sizes, which the stack bound reads.
-string(JOIN " " CMAKE_C_FLAGS_INIT ${SMLM_DEVICE_FLAGS} -fstack-size-section)
-set(CMAKE_ASM_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
+# Each function's frame size in .stack_sizes, which the stack bound reads; and a
+# section for each function and constant, which the link drops or places alone.
+string(JOIN " " CMAKE_ASM_FLAGS_INIT ${SMLM_DEVICE_FLAGS} -fstack-size-section)
+string(JOIN " " CMAKE_C_FLAGS_INIT ${CMAKE_ASM_FLAGS_INIT} -ffunction-sections
+    -fdata-sections)
 # A device has no program loader for CMake's probes to link against.
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 set(SMLM_NO_FPU ON CACHE BOOL "")

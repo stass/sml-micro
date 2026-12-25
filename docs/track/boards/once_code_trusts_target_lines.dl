@@ -1,0 +1,13 @@
+item(id: :once_code_trusts_target_lines, title: "A target missing from its caller's line in stack_targets.txt goes unseen", severity: :medium) {
+  body(text: """
+    The stack bound's undeclared_target asks whether some line of
+    runtime/ports/arm-m/stack_targets.txt names a function whose address is taken, not whether the
+    line of the caller that reaches it does. With smlm_color_led_reset taken off reset_tranche's
+    line alone the bound finds nothing, misses the edge, and once_code.rb leaves the function in
+    flash on the RP2040: slower while no firmware writes flash, a fault once one does. Tying each
+    taken address to the structure's member it is stored in, and a caller to the member it loads,
+    would derive the lines. Also: the link that the list is derived from holds all code in SRAM
+    (129 KB of 256 KB), so it bounds the code of the whole port before the real firmwares do; a
+    longer SRAM for that link alone removes the limit.
+    """).
+}

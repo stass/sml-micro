@@ -8,9 +8,9 @@
  * The RP2040 firmware's memory.  The image is stored in flash: the stage 2
  * in its first 256 bytes, then the vector table, where the stage 2 points
  * VTOR, then the startup code that runs from flash (startup.c, phases 1 and
- * 2), then the images and schedules and the runtime's code that loads an
- * image, used where they are through the flash's cache, then a copy of
- * everything else, which phase 2 copies to SRAM.
+ * 2), then the images and schedules and the code that runs once, at the start or
+ * to load an image, used where they are through the flash's cache, then a copy
+ * of everything else, which phase 2 copies to SRAM.
  *
  * SRAM, from its start: the main stack, growing down toward 0x20000000,
  * below which the MPU makes 16 MB inaccessible; the code, read-only and
@@ -66,20 +66,14 @@ SECTIONS {
 		. = ALIGN(4);
 	} >FLASH
 
-	/* What the runtime runs once an image, to check and load it. */
+	/*
+	 * What no running program reaches: the code that runs at the start or
+	 * once an image, to check and load it.  The build derives the list from
+	 * the call graph; it is empty in the link that it derives it from.
+	 */
 	.load : ALIGN(4) {
-		*admission.c.*(.text .text.*)
-		*container.c.*(.text .text.*)
-		*loader.c.*(.text .text.*)
-		*verifier.c.*(.text .text.*)
+		INCLUDE once_code.ld
 		. = ALIGN(4);
-	} >FLASH
-	.load_rodata : ALIGN(8) {
-		*admission.c.*(.rodata .rodata.*)
-		*container.c.*(.rodata .rodata.*)
-		*loader.c.*(.rodata .rodata.*)
-		*verifier.c.*(.rodata .rodata.*)
-		. = ALIGN(8);
 	} >FLASH
 
 	.stack (NOLOAD) : ALIGN(8) {

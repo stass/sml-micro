@@ -162,7 +162,7 @@ foreach(variant IN LISTS smlm_rp2040_variants)
 	add_library(smlm_rp2040_${variant} STATIC startup.c
 	    ${smlm_rp2040_sdk_sources})
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
-	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
+	    ${SMLM_FREESTANDING})
 	target_link_libraries(smlm_rp2040_${variant} PUBLIC smlm_run_lines)
 	target_include_directories(smlm_rp2040_${variant} SYSTEM PUBLIC
 	    ${smlm_rp2040_includes})
@@ -192,8 +192,7 @@ set_source_files_properties(${smlm_rp2040_tinyusb_sources} PROPERTIES
     COMPILE_OPTIONS "-w")
 add_library(smlm_rp2040_console STATIC console.c run.c
     ${smlm_rp2040_tinyusb_sources})
-target_compile_options(smlm_rp2040_console PRIVATE ${SMLM_FREESTANDING}
-    -ffunction-sections -fdata-sections)
+target_compile_options(smlm_rp2040_console PRIVATE ${SMLM_FREESTANDING})
 target_include_directories(smlm_rp2040_console SYSTEM PRIVATE
     ${SMLM_TINYUSB}/src ${SMLM_TINYUSB}/src/portable/raspberrypi/rp2040
     ${SMLM_PICO_SDK}/src/common/pico_usb_reset_interface_headers/include
@@ -220,7 +219,7 @@ foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins)
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
-	    ${SMLM_FREESTANDING} -ffunction-sections -fdata-sections)
+	    ${SMLM_FREESTANDING})
 	target_link_libraries(smlm_rp2040_${variant} PUBLIC
 	    smlm_rp2040_console smlmicro smlm_kinds)
 	if(NOT variant STREQUAL "engine")
@@ -237,8 +236,13 @@ endforeach()
 # name, as the other boards' firmware's, written beside the ELF as ELF.build
 # for the runner.  Its stack is 4 KB unless its SMLM_STACK_BYTES property
 # says otherwise.  Its link leaves the engine's arena at least 128 KiB, or
-# what its SMLM_ARENA_BYTES property says.  Its link check runs as a test;
-# its stack bound is smlm_rp2040_bound's.
+# what its SMLM_ARENA_BYTES property says.  What runs once stays in flash, as the
+# port's list names it, unless its SMLM_ALL_IN_RAM property is set.  Its link
+# check runs as a test; its stack bound is smlm_rp2040_bound's.
+set(smlm_rp2040_once ${CMAKE_CURRENT_BINARY_DIR}/once)
+set(smlm_rp2040_once_none ${CMAKE_CURRENT_BINARY_DIR}/once_none)
+file(CONFIGURE OUTPUT ${smlm_rp2040_once_none}/once_code.ld CONTENT "")
+file(MAKE_DIRECTORY ${smlm_rp2040_once})
 function(smlm_rp2040_link name source port deadline_us)
 	string(SHA256 build ${name})
 	string(SUBSTRING ${build} 0 8 build)
@@ -252,13 +256,14 @@ function(smlm_rp2040_link name source port deadline_us)
 	    ${SMLM_ARM_RUNTIMES}/lib/libc.a
 	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
 	target_link_options(${name} PRIVATE -nostdlib --ld-path=${SMLM_LLD}
+	    -Wl,-L,$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_ALL_IN_RAM>>,${smlm_rp2040_once_none},${smlm_rp2040_once}>
 	    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld -Wl,--gc-sections
 	    -Wl,--orphan-handling=error
 	    -Wl,-Map,$<TARGET_FILE:${name}>.map
 	    -Wl,--defsym=SMLM_RP2040_STACK_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>,4096>
 	    -Wl,--defsym=SMLM_RP2040_ARENA_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_ARENA_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_ARENA_BYTES>,131072>)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf
-	    LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld)
+	    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld;${smlm_rp2040_once}/once_code.ld")
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 	add_test(NAME firmware_check_${name} COMMAND ${SMLM_RUBY}
 	    ${CMAKE_CURRENT_SOURCE_DIR}/firmware_check.rb
@@ -272,11 +277,17 @@ endfunction()
 # a finding, the bound must refuse the firmware for it: a test builds the
 # bound and wants its text.
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
+# What runs while a program does is the engine's entry, the pass of the ready-made
+# firmware's loop and the handlers; where the measurement runs a program with no
+# engine, the interpreter's entry and what stands between two of its calls.
+set(smlm_rp2040_image MCPU cortex-m0plus VECTORS smlm_rp2040_vectors
+    CODE .boot,.load,.text
+    BOUNDARIES smlm_rp2040_sram_start,smlm_rp2040_stack_top)
+set(smlm_rp2040_stack STACK smlm_rp2040_stack_limit,smlm_rp2040_stack_top)
+set(smlm_rp2040_running RUNNING smlm_run,pass)
 function(smlm_rp2040_bound name)
-	set(bound MCPU cortex-m0plus VECTORS smlm_rp2040_vectors
-	    CODE .boot,.load,.text
-	    BOUNDARIES smlm_rp2040_sram_start,smlm_rp2040_stack_top
-	    STACK smlm_rp2040_stack_limit,smlm_rp2040_stack_top)
+	set(bound ${smlm_rp2040_image} ${smlm_rp2040_stack} ONCE .load
+	    RUNNING smlm_run,pass,smlm_interpret,smlm_measure_between_calls)
 	if(ARGC EQUAL 1)
 		smlm_stack_bound(${name} ${bound})
 		return()
@@ -399,8 +410,7 @@ endif()
 add_library(smlm_readymade STATIC
     ${PROJECT_SOURCE_DIR}/ports/readymade/start.c
     ${PROJECT_SOURCE_DIR}/ports/readymade/report.c)
-target_compile_options(smlm_readymade PRIVATE ${SMLM_FREESTANDING}
-    -ffunction-sections -fdata-sections)
+target_compile_options(smlm_readymade PRIVATE ${SMLM_FREESTANDING})
 target_include_directories(smlm_readymade PUBLIC
     ${PROJECT_SOURCE_DIR}/ports/readymade)
 target_link_libraries(smlm_readymade PUBLIC smlm_slot smlmicro)
@@ -439,8 +449,24 @@ function(smlm_rp2040_ready name table board)
 	set_target_properties(rp2040_${name} PROPERTIES SMLM_READY_MADE ON)
 	smlm_rp2040_bound(rp2040_${name})
 endfunction()
+
+# The link of the ready-made firmware with all its code in RAM, from which the
+# build derives what every firmware of the port leaves in flash; it is no firmware
+# for a board.
+smlm_rp2040_ready(ready_in_ram board_kb2040.c "KB2040")
+set_target_properties(rp2040_ready_in_ram PROPERTIES SMLM_ALL_IN_RAM ON
+    SMLM_ARENA_BYTES 8 LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld)
+smlm_once_code(rp2040_ready_in_ram ${smlm_rp2040_image}
+    ${smlm_rp2040_running} WRITE ${smlm_rp2040_once}/once_code.ld)
+smlm_once_code_test(once_code_rp2040_ready_in_ram rp2040_ready_in_ram
+    ${smlm_rp2040_image} ${smlm_rp2040_running} PLACED .boot,.load)
+set_tests_properties(once_code_rp2040_ready_in_ram PROPERTIES
+    PASS_REGULAR_EXPRESSION "once_in_ram: nothing that runs reaches")
+
 smlm_rp2040_ready(ready_pico board_pico.c "Raspberry Pi Pico")
 smlm_rp2040_ready(ready board_kb2040.c "KB2040")
+smlm_once_code_test(once_code_rp2040_ready rp2040_ready
+    ${smlm_rp2040_image} ${smlm_rp2040_running} PLACED .boot,.load)
 smlm_rp2040_ready(ready_watched board_kb2040.c "KB2040"
     SMLM_READY_WATCH_PIN=7)
 smlm_rp2040_ready(ready_seed_fault board_kb2040.c "KB2040"
@@ -460,6 +486,14 @@ foreach(seed_finding IN ITEMS "reads|console_input: the firmware links"
 	    PASS_REGULAR_EXPRESSION "${finding}")
 endforeach()
 target_sources(rp2040_ready_seed_reaches_slot PRIVATE seed_reaches_slot.c)
+# One whose pass runs what the list leaves in flash, for the stack bound.
+smlm_rp2040_link(rp2040_ready_seed_rechecks ready.c engine SMLM_NEVER
+    "SMLM_READY_BOARD=\"KB2040\"" "SMLM_READY_RELEASE=\"${PROJECT_VERSION}\""
+    SMLM_READY_SEED_RECHECKS)
+target_link_libraries(rp2040_ready_seed_rechecks PRIVATE smlm_readymade)
+set_target_properties(rp2040_ready_seed_rechecks PROPERTIES SMLM_READY_MADE ON)
+smlm_rp2040_bound(rp2040_ready_seed_rechecks
+    "running_from_flash: smlm_ready_start lies in .load")
 smlm_rp2040_link(rp2040_seed_app_slot ready.c engine SMLM_NEVER
     "SMLM_READY_BOARD=\"KB2040\""
     "SMLM_READY_RELEASE=\"${PROJECT_VERSION}\"")
@@ -499,18 +533,20 @@ smlm_measure_programs(rp2040 24576 2048)
 # 64 KB of its own for a schedule's records, which the arena gives up.
 include(${PROJECT_SOURCE_DIR}/ports/scripted/schedules.cmake)
 add_library(smlm_rp2040_scripted STATIC ${smlm_scripted}/scripted.c)
-target_compile_options(smlm_rp2040_scripted PRIVATE ${SMLM_FREESTANDING}
-    -ffunction-sections -fdata-sections)
+target_compile_options(smlm_rp2040_scripted PRIVATE ${SMLM_FREESTANDING})
 target_include_directories(smlm_rp2040_scripted PRIVATE
     ${PROJECT_SOURCE_DIR}/src PUBLIC ${smlm_scripted})
 target_link_libraries(smlm_rp2040_scripted PUBLIC smlm_rp2040_engine
     smlm_trace_readers PRIVATE smlm_tables)
+# Its clock reads the trace as the program runs and sizes the arenas there, so
+# it does run code that lies in flash; its time is the trace's.
 function(smlm_rp2040_script name schedule)
 	smlm_rp2040_link(rp2040_script_${name} test_script.c scripted 30000000
 	    SMLM_RP2040_SCHEDULE="${schedule}")
 	set_target_properties(rp2040_script_${name} PROPERTIES
 	    SMLM_ARENA_BYTES 32768)
-	smlm_rp2040_bound(rp2040_script_${name})
+	smlm_stack_bound(rp2040_script_${name} ${smlm_rp2040_image}
+	    ${smlm_rp2040_stack})
 endfunction()
 foreach(name IN LISTS smlm_schedules)
 	smlm_rp2040_script(${name} ${smlm_scripted}/schedules/${name}.sched)

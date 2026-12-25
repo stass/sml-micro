@@ -4414,6 +4414,19 @@ Run from repo root.
   the host: `ioreg -r -c IOUSBHostDevice -n SMLMicro -l`
   -> `IOCalloutDevice`; ready line comes when the console is opened; leave
   w/ `picotool reboot -f -u`.
+* What runs from flash on the RP2040 is derived, never declared:
+  `arm-m/once_code.rb` (`smlm_once_code`, in stack_bound.cmake) reads
+  `rp2040_ready_in_ram.elf` + its map and writes
+  `ports/rp2040/once/once_code.ld` in the build dir, which `rp2040.ld`
+  includes in `.load`: the functions of our archives that neither `smlm_run`,
+  `pass` (ready.c) nor a handler reaches. New running code needs nothing.
+  `running_from_flash` of the stack bound (w/ the call path) = a firmware runs
+  what the ready-made one does not: add that function to
+  `smlm_rp2040_running` (roots of the list; must be linked in the ready-made
+  one); `once_in_ram` (tests
+  `once_code_rp2040_*`) = the list missed a function. Arena of a firmware:
+  `llvm-nm X.elf | grep arena_`. A new loop function beside `pass` goes into
+  `smlm_rp2040_running` and `smlm_rp2040_bound`'s `RUNNING`.
 * KB2040 runner (`tools/board/rp2040.rb`, one run; macOS): `make board
   RP2040_CONFIG=FILE BUILD=DIR ...` = `check-rp2040`, then
   `rp2040_suite.rb` (some 6 min; stops at a board that needs a

@@ -1,12 +1,11 @@
 item(id: :rp2040_code_accessors_in_flash, title: "On the RP2040 the accessors of admitted code run from flash", severity: :medium) {
   idea(name: :accessors_apart, claim: "Splitting the accessors of admitted code (smlm_code_function_at, smlm_code_root_bits, smlm_code_shape_bitmap, smlm_code_constants, smlm_code_element_words, smlm_code_creation_words and the rest) from runtime/src/admission.c into a file of their own, so that rp2040.ld copies them to SRAM and leaves the checks in flash, shortens the collector's steps, receives and object steps on the KB2040; the board's cycles before and after settle it",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "KB2040 at 125 MHz, clang 23, two rounds, cycles before and after with the code that runs once in flash and the rest in SRAM: binary-trees of depth 10, 9 collections, 127671102 to 127207038 with goto (-0.36%) and 134635025 to 134170961 with switch; richards and list the same within 0.003%. The accessors were hit in the cache nearly always. Loading takes 5% to 25% longer, 0.3 ms to 0.9 ms (list 4.50 ms to 4.82 ms, collects 4.38 ms to 5.17 ms)").
   body(text: """
-    rp2040.ld places admission.c, container.c, loader.c and verifier.c in flash by file, since the
-    runtime's archive has no section for each function to choose by. The collector, a message's
-    receive and some object and constant steps call accessors in admission.c, each through the
-    linker's thunk, so their time depends on the XIP cache. Settle it before the board's figures
-    are taken: all of admission.c in SRAM leaves the arena about 2 KB short of its 128 KiB floor
-    in the firmware of the compiled programs.
+    The collector, a message's receive and some object and constant steps called accessors in
+    admission.c, which lay in flash by file, each through the linker's thunk. The build now derives
+    from the call graph what no running program reaches and leaves that alone in flash, so the
+    accessors lie in SRAM.
     """).
+  closed(as: :done, note: "the RP2040's build places code by what a running program reaches").
 }

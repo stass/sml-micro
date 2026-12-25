@@ -23,7 +23,7 @@
  *    hang, a lockup or a fault after the arming.
  * 2. Still from flash: the firmware's code and initialized data copied to
  *    SRAM and its zero-initialized data cleared.
- * 3. From SRAM, the first phase that calls pico-sdk or reads static
+ * 3. Over the copied data, the first phase that calls pico-sdk or reads static
  *    storage: the PLLs and clock switches to 125 MHz, the watchdog's tick
  *    moved to 1 us from the crystal, the timer reset, the priorities of its
  *    alarms, and the MPU's guard below the stack.
@@ -60,7 +60,7 @@
  */
 #define MARK	0x534d4c4du	/* "SMLM" */
 
-/* Flash-resident code: phases 1 and 2 and the HardFault handler. */
+/* Code that runs before the copy, phases 1 and 2, and the HardFault handler. */
 #define BOOT	gnu::section(".boot"), gnu::noinline
 
 /*
@@ -391,7 +391,7 @@ witness_start(uint32_t reason, uint32_t early_left)
 	smlm_rp2040_witness.early_left = early_left;
 }
 
-/* Phase 3, from SRAM: everything that calls pico-sdk or reads statics. */
+/* Phase 3, after the copy: all that calls pico-sdk or reads statics. */
 [[noreturn, gnu::noinline]] static void
 phase_three(uint32_t reason)
 {

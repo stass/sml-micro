@@ -210,7 +210,7 @@ module Rp2040Ready
       Case.new(name: "smlm run, a pin that the board lacks", smlm: [["run", path["blink_D77_none_main"]], /refused the program: request_finds_no_entry, need 0\. It has: D0 /, false],
                expect: refuses_the_pin(unknown)),
       Case.new(name: "smlm run, a program that spins", smlm: [["run", path["spin"]], /^Running\./, true], expect: says(present(spin), "app running", LIVE)),
-      Case.new(name: "smlm run, a program that faults", smlm: [["run", path["fault"]], /class 0 stopped: it divided by zero \(DivideByZero\), at code offset \d+\.\n/, false],
+      Case.new(name: "smlm run, a program that faults", smlm: [["run", path["fault"]], /process 0 stopped: it divided by zero \(DivideByZero\), at code offset \d+\.\n/, false],
                expect: faults(fault)),
       Case.new(name: "smlm stop, power on again", smlm: [["stop"], /^Stopped\. The board has no program/, true], seconds: 2, expect: both(empty, toggles(0..0))),
       Case.new(name: "no program, the last", firmware: "ready", slot: slot.empty, expect: empty)

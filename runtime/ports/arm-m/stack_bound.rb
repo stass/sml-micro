@@ -44,7 +44,11 @@
 #   writable_code        a section named as code that is writable, so data;
 #   data_in_code         an object in a section named as code, whose bytes
 #                        would be read as instructions;
-#   stack_below_bound    a stack configured smaller than its bound.
+#   stack_below_bound    a stack configured smaller than its bound;
+#   running_from_flash   with --once and --running, a function in the section of
+#                        the code that runs once, which a function named as
+#                        running or a handler other than the reset's reaches:
+#                        by the graph above, so through a pointer too.
 #
 # The port says which sections of its link hold code (--code), in RRAM, flash
 # or RAM alike, and the image must agree: the disassembly reads those sections
@@ -91,8 +95,9 @@
 # checked, and every input is bounded in size.
 #
 # Usage: stack_bound.rb --objdump PATH --mcpu CPU --nm PATH --vectors SYM
-#   --code SECTION,... [--boundaries SYMBOL,...] --stack LIMIT,TOP [--switch HANDLER,LIMIT,TOP] [--targets FILE]...
-#   [--archive FILE]... [--report FILE] ELF [IR...]
+#   --code SECTION,... [--boundaries SYMBOL,...] --stack LIMIT,TOP
+#   [--switch HANDLER,LIMIT,TOP] [--targets FILE]... [--archive FILE]...
+#   [--once SECTION --running FUNCTION,...] [--report FILE] ELF [IR...]
 
 require "open3"
 require "optparse"
@@ -774,6 +779,30 @@ module StackBound
 
     def flow(start) = @flows.fetch(start)
 
+    # The functions that code entered at the functions starts can reach, each
+    # with the one it was first reached from, nil for a start.
+    def reached(starts)
+      from = starts.to_h { |start| [start, nil] }
+      queue = starts.dup
+      until queue.empty?
+        at = queue.shift
+        edges(at).each do |to, _|
+          next if from.key?(to)
+
+          from[to] = at
+          queue << to
+        end
+      end
+      from
+    end
+
+    # The names on the way to a function that reached gave, from its start.
+    def way(from, to)
+      way = [to]
+      way.unshift(from[way.first]) while from[way.first]
+      way.map { |start| name(start) }
+    end
+
     private
 
     def name(start) = @by_start.fetch(start).name
@@ -970,10 +999,15 @@ module StackBound
     end
   end
 
-  def self.check(options, elf_path, ir_paths)
+  # One firmware as the options, the linked ELF and the IR show it: the ELF, its
+  # functions, and the program over them.  findings has what the reading refused;
+  # the program is nil when the image and the port disagree about what is code.
+  Firmware = Data.define(:elf, :functions, :program, :findings)
+
+  def self.firmware(options, elf_path, ir_paths)
     elf = Elf.new(read(elf_path), code: options.fetch(:code))
     findings = elf.misplaced_code.map { |rule, detail| Finding.new(rule:, detail:) }
-    return [findings, nil] unless findings.empty?
+    return Firmware.new(elf:, functions: [], program: nil, findings:) unless findings.empty?
 
     functions = elf.functions
     by_start = functions.to_h { |f| [f.start, f] }
@@ -997,9 +1031,15 @@ module StackBound
     program = Program.new(functions:, frames:, flows:, indirect:, labels: taken.labels)
     findings += undeclared_targets(elf, functions, taken.functions, indirect,
                                    declared, options.fetch(:vectors))
-    findings += program.findings
-    return [findings, nil] unless findings.empty?
+    Firmware.new(elf:, functions:, program:, findings: findings + program.findings)
+  end
 
+  def self.check(options, elf_path, ir_paths)
+    firmware = firmware(options, elf_path, ir_paths)
+    return [firmware.findings, nil] unless firmware.findings.empty?
+
+    firmware => { elf:, program: }
+    findings = options[:once] ? running_from_flash(firmware, options) : []
     stack = ->(pair) { Stack.new(limit: elf.fetch_symbol(pair[0]).value, top: elf.fetch_symbol(pair[1]).value) }
     main = stack.call(options.fetch(:stack))
     switch = options[:switch] && { handler: options[:switch][0], stack: stack.call(options[:switch][1, 2]) }
@@ -1007,7 +1047,7 @@ module StackBound
                                          exception_frame: exception_frame_bytes(options.fetch(:mcpu)))
     raise Error, "the vector table's stack pointer 0x#{initial.to_s(16)} is not the main stack's top" unless initial == main.top
 
-    report = report(stacks, by_start)
+    report = report(stacks, firmware.functions.to_h { |f| [f.start, f] })
     stacks.each do |name, entry|
       bound = entry[:roots].sum { |_, bytes| bytes }
       next if bound <= entry[:stack].bytes
@@ -1015,6 +1055,34 @@ module StackBound
       findings << Finding.new(rule: :stack_below_bound, detail: "the #{name} stack holds #{entry[:stack].bytes} bytes, below its bound of #{bound}")
     end
     [findings, report]
+  end
+
+  # The functions that run while a program runs: what the functions named as
+  # running and every handler but the reset's reach, each with the one it was
+  # reached from.  A name that is not linked is an error, unless absent allows it.
+  def self.running(firmware, options, absent: false)
+    linked = firmware.functions.group_by(&:name)
+    names = options.fetch(:running)
+    names = names.select { |name| linked.key?(name) } if absent
+    entered = names.map { |name| firmware.program.fetch_function(name).start }
+    handlers = vector_words(firmware.elf, options.fetch(:vectors)).drop(2).reject(&:zero?).map { |word| word & ~1 }
+    stray = handlers.find { |start| firmware.functions.none? { |function| function.start == start } }
+    raise Error, "vector table entry 0x#{stray.to_s(16)} is not a function's start" if stray
+
+    firmware.program.reached((entered + handlers).uniq)
+  end
+
+  # A finding for each function that runs while a program runs and lies in the
+  # section of the code that runs once.
+  def self.running_from_flash(firmware, options)
+    running = running(firmware, options, absent: true)
+    firmware.functions.filter_map do |function|
+      next unless running.key?(function.start) && firmware.elf.section_at(function.start) == options[:once]
+
+      Finding.new(rule: :running_from_flash,
+                  detail: "#{function.name} lies in #{options[:once]}, and runs while a program does: " \
+                          "#{firmware.program.way(running, function.start).join(' > ')}")
+    end
   end
 
   # The flows with each thunk's jump to its function: a jump, since it has let
@@ -1117,9 +1185,10 @@ module StackBound
     out
   end
 
-  def self.main(argv)
+  # Reads the options that say what a firmware is, and those the caller adds
+  # to the parser; returns them, the ELF and the IR files.
+  def self.arguments(argv)
     options = { targets: [], archives: [], boundaries: [] }
-    pair = ->(text, count) { text.split(",").tap { |p| raise OptionParser::InvalidArgument, text unless p.size == count } }
     parser = OptionParser.new do |o|
       o.on("--objdump PATH") { |v| options[:objdump] = v }
       o.on("--nm PATH") { |v| options[:nm] = v }
@@ -1127,15 +1196,25 @@ module StackBound
       o.on("--code SECTIONS", Array) { |v| options[:code] = v }
       o.on("--boundaries SYMBOLS", Array) { |v| options[:boundaries] = v }
       o.on("--vectors SYMBOL") { |v| options[:vectors] = v }
-      o.on("--stack LIMIT,TOP") { |v| options[:stack] = pair.call(v, 2) }
-      o.on("--switch HANDLER,LIMIT,TOP") { |v| options[:switch] = pair.call(v, 3) }
+      o.on("--running FUNCTIONS", Array) { |v| options[:running] = v }
       o.on("--targets FILE") { |v| options[:targets] << v }
       o.on("--archive FILE") { |v| options[:archives] << v }
-      o.on("--report FILE") { |v| options[:report] = v }
+      yield o, options
     end
     elf, *ir = parser.parse(argv)
-    raise Error, "usage: stack_bound.rb OPTIONS ELF [IR...]" if elf.nil?
+    raise Error, "usage: #{File.basename($PROGRAM_NAME)} OPTIONS ELF [IR...]" if elf.nil?
 
+    [options, elf, ir]
+  end
+
+  def self.main(argv)
+    pair = ->(text, count) { text.split(",").tap { |p| raise OptionParser::InvalidArgument, text unless p.size == count } }
+    options, elf, ir = arguments(argv) do |o, given|
+      o.on("--stack LIMIT,TOP") { |v| given[:stack] = pair.call(v, 2) }
+      o.on("--switch HANDLER,LIMIT,TOP") { |v| given[:switch] = pair.call(v, 3) }
+      o.on("--once SECTION") { |v| given[:once] = v }
+      o.on("--report FILE") { |v| given[:report] = v }
+    end
     findings, report = check(options, elf, ir)
     unless findings.empty?
       warn findings.uniq.map { |f| "#{elf}: #{f}" }
