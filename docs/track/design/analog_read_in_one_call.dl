@@ -4,8 +4,11 @@ item(id: :analog_read_in_one_call, title: "An analog read in one call lets a con
   asks(question: "May Analog.read convert inside its one call? Design 11 says a driver's function never waits or polls for a device. Option A (recommended by the design's author): one call; design 11 gains the sentence that work whose time the chip fixes below a step's price is work of the step (2 us, 250 cycles on the RP2040, against 2,541 that a unit is worth); the first example is Analog.read knob, every input of a converter can be bound at once, and nothing waits for the watches. Option B (recommended by the consult): a start, a watch and a take with a scalar outcome, as design 13's long operation; design 11 stays as it is; the example is three steps and waits for M9a.6, and one input of a converter can be bound at a time unless the transaction unit of M9b.4 orders the conversions.").
   body(text: """
     Design 29, Analog inputs and Risks. The two reviewers of the question did not converge, so it is
-    the owner's. Plan row D1.5 waits for the answer; no other row does. Under A the driver starts
+    the owner's. Plan rows D1.5 and Z1.N8b wait for the answer; no other row does. Under A the driver starts
     the conversion, lets a counted time pass and reads the result once, with no loop on the device's
     state; a converter that is not ready then is reported unavailable.
+    Under Zephyr (design 30, Lights and analog inputs) A is a sleep of the engine thread in
+    Zephyr's ADC call until the converter's interrupt, the one wait a driver's function would
+    make there, and B is Zephyr's call that returns at once and signals, with no wait.
     """).
 }

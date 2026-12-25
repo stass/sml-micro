@@ -80,6 +80,35 @@ The person loads it as they load `blink` (section 28), and the tool says under w
 
 The program takes neither answer of the LED, as section 29's rainbow does: a color that finds the last frame still on the wire is skipped, and one LED's frame is out in a third of a millisecond. `Bluetooth.color color` answers the value as it is at that call, as often as it is asked, so a program that must not skip can try again without having kept anything: a lamp of many pixels, whose frame is on the wire for milliseconds, sets its strip's watch to the same message, remembers the color it last showed, and draws when the value differs.
 
+**A lamp of one color.** A board without a color LED dims one of its own, and the lamp is the same program with another kind of light and another format:
+
+```toml
+[devices]
+led = "LED1"
+brightness = { at = "BLUETOOTH", as = "u8" }
+```
+
+```sml
+(* A lamp whose brightness a phone sets, from 0 to 255. *)
+
+datatype message = Changed
+
+val step = 4000            (* nanoseconds of light for each of the 255 steps *)
+val period = 255 * step    (* about a thousandth of a second *)
+
+fun shine (led, brightness, inbox) =
+  case Process.receive inbox of
+    Changed =>
+      ( Pwm.set (led, period, Bluetooth.get brightness * step)
+      ; shine (led, brightness, inbox) )
+
+fun main ({led : Pwm.output, brightness : Bluetooth.input}, inbox) =
+  ( Process.watch (brightness, inbox, Changed)
+  ; shine (led, brightness, inbox) )
+```
+
+The person writes `80` to the value called `brightness`, and the LED is at half. This is the first lamp that is built: on the nRF54L15's board a PWM output reaches two of its LEDs, so the person needs the board and a phone and nothing else (section 24, "Devices"). The lamp of colors above needs a strip, a level translator and 5 V on that board, and follows it.
+
 A fault ends a process and, unless its project file asks otherwise, leaves it ended (section 12). A lamp that is to start again says so, as any process does:
 
 ```toml
@@ -119,6 +148,8 @@ fun main ({probe : Analog.input, temperature : Bluetooth.output}, inbox) =
 ```
 
 The phone reads `temperature` whenever it likes and gets the last number set. A phone that asked to be told is sent the number when a `set` changes it, and nothing when a `set` repeats it, so a program may set on every tick.
+
+**With nothing wired.** The probe is a part that the person buys and wires, and it must work at the board's supply. On a board whose chip measures its own temperature the example needs no part, with a kind that section 29 leaves out of 0.1; whether it is admitted is the owner's ("Risks and open questions"). The phone's side and the value are the same either way.
 
 ### What a value is
 
@@ -377,7 +408,7 @@ Each passing case is paired with a seeded fault that proves the code under test 
 - **The value's conformance**, on a host with Zephyr's side faked: a read is answered and a write stored with the engine thread held; a write of a wrong length, at an offset, or prepared is refused and nothing is stored or signaled; of several writes the program reads the last; a `set` outside the format changes nothing; a `set` that repeats the value tells the phone nothing. Seeds: a driver that stores the first bytes of a long write; one that tells on every `set`. The driver's reader of a phone's write, with the bytes, the offset and the flags as Zephyr hands them, has a fuzz target on a host.
 - **The line and the identifier.** The same line gives the same identifier in two builds and two programs; another name, format or kind gives another; a line without `as`, and one with a format outside the list, are refused with the key named; two apps with one value's line are refused at load with both named. Seed: a derivation that leaves the format out gives two values one identifier, and the load's refusal fires where the case expects none.
 - **Copies and steps**, a counting test: a phone's write is copied twice, each time a word, and a read by the program is one step with no allocation. Seed: a driver that keeps a second copy.
-- **The lamp on the board** (section 30's case): a write from the peer changes the lamp; the process faults while a write it has not read is in the value; the peer's next read succeeds on the same link and answers 0; the restarted process reads 0 and serves the next write. Seeds: a reset that drops the link; a reset that keeps the word, after which the new process shows the old color.
+- **The lamp on the board** (section 30's case): a write from the peer changes the lamp; the process faults while a write it has not read is in the value; the peer's next read succeeds on the same link and answers 0; the restarted process reads 0 and serves the next write. Seeds: a reset that drops the link; a reset that keeps the word, after which the new process shows the old color. On a board whose lamp is of one color the change is read as the wave's high time on the LED's pad, and the second seed shows the old brightness.
 - **The sensor on the board**: the peer subscribes, is told once for each change and not otherwise, and reads the same number; before the first `set` and after a fault its read is refused. Seed: a reset that keeps the reading.
 - **With a phone in hand**, recorded as a person's check and never as a pass of the suite: the board is found by its name in the apps the lamp's page names, on both phone systems; `color` is shown by name; `FF8000` gives orange; and after a program with other values is loaded the phone shows the new values.
 
@@ -416,5 +447,6 @@ The owner's questions, each answerable alone, each a tracker item:
 - **One phone or several** (`bluetooth_one_phone_or_several`). Recommended: one in 0.1.
 - **The device's name** (`bluetooth_device_name`): the app's name with four characters of the address, or the app's name alone. Recommended: with the characters.
 - **The phone app** (`bluetooth_phone_app`): the generic apps that show any device's values; a page of ours; or a maker's app with a color picker, which is option C. Recommended: the generic apps in 0.1.
+- **The sensor with nothing wired** (`chip_temperature_kind`): the chip's own temperature as a kind in 0.1, so that the sensor example runs on a board alone; or the example as written, with a probe that works at the board's supply and three wires. Recommended: the kind.
 
-Unverified, each with what settles it (tracker `bluetooth_values_unverified`): what a value costs in RAM; whether the common phone apps show a value's name and format; whether a phone that knew the last program's table sees the new one, and writes to no row of the old one, without being told to forget the board; the byte order stated above; and how the examples' lights exist on the first board, since the kinds of section 29 are not yet designed over Zephyr's drivers.
+Unverified, each with what settles it (tracker `bluetooth_values_unverified`): what a value costs in RAM; whether the common phone apps show a value's name and format; whether a phone that knew the last program's table sees the new one, and writes to no row of the old one, without being told to forget the board; and the byte order stated above. How the examples' lights exist on the first board is section 30's, "Lights and analog inputs", with what it leaves to measure.
