@@ -89,7 +89,7 @@ function(smlm_follow_profiles name)
 	set_property(SOURCE ${sources} TARGET_DIRECTORY ${name}
 	    PROPERTY OBJECT_DEPENDS ${profiles})
 	set_property(SOURCE ${smlm_never_profiled} TARGET_DIRECTORY ${name}
-	    PROPERTY COMPILE_OPTIONS -Wno-profile-instr-unprofiled)
+	    APPEND PROPERTY COMPILE_OPTIONS -Wno-profile-instr-unprofiled)
 endfunction()
 
 # Builds the archive name by the profile of the strategy its definitions

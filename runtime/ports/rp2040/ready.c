@@ -22,7 +22,7 @@
  * refuses SMLM_READY_SEED_READS, which takes what the console has received,
  * SMLM_READY_SEED_WAITS, whose writer waits for the console's reader, and
  * SMLM_READY_SEED_IDENTITY, whose identity line is none; the stack bound refuses
- * SMLM_READY_SEED_RECHECKS, which checks the slot again in each pass.  With
+ * SMLM_READY_SEED_RECHECKS, which checks the slot again in an interrupt.  With
  * SMLM_READY_WATCH_PIN the firmware leaves in the witness how often the pin's
  * level has changed since the start, for a board with nothing wired to it, and as
  * its progress the bytes that an app can have.
@@ -110,12 +110,21 @@ watch(void)
 }
 #endif
 
-/*
- * One pass: a grant of the program, if one runs, and what there is to say.  The
- * build takes what it reaches for running code and places the rest by that, so
- * it stays a function of its own.
- */
-[[gnu::noinline]] static void
+#ifdef SMLM_READY_SEED_RECHECKS
+/* Seeded fault: an interrupt that runs what the build leaves in flash. */
+void
+smlm_rp2040_device_irq(void)
+{
+	(void)smlm_ready_start(
+	    (const uint8_t *)SMLM_SLOT_RP2040_HEADER_ADDRESS,
+	    SMLM_SLOT_RP2040_ERASE_BYTES,
+	    (const uint8_t *)SMLM_SLOT_RP2040_IMAGE_ADDRESS,
+	    SMLM_SLOT_RP2040_CAPACITY);
+}
+#endif
+
+/* One pass: a grant of the program, if one runs, and what there is to say. */
+static void
 pass(smlm_engine_t *engine)
 {
 	uint64_t now, later, wake = SMLM_NEVER;
@@ -126,13 +135,6 @@ pass(smlm_engine_t *engine)
 		wake = smlm_run(engine, GRANT, SMLM_NEVER).wake;
 #ifdef SMLM_READY_WATCH_PIN
 	watch();
-#endif
-#ifdef SMLM_READY_SEED_RECHECKS
-	(void)smlm_ready_start(
-	    (const uint8_t *)SMLM_SLOT_RP2040_HEADER_ADDRESS,
-	    SMLM_SLOT_RP2040_ERASE_BYTES,
-	    (const uint8_t *)SMLM_SLOT_RP2040_IMAGE_ADDRESS,
-	    SMLM_SLOT_RP2040_CAPACITY);
 #endif
 	now = smlm_rp2040_now_us();
 #ifdef SMLM_READY_SEED_FAULT

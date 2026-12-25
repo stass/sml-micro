@@ -67,12 +67,23 @@ SECTIONS {
 	} >FLASH
 
 	/*
-	 * What no running program reaches: the code that runs at the start or
-	 * once an image, to check and load it.  The build derives the list from
+	 * What no engine and no interrupt reaches: the code that runs at the
+	 * start, once an image, or between two runs of the engine.  The build derives the list from
 	 * the call graph; it is empty in the link that it derives it from.
 	 */
 	.load : ALIGN(4) {
 		INCLUDE once_code.ld
+		. = ALIGN(4);
+	} >FLASH
+
+	/*
+	 * The constants that only such code reads, or that the start hands to
+	 * running code in a variable, and the text of reports: derived in the same
+	 * way but for the text, and read through the cache as an image is.
+	 */
+	.load_constants : ALIGN(8) {
+		INCLUDE once_constants.ld
+		*(.rodata.str*)
 		. = ALIGN(4);
 	} >FLASH
 

@@ -282,7 +282,7 @@ A core that fetches its code through a small cache pays for where the code lies:
 |---|---|---|---|
 | nRF54L15 (section 24) | Computed goto | -6.5% (31 tuning programs, by program -17.6 to +1.6, by layout -7.4 to -5.3; the one that loses, oscillator, does so within what a layout moves it); held-out group not measured | `records:measurements/2026-12-23-goto-defaults-and-stop-bounds.md@62e9597` |
 | Alif DevKit, HP core (section 25) | Tail calls | -6.5% (by program -13.0 to -1.4, by layout -6.5 to -6.5); held-out group -5.2% | `records:measurements/2026-12-22-runtime-from-a-profile.md@0632d59` |
-| RP2040 (section 23) | Computed goto | -5.4% (35 tuning programs, by program -7.7 to -1.9, one layout), with all but the loop compiled for size | `records:measurements/2026-12-24-code-in-ram-on-the-rp2040.md@14021c1` |
+| RP2040 (section 23) | Computed goto | -5.4% (35 tuning programs, by program -7.7 to -1.9, one layout), with all but the loop compiled for size | `records:measurements/2026-12-24-code-in-ram-on-the-rp2040.md@4c6c9f0` |
 | POSIX hosts | None | On the one host measured the mean falls by 1.8% under switch and rises by 4.9% under tail calls, and single programs lose up to 9% and 39% | The same record |
 | Every other | None | Not measured | |
 

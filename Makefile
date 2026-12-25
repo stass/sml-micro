@@ -494,7 +494,7 @@ check-qemu: kinds-c app-images
 # those are present, and pico-sdk and TinyUSB from make fetch.
 ARM_MULTILIB_RP2040 = lib/clang-runtimes/arm-none-eabi/armv6m_soft_nofp_size
 
-build-rp2040: kinds-c app-images
+build-rp2040: kinds-c app-images runtime-profile
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'the RP2040 build: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0' >&2; exit 2; }
 	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)/lib/libclang_rt.builtins.a' || { echo 'the RP2040 build: $(ARM_TOOLCHAIN) has no multilib armv6m_soft_nofp_size' >&2; exit 2; }
 	@test -d '$(PICO_SDK)' || { echo 'the RP2040 build: pico-sdk $(PICO_SDK_VERSION) has not been fetched into $(BUILD)/external: run make fetch BUILD=$(BUILD) first, the one step that uses the network' >&2; exit 2; }
@@ -505,6 +505,7 @@ build-rp2040: kinds-c app-images
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/rp2040/toolchain.cmake)' \
 	    '-DSMLM_PICO_SDK=$(PICO_SDK)' '-DSMLM_TINYUSB=$(TINYUSB)' \
 	    '-DSMLM_APP_IMAGES=$(APP_IMAGES)' \
+	    '-DSMLM_PROFILE=$(PROFILE)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)' \
 	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
 	$(CMAKE) --build '$(BUILD)/runtime/rp2040'
@@ -754,7 +755,7 @@ board-rp2040: check-rp2040 firmware board-host-smlm
 # without one, so compare strategies with PROFILE=OFF.  measure-alif-hp runs
 # on the Alif DevKit that ALIF_HP_CONFIG names, measure-nrf54l15 on the
 # nRF54L15-PDK that NRF54L15_CONFIG names, and measure-rp2040 on the KB2040
-# that RP2040_CONFIG names, whose runtime takes no profile.  Each board's
+# that RP2040_CONFIG names.  Each board's
 # programs and their counts are its _PROGRAMS, each a directory of bench/; the
 # nRF54L15's RAM holds a heap of 128 KiB and the RP2040's, which holds the
 # runtime's code too, one of 96 KiB, both too small for what storage keeps
@@ -828,7 +829,7 @@ nrf54l15-programs: image-tools runtime-profile
 measure-nrf54l15: nrf54l15-programs
 	$(call run_programs,nrf54l15,nrf54l15,$(NRF54L15_PROGRAMS),$(NRF54L15_CONFIG))
 
-rp2040-programs: image-tools
+rp2040-programs: image-tools runtime-profile
 	$(call build_programs,rp2040,rp2040,$(RP2040_PROGRAMS),'-DSMLM_PICO_SDK=$(PICO_SDK)' '-DSMLM_TINYUSB=$(TINYUSB)' '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_RP2040)')
 
 measure-rp2040: rp2040-programs

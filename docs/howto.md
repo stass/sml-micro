@@ -4436,8 +4436,8 @@ Run from repo root.
   Library `smlm_rp2040_engine`, seeds `passed_unseen`, `lap_unseen`,
   `sleep_unbounded` (ends in BOOTSEL w/o a result), `exchange_unmasked`. Link: images +
   schedules (`.images`, app_images.c) and the code of admission.c,
-  container.c, loader.c, verifier.c, sha256.c, slot_header.c stay in flash; arena = SRAM left after
-  `.bss`, floor `SMLM_ARENA_BYTES` (128 KiB; scripted 32: the mode holds 64
+  container.c, loader.c, verifier.c stay in flash; arena = SRAM left after
+  `.bss`, floor `SMLM_ARENA_BYTES` (128 KiB; ready-made 163; scripted 32: the mode holds 64
   KB of records). Trap: the boot ROM leaves IRQs 6, 15, 16 pending, so
   "quiet" reads enabled lines + the alarms', never all of ISPR. Firmware:
   `rp2040_{loop,post,app}` (arm-m tests over `port_test_rp2040.c`),
@@ -4463,16 +4463,21 @@ Run from repo root.
 * What runs from flash on the RP2040 is derived, never declared:
   `arm-m/once_code.rb` (`smlm_once_code`, in stack_bound.cmake) reads
   `rp2040_ready_in_ram.elf` + its map and writes
-  `ports/rp2040/once/once_code.ld` in the build dir, which `rp2040.ld`
-  includes in `.load`: the functions of our archives that neither `smlm_run`,
-  `pass` (ready.c) nor a handler reaches. New running code needs nothing.
+  `ports/rp2040/once/once_{code,constants}.ld` in the build dir, which `rp2040.ld`
+  includes in `.load`, `.load_constants`: the functions of our archives that neither
+  `smlm_run`, the idle nor a handler reaches (but `smlm_trace_*`: `SPARED`), and the
+  constants no running code holds the address of. New running code needs nothing.
   `running_from_flash` of the stack bound (w/ the call path) = a firmware runs
   what the ready-made one does not: add that function to
   `smlm_rp2040_running` (roots of the list; must be linked in the ready-made
   one); `once_in_ram` (tests
   `once_code_rp2040_*`) = the list missed a function. Arena of a firmware:
-  `llvm-nm X.elf | grep arena_`. A new loop function beside `pass` goes into
-  `smlm_rp2040_running` and `smlm_rp2040_bound`'s `RUNNING`.
+  `llvm-nm X.elf | grep arena_`. Code between
+  two runs (`pass` of ready.c, the report) may lie in flash; code between two polls
+  may not. Runtime = profile of goto (`make runtime-profile` first), `-Os` but
+  interp.c. "leave the arena less than its floor" at link: running code grew;
+  `SMLM_ARENA_BYTES` in `smlm_rp2040_ready`. Stack 3328 there, bound beside it in
+  `rp2040_ready.stack`.
 * KB2040 runner (`tools/board/rp2040.rb`, one run; macOS): `make board
   RP2040_CONFIG=FILE BUILD=DIR ...` = `check-rp2040`, then
   `rp2040_suite.rb` (some 6 min; stops at a board that needs a

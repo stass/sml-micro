@@ -48,7 +48,8 @@
 #   running_from_flash   with --once and --running, a function in the section of
 #                        the code that runs once, which a function named as
 #                        running or a handler other than the reset's reaches:
-#                        by the graph above, so through a pointer too.
+#                        by the graph above, so through a pointer too; but not
+#                        by way of one whose name starts with a --spared prefix.
 #
 # The port says which sections of its link hold code (--code), in RRAM, flash
 # or RAM alike, and the image must agree: the disassembly reads those sections
@@ -97,7 +98,8 @@
 # Usage: stack_bound.rb --objdump PATH --mcpu CPU --nm PATH --vectors SYM
 #   --code SECTION,... [--boundaries SYMBOL,...] --stack LIMIT,TOP
 #   [--switch HANDLER,LIMIT,TOP] [--targets FILE]... [--archive FILE]...
-#   [--once SECTION --running FUNCTION,...] [--report FILE] ELF [IR...]
+#   [--once SECTION --running FUNCTION,... [--spared PREFIX,...]]
+#   [--report FILE] ELF [IR...]
 
 require "open3"
 require "optparse"
@@ -780,14 +782,15 @@ module StackBound
     def flow(start) = @flows.fetch(start)
 
     # The functions that code entered at the functions starts can reach, each
-    # with the one it was first reached from, nil for a start.
-    def reached(starts)
+    # with the one it was first reached from, nil for a start.  A function whose
+    # name starts with one of spared is not entered.
+    def reached(starts, spared = [])
       from = starts.to_h { |start| [start, nil] }
       queue = starts.dup
       until queue.empty?
         at = queue.shift
         edges(at).each do |to, _|
-          next if from.key?(to)
+          next if from.key?(to) || name(to).start_with?(*spared)
 
           from[to] = at
           queue << to
@@ -1059,7 +1062,8 @@ module StackBound
 
   # The functions that run while a program runs: what the functions named as
   # running and every handler but the reset's reach, each with the one it was
-  # reached from.  A name that is not linked is an error, unless absent allows it.
+  # reached from, but for the functions spared.  A name that is not linked is an
+  # error, unless absent allows it.
   def self.running(firmware, options, absent: false)
     linked = firmware.functions.group_by(&:name)
     names = options.fetch(:running)
@@ -1069,7 +1073,7 @@ module StackBound
     stray = handlers.find { |start| firmware.functions.none? { |function| function.start == start } }
     raise Error, "vector table entry 0x#{stray.to_s(16)} is not a function's start" if stray
 
-    firmware.program.reached((entered + handlers).uniq)
+    firmware.program.reached((entered + handlers).uniq, options.fetch(:spared, []))
   end
 
   # A finding for each function that runs while a program runs and lies in the
@@ -1197,6 +1201,7 @@ module StackBound
       o.on("--boundaries SYMBOLS", Array) { |v| options[:boundaries] = v }
       o.on("--vectors SYMBOL") { |v| options[:vectors] = v }
       o.on("--running FUNCTIONS", Array) { |v| options[:running] = v }
+      o.on("--spared PREFIXES", Array) { |v| options[:spared] = v }
       o.on("--targets FILE") { |v| options[:targets] << v }
       o.on("--archive FILE") { |v| options[:archives] << v }
       yield o, options

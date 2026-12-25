@@ -22,6 +22,9 @@
 # compiler builds no tail calls for the core.
 
 set(SMLM_DISPATCH_DEFAULT goto)
+# The runtime is laid out by a profile (cmake/profile.cmake): the fewest cycles on
+# every tuning program, with all the running code in SRAM as before.
+set(SMLM_PROFILED goto)
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 set(CMAKE_C_COMPILER_TARGET thumbv6m-none-eabi)

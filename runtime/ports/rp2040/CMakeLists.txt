@@ -120,6 +120,16 @@ smlm_qualify_float_helpers(MACHINE microbit
     MEMORY ${CMAKE_CURRENT_SOURCE_DIR}/microbit.ld
     MULTILIB armv6m_soft_nofp_size)
 
+# The code that a running program reaches lies in SRAM, which a program's memory
+# then lacks, so all of the runtime but the interpreter's loop is compiled for
+# size, here and as the IR that the stack bound reads.
+get_target_property(smlm_rp2040_small smlmicro SOURCES)
+list(FILTER smlm_rp2040_small EXCLUDE REGEX "/interp\\.c$")
+foreach(directory IN ITEMS ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+	set_property(SOURCE ${smlm_rp2040_small} DIRECTORY ${directory}
+	    APPEND PROPERTY COMPILE_OPTIONS -Os)
+endforeach()
+
 # The firmware: startup (startup.c, rp2040.ld) and pico-sdk's PLL and clock
 # drivers, compiled from the fetched tree with the port's configuration
 # header.  The include path holds the SDK's register, structure and driver
@@ -189,7 +199,7 @@ set(smlm_rp2040_tinyusb_sources
     # The chip's revision, which the controller driver asks for.
     ${SMLM_PICO_SDK}/src/rp2040/pico_platform/platform.c)
 set_source_files_properties(${smlm_rp2040_tinyusb_sources} PROPERTIES
-    COMPILE_OPTIONS "-w")
+    COMPILE_OPTIONS "-w;-Os")
 add_library(smlm_rp2040_console STATIC console.c run.c
     ${smlm_rp2040_tinyusb_sources})
 target_compile_options(smlm_rp2040_console PRIVATE ${SMLM_FREESTANDING})
@@ -241,7 +251,9 @@ endforeach()
 # check runs as a test; its stack bound is smlm_rp2040_bound's.
 set(smlm_rp2040_once ${CMAKE_CURRENT_BINARY_DIR}/once)
 set(smlm_rp2040_once_none ${CMAKE_CURRENT_BINARY_DIR}/once_none)
-file(CONFIGURE OUTPUT ${smlm_rp2040_once_none}/once_code.ld CONTENT "")
+foreach(part IN ITEMS once_code once_constants)
+	file(CONFIGURE OUTPUT ${smlm_rp2040_once_none}/${part}.ld CONTENT "")
+endforeach()
 file(MAKE_DIRECTORY ${smlm_rp2040_once})
 function(smlm_rp2040_link name source port deadline_us)
 	string(SHA256 build ${name})
@@ -263,7 +275,7 @@ function(smlm_rp2040_link name source port deadline_us)
 	    -Wl,--defsym=SMLM_RP2040_STACK_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_STACK_BYTES>,4096>
 	    -Wl,--defsym=SMLM_RP2040_ARENA_BYTES=$<IF:$<BOOL:$<TARGET_PROPERTY:${name},SMLM_ARENA_BYTES>>,$<TARGET_PROPERTY:${name},SMLM_ARENA_BYTES>,131072>)
 	set_target_properties(${name} PROPERTIES SUFFIX .elf
-	    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld;${smlm_rp2040_once}/once_code.ld")
+	    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld;${smlm_rp2040_once}/once_code.ld;${smlm_rp2040_once}/once_constants.ld")
 	file(GENERATE OUTPUT $<TARGET_FILE:${name}>.build CONTENT "${build}\n")
 	add_test(NAME firmware_check_${name} COMMAND ${SMLM_RUBY}
 	    ${CMAKE_CURRENT_SOURCE_DIR}/firmware_check.rb
@@ -277,17 +289,22 @@ endfunction()
 # a finding, the bound must refuse the firmware for it: a test builds the
 # bound and wants its text.
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/stack_bound.cmake)
-# What runs while a program does is the engine's entry, the pass of the ready-made
-# firmware's loop and the handlers; where the measurement runs a program with no
-# engine, the interpreter's entry and what stands between two of its calls.
+# What runs while a program does, and so lies in SRAM, is the engine's entry, the
+# idle that a wake ends and the handlers; where the measurement runs a program with
+# no engine, the interpreter's entry and what stands between two of its calls.  The
+# pass of the ready-made firmware's loop between two runs may wait for flash.  So
+# may the functions that write a trace: no bound on a stop is stated for an engine
+# that traces.
 set(smlm_rp2040_image MCPU cortex-m0plus VECTORS smlm_rp2040_vectors
     CODE .boot,.load,.text
     BOUNDARIES smlm_rp2040_sram_start,smlm_rp2040_stack_top)
 set(smlm_rp2040_stack STACK smlm_rp2040_stack_limit,smlm_rp2040_stack_top)
-set(smlm_rp2040_running RUNNING smlm_run,pass)
+set(smlm_rp2040_running RUNNING smlm_run,smlm_rp2040_idle_until
+    SPARED smlm_trace_)
 function(smlm_rp2040_bound name)
 	set(bound ${smlm_rp2040_image} ${smlm_rp2040_stack} ONCE .load
-	    RUNNING smlm_run,pass,smlm_interpret,smlm_measure_between_calls)
+	    RUNNING smlm_run,smlm_rp2040_idle_until,smlm_interpret,smlm_measure_between_calls
+	    SPARED smlm_trace_)
 	if(ARGC EQUAL 1)
 		smlm_stack_bound(${name} ${bound})
 		return()
@@ -446,7 +463,10 @@ function(smlm_rp2040_ready name table board)
 	    "SMLM_READY_RELEASE=\"${PROJECT_VERSION}\"" ${ARGN})
 	target_sources(rp2040_${name} PRIVATE ${table})
 	target_link_libraries(rp2040_${name} PRIVATE smlm_readymade)
-	set_target_properties(rp2040_${name} PROPERTIES SMLM_READY_MADE ON)
+	# The stack is a little above its bound, and the arena's floor is the memory
+	# that a program may count on: a build that leaves less is refused.
+	set_target_properties(rp2040_${name} PROPERTIES SMLM_READY_MADE ON
+	    SMLM_STACK_BYTES 3328 SMLM_ARENA_BYTES 166912)
 	smlm_rp2040_bound(rp2040_${name})
 endfunction()
 
@@ -457,7 +477,8 @@ smlm_rp2040_ready(ready_in_ram board_kb2040.c "KB2040")
 set_target_properties(rp2040_ready_in_ram PROPERTIES SMLM_ALL_IN_RAM ON
     SMLM_ARENA_BYTES 8 LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/rp2040.ld)
 smlm_once_code(rp2040_ready_in_ram ${smlm_rp2040_image}
-    ${smlm_rp2040_running} WRITE ${smlm_rp2040_once}/once_code.ld)
+    ${smlm_rp2040_running} WRITE ${smlm_rp2040_once}/once_code.ld
+    WRITE_CONSTANTS ${smlm_rp2040_once}/once_constants.ld)
 smlm_once_code_test(once_code_rp2040_ready_in_ram rp2040_ready_in_ram
     ${smlm_rp2040_image} ${smlm_rp2040_running} PLACED .boot,.load)
 set_tests_properties(once_code_rp2040_ready_in_ram PROPERTIES
@@ -486,7 +507,8 @@ foreach(seed_finding IN ITEMS "reads|console_input: the firmware links"
 	    PASS_REGULAR_EXPRESSION "${finding}")
 endforeach()
 target_sources(rp2040_ready_seed_reaches_slot PRIVATE seed_reaches_slot.c)
-# One whose pass runs what the list leaves in flash, for the stack bound.
+# One with an interrupt that runs what the list leaves in flash, for the stack
+# bound.
 smlm_rp2040_link(rp2040_ready_seed_rechecks ready.c engine SMLM_NEVER
     "SMLM_READY_BOARD=\"KB2040\"" "SMLM_READY_RELEASE=\"${PROJECT_VERSION}\""
     SMLM_READY_SEED_RECHECKS)

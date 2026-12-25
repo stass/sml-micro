@@ -1,0 +1,11 @@
+item(id: :profile_lacks_timers_and_replies, title: "No program of the runtime's profile runs a timer, a reply or a deadline", severity: :low) {
+  idea(name: :an_app_of_timers, claim: "An app with timers, deadlines and replies among those that bench/profile.rb runs makes their steps shorter on the nRF54L15, the Alif DevKit and the RP2040, and moves no tuning program beyond the spread between layouts; the boards' step and program cycles before and after settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The compiler builds small and slow, and the linker puts apart, what the profile never saw run:
+    smlm_peers_timer, smlm_peers_expect, smlm_peers_reply, smlm_peers_cancel, fire_timer and
+    smlm_registrations_close among them. RECVBY that takes nothing, the dearest unit of fuel after
+    a collection's, took 7.8% more cycles on the RP2040 with the profile than without
+    (records:measurements/2026-12-24-code-in-ram-on-the-rp2040.md).
+    """).
+}

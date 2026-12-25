@@ -53,12 +53,15 @@ macro(smlm_firmware_arguments out)
 	if(arg_RUNNING)
 		list(APPEND ${out} --running ${arg_RUNNING})
 	endif()
+	if(arg_SPARED)
+		list(APPEND ${out} --spared ${arg_SPARED})
+	endif()
 endmacro()
 
 # smlm_stack_bound(<firmware> MCPU <cpu> VECTORS <symbol> CODE <section>,...
 #     [BOUNDARIES <symbol>,...]
 #     STACK <limit>,<top> [SWITCH <handler>,<limit>,<top>]
-#     [ONCE <section> RUNNING <function>,...]
+#     [ONCE <section> RUNNING <function>,... [SPARED <prefix>,...]]
 #     [IR <target>...] [SEED])
 # CODE names the sections of the port's memory script that hold code,
 # and BOUNDARIES the symbols that lie where code starts and are no code: where
@@ -67,10 +70,11 @@ endmacro()
 # handler that moves to a stack of its own; IR names the targets whose IR is
 # evidence, smlmicro unless given.  ONCE names the section of the code that no
 # running program may reach, and RUNNING the functions that run it; the handlers
-# are added to them, and a name the firmware does not link is skipped.  A SEED's check is built only
-# by its test.
+# are added to them, and a name the firmware does not link is skipped.  SPARED
+# starts the names of functions that may lie there though they are reached.  A
+# SEED's check is built only by its test.
 function(smlm_stack_bound firmware)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "SEED" "MCPU;VECTORS;CODE;BOUNDARIES;STACK;SWITCH;ONCE;RUNNING"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "SEED" "MCPU;VECTORS;CODE;BOUNDARIES;STACK;SWITCH;ONCE;RUNNING;SPARED"
 	    "IR")
 	if(NOT arg_IR)
 		set(arg_IR smlmicro)
@@ -112,21 +116,21 @@ function(smlm_stack_bound firmware)
 endfunction()
 
 # smlm_once_code(<firmware> MCPU <cpu> VECTORS <symbol> CODE <section>,...
-#     [BOUNDARIES <symbol>,...] RUNNING <function>,...
-#     WRITE <file>)
-# Writes the part of the memory script that places the code that runs once
-# (once_code.rb), from a firmware whose link writes <its file>.map and places all
+#     [BOUNDARIES <symbol>,...] RUNNING <function>,... [SPARED <prefix>,...]
+#     WRITE <file> WRITE_CONSTANTS <file>)
+# Writes the parts of the memory script that place the code that runs once and the
+# constants that only such code reads (once_code.rb), from a firmware whose link writes <its file>.map and places all
 # its code in RAM.
 function(smlm_once_code firmware)
 	cmake_parse_arguments(PARSE_ARGV 1 arg ""
-	    "MCPU;VECTORS;CODE;BOUNDARIES;RUNNING;WRITE" "")
+	    "MCPU;VECTORS;CODE;BOUNDARIES;RUNNING;SPARED;WRITE;WRITE_CONSTANTS" "")
 	smlm_stack_ir(smlmicro)
 	target_link_options(${firmware} PRIVATE -Wl,--emit-relocs)
 	smlm_firmware_arguments(arguments)
-	add_custom_command(OUTPUT ${arg_WRITE}
+	add_custom_command(OUTPUT ${arg_WRITE} ${arg_WRITE_CONSTANTS}
 	    COMMAND ${SMLM_RUBY} ${smlm_stack_bound_dir}/once_code.rb
 	        ${arguments} --map $<TARGET_FILE:${firmware}>.map
-	        --write ${arg_WRITE}
+	        --write ${arg_WRITE} --write-constants ${arg_WRITE_CONSTANTS}
 	        $<TARGET_FILE:${firmware}> $<TARGET_OBJECTS:smlmicro_stack_ir>
 	    DEPENDS ${firmware} ${smlm_stack_bound_dir}/once_code.rb
 	        ${smlm_stack_bound_dir}/stack_bound.rb
@@ -136,14 +140,14 @@ function(smlm_once_code firmware)
 	    COMMAND_EXPAND_LISTS VERBATIM)
 	# The links that read the part depend on the file; the target makes CMake
 	# write its rule.
-	add_custom_target(${firmware}_once DEPENDS ${arg_WRITE})
+	add_custom_target(${firmware}_once DEPENDS ${arg_WRITE} ${arg_WRITE_CONSTANTS})
 endfunction()
 
 # A test that a firmware, whose stack bound was built, has nothing that runs once
 # outside the sections PLACED; its other arguments are smlm_once_code's.
 function(smlm_once_code_test name firmware)
 	cmake_parse_arguments(PARSE_ARGV 2 arg ""
-	    "MCPU;VECTORS;CODE;BOUNDARIES;RUNNING;PLACED" "")
+	    "MCPU;VECTORS;CODE;BOUNDARIES;RUNNING;SPARED;PLACED" "")
 	smlm_firmware_arguments(arguments)
 	add_test(NAME ${name} COMMAND ${SMLM_RUBY}
 	    ${smlm_stack_bound_dir}/once_code.rb ${arguments}
