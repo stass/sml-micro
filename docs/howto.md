@@ -1324,6 +1324,8 @@ each test's comment names its seed).
 * **Entries of process classes, services** (M8.3e): `Process_entry` (lib/typing)
   = the one lookup + shape check of an entry (`find`: `Infer.app` settles by it,
   `Mono.program` roots by it, `Driver.entry_refusal` writes a class's refusal);
+  free messages / result -> unit there (`settled`), so `t.ty` is closed and a
+  root is a use of the entry at it (`Mono.root_key`); free elsewhere = refused;
   `Infer.app ~services` = a program that reads `Services.NAME`: one awaited
   variable a class (`Types.fresh_awaited`, never defaulted at a close), fixed at
   the service's first use (`note_service`), by the entry if declared before it;
@@ -2151,7 +2153,7 @@ each test's comment names its seed).
   via written-out wide values, cap via nested datatype, lookups make
   nothing). Trap: a typed tree's annotation can't name a type variable
   yet, so polymorphic test programs rely on inference; an entry whose
-  result type mentions a variable is polymorphic (use `#2 (f x)` etc.).
+  result holds a variable, as `'a list`, is refused (use `#2 (f x)` etc.).
   `Write_back` (same lib) = design 8 "Top-level values" write-back:
   `Write_back.program closed` (an `Infer.closed`) runs `Eval.program`
   itself -> `Ok Write_back.t` (abstract: tree + the values evaluated

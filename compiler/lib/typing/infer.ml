@@ -3739,8 +3739,8 @@ let settle_messages cx environment class_ =
               refuse_messages class_ entry fixed_at))
 
 (* A service that the program uses is of a class whose entry takes a mailbox.
-   An entry that is no function of one type, or names a service itself, is
-   refused with every class's (Process_entry.find). *)
+   An entry that is polymorphic, or names a service itself, is refused with
+   every class's (Process_entry.find). *)
 let check_mailbox cx environment class_ =
   match (class_.fixed_at, Process_entry.declared environment class_.service.entry) with
   | None, _ | Some _, (None | Some { form = Process _; _ }) -> ()

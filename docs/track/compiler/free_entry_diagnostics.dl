@@ -1,0 +1,15 @@
+item(id: :free_entry_diagnostics, title: "What is said of an entry whose types are left free does not always show what the program wrote", severity: :low) {
+  body(text: """
+    Where the messages or the result of an entry are free they are unit (Process_entry.settled), and
+    a refusal prints the type with unit in place, not saying that nobody wrote it: `fun log ((), n :
+    int) = log ((), n)` is shown as unit * int -> unit, and a sender of numbers to `fun run ((), _)
+    = ()` reads "has type unit * unit mailbox -> unit; expected unit * int mailbox -> unit". Say
+    that the free type was taken for unit.
+
+    A helper of the entry's name that a later declaration hides is judged as the entry while it
+    stands: `fun sense ((), _) = ignore (Service.send (Services.log, 1))`, then `fun log ((), _) =
+    ()`, then the real log of numbers, is refused at the helper. One with a stated type has always
+    been. Judging a use against the environment that the program leaves (Infer.settle_messages)
+    would accept both.
+    """).
+}

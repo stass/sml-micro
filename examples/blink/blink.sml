@@ -2,9 +2,8 @@
    The LED's pin is named in the file beside this one that ends in .toml. *)
 
 (* On, wait, off, wait, and again: a loop is a function that calls itself.
-   Change 250, thousandths of a second, to change the speed.  "unit" means:
-   gives no result. *)
-fun blink led : unit =
+   Change 250, thousandths of a second, to change the speed. *)
+fun blink led =
   (Pin.set (led, true);
    Process.sleep (Time.fromMilliseconds 250);
    Pin.set (led, false);
@@ -13,5 +12,4 @@ fun blink led : unit =
 
 (* The program starts here.  It is given the LED, and a mailbox for messages from
    other programs, which it does not use: that is what _ says. *)
-fun main ({led : Pin.output}, _ : unit Process.mailbox) =
-  blink led
+fun main ({led : Pin.output}, _) = blink led

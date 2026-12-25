@@ -30,7 +30,8 @@ type entry_refusal =
   | Entry_unbound  (** the name is bound to no value *)
   | Entry_not_function
       (** a constructor, or a value no top-level [fun] declares *)
-  | Entry_polymorphic  (** its [fun] group quantifies a type variable *)
+  | Entry_polymorphic
+      (** its type has a free type beside its messages and its result *)
   | Entry_other_type  (** its type is neither *)
 
 (** The entry as written, its qualifiers joined by dots, and why it is

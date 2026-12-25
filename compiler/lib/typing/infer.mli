@@ -41,12 +41,13 @@ type service = { class_name : string; entry : Ast.long_name }
     Basis, none of whose names a kind has, and can
     read [Services.NAME], for each of [services], of type ['a service].  The
     ['a] is one type, that of the messages of the mailbox which the class's
-    entry takes.  What names it first settles it: the entry's declaration, or a
-    use before that one, whose own declaration must then fix it.  An entry
+    entry takes, unit where the entry leaves it free.  What names it first
+    settles it: the entry's declaration, or a use before that one, whose own
+    declaration must then fix it.  An entry
     whose mailbox has messages of another type is refused at its name, and so is
     one that takes no mailbox where the program names the service; an entry
-    that the program lacks is left to Process_entry.  A top-level structure [Services] of the program is
-    refused, also where [services] is empty. *)
+    that the program lacks is left to Process_entry.  A top-level structure
+    [Services] of the program is refused, also where [services] is empty. *)
 val app :
   basis:Ast.program ->
   kinds:Device_kind.structure list ->

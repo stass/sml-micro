@@ -158,14 +158,14 @@ Take one of the pins that it lists, and type `smlm run`.
 **You wrote something that the language does not take.** The program that was on the board
 before stays there and runs on. The second number is the place in the line.
 
-- `blink.sml:8:4: this name is not bound`: there is nothing of that name. Capital letters
+- `blink.sml:7:4: this name is not bound`: there is nothing of that name. Capital letters
   count: `Pin.Set` is not `Pin.set`.
-- `blink.sml:9:41: type mismatch in the argument of an application: expected int, found
+- `blink.sml:8:41: type mismatch in the argument of an application: expected int, found
   real`: a value of the wrong sort. You get this for 2.5 in place of 250, since the time must
   be a whole number (`int`), and 2.5 is not one (`real`).
-- ``blink.sml:16:1: syntax error: `fun` is not expected here``: a parenthesis is missing
+- ``blink.sml:15:1: syntax error: `fun` is not expected here``: a parenthesis is missing
   above this place, sometimes several lines above: here the last one of line 12.
-- `blink.sml:9:4: type mismatch in the applied expression, which must be a function: expected
+- `blink.sml:8:4: type mismatch in the applied expression, which must be a function: expected
   'a -> 'b, found unit`: a `;` is missing at the end of that line.
 - Another `type mismatch`, or a `cyclic type`, that is long and makes no sense: look for a
   missing `;` at the end of that line or of one above it.

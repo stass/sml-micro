@@ -18,4 +18,5 @@ item(id: :endless_entry_needs_a_type, title: "A first program that blinks foreve
     {led : Pin.output} = blink led`, would be shorter still, but is a second form of an entry, and
     new surface: design 12 has the pair of the argument and the mailbox.
     """).
+  closed(as: :done, note: "The messages and the result of an entry are unit where the program leaves them free, so fun main ({led : Pin.output}, _) = blink led compiles; a free type anywhere else is refused, and the message says what to write. The entry without the pair is rejected in design 12.").
 }

@@ -342,6 +342,7 @@ and place = Function_place of instance | Value_place of value_instance
 and origin = Root | Use of { from : node; at : Span.t }
 
 and node =
+  | Entry_node of Value_var.t  (* before its instance is made *)
   | Function_node of instance
   | Datatype_node of datatype_instance
   | Value_node of value_instance
@@ -727,8 +728,8 @@ let entry_text entry_name = function
         entry_name
   | Entry_polymorphic ->
       Printf.sprintf
-        "the entry %s is polymorphic: an entry's fun group quantifies no \
-         type variable"
+        "the entry %s is polymorphic: only the type of its messages and that \
+         of its result may be left free"
         entry_name
   | Entry_other_type ->
       Printf.sprintf
@@ -894,11 +895,13 @@ let value_text value =
   made_text (Value_var.name value.value_info.first) value.value_arguments
 
 let node_text = function
+  | Entry_node var -> Value_var.name var
   | Function_node instance -> Core_name.func_text instance.func
   | Datatype_node instance -> Core_type.datatype_text instance.declared
   | Value_node value -> value_text value
 
 let origin_of = function
+  | Entry_node _ -> Root
   | Function_node instance -> instance.reached_from
   | Datatype_node instance ->
       Use { from = instance.made_by; at = instance.made_at }
@@ -1729,8 +1732,7 @@ let closed maker assignment span ty =
    [ty] has a type; a variable [ty] does not fix stands for unit.  A variable
    that a message reaches is read with the seals kept, its leaves too, since a
    message of its type can be sent whatever values the type itself shows. *)
-let instantiation maker place span ~binder group ~generic ty =
-  let assignment = place_assignment place in
+let instantiation maker assignment span ~binder group ~generic ty =
   counted maker assignment span ty;
   let sent =
     Message_variables.reaches (registry_of maker).message_variables binder
@@ -1776,7 +1778,7 @@ let parameter_types (binding : Typed_tree.function_binding) =
 let call_of maker place span var ty applied =
   let info = function_info (registry_of maker) span var in
   let arguments =
-    instantiation maker place span ~binder:var info.group
+    instantiation maker (place_assignment place) span ~binder:var info.group
       ~generic:info.binding.function_ty ty
   in
   let enclosing =
@@ -1877,7 +1879,8 @@ let value_info registry span var =
    [place], reads, and the place its [val] is declared in. *)
 let value_key_of maker place span info ty =
   let arguments =
-    instantiation maker place span ~binder:info.first info.generalized
+    instantiation maker (place_assignment place) span ~binder:info.first
+      info.generalized
       ~generic:info.binder_ty ty
   in
   let declared_in = declaration_place span info.value_nested_in place in
@@ -2330,19 +2333,24 @@ let rec settle state =
               settle state
           | None -> ()))
 
-(* An entry has no parameter that takes code: its arguments are a unit and a
-   mailbox at most. *)
-let root_key var =
-  { Function_key.var; inside = None; arguments = []; codes = [] }
+(* An entry has no parameter that takes code: its arguments are a unit or a
+   record of devices and a mailbox at most. *)
+let root_key state info ({ var; ty; form = _ } : Process_entry.t) =
+  let arguments =
+    instantiation
+      (Make { state; from = Entry_node var })
+      [] (Value_var.span var) ~binder:var info.group
+      ~generic:info.binding.function_ty ty
+  in
+  { Function_key.var; inside = None; arguments; codes = [] }
 
 (* The messages of the mailbox that the entry at [position] is handed, checked
    whether or not an operation of the program uses it: the type is that of the
    process class. *)
-let note_mailbox state position (entry : Process_entry.t) =
+let note_mailbox state position (entry : Process_entry.t) instance =
   match entry.form with
   | Unit_function | Other_type -> ()
   | Process { message; devices = _ } ->
-      let instance = Function_map.find (root_key entry.var) state.function_table in
       note_message
         { state;
           place = function_place instance;
@@ -2351,18 +2359,22 @@ let note_mailbox state position (entry : Process_entry.t) =
         (Value_var.span entry.var) message
         (Mailbox { entry = position })
 
-(* An entry named twice is one root. *)
+(* The instance of the entry at [position]: an entry named twice has one. *)
 let make_root state position (entry : Process_entry.t) =
   let var = entry.var in
   let span = Value_var.span var in
   let info = function_info state.registry span var in
-  let key = root_key var in
+  let key = root_key state info entry in
   let call =
     { key; callee_info = info; callee_enclosing = None; gives = [] }
   in
-  if not (Function_map.mem key state.function_table) then
-    ignore (make_function state Root span call);
-  note_mailbox state position entry
+  let instance =
+    match Function_map.find_opt key state.function_table with
+    | Some instance -> instance
+    | None -> make_function state Root span call
+  in
+  note_mailbox state position entry instance;
+  instance
 
 (* The value instances of each [val] at each place it is declared in, in
    the order made. *)
@@ -2427,7 +2439,7 @@ let collect names written roots giving =
       messages_met = Message_set.empty;
     }
   in
-  List.iteri (make_root state) roots;
+  let entries = List.mapi (make_root state) roots in
   settle state;
   let values_made = List.rev state.made_values in
   let in_order = dependency_order (List.rev state.made_datatypes) in
@@ -2450,11 +2462,7 @@ let collect names written roots giving =
     in_order;
     layout = laid_out (List.map snd in_order);
     instances;
-    entries =
-      List.map
-        (fun (root : Process_entry.t) ->
-          Function_map.find (root_key root.var) state.function_table)
-        roots;
+    entries;
     values_made;
     supply = names;
     written;

@@ -54,22 +54,48 @@ let entries =
       [ class_ "worker" "main" ~start:0 ~slots:2 ]
       "fun main ((), _ : int Process.mailbox) = ()";
     checked "a mailbox used" one "fun main ((), self) = ignore (Process.receive self + 1)";
-    diagnostics "a polymorphic entry" one "fun main ((), _) = ()"
-      [ "p.sml:1:5: process class one: its entry main has the polymorphic type unit * 'a -> \
-         unit; the messages of a class have one type: annotate the mailbox with it, as in \
-         `mailbox : t Process.mailbox`" ];
-    diagnostics "an entry of any mailbox" one
-      "fun main ((), self : 'a Process.mailbox) = ignore self"
-      [ "p.sml:1:5: process class one: its entry main has the polymorphic type unit * 'a \
-         mailbox -> unit; the messages of a class have one type: annotate the mailbox with \
-         it, as in `mailbox : t Process.mailbox`" ];
-    diagnostics "polymorphic behind a signature" one
+    builds "messages of a free type" one "fun main ((), _) = ()";
+    checked "a mailbox of any messages" one
+      "fun main ((), self) = ignore (Process.receive self)";
+    builds "a process that never ends" one
+      "fun spin n = spin (n + 1)\nfun main ((), _) = spin 0";
+    checked "a result of the messages' own free type" one
+      "fun main ((), self) = Process.receive self";
+    builds "a type free in another function of the group" one
+      "fun main ((), _ : int Process.mailbox) = ignore (count [])\n\
+       and count xs = length xs";
+    builds "a signature that states a free type" one
       "structure M :> sig val main : unit * int Process.mailbox -> unit end =\n\
        struct fun main ((), _) = () end\n\
-       open M"
-      [ "p.sml:2:12: process class one: its entry main has the polymorphic type unit * 'a -> \
-         unit; the messages of a class have one type: annotate the mailbox with it, as in \
-         `mailbox : t Process.mailbox`" ];
+       open M";
+    checked "messages of a type that a signature seals" one
+      "structure M :> sig type t val main : unit * t Process.mailbox -> unit end =\n\
+       struct type t = bool fun main ((), self) = ignore (Process.receive self) end\n\
+       open M";
+    diagnostics "a curried entry of free types" one "fun main ((), _) n = ()"
+      [ "p.sml:1:5: process class one: its entry main has type unit * 'a -> 'b -> unit; \
+         expected unit * t mailbox -> unit, where t is the type of the process's messages, or \
+         with a record of the devices of the process in the place of unit, each field of the \
+         type of a kind of device, such as Pin.output" ];
+    diagnostics "a free argument, messages that hold a free type, a mailbox returned"
+      [ class_ "a" "a"; class_ "b" "b"; class_ "c" "c"; class_ "d" "d" ]
+      "fun a (_, _) = ()\n\
+       fun b ((), self) = ignore (length (Process.receive self))\n\
+       fun c ((), self) = self\n\
+       fun d ((), _) = []"
+      (List.map
+         (fun (at, name, ty) ->
+           Printf.sprintf
+             "p.sml:%s: process class %s: its entry %s has the polymorphic type %s; only the \
+              messages and the result may be of a free type, which is then unit: write the \
+              type of the first parameter, () or a record of devices such as {led : \
+              Pin.output}, annotate a mailbox whose messages hold a free type, as in \
+              `mailbox : t Process.mailbox`, and return ()"
+             at name name ty)
+         [ ("1:5", "a", "'a * 'b -> unit");
+           ("2:5", "b", "unit * 'a list mailbox -> unit");
+           ("3:5", "c", "unit * 'a -> 'a");
+           ("4:5", "d", "unit * 'a -> 'b list") ]);
     diagnostics "no mailbox, a result, an argument, a curried entry"
       [ class_ "a" "a"; class_ "b" "b"; class_ "c" "c" ~start:0 ~slots:1; class_ "d" "d" ]
       "fun a ((), n : int) = ()\n\
@@ -156,6 +182,20 @@ let services =
       [ "p.sml:2:28: process class log: its entry Log.run has type unit * int mailbox -> \
          unit; expected unit * bool mailbox -> unit, since `Services.log` has the messages of \
          this type at p.sml:1:30" ];
+    checked ~without:[ "sensor" ] "a unit to an entry whose messages are free" two
+      "fun sense () = ignore (Service.send (Services.log, ()))\n\
+       structure Log = struct fun run ((), _) = () end";
+    diagnostics "a number to an entry whose messages are free, declared before" two
+      "structure Log = struct fun run ((), _) = () end\n\
+       fun sense () = ignore (Service.send (Services.log, 1))"
+      [ "p.sml:2:37: type mismatch in the argument of an application: expected unit service * \
+         unit, found unit service * int" ];
+    diagnostics "a number to an entry whose messages are free, declared after" two
+      "fun sense () = ignore (Service.send (Services.log, 1))\n\
+       structure Log = struct fun run ((), _) = () end"
+      [ "p.sml:2:28: process class log: its entry Log.run has type unit * unit mailbox -> \
+         unit; expected unit * int mailbox -> unit, since `Services.log` has the messages of \
+         this type at p.sml:1:38" ];
     diagnostics "a service of a class with no mailbox" two
       "fun sense () = Service.send (Services.log, true)\n\
        structure Log = struct fun run () = () end"

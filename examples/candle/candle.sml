@@ -28,17 +28,16 @@ fun burn (led, inbox, level, number) =
         burn (led, inbox, level, next number)
       end
 
-fun candle ({led : ColorLed.strip}, inbox : message Process.mailbox) : unit =
+fun candle ({led : ColorLed.strip}, inbox) =
   (Process.sendEvery (inbox, Time.fromMilliseconds 50, Tick);
    burn (led, inbox, 20, 1))
 
 
-(* This process counts forever and never waits.  It takes no messages, but has to
-   say of which type they would be. *)
+(* This process counts forever and never waits.  It takes no messages. *)
 
 fun count n = count (if n = 1000 then 0 else n + 1)
 
-fun busy ((), _ : message Process.mailbox) : unit = count 0
+fun busy ((), _) = count 0
 
 
 (* This process divides by zero after ten seconds.  That ends it, and it alone. *)

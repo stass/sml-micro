@@ -10,8 +10,7 @@ item(id: :first_mistakes_worded_for_a_newcomer, title: "The errors that a first 
     not said.
     2.5 for 250: "type mismatch in the argument of an application: expected int, found real",
     whose place is the number.
-    docs/first-blink.md helps out with a sentence for each until the messages do; the wording of an
-    entry that never returns is endless_entry_needs_a_type. Closes when each of these names the thing to change,
+    docs/first-blink.md helps out with a sentence for each until the messages do. Closes when each of these names the thing to change,
     with a golden for each.
     """).
 }

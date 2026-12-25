@@ -205,8 +205,10 @@ let entry_refusal (closed : Infer.closed) (stated : Manifest.process_class) =
          place of unit, each field of the type of a kind of device, such as Pin.output"
   | Error (Polymorphic { var; ty }) ->
       refused var ty
-        "has the polymorphic type %s; the messages of a class have one type: annotate \
-         the mailbox with it, as in `mailbox : t Process.mailbox`"
+        "has the polymorphic type %s; only the messages and the result may be of a free \
+         type, which is then unit: write the type of the first parameter, () or a record \
+         of devices such as {led : Pin.output}, annotate a mailbox whose messages hold a \
+         free type, as in `mailbox : t Process.mailbox`, and return ()"
   | Error Unbound -> absent ~where_stated:"names no value" ~found:"the program has no function main"
   | Error Not_function ->
       let where_stated = "is not a function that a top-level fun declares" in

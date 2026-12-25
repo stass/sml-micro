@@ -89,8 +89,8 @@ let entries_refusal text entries =
 let entry_refusal text name = entries_refusal text [ name ]
 
 (* An entry is found in the environment the program leaves, inside a
-   structure too, and only a top-level unit function that quantifies no
-   variable is one. *)
+   structure too, and only a top-level unit function is one, whose type is free
+   in its result alone, if at all. *)
 let entries () =
   let text =
     "structure S = struct fun start () = 1 end\n\
@@ -104,6 +104,7 @@ let entries () =
   in
   check_listing text ~entries:[ "S.start" ] [ "function start.0 = start" ];
   check_listing text ~entries:[ "w" ] [ "function w.0 = w" ];
+  check_listing text ~entries:[ "g" ] [ "function g.0 = g []" ];
   let check name expected =
     Alcotest.(check string) name expected (entry_refusal text name)
   in
@@ -118,11 +119,8 @@ let entries () =
      Process.mailbox -> unit"
     (entry_refusal "fun c () (x : int) = x + 1\n" "c");
   check "p"
-    "the entry p is polymorphic: an entry's fun group quantifies no type \
-     variable";
-  check "g"
-    "the entry g is polymorphic: an entry's fun group quantifies no type \
-     variable";
+    "the entry p is polymorphic: only the type of its messages and that of its \
+     result may be left free";
   check "v" "the entry v is not a function a top-level fun declares";
   check "D" "the entry D is not a function a top-level fun declares"
 

@@ -1,6 +1,6 @@
 item(id: :entry_without_messages_annotated, title: "A process that takes no messages must still state the type of its messages", severity: :low) {
   tag(name: :design).
-  idea(name: :unit_mailbox, claim: "A class whose entry leaves the type of its mailbox's messages open is given unit, and no program that is built today changes; settled by the negative tests of polymorphic entries and by the examples", verdict: :untested, evidence: "").
+  idea(name: :unit_mailbox, claim: "A class whose entry leaves the type of its mailbox's messages open is given unit, and no program that is built today changes; settled by the negative tests of polymorphic entries and by the examples", verdict: :implemented, evidence: "examples/candle and examples/blink build without the annotation, and blink's image keeps its size; of the negative tests of polymorphic entries only those whose message or result alone was free changed").
   body(text: """
     examples/candle has a process that only counts. Written fun busy ((), _) : unit = count 0, it is
     refused: "its entry busy has the polymorphic type unit * 'a -> unit; the messages of a class have
@@ -10,4 +10,5 @@ item(id: :entry_without_messages_annotated, title: "A process that takes no mess
     so a type of no use to anybody, unit, would serve; what Services.NAME of such a class means to a
     sender is the question to settle.
     """).
+  closed(as: :done, note: "Open messages are unit. Services.NAME of such a class sends unit, and a use of it at another type is refused with both types.").
 }

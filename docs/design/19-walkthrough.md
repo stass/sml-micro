@@ -58,15 +58,14 @@ The types carry the protocol. The process is handed its reader in the record its
 Someone connects an LED to the pin marked D7 of a board that runs its ready-made firmware. The program names a kind, and the `[devices]` table of the app's project file names the pin (section 13, "Choosing a device"):
 
 ```sml
-fun blink led : unit =
+fun blink led =
   (Pin.set (led, true);
    Process.sleep (Time.fromMilliseconds 250);
    Pin.set (led, false);
    Process.sleep (Time.fromMilliseconds 250);
    blink led)
 
-fun main ({led : Pin.output}, _ : unit Process.mailbox) =
-  blink led
+fun main ({led : Pin.output}, _) = blink led
 ```
 
 ```toml
@@ -80,7 +79,7 @@ Made blink/blink.sml, the program, and blink/blink.toml, which names the LED's p
 To put it on your board: cd blink && smlm run
 $ cd blink
 $ smlm run
-Built blink, 660 bytes.
+Built blink, 964 bytes.
 Found a KB2040 running SMLMicro 0.1.
 Running. led is D7. It starts by itself whenever the board has power.
 Ctrl-C ends this command and leaves the program running.

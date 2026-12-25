@@ -728,6 +728,35 @@ let origins =
         in go 1 end\n\
         fun idler ((), self : unit Process.mailbox) =\n\
         (Process.sleep (ms 2); tell 200; Process.sleep (ms 2); tell 201)");
+    (* Neither entry states a type: the messages of both are units, and so is
+       the result of the one that never returns. *)
+    program "entries that leave their types free"
+      [ class_ "waiter" "waiter"; class_ "main" "main" ~mailbox:false; class_ "log" "log" ]
+      ~shows:[ "process 1.0 returns" ]
+      "fun log ((), self) = (ignore (Process.receive self + 0); log ((), self))\n\
+       fun tell n = ignore (Service.send (Services.log, n))\n\
+       fun wait (self, n) = (ignore (Process.receive self); tell n; wait (self, n + 1))\n\
+       fun waiter ((), self) = wait (self, 1)\n\
+       fun main ((), _) =\n\
+       (tell 7; ignore (Service.send (Services.waiter, ()));\n\
+       ignore (Service.send (Services.waiter, ())); tell 8)";
+    (* The signatures give the free messages a type, at which each entry
+       receives: a word, and a pair. *)
+    program "entries whose free types a signature states"
+      [ class_ "word" "word"; class_ "pair" "pair"; class_ "main" "main" ~mailbox:false ]
+      ~shows:[ "process 0.0 returns"; "process 1.0 returns" ]
+      "structure Echo = struct\n\
+       fun twice self = (ignore (Process.send (Process.self self, Process.receive self));\n\
+       ignore (Process.receive self))\n\
+       end\n\
+       structure W :> sig val word : unit * int Process.mailbox -> unit end =\n\
+       struct fun word ((), self) = Echo.twice self end\n\
+       structure P :> sig val pair : unit * (int * int) Process.mailbox -> unit end =\n\
+       struct fun pair ((), self) = Echo.twice self end\n\
+       open W\n\
+       open P\n\
+       fun main ((), _) = (ignore (Service.send (Services.word, 5));\n\
+       ignore (Service.send (Services.pair, (7, 9))))";
     program "which of two timers"
       [ class_ "main" "main" ~registrations:2; class_ "log" "log" ~registrations:0 ]
       ~shows:[ "2 missed"; "process 0.0 returns" ]
