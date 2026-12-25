@@ -387,6 +387,15 @@ list(void *context, usb_devices_t *out)
 	return (!model.unsettled);
 }
 
+/* No serial port is attached to this computer. */
+static bool
+list_ports(void *context, serial_ports_t *out)
+{
+	(void)context;
+	out->count = 0;
+	return (true);
+}
+
 static bool
 open_console(void *context, const usb_device_t *device)
 {
@@ -453,10 +462,11 @@ sleep_ms(void *context, int ms)
 }
 
 static void
-found(void *context, const smlm_slot_identity_t *identity)
+found(void *context, const smlm_slot_identity_t *identity, bool failed)
 {
 	(void)context;
 	(void)identity;
+	(void)failed;
 	model.was_found = true;
 }
 
@@ -533,6 +543,7 @@ command(const uint8_t *bytes, size_t size)
 		.open_console = open_console,
 		.read_console = read_console,
 		.close_console = close_console,
+		.ports = list_ports,
 		.now_ms = now_ms,
 		.sleep_ms = sleep_ms,
 		.interrupted = interrupted,
@@ -1157,7 +1168,7 @@ test_found_words(smlm_unit_t *unit)
 	SMLM_CHECK(unit, f != NULL);
 	strcpy(identity.board.untrusted, "KB\\2040");
 	strcpy(identity.version.untrusted, "0.1\x1b");
-	board_say_found(f, &identity);
+	board_say_found(f, &identity, false);
 	rewind(f);
 	memset(words, 0, sizeof(words));
 	(void)fread(words, 1, sizeof(words) - 1, f);

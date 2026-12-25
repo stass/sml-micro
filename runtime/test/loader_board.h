@@ -32,13 +32,13 @@ enum {
  * whole since the header's erase, an image's write under a header, a read
  * outside the header's unit, or anything after the reset.  covered counts the image's bytes written in order since that
  * erase.  The operation numbered fail_at, counted from 1, fails as fails says,
- * and failed says that a failure had its effect.  room is how many bytes the console takes at once.
+ * those after it as well with keeps_failing, and failed says that a failure had its effect.  room is how many bytes the console takes at once.
  */
 /* How an operation fails. */
 typedef enum {
 	BOARD_HALF,		/* it says so and leaves half of its work */
 	BOARD_NOTHING,		/* it says so and leaves what was there */
-	BOARD_SILENT,		/* the header's erase alone: it says it worked */
+	BOARD_UNSAID,		/* the header's erase alone: it says it worked */
 	BOARD_READ,		/* the reads after it, which say so */
 } board_failure_t;
 
@@ -53,6 +53,7 @@ struct loader_board {
 	uint32_t		 operations;
 	uint32_t		 headers;
 	uint32_t		 fail_at;
+	bool			 keeps_failing;
 	board_failure_t		 fails;
 	bool			 failed;
 	uint32_t		 resets;

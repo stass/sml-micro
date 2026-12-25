@@ -1723,6 +1723,16 @@ target_link_libraries(smlm_fuzz_board_text PUBLIC smlm_board)
 add_executable(fuzz_board_text_seeds fuzz_board_text_seeds.c)
 target_link_libraries(fuzz_board_text_seeds PRIVATE smlm_fuzz_board_text)
 
+# The fuzz target of what smlm hears from a board on a serial port
+# (fuzz_serial_board.h), for test_serial_board, which runs the committed findings
+# through it, and for fuzz_serial_board_seeds, which writes its seed corpus.
+add_library(smlm_fuzz_serial_board STATIC fuzz_serial_board.c line_checks.c)
+target_include_directories(smlm_fuzz_serial_board PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(smlm_fuzz_serial_board PUBLIC smlm_board)
+add_executable(fuzz_serial_board_seeds fuzz_serial_board_seeds.c)
+target_link_libraries(fuzz_serial_board_seeds PRIVATE smlm_fuzz_serial_board)
+
 # The seeded faults of the app slot's readers: test_slot built over readers
 # compiled with one fault, which passes only if the named case fails on a check
 # of test_slot.c.  Of the header: a length past the capacity, another format,
@@ -1788,7 +1798,7 @@ target_include_directories(smlm_loader
     PUBLIC ${PROJECT_SOURCE_DIR}/ports/readymade
     PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(smlm_loader PUBLIC smlm_slot)
-add_library(smlm_fuzz_loader STATIC fuzz_loader.c loader_board.c)
+add_library(smlm_fuzz_loader STATIC fuzz_loader.c line_checks.c loader_board.c)
 target_include_directories(smlm_fuzz_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(smlm_fuzz_loader PUBLIC smlm_loader)
 target_link_libraries(test_loader PRIVATE smlm_fuzz_loader smlm_loader_vectors)
@@ -1817,7 +1827,8 @@ foreach(seed_case IN ITEMS
 	list(GET seed_case 2 reason)
 	string(TOUPPER "${seed}" seed_macro)
 	set(name test_${seed})
-	add_executable(${name} test_loader.c fuzz_loader.c loader_board.c
+	add_executable(${name} test_loader.c fuzz_loader.c line_checks.c
+	    loader_board.c
 	    ${smlm_loader_sources} ${PROJECT_SOURCE_DIR}/src/loader_line.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
 	    ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/ports/readymade)
@@ -2957,13 +2968,17 @@ if(SMLM_FUZZER)
 	target_link_libraries(fuzz_slot PRIVATE smlm_slot)
 	target_link_options(fuzz_slot PRIVATE -fsanitize=fuzzer)
 
-	add_executable(fuzz_loader fuzz_loader.c loader_board.c)
+	add_executable(fuzz_loader fuzz_loader.c line_checks.c loader_board.c)
 	target_link_libraries(fuzz_loader PRIVATE smlm_loader)
 	target_link_options(fuzz_loader PRIVATE -fsanitize=fuzzer)
 
 	add_executable(fuzz_board_text fuzz_board_text.c)
 	target_link_libraries(fuzz_board_text PRIVATE smlm_board)
 	target_link_options(fuzz_board_text PRIVATE -fsanitize=fuzzer)
+
+	add_executable(fuzz_serial_board fuzz_serial_board.c line_checks.c)
+	target_link_libraries(fuzz_serial_board PRIVATE smlm_board)
+	target_link_options(fuzz_serial_board PRIVATE -fsanitize=fuzzer)
 
 	add_executable(fuzz_schemas fuzz_schemas.c)
 	target_link_libraries(fuzz_schemas PRIVATE smlm_schema_text)
@@ -3001,6 +3016,7 @@ if(SMLM_FUZZER)
 	        --fuzz slot:$<TARGET_FILE:fuzz_slot>:$<TARGET_FILE:fuzz_slot_seeds>
 	        --fuzz loader:$<TARGET_FILE:fuzz_loader>:$<TARGET_FILE:fuzz_loader_seeds>
 	        --fuzz board_text:$<TARGET_FILE:fuzz_board_text>:$<TARGET_FILE:fuzz_board_text_seeds>
+	        --fuzz serial_board:$<TARGET_FILE:fuzz_serial_board>:$<TARGET_FILE:fuzz_serial_board_seeds>
 	        --fuzz schemas:$<TARGET_FILE:fuzz_schemas>:$<TARGET_FILE:fuzz_schemas_seeds>
 	        --fuzz tables:$<TARGET_FILE:fuzz_tables>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_tables_seeds
 	        --fuzz messages:$<TARGET_FILE:fuzz_messages>:${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages_seeds
@@ -3011,7 +3027,9 @@ if(SMLM_FUZZER)
 	add_dependencies(soak fuzz_admission fuzz_admission_seeds
 	    fuzz_container fuzz_container_seeds fuzz_trace fuzz_trace_seeds
 	    fuzz_shapes fuzz_shapes_seeds fuzz_run_line fuzz_run_line_seeds
-	    fuzz_slot fuzz_slot_seeds fuzz_loader fuzz_loader_seeds fuzz_board_text fuzz_board_text_seeds
+	    fuzz_slot fuzz_slot_seeds fuzz_loader fuzz_loader_seeds
+	    fuzz_board_text fuzz_board_text_seeds
+	    fuzz_serial_board fuzz_serial_board_seeds
 	    fuzz_schemas fuzz_schemas_seeds fuzz_tables
 	    fuzz_messages fuzz_decode test_schedules)
 endif()

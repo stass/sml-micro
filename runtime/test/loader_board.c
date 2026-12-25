@@ -27,7 +27,10 @@ operates(loader_board_t *board)
 {
 	if (board->resets != 0)
 		breaks(board, "an operation after the reset");
-	if (++board->operations != board->fail_at || board->fails > BOARD_NOTHING)
+	board->operations++;
+	if (board->fails > BOARD_NOTHING || board->fail_at == 0 ||
+	    board->operations < board->fail_at ||
+	    (board->operations > board->fail_at && !board->keeps_failing))
 		return (true);
 	board->failed = true;
 	return (false);
@@ -62,7 +65,7 @@ board_erase(void *context, uint32_t offset)
 		return (false);
 	}
 	if (offset == 0 && board->operations == board->fail_at &&
-	    board->fails == BOARD_SILENT) {
+	    board->fails == BOARD_UNSAID) {
 		if (erased(board->slot, BOARD_UNIT))
 			board->covered = 0;
 		else

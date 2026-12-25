@@ -266,10 +266,11 @@ say_memory(FILE *to, const project_t *project)
 
 /* The image is one that the board's SMLMicro does not run. */
 static void
-say_unfit(FILE *to, const smlm_slot_report_t *report, const char *release)
+say_unfit(FILE *to, const smlm_slot_report_t *report, bool serial,
+    const char *release)
 {
 	if (strcmp(report->identity.version.untrusted, release) != 0) {
-		board_say_releases(to, &report->identity, release);
+		board_say_releases(to, &report->identity, serial, release);
 		return;
 	}
 	fputs("The board does not run what this smlm put on it, though both "
@@ -301,7 +302,7 @@ say_numbers(FILE *to, const smlm_slot_report_t *report)
 
 void
 board_say_refusal(FILE *to, const project_t *project,
-    const smlm_slot_report_t *report, const char *release)
+    const smlm_slot_report_t *report, bool serial, const char *release)
 {
 	const project_need_t *const need = report->has_need ?
 	    need_of(project, report->need) : NULL;
@@ -312,7 +313,7 @@ board_say_refusal(FILE *to, const project_t *project,
 		say_memory(to, project);
 	else if (is_rule(report, SMLM_SLOT_RULE_IMAGE) ||
 	    is_rule(report, SMLM_SLOT_RULE_UNSUPPORTED))
-		say_unfit(to, report, release);
+		say_unfit(to, report, serial, release);
 	else
 		say_numbers(to, report);
 	fputs("The board runs no program until this is put right.\n", to);

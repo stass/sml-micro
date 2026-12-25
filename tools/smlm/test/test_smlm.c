@@ -457,8 +457,8 @@ smlm_board_refusals(smlm_unit_t *unit)
 
 /*
  * An image that needs a device is none for this host, and one for a board: smlm
- * run judges it by the boards' kinds and goes on, here to find no picotool, or
- * the board's lock with another program.
+ * run judges it by the boards' kinds and goes on, here to find no board, or the
+ * board's lock with another program.
  */
 static void
 smlm_board_device_image(smlm_unit_t *unit)

@@ -399,9 +399,9 @@ if(NOT CMAKE_CROSSCOMPILING)
 		    "source for it")
 	endif()
 	add_library(smlm_board STATIC)
-	foreach(source IN ITEMS board.c board_words.c console.c fault_words.c
-	    new_project.c own_path.c picotool.c program_words.c project.c
-	    source_map.c tool_run.c usb_text.c ${smlm_usb_devices})
+	foreach(source IN ITEMS board.c board_lines.c board_words.c console.c
+	    fault_words.c new_project.c own_path.c picotool.c program_words.c
+	    project.c serial_board.c serial_ports.c source_map.c tool_run.c usb_text.c ${smlm_usb_devices})
 		target_sources(smlm_board PRIVATE
 		    ${smlm_root}/tools/smlm/${source})
 	endforeach()
@@ -418,14 +418,23 @@ if(NOT CMAKE_CROSSCOMPILING)
 	target_link_libraries(smlm_board_command PUBLIC smlm_board)
 	target_link_libraries(smlm_board_command PRIVATE smlm_posix smlmicro)
 
-	add_executable(smlm ${smlm_root}/tools/smlm/smlm.c
-	    ${smlm_root}/tools/smlm/schedule.c)
-	target_include_directories(smlm PRIVATE src)
 	# An image for a board is judged by the kinds that its firmware has.
 	smlm_need_kinds("smlm run")
-	target_link_libraries(smlm PRIVATE smlm_board_command smlm_host_loop
-	    smlm_section_file smlm_kinds
-	    smlm_verdict smlm_trace_readers smlm_posix smlmicro smlm_tables)
+	# smlm, and the same on a computer that has no board, for the tests that
+	# start its commands for one.
+	add_executable(smlm)
+	add_executable(smlm_no_boards EXCLUDE_FROM_ALL
+	    ${smlm_root}/tools/smlm/test/no_usb_devices.c)
+	foreach(program IN ITEMS smlm smlm_no_boards)
+		target_sources(${program} PRIVATE
+		    ${smlm_root}/tools/smlm/smlm.c
+		    ${smlm_root}/tools/smlm/schedule.c)
+		target_include_directories(${program} PRIVATE src)
+		target_link_libraries(${program} PRIVATE smlm_board_command
+		    smlm_host_loop smlm_section_file smlm_kinds
+		    smlm_verdict smlm_trace_readers smlm_posix smlmicro
+		    smlm_tables)
+	endforeach()
 endif()
 
 if(SMLM_HOST_TESTS)
@@ -446,15 +455,16 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 		include(${tests})
 	endforeach()
 
-	# smlm's tests, which spawn the smlm of this build.
+	# smlm's tests, which spawn the smlm of this build for a computer without
+	# boards.
 	add_executable(test_smlm ${smlm_root}/tools/smlm/test/test_smlm.c)
 	target_include_directories(test_smlm PRIVATE src test)
 	target_compile_definitions(test_smlm PRIVATE
-	    SMLM_BINARY="$<TARGET_FILE:smlm>")
+	    SMLM_BINARY="$<TARGET_FILE:smlm_no_boards>")
 	target_link_libraries(test_smlm PRIVATE smlm_host_loop smlm_trace_readers
 	    smlm_section_file smlm_container_samples smlm_unit smlm_tables
 	    smlm_vectors smlm_blink_images smlm_posix smlmicro)
-	add_dependencies(test_smlm smlm)
+	add_dependencies(test_smlm smlm_no_boards)
 	add_test(NAME test_smlm COMMAND test_smlm)
 	if(SMLM_SANITIZE)
 		set_tests_properties(test_smlm PROPERTIES
@@ -467,6 +477,18 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	target_include_directories(test_board PRIVATE test)
 	target_link_libraries(test_board PRIVATE smlm_board smlm_unit)
 	add_test(NAME test_board COMMAND test_board)
+	# The same over a serial port: a desk whose board is the ready-made
+	# firmware's load mode, behind two wires.
+	set(smlm_desk ${smlm_root}/tools/smlm/test/serial_desk.c
+	    ${CMAKE_CURRENT_SOURCE_DIR}/test/loader_board.c)
+	add_executable(test_serial_board
+	    ${smlm_root}/tools/smlm/test/test_serial_board.c ${smlm_desk})
+	target_include_directories(test_serial_board PRIVATE test)
+	target_link_libraries(test_serial_board PRIVATE smlm_fuzz_serial_board
+	    smlm_board smlm_loader smlm_unit)
+	target_compile_definitions(test_serial_board PRIVATE
+	    "SMLM_FUZZ_SERIAL_BOARD_FINDINGS=\"${PROJECT_SOURCE_DIR}/test/fuzz/serial_board\"")
+	add_test(NAME test_serial_board COMMAND test_serial_board)
 	add_executable(test_project ${smlm_root}/tools/smlm/test/test_project.c)
 	target_include_directories(test_project PRIVATE test)
 	target_link_libraries(test_project PRIVATE smlm_board smlm_unit)
@@ -485,7 +507,8 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	    "SMLM_FUZZ_BOARD_TEXT_FINDINGS=\"${PROJECT_SOURCE_DIR}/test/fuzz/board_text\"")
 	add_test(NAME test_board_tools COMMAND test_board_tools)
 	if(SMLM_SANITIZE)
-		set_tests_properties(test_board test_board_tools test_project PROPERTIES
+		set_tests_properties(test_board test_board_tools test_project
+		    test_serial_board PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 
@@ -538,6 +561,41 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 		endif()
 	endforeach()
 
+	# The seeded faults of a load over a serial port (SMLM_SERIAL_SEED_*),
+	# built and judged alike: a port taken for a board that said nothing, a
+	# loader's line and a report taken without the command's number, a request
+	# without the newline before it, and a failure of the firmware after the
+	# program's start passed over.
+	foreach(seed_case IN ITEMS
+	    "unheard|test_silent_ports|desk.wrote.0. is [0-9]+, expected 0"
+	    "any_number|test_forged_lines|desk.astray is [0-9]+, expected 0"
+	    "any_report|test_forged_report|desk_holds.NULL, 0."
+	    "no_newline|test_half_a_line|desk.now < "
+	    "failure_unheard|test_failing_program|run.SMALL. is [0-9]+, expected [0-9]+")
+		string(REPLACE "|" ";" seed_case "${seed_case}")
+		list(GET seed_case 0 seed)
+		list(GET seed_case 1 case)
+		list(GET seed_case 2 check)
+		string(TOUPPER "${seed}" seed_macro)
+		set(name test_serial_board_seed_${seed})
+		add_executable(${name} ${smlm_desk}
+		    ${smlm_root}/tools/smlm/test/test_serial_board.c
+		    ${smlm_root}/tools/smlm/serial_board.c)
+		target_include_directories(${name} PRIVATE test)
+		target_link_libraries(${name} PRIVATE smlm_fuzz_serial_board
+		    smlm_board smlm_loader smlm_unit)
+		target_compile_definitions(${name} PRIVATE
+		    SMLM_SERIAL_SEED_${seed_macro}
+		    "SMLM_FUZZ_SERIAL_BOARD_FINDINGS=\"${PROJECT_SOURCE_DIR}/test/fuzz/serial_board\"")
+		add_test(NAME ${name} COMMAND ${name} ${case})
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL ${case}: .*test_serial_board\\.c:[0-9]+: ${check}")
+		if(SMLM_SANITIZE)
+			set_tests_properties(${name} PROPERTIES
+			    ENVIRONMENT "${sanitizer_env}")
+		endif()
+	endforeach()
+
 	# smlm's seeded faults: an smlm and its tests built with one fault
 	# (SMLM_SMLM_SEED_*), the tests spawning that smlm, which pass only if
 	# the named case fails on the named check of test_smlm.c: no bound on an
@@ -560,6 +618,7 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 		set(seeded smlm_seed_${seed})
 		set(name test_smlm_seed_${seed})
 		add_executable(${seeded} ${smlm_root}/tools/smlm/smlm.c
+		    ${smlm_root}/tools/smlm/test/no_usb_devices.c
 		    ${smlm_root}/tools/smlm/schedule.c
 		    ${smlm_root}/tools/smlm/host_loop.c)
 		add_executable(${name} ${smlm_root}/tools/smlm/test/test_smlm.c

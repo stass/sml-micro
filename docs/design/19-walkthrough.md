@@ -129,4 +129,19 @@ The board went back to its loader instead of starting. If no button was held, SM
 picotool is missing. Get it with: brew install picotool
 ```
 
+A board that is loaded over its serial port, as the nRF54L15's is, needs no `picotool`; about its port `smlm run` says:
+
+```
+No board found.
+The serial port /dev/cu.usbmodem1 is there, and nothing on it says SMLMicro.
+Press the board's reset button and run this again. If a serial terminal is open, close it first. A new board needs SMLMicro installed before its first program.
+```
+
+or, of the port, that it `is in use by another program, such as a serial terminal. Close that program and run this again.`, and later
+
+```
+The board does not answer. Press its reset button and run this again. If that does not help, install SMLMicro on it again. Nothing was written.
+The connection to the board was lost. Check the cable, plug the board in and run this again. What the board holds is not known until it reports: run this again.
+```
+
 `smlm run` builds the app, writes it into the board's app slot through the board's USB connector and restarts the board, which then starts the program at every power on; moving the LED to D9 is one edited line and the same command. The firmware judges the pin's name at each start and reports the refusal in numbers, and `smlm` words it from the project file and the names the board gave. A fault is reported the same way, as a code offset that `smlm` turns into a file and a line from the image it built. The project file is those two lines: every size of the app is written by the build, and a size that runs out is reported with the key that states it (section 12, "Manifest"). The lines are examples; the slot, the firmware and what each command does are section 28's.

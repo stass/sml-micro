@@ -9,7 +9,9 @@
  * through the escaping funnel.
  */
 
+#include <errno.h>
 #include <inttypes.h>
+#include <string.h>
 
 #include "board.h"
 #include "picotool.h"
@@ -66,9 +68,50 @@ say_tool(FILE *to, const board_outcome_t *o)
 	}
 }
 
+/* The serial ports on which no board was heard, and what to do about each. */
+static void
+say_ports(FILE *to, const board_outcome_t *o)
+{
+	const board_port_t *port;
+	bool silent = false;
+
+	fputs("No board found.\n", to);
+	for (size_t i = 0; i < o->port_count; i++) {
+		port = &o->ports[i];
+		fputs("The serial port ", to);
+		put(to, port->path_untrusted);
+		if (port->error == 0) {
+			fputs(" is there, and nothing on it says SMLMicro.\n",
+			    to);
+			silent = true;
+		} else if (port->error == EBUSY) {
+			fputs(" is in use by another program, such as a serial "
+			    "terminal. Close that program and run this again.\n",
+			    to);
+		} else if (port->group_untrusted[0] != '\0') {
+			fputs(" is open to the group ", to);
+			put(to, port->group_untrusted);
+			fputs(" alone, and your account is not in it. Add it, "
+			    "log in again and run this again.\n", to);
+		} else {
+			fprintf(to, " could not be opened: %s. Unplug the board, "
+			    "plug it in and run this again.\n",
+			    strerror(port->error));
+		}
+	}
+	if (silent)
+		fputs("Press the board's reset button and run this again. If a "
+		    "serial terminal is open, close it first. A new board needs "
+		    "SMLMicro installed before its first program.\n", to);
+}
+
 static void
 say_devices(FILE *to, const board_outcome_t *o)
 {
+	if (o->devices == 0 && o->port_count > 0 && !o->changed) {
+		say_ports(to, o);
+		return;
+	}
 	if (o->devices == 0)
 		fputs(o->changed ? "The board was unplugged. " :
 		    "No board found. Plug one in with a cable that carries "
@@ -83,13 +126,19 @@ say_devices(FILE *to, const board_outcome_t *o)
 
 void
 board_say_releases(FILE *to, const smlm_slot_identity_t *identity,
-    const char *release)
+    bool serial, const char *release)
 {
 	fputs("The board runs SMLMicro ", to);
 	put(to, identity->version.untrusted);
-	fprintf(to, " and this smlm builds for %s. Drag ", release);
-	say_file(to, release);
-	fputs(" onto the board, or use smlm ", to);
+	fprintf(to, " and this smlm builds for %s. ", release);
+	if (serial) {
+		fprintf(to, "Install SMLMicro %s on the board as you did the "
+		    "first time, or use smlm ", release);
+	} else {
+		fputs("Drag ", to);
+		say_file(to, release);
+		fputs(" onto the board, or use smlm ", to);
+	}
 	put(to, identity->version.untrusted);
 	fputs(".\n", to);
 }
@@ -103,13 +152,14 @@ say_may_start(FILE *to, const board_outcome_t *o)
 }
 
 void
-board_say_found(FILE *to, const smlm_slot_identity_t *identity)
+board_say_found(FILE *to, const smlm_slot_identity_t *identity, bool failed)
 {
 	fputs("Found a ", to);
 	put(to, identity->board.untrusted);
-	fputs(" running SMLMicro ", to);
+	fputs(failed ? " with SMLMicro " : " running SMLMicro ", to);
 	put(to, identity->version.untrusted);
-	fputs(".\n", to);
+	fputs(failed ? ", which failed there and waits for a program: please "
+	    "report it.\n" : ".\n", to);
 }
 
 static void
@@ -162,7 +212,7 @@ say_end(FILE *to, const board_outcome_t *o, const char *release)
 		fputs(" onto its drive, RPI-RP2.\n", to);
 		return;
 	case BOARD_OTHER_FORMAT:
-		board_say_releases(to, &o->identity, release);
+		board_say_releases(to, &o->identity, o->serial, release);
 		say_may_start(to, o);
 		return;
 	case BOARD_NO_LOADER:
@@ -176,9 +226,30 @@ say_end(FILE *to, const board_outcome_t *o, const char *release)
 		say_tool(to, o);
 		return;
 	case BOARD_WRITE_FAILED:
+		if (o->memory_failed)
+			fputs("The board could not write its memory. ", to);
 		fputs("The write did not finish. ", to);
 		say_unknown(to, o);
 		say_tool(to, o);
+		return;
+	case BOARD_TOO_LARGE:
+		fprintf(to, "The program has %zu bytes, and this board holds at "
+		    "most %" PRIu32 ". Nothing was written.\n",
+		    o->program.size, o->capacity);
+		return;
+	case BOARD_NO_NUMBER:
+		fputs("This computer gave no random number, which a load needs. "
+		    "Nothing was written.\n", to);
+		return;
+	case BOARD_NO_ANSWER:
+		fputs("The board does not answer. Press its reset button and run "
+		    "this again. If that does not help, install SMLMicro on it "
+		    "again. Nothing was written.\n", to);
+		return;
+	case BOARD_PORT_LOST:
+		fputs("The connection to the board was lost. Check the cable, "
+		    "plug the board in and run this again. ", to);
+		say_unknown(to, o);
 		return;
 	case BOARD_NO_RESTART:
 		fputs("The board was written and did not restart. Unplug it "
@@ -187,6 +258,12 @@ say_end(FILE *to, const board_outcome_t *o, const char *release)
 		say_tool(to, o);
 		return;
 	case BOARD_BACK_IN_LOADER:
+		if (o->serial) {
+			fputs("The program was written, and SMLMicro itself "
+			    "failed when the board started: please report it. The "
+			    "board waits for another program.\n", to);
+			return;
+		}
 		fputs("The board went back to its loader instead of starting. "
 		    "If no button was held, SMLMicro itself failed: please "
 		    "report it.\n", to);
@@ -219,7 +296,8 @@ say_end(FILE *to, const board_outcome_t *o, const char *release)
 		    to);
 		return;
 	case BOARD_REFUSED:
-		board_say_refusal(to, o->program.project, &o->report, release);
+		board_say_refusal(to, o->program.project, &o->report,
+		    o->serial, release);
 		return;
 	case BOARD_NOT_STARTED:
 		fputs("The board holds the program and has not said that it "
@@ -264,7 +342,10 @@ void
 board_say(FILE *to, const board_outcome_t *o, const char *release)
 {
 	say_end(to, o, release);
-	if (o->in_loader)
+	if (o->in_loader && o->serial)
+		fputs("If the board's earlier program does not run, unplug the "
+		    "board and plug it in.\n", to);
+	else if (o->in_loader)
 		fputs("If the board is still in its loader, unplug it and "
 		    "plug it in.\n", to);
 }

@@ -1,0 +1,15 @@
+item(id: :runner_and_smlm_share_a_port, title: "make board and smlm can read the Nordic board's port at the same time", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :tooling).
+  body(text: """
+    smlm run and smlm stop listen on the serial port of every debug chip in their table, so on a
+    desk with the nRF54L15-PDK attached a load of a KB2040 opens the PDK's console for up to three
+    seconds. smlm opens it for itself alone (TIOCEXCL), and is told that the port is in use when
+    another program did the same. tools/board/serial_console.rb does not, and holds the lock
+    probe-SERIAL, which smlm does not know: a run of make board beside smlm can lose bytes of its
+    block, which it then refuses. Plan row Z1.N17, whose cases start smlm from the runner, settles
+    who holds what.
+    """).
+  idea(name: :the_port_is_the_lock, claim: "serial_console.rb taking TIOCEXCL makes each of the two refuse a port that the other has, seen with both started on the PDK's port", verdict: :untested,
+    evidence: "Not run: it needs the board. macOS does not enforce it on a pseudo-terminal, so no host test shows it there.").
+}

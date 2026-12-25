@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-/* The USB devices of a Linux computer (usb_devices.h), from sysfs. */
+/*
+ * The USB devices of a Linux computer (usb_devices.h) and the serial ports of
+ * its bridges (serial_ports.h), from sysfs.
+ */
 
 #define	_XOPEN_SOURCE	700
 
@@ -14,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "serial_ports.h"
 #include "usb_devices.h"
 
 #define	DEVICES		"/sys/bus/usb/devices"
@@ -145,4 +149,53 @@ usb_devices_console(const usb_device_t *device,
 			has = console_of(entry->d_name, path);
 	(void)closedir(d);
 	return (has);
+}
+
+/* The serial ports of the device's interfaces, whose names NAME: begins. */
+static void
+ports_of(DIR *d, const char *name, serial_device_t *out)
+{
+	const struct dirent *entry;
+	char path[USB_CONSOLE_PATH], prefix[128];
+	unsigned long interface;
+
+	(void)snprintf(prefix, sizeof(prefix), "%.120s:", name);
+	rewinddir(d);
+	while ((entry = readdir(d)) != NULL)
+		if (strncmp(entry->d_name, prefix, strlen(prefix)) == 0 &&
+		    console_of(entry->d_name, path) &&
+		    number(entry->d_name, "bInterfaceNumber", 16, &interface))
+			serial_device_add(out, (unsigned)interface, path);
+}
+
+bool
+serial_ports_list(serial_ports_t *out)
+{
+	const struct dirent *entry;
+	const serial_bridge_t *bridge;
+	unsigned long vendor, product;
+	usb_device_t found;
+	DIR *d, *interfaces;
+
+	*out = (serial_ports_t){ .count = 0 };
+	d = opendir(DEVICES);
+	if (d == NULL)
+		return (errno == ENOENT);	/* a computer without USB */
+	interfaces = opendir(DEVICES);
+	while (interfaces != NULL && (entry = readdir(d)) != NULL) {
+		serial_device_t device = { .count = 0 };
+
+		if (!is_device(entry->d_name) ||
+		    !number(entry->d_name, "idVendor", 16, &vendor) ||
+		    !number(entry->d_name, "idProduct", 16, &product) ||
+		    (bridge = serial_bridge_of(vendor, product)) == NULL ||
+		    !describe(entry->d_name, &vendor, &found))
+			continue;
+		ports_of(interfaces, entry->d_name, &device);
+		serial_ports_add(out, found.attachment, bridge, &device);
+	}
+	if (interfaces != NULL)
+		(void)closedir(interfaces);
+	(void)closedir(d);
+	return (interfaces != NULL);
 }

@@ -10,42 +10,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "line_checks.h"
 #include "loader_board.h"
 #include "loader_line.h"
-#include "run_line.h"
 
 /* The most bytes of an input that are read. */
 #define INPUT_BYTES	8192
-
-/*
- * Makes the check of the line of count bytes right, where it has a tag and room
- * for a check behind it.
- */
-static void
-repair(uint8_t *line, size_t count)
-{
-	const uint8_t *space = memchr(line, ' ', count);
-	const size_t tag = space == NULL ? count : (size_t)(space - line);
-	smlm_run_crc_t crc = smlm_run_crc_begin();
-	char digits[9];
-
-	if (count < tag + 9)
-		return;
-	crc = smlm_run_crc_add(crc, line, tag);
-	crc = smlm_run_crc_add(crc, line + tag + 9, count - tag - 9);
-	(void)snprintf(digits, sizeof(digits), "%08x", smlm_run_crc_end(crc));
-	memcpy(line + tag + 1, digits, 8);
-}
-
-static void
-repair_lines(uint8_t *bytes, size_t size)
-{
-	for (size_t start = 0, i = 0; i < size; i++)
-		if (bytes[i] == '\n') {
-			repair(bytes + start, i - start);
-			start = i + 1;
-		}
-}
 
 /*
  * After the reset of a loader of this number, the mark is that of its command,
@@ -190,7 +160,7 @@ smlm_fuzz_loader(const uint8_t *data, size_t size)
 		return;
 	default:
 		if ((data[0] & SMLM_FUZZ_LOADER_REPAIR) != 0)
-			repair(bytes, size - 1);
+			repair_line(bytes, size - 1);
 		fuzz_line(bytes, size - 1, (data[0] & 3) ==
 		    SMLM_FUZZ_LOADER_LINE ? SMLM_SLOT_SIDE_TO_BOARD :
 		    SMLM_SLOT_SIDE_TO_HOST);

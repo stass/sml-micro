@@ -4657,6 +4657,18 @@ Run from repo root.
   program (argv, deadline, its group killed); `console.{h,c}` = serial,
   read only; `usb_devices_{macos,linux,freebsd}.c` = the list (IOKit,
   sysfs, sysctl `dev.umass|umodem.N`; `usb_text.c` reads the last).
+  Board on a serial port (nRF54L15): `serial_board.{h,c}` = listening,
+  request, frames, starting over, over `board_host_t`'s port calls
+  (`board_work.h` = the command shared w/ `board.c`; `stay()` is common);
+  `board_lines.{h,c}` = reader of single lines (who the board is, the
+  loader's answers); `serial_ports.{h,c}` = the table of bridges (new
+  debug chip = one row, w/ its source, never a serial number) + the pick of
+  a device's n-th port; the lists: `usb_devices_*.c` `serial_ports_list`.
+  Test `test_serial_board` (seeds `test_serial_board_seed_*`) over
+  `test/serial_desk.{h,c}`: the load mode's real code behind two timed
+  wires that lose, damage, echo, cut (prints the computed time of a load);
+  fuzz target `fuzz_serial_board` (whole command over a port's bytes),
+  findings `runtime/test/fuzz/serial_board/`.
   smlm's release = `project(VERSION)` in `runtime/CMakeLists.txt`. New
   end: `board_end_t`, `board_say()`, a case in `test_board`. Tests:
   `test_board` (modeled flash, firmware + `picotool`; seeds
@@ -4665,9 +4677,11 @@ Run from repo root.
   `compiler/test/end_to_end/board_run.rb` (real smlmc, no board),
   `test_board_tools` (real processes, a
   pseudo-terminal, `runtime/src/sha256.c`), fuzz target
-  `fuzz_board_text` (also the places). No test may run `smlm run`/`stop` w/ a good command
-  line where `PATH` leads to a picotool: it would drive the board attached
-  to the host. Images for a board are judged by the boards' kinds
+  `fuzz_board_text` (also the places). No test may run the built `smlm run`/`stop`:
+  it lists the host's real boards and opens the serial port of each J-Link
+  OB in the table to listen. Tests spawn `smlm_no_boards`
+  (`test/no_usb_devices.c` in place of the lists; end-to-end:
+  `BUILD/bin-no-boards/`). By hand on a desk w/ boards in use: same trap. Images for a board are judged by the boards' kinds
   (`smlm_kinds`); this host's own runs have none.
 * Ready-made firmware (runs the app slot's program; reports on the
   console): board-neutral `runtime/ports/readymade/`: `start.{h,c}` = slot's

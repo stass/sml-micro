@@ -326,17 +326,22 @@ check-end-to-end: stage-smlmc
 	  compiler/test/end_to_end/root_map_fault.exe \
 	  compiler/test/kind_samples.exe compiler/test/layout_facts/shape_image.exe
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target \
-	    smlmicro smlm engine_runner engine_runner_collects app_runner_switch \
-	    bench_runner_switch
+	    smlmicro smlm smlm_no_boards engine_runner engine_runner_collects \
+	    app_runner_switch bench_runner_switch
+	mkdir -p '$(BUILD)/bin-no-boards'
+	cp -f '$(BUILD)/bin/smlmc' '$(BUILD)/bin/smlm-verify' \
+	    '$(BUILD)/bin-no-boards'
+	cp -f '$(BUILD)/runtime/plain/smlm_no_boards' \
+	    '$(BUILD)/bin-no-boards/smlm'
 	$(RUBY) compiler/test/end_to_end/run.rb '$(abspath $(BUILD))/bin/smlmc' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/end_to_end/root_map_fault.exe' \
 	    compiler/test/end_to_end '$(abspath $(BUILD))/end-to-end'
-	$(RUBY) compiler/test/end_to_end/board_run.rb '$(abspath $(BUILD))/bin' \
+	$(RUBY) compiler/test/end_to_end/board_run.rb '$(abspath $(BUILD))/bin-no-boards' \
 	    '$(abspath $(BUILD))/board-run'
 	$(RUBY) compiler/test/end_to_end/fault_lines.rb '$(abspath $(BUILD))/bin' \
 	    '$(abspath $(BUILD))/fault-lines'
-	$(RUBY) compiler/test/end_to_end/new_project.rb '$(abspath $(BUILD))/bin' \
+	$(RUBY) compiler/test/end_to_end/new_project.rb '$(abspath $(BUILD))/bin-no-boards' \
 	    '$(abspath $(BUILD))/runtime/plain/test/app_runner_switch' \
 	    '$(abspath $(BUILD))/new-project'
 	$(RUBY) compiler/test/layout_facts/admitted.rb \

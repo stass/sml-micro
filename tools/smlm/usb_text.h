@@ -20,6 +20,9 @@
 bool	usb_text_identity(const char *text, uint16_t *vendor,
     uint16_t *product);
 
+/* The interface's number in a %location node: " interface=2 ". */
+bool	usb_text_interface(const char *text, uint8_t *interface);
+
 /* The bus and the address in a %location node, which ends "ugen=ugen0.4". */
 bool	usb_text_location(const char *text, uint8_t *bus, uint8_t *address);
 

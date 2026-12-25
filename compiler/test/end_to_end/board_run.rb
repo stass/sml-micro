@@ -4,11 +4,11 @@
 
 # board_run.rb BIN WORK
 #
-# smlm run on projects, with the smlmc that lies beside smlm in BIN.  PATH leads
-# to nothing but a picotool that says no version, so no board is ever reached: a
-# project that builds ends there, once smlm has read the image and the places
-# that smlmc wrote; one that does not build ends with smlmc's own words and exit
-# status, and picotool is not started.
+# smlm run on projects, with the smlmc that lies beside smlm in BIN, where smlm is
+# the one that finds no board on any computer: a project that builds ends there,
+# once smlm has read the image and the places that smlmc wrote; one that does not
+# build ends with smlmc's own words and exit status alone, and no board is looked
+# for.
 #
 # Run by `make check-end-to-end`.  Prints a line for each failure and exits 1 if
 # there was any.
@@ -26,8 +26,9 @@ class BoardRun
       (ignore (Process.sendEvery (self, Time.fromSeconds 1, Tick)); blink (self, led, true))
   SML
   PROJECT = "[devices]\nled = \"D7\"\n"
-  # What smlm says where the board is in use, or picotool gives no version.
-  NO_BOARD = /\A(Another command is using the board|picotool is older than )/
+  # What smlm says once a program is built, on a computer without boards or
+  # while another command has the board.
+  NO_BOARD = /\A(Another command is using the board|No board found\. )/
 
   attr_reader :failures
 
@@ -35,13 +36,9 @@ class BoardRun
     @smlm = File.join(bin, "smlm")
     @smlmc = File.join(bin, "smlmc")
     @work = work
-    @asked = File.join(work, "asked")
     @failures = 0
     FileUtils.rm_rf(work)
     FileUtils.mkdir_p(File.join(work, "path"))
-    picotool = File.join(work, "path", "picotool")
-    File.write(picotool, "#!/bin/sh\n: > '#{@asked}'\nexit 1\n")
-    File.chmod(0o700, picotool)
   end
 
   def builds
@@ -53,12 +50,10 @@ class BoardRun
 
   def build_error(name, program, manifest, status)
     into = project(name, program, manifest)
-    FileUtils.rm_f(@asked)
     expected = run(@smlmc, "build", "#{name}.toml", "#{name}.sml", File.join(@work, "image"), chdir: into)
     found = smlm(into)
     check("#{name}: smlmc's words", found[0, 2] == expected[0, 2] && !found[1].empty?, found[1])
     check("#{name}: smlmc's status", [found, expected].all? { |run| run[2].exitstatus == status })
-    check("#{name}: picotool was started", !File.exist?(@asked))
   end
 
   private

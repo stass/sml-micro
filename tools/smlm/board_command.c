@@ -6,26 +6,30 @@
 
 /*
  * smlm run and smlm stop on this computer (board.h, board_command()): the
- * host's one lock for an RP2040 board, the signals that end the command, the
+ * host's one lock for a board, the signals that end the command, the
  * directory for picotool's files, and the calls of board_host_t over them.
  */
 
 #define	_XOPEN_SOURCE	700
 #if defined(__APPLE__)
-#define	_DARWIN_C_SOURCE	/* flock, mkdtemp */
+#define	_DARWIN_C_SOURCE	/* flock, getentropy, mkdtemp */
 #elif defined(__FreeBSD__)
-#define	__BSD_VISIBLE	1	/* flock */
+#define	__BSD_VISIBLE	1	/* flock, getentropy */
 #else
-#define	_DEFAULT_SOURCE		/* flock */
+#define	_DEFAULT_SOURCE		/* flock, getentropy */
 #endif
 
 #include <sys/types.h>
 #include <sys/file.h>
+#ifdef __APPLE__
+#include <sys/random.h>
+#endif
 #include <sys/stat.h>
 
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <poll.h>
 #include <pwd.h>
 #include <signal.h>
@@ -40,13 +44,16 @@
 #include "host_loop.h"
 
 /*
- * The lock of the RP2040 board that a computer has, under the user's home
- * directory: whatever drives the board holds it.
+ * The lock of the board that a computer has, under the user's home directory:
+ * whatever drives an RP2040 holds it, and each smlm that drives any board.
  */
 #define	LOCK_DIRECTORY	".smlm-board"
 #define	LOCK_NAME	"board-rp2040"
 
 #define	PATH_ROOM	900
+
+/* The longest that a port takes to take one line. */
+#define	WRITE_MS	2000
 
 /* The signals that end the command, once picotool is ended. */
 static const int	ending[] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };
@@ -122,6 +129,74 @@ close_console(void *context)
 	c->console = -1;
 }
 
+static bool
+list_ports(void *context, serial_ports_t *out)
+{
+	(void)context;
+	return (serial_ports_list(out));
+}
+
+/* The group that may open the port at path, where that is who may. */
+static void
+name_group(const char *path, board_port_t *out)
+{
+	const struct group *group;
+	struct stat file;
+
+	if (stat(path, &file) == -1 || (file.st_mode & S_IWGRP) == 0)
+		return;
+	group = getgrgid(file.st_gid);
+	if (group != NULL)
+		(void)snprintf(out->group_untrusted,
+		    sizeof(out->group_untrusted), "%s",
+		    group->gr_name);
+}
+
+static int
+open_port(void *context, const serial_port_t *port, board_port_t *out)
+{
+	const int fd = console_open_port(port->path_untrusted,
+	    port->bridge->baud);
+
+	(void)context;
+	*out = (board_port_t){ .error = fd == -1 ? errno : 0 };
+	if (out->error == EACCES)
+		name_group(port->path_untrusted, out);
+	return (fd);
+}
+
+static int
+read_port(void *context, int port, uint8_t *bytes, size_t room, int wait_ms)
+{
+	const int count = console_read(port, bytes, room, wait_ms);
+
+	(void)context;
+	return (count >= 0 ? count : BOARD_CONSOLE_LOST);
+}
+
+static bool
+write_port(void *context, int port, const uint8_t *bytes, size_t count)
+{
+	(void)context;
+	return (console_write(port, bytes, count, WRITE_MS));
+}
+
+static void
+close_port(void *context, int port)
+{
+	(void)context;
+	(void)close(port);
+}
+
+static uint32_t
+draw(void *context)
+{
+	uint32_t number;
+
+	(void)context;
+	return (getentropy(&number, sizeof(number)) == 0 ? number : 0);
+}
+
 static int64_t
 now_ms(void *context)
 {
@@ -160,10 +235,10 @@ is_read(void *context)
 }
 
 static void
-found(void *context, const smlm_slot_identity_t *identity)
+found(void *context, const smlm_slot_identity_t *identity, bool failed)
 {
 	(void)context;
-	board_say_found(stdout, identity);
+	board_say_found(stdout, identity, failed);
 	(void)fflush(stdout);
 }
 
@@ -317,6 +392,12 @@ work(computer_t *c, const board_program_t *program)
 		.open_console = open_console,
 		.read_console = read_console,
 		.close_console = close_console,
+		.ports = list_ports,
+		.open_port = open_port,
+		.read_port = read_port,
+		.write_port = write_port,
+		.close_port = close_port,
+		.draw = draw,
 		.now_ms = now_ms,
 		.sleep_ms = sleep_ms,
 		.interrupted = interrupted,

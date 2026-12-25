@@ -5,18 +5,30 @@
  */
 
 /*
- * A board's serial console, read and never written: it is opened for reading
- * alone, and what arrives is neither changed nor echoed.
+ * A board's serial console: one that is only listened to, opened for reading
+ * alone, or the port that a board is loaded through.  What arrives is neither
+ * changed nor echoed.
  */
 
 #ifndef SMLM_CONSOLE_H
 #define SMLM_CONSOLE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 /* The descriptor of the console at path, or -1. */
 int	console_open(const char *path);
+
+/*
+ * The descriptor of the port at path, to read and to write at that rate, or -1
+ * with the reason in errno.  While it is open no other program can open the
+ * port, unless the system lets that one do anything.
+ */
+int	console_open_port(const char *path, uint32_t baud);
+
+/* Writes the bytes.  False when they did not go within the time. */
+bool	console_write(int fd, const uint8_t *bytes, size_t count, int within_ms);
 
 /*
  * The bytes read within wait_ms, 0 for none, or -1 once the console is gone.

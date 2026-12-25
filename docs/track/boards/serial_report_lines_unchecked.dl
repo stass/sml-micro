@@ -1,0 +1,13 @@
+item(id: :serial_report_lines_unchecked, title: "A report's lines behind the first have no check on a serial port", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    A report over a serial port opens with the result's line, which has a check and the
+    command's number; the lines behind it (present, app, faulted and the others) have none. A
+    byte damaged on the wire can so make smlm say that the board holds another program than the
+    one written, or name a wrong line of a fault, until the next report, a second later. In
+    test_serial_board's random losses no such report ever said that a program runs or is gone when
+    it was not. The bridge's USB side has checks of its own; the UART between the chips has none.
+    """).
+  idea(name: :failure_heard_twice, claim: "Taking a report that names a failure only when the next one says the same removes every wrong failure of test_random_losses, at a cost of one report interval for a real one", verdict: :untested,
+    evidence: "Not run: worth it only if Z1.N15's thousand lines show damaged bytes on the board's wire.").
+}

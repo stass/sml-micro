@@ -18,6 +18,7 @@
 #endif
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -31,8 +32,10 @@
 #include "console.h"
 #include "fuzz_board_text.h"
 #include "picotool.h"
+#include "serial_ports.h"
 #include "sha256.h"
 #include "unit.h"
+#include "usb_devices.h"
 #include "usb_text.h"
 
 static char	*self;
@@ -235,6 +238,76 @@ test_console(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, console_open("/dev/null"), -1);
 }
 
+/*
+ * A port that a board is loaded through carries every byte both ways, unchanged
+ * and not echoed, and is the program's alone.
+ */
+static void
+test_port(smlm_unit_t *unit)
+{
+	const int board = posix_openpt(O_RDWR | O_NOCTTY);
+	uint8_t sent[256], bytes[256];
+	int fd, count = 0, got;
+
+	SMLM_CHECK(unit, board != -1 && grantpt(board) == 0 &&
+	    unlockpt(board) == 0);
+	fd = console_open_port(ptsname(board), 115200);
+	SMLM_CHECK(unit, fd != -1);
+#ifndef __APPLE__	/* which opens a pseudo-terminal again all the same */
+	if (geteuid() != 0) {
+		SMLM_CHECK_EQ(unit, console_open_port(ptsname(board), 115200),
+		    -1);
+		SMLM_CHECK_EQ(unit, errno, EBUSY);
+	}
+#endif
+	for (int i = 0; i < 256; i++)
+		sent[i] = (uint8_t)i;
+	SMLM_CHECK(unit, console_write(fd, sent, sizeof(sent), 2000));
+	while (count < 256) {
+		got = console_read(board, bytes + count,
+		    sizeof(bytes) - (size_t)count, 2000);
+		SMLM_CHECK(unit, got > 0);
+		count += got;
+	}
+	SMLM_CHECK(unit, memcmp(bytes, sent, sizeof(sent)) == 0);
+	SMLM_CHECK_EQ(unit, write(board, "ab\n", 3), 3);
+	SMLM_CHECK_EQ(unit, console_read(fd, bytes, sizeof(bytes), 2000), 3);
+	SMLM_CHECK_EQ(unit, console_read(board, bytes, sizeof(bytes), 50), 0);
+
+	/* A port that takes nothing more ends the write at its time. */
+	got = 0;
+	while (got < 10000 && console_write(fd, sent, sizeof(sent), 20))
+		got++;
+	SMLM_CHECK(unit, got < 10000);
+	(void)close(board);
+	SMLM_CHECK(unit, !console_write(fd, sent, sizeof(sent), 100));
+	(void)close(fd);
+	SMLM_CHECK_EQ(unit, console_open_port("/dev/null", 115200), -1);
+	SMLM_CHECK_EQ(unit, console_open_port("/dev/null", 9601), -1);
+}
+
+/* The bridge's port is the one whose interface comes in its turn. */
+static void
+test_bridge_ports(smlm_unit_t *unit)
+{
+	const serial_bridge_t *const bridge = serial_bridge_of(0x1366, 0x1069);
+	serial_device_t device = { .count = 0 };
+	serial_ports_t ports = { .count = 0 };
+
+	SMLM_CHECK(unit, bridge != NULL);
+	SMLM_CHECK(unit, serial_bridge_of(0x1366, 0x1020) == NULL);
+	SMLM_CHECK(unit, serial_bridge_of(USB_VENDOR, 0x1069) == NULL);
+	serial_device_add(&device, 3, "/dev/second");
+	serial_ports_add(&ports, 9, bridge, &device);
+	SMLM_CHECK(unit, ports.count == 0);
+	serial_device_add(&device, 1, "/dev/first");
+	serial_ports_add(&ports, 9, bridge, &device);
+	SMLM_CHECK(unit, ports.count == 1);
+	SMLM_CHECK(unit, strcmp(ports.items[0].path_untrusted,
+	    "/dev/second") == 0);
+	SMLM_CHECK(unit, ports.items[0].attachment == 9);
+}
+
 /* ---- the readers of text ------------------------------------------------------ */
 
 static const tool_output_t *
@@ -299,6 +372,13 @@ test_usb_text(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !usb_text_location("bus=0 ugen=ugen0.", &bus,
 	    &address));
 	SMLM_CHECK(unit, !usb_text_location("bus=0", &bus, &address));
+	SMLM_CHECK(unit, usb_text_interface("bus=0 hubaddr=1 port=4 devaddr=5 "
+	    "interface=2 ugen=ugen0.5", &bus));
+	SMLM_CHECK_EQ(unit, bus, 2);
+	SMLM_CHECK(unit, !usb_text_interface("bus=0 interface=256 ugen=ugen0.5",
+	    &bus));
+	SMLM_CHECK(unit, !usb_text_interface("bus=0 interface=2", &bus));
+	SMLM_CHECK(unit, !usb_text_interface("bus=0 ugen=ugen0.5", &bus));
 }
 
 static void
@@ -326,19 +406,25 @@ test_findings_replay(smlm_unit_t *unit)
 	(void)closedir(d);
 }
 
-/* Whatever is attached, this computer's list comes, and is asked nothing. */
+/* Whatever is attached, this computer's lists come, and nothing is opened. */
 static void
 test_device_list(smlm_unit_t *unit)
 {
 	usb_devices_t devices;
+	serial_ports_t ports;
 	bool listed = false;
 
 	for (int i = 0; i < 50 && !listed; i++) {
-		listed = usb_devices_list(&devices);
+		listed = usb_devices_list(&devices) &&
+		    serial_ports_list(&ports);
 		if (!listed)
 			(void)poll(NULL, 0, 100);
 	}
 	SMLM_CHECK(unit, listed);
+	for (size_t i = 0; i < ports.count && i < SERIAL_PORTS_KEPT; i++)
+		SMLM_CHECK(unit, strncmp(ports.items[i].path_untrusted, "/dev/",
+		    5) == 0);
+	printf("%zu serial ports of known bridges\n", ports.count);
 }
 
 /* ---- SHA-256 -------------------------------------------------------------------- */
@@ -388,6 +474,8 @@ static const smlm_unit_case_t	cases[] = {
 	SMLM_UNIT_CASE(test_run_ends_all),
 	SMLM_UNIT_CASE(test_run_openly),
 	SMLM_UNIT_CASE(test_console),
+	SMLM_UNIT_CASE(test_port),
+	SMLM_UNIT_CASE(test_bridge_ports),
 	SMLM_UNIT_CASE(test_version),
 	SMLM_UNIT_CASE(test_last_line),
 	SMLM_UNIT_CASE(test_usb_text),

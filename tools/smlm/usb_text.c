@@ -65,6 +65,15 @@ usb_text_identity(const char *text, uint16_t *vendor, uint16_t *product)
 }
 
 bool
+usb_text_interface(const char *text, uint8_t *interface)
+{
+	const char *at = strstr(text, " interface=");
+
+	return (at != NULL && take_word(&at, " interface=") &&
+	    take_byte(&at, interface) && *at == ' ');
+}
+
+bool
 usb_text_location(const char *text, uint8_t *bus, uint8_t *address)
 {
 	const char *at = strstr(text, " ugen=ugen");

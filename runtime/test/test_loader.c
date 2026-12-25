@@ -395,7 +395,7 @@ typedef struct {
 } fault_t;
 
 static const fault_t faults[] = { { 0, BOARD_HALF }, { 1, BOARD_HALF },
-	{ 1, BOARD_NOTHING }, { 1, BOARD_SILENT }, { 1, BOARD_READ },
+	{ 1, BOARD_NOTHING }, { 1, BOARD_UNSAID }, { 1, BOARD_READ },
 	{ 2, BOARD_HALF } };
 
 /*

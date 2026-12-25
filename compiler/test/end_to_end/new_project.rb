@@ -7,8 +7,8 @@
 # smlm new, with the smlmc that lies beside smlm in BIN: what it makes is the
 # program of examples/blink, which smlm run builds as it stands, and which
 # APP_RUNNER runs: its pin must be set after each pause, on and off in turn; and what
-# it refuses changes nothing.  PATH leads to nothing, so there is no picotool and
-# no board is ever reached.
+# it refuses changes nothing.  The smlm of BIN is the one that finds no board on
+# any computer.
 #
 # Run by `make check-end-to-end`.  Prints a line for each failure and exits 1 if
 # there was any.
@@ -25,8 +25,9 @@ class NewProject
   # the page for newcomers quotes.
   PAGE = File.expand_path("../../../docs/first-blink.md", __dir__)
   SLIPS = [["Pin.set", "Pin.Set"], ["Milliseconds 250", "Milliseconds 2.5"], ["250);", "250)"], ["blink led)", "blink led"]].freeze
-  # What smlm run says after the build, where picotool is missing or the board in use.
-  NO_BOARD = /\A(Another command is using the board|picotool is missing\. )/
+  # What smlm run says after the build, on a computer without boards or while
+  # another command has the board.
+  NO_BOARD = /\A(Another command is using the board|No board found\. )/
   # The ticks from one change of the pin to the next, of a millisecond each, by the
   # runner's clock, which is read at each wake time: a pause of 250 is over at the
   # first tick past it, counted from the first one past its start.

@@ -4,12 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-/* The USB devices of a Mac (usb_devices.h), from IOKit's registry. */
+/*
+ * The USB devices of a Mac (usb_devices.h) and the serial ports of its bridges
+ * (serial_ports.h), from IOKit's registry.
+ */
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <string.h>
 
+#include "serial_ports.h"
 #include "usb_devices.h"
 
 /* The value of a number property of the device; false when it has none yet. */
@@ -146,4 +150,72 @@ usb_devices_console(const usb_device_t *device,
 	}
 	(void)IOObjectRelease(iterator);
 	return (has);
+}
+
+/*
+ * The serial ports below the device in the registry, each with the number of the
+ * interface that it hangs below.
+ */
+static void
+ports_below(io_service_t service, serial_device_t *out)
+{
+	char path[SERIAL_PORT_PATH];
+	io_registry_entry_t entry;
+	io_iterator_t iterator;
+	CFTypeRef value;
+	int64_t interface;
+
+	if (IORegistryEntryCreateIterator(service, kIOServicePlane,
+	    kIORegistryIterateRecursively, &iterator) != KERN_SUCCESS)
+		return;
+	while ((entry = IOIteratorNext(iterator)) != IO_OBJECT_NULL) {
+		value = NULL;
+		if (IOObjectConformsTo(entry, "IOSerialBSDClient") &&
+		    console_below(entry, path))
+			value = IORegistryEntrySearchCFProperty(entry,
+			    kIOServicePlane, CFSTR("bInterfaceNumber"),
+			    kCFAllocatorDefault, kIORegistryIterateRecursively |
+			    kIORegistryIterateParents);
+		if (value != NULL) {
+			if (CFGetTypeID(value) == CFNumberGetTypeID() &&
+			    CFNumberGetValue((CFNumberRef)value,
+			    kCFNumberSInt64Type, &interface))
+				serial_device_add(out, (unsigned)interface, path);
+			CFRelease(value);
+		}
+		(void)IOObjectRelease(entry);
+	}
+	(void)IOObjectRelease(iterator);
+}
+
+/* A bridge that goes or comes while the list is read is read again. */
+bool
+serial_ports_list(serial_ports_t *out)
+{
+	const serial_bridge_t *bridge;
+	uint64_t vendor, product, session;
+	io_iterator_t iterator;
+	io_service_t service;
+	bool settled = true;
+
+	*out = (serial_ports_t){ .count = 0 };
+	if (!all_devices(&iterator))
+		return (false);
+	while ((service = IOIteratorNext(iterator)) != IO_OBJECT_NULL) {
+		serial_device_t device = { .count = 0 };
+
+		if (number(service, CFSTR("idVendor"), &vendor) &&
+		    number(service, CFSTR("idProduct"), &product) &&
+		    (bridge = serial_bridge_of(vendor, product)) != NULL) {
+			ports_below(service, &device);
+			if (number(service, CFSTR("sessionID"), &session))
+				serial_ports_add(out, session, bridge, &device);
+			else
+				settled = false;
+		}
+		(void)IOObjectRelease(service);
+	}
+	settled = settled && IOIteratorIsValid(iterator);
+	(void)IOObjectRelease(iterator);
+	return (settled);
 }
