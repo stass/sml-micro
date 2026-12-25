@@ -104,6 +104,18 @@ names_board(line: :result, before: 2).
 loader_field(line: l, position: q, name: n, shape: f) if
   names_board(line: l, before: b), opening(kind: k), field_of(kind: k, position: p, name: n, form: f), q = b + p.
 
+# Each field of each line as one member, and the names that fields have, for
+# the C tables.
+relation field_name(name: symbol).
+
+field_name(name: n) if loader_field(name: n).
+
+relation loader_line_field(id: symbol, line: loader_line, position: 1..8, name: field_name, shape: shape)
+  lone per id.
+
+loader_line_field(id: i, line: l, position: p, name: n, shape: f) if
+  loader_field(line: l, position: p, name: n, shape: f), shape(name: f), i = symbol(cat(string(l), "_", string(n))).
+
 forbid shape_unknown if loader_field(line: l, name: n, shape: f), not shape(name: f).
 forbid loader_field_gap if
   loader_field(line: l, position: p), p > 3, q = p - 1, not loader_field(line: l, position: q).
@@ -131,6 +143,11 @@ relation loader_longest(line: loader_line, bytes: integer) lone per line.
 loader_longest(line: l, bytes: b) if
   loader_line(name: l, tag: t), s = sum(m) { loader_field(line: l, shape: f), shape(name: f, most: m) },
   n = count { loader_field(line: l) }, b = length(t) + s + n + 1.
+
+# The room of the reader that takes the request alone: past its longest line.
+relation loader_bound(name: symbol, value: 0..0xFFFFFFFF) lone per name.
+
+loader_bound(name: :request_line_bytes, value: m) if loader_longest(line: :request, bytes: b), m = b + 1.
 
 # As in slot.dl, a line that fills the reader's room was cut.
 forbid frame_bound_short if
@@ -334,11 +351,21 @@ forbid verdict_not_one if arrival(id: a), n = count { judged(arrival: a) }, n !=
 # and little-endian. The check is the CRC-32 of spec/run over the bytes
 # before it.
 
-relation mark_field(position: 1..4, name: symbol, size: 1..8) lone per position, lone per name.
+relation mark_field(position: 1..4, name: symbol, size: 1..8, meaning: string) lone per position, lone per name.
 
-mark_field(position: 1, name: :kind, size: 4).
-mark_field(position: 2, name: :number, size: 4).
-mark_field(position: 3, name: :check, size: 4).
+mark_field(position: 1, name: :kind, size: 4, meaning: "The value of a mark_kind.").
+mark_field(position: 2, name: :number, size: 4, meaning: "The number of the command.").
+mark_field(position: 3, name: :check, size: 4, meaning: "The CRC-32 of the bytes before it.").
+
+relation mark_offset(position: integer, offset: integer) lone per position.
+
+mark_offset(position: 1, offset: 0).
+mark_offset(position: q, offset: o + s) if
+  mark_offset(position: p, offset: o), mark_field(position: p, size: s), q = p + 1, mark_field(position: q).
+
+layout(name: :mark, bytes: b) if b = sum(s) { mark_field(size: s) }.
+field(layout: :mark, offset: o, name: n, size: s, type: :u32, meaning: m) if
+  mark_field(position: p, name: n, size: s, meaning: m), mark_offset(position: p, offset: o).
 
 # value: what the field kind holds.
 relation mark_kind(name: symbol, value: 0x00..0xFFFFFFFF) lone per name, lone per value.

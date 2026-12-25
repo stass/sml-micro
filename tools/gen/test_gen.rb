@@ -58,7 +58,7 @@ class TestGen < Minitest::Test
     specs(language).flat_map do |spec|
       s = spec.source.spec
       m = spec.model
-      constants = m.rows(spec.source.constants).map(&:to_h)
+      constants = constant_rows(spec).map(&:to_h)
       [*constants.map { "#{s} constant #{_1[:name]} #{_1[:value]}" },
        *spec.source.enums.flat_map { enum_lines(spec, _1, language) },
        *layout_names(spec).flat_map { layout_lines(spec, _1) }]
@@ -300,7 +300,7 @@ class TestGen < Minitest::Test
   def c_driver(includes)
     body = specs.flat_map do |spec|
       p = "smlm_#{spec.source.spec}"
-      constants = spec.model.rows(spec.source.constants).map(&:name)
+      constants = constant_rows(spec).map(&:name)
       [*constants.map { c_constant_line(spec, _1, p) },
        *spec.source.enums.map { c_enum_lines(spec, _1, p) },
        *layout_names(spec).map { c_layout_lines(spec, _1, p) },
@@ -320,6 +320,8 @@ class TestGen < Minitest::Test
       }
     C
   end
+
+  def constant_rows(spec) = Array(spec.source.constants).flat_map { spec.model.rows(_1).to_a }
 
   def c_constant_line(spec, name, p)
     "\tprintf(\"#{spec.source.spec} constant #{name} %lld\\n\", " \
@@ -545,7 +547,7 @@ class TestGen < Minitest::Test
     body = specs("ocaml").flat_map do |spec|
       s = spec.source.spec
       m = s.to_s.capitalize
-      constants = spec.model.rows(spec.source.constants).map(&:name)
+      constants = constant_rows(spec).map(&:name)
       [*constants.map do
          "  Printf.printf \"#{s} constant #{_1} %d\\n\" #{m}.#{_1};\n"
        end,

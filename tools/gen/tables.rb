@@ -95,9 +95,9 @@ module Gen
 
   # Where a specification's tables are. path: its file; uses: files of
   # facts it shares with another specification, which its program loads
-  # before path; constants: a relation of (name, value) rows; texts: one whose
-  # values are strings, for a specification read in C alone; enums:
-  # relations whose rows become an enumeration, named by the `name` column
+  # before path; constants: a relation of (name, value) rows, or several;
+  # texts: one whose values are strings, for a specification read in C
+  # alone; enums: relations whose rows become an enumeration, named by the `name` column
   # and encoded by the `key` column, and, with of_layouts, whose members name
   # layouts; layouts: the shape of the spec's `layout` and `field` relations,
   # :sized (each layout states its bytes and each field its offset and size),
@@ -288,10 +288,12 @@ module Gen
       constants: :class_default, enums: [], layouts: false
     ),
     # The app slot: the ready-made firmware reads its header and writes the
-    # report's lines; smlm writes the header and reads the lines.
+    # report's lines; smlm writes the header and reads the lines. With it the
+    # loader over a serial port: its lines, and the mark that brings a start
+    # into it.
     Source.new(
-      spec: :slot, path: "spec/slot/slot.dl", uses: [], languages: %w[c],
-      constants: :constant, texts: :text_constant,
+      spec: :slot, path: "spec/slot/loader.dl", uses: ["spec/slot/slot.dl"], languages: %w[c],
+      constants: %i[constant loader_constant loader_bound], texts: :text_constant,
       enums: [EnumSource.new(relation: :slot_state, name: :name),
               EnumSource.new(relation: :app_state, name: :name),
               EnumSource.new(relation: :process_state, name: :name),
@@ -299,7 +301,18 @@ module Gen
               EnumSource.new(relation: :form, name: :name),
               EnumSource.new(relation: :line_kind, name: :name),
               EnumSource.new(relation: :line_field, name: :id),
-              EnumSource.new(relation: :line_order, name: :id)],
+              EnumSource.new(relation: :line_order, name: :id),
+              EnumSource.new(relation: :side, name: :name),
+              EnumSource.new(relation: :loader_alphabet, name: :name),
+              EnumSource.new(relation: :shape, name: :name),
+              EnumSource.new(relation: :loader_line, name: :name),
+              EnumSource.new(relation: :field_name, name: :name),
+              EnumSource.new(relation: :loader_line_field, name: :id),
+              EnumSource.new(relation: :brought_by, name: :name),
+              EnumSource.new(relation: :refusal, name: :name),
+              EnumSource.new(relation: :mark_kind, name: :name, key: :value),
+              EnumSource.new(relation: :reset_reason, name: :name),
+              EnumSource.new(relation: :start_mode, name: :name)],
       layouts: :sized, encoders: true
     )
   ].freeze
@@ -352,9 +365,9 @@ module Gen
     end
 
     def constants(source, program, model)
-      hex = hex?(program[source.constants].find_column(:value))
-      model.rows(source.constants).map do |row|
-        Constant.new(name: Name.of(row.name), value: row.value, hex:)
+      Array(source.constants).flat_map do |relation|
+        hex = hex?(program[relation].find_column(:value))
+        model.rows(relation).map { Constant.new(name: Name.of(_1.name), value: _1.value, hex:) }
       end
     end
 
