@@ -51,6 +51,7 @@
  (target kinds_text.ml)
  (deps
   (:files
+   %{workspace_root}/basis/kinds/analog.toml
    %{workspace_root}/basis/kinds/color_led.toml
    %{workspace_root}/basis/kinds/pin.toml
    %{workspace_root}/basis/kinds/pwm.toml))

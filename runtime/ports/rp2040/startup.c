@@ -90,13 +90,14 @@
 
 /*
  * What phase 3 takes into reset and out again: the timer; the user GPIOs and
- * their pads, which leaves each an input with the pad's own pull-down; and the
- * DMA and the programmable I/O block of the color LEDs' generators.
+ * their pads, which leaves each an input with the pad's own pull-down; the PWM
+ * block and the converter, which run nothing then; and the DMA and the
+ * programmable I/O block of the color LEDs' generators.
  */
 #define PERIPHERALS	(RESETS_RESET_TIMER_BITS |			\
 	RESETS_RESET_DMA_BITS | RESETS_RESET_PIO0_BITS |		\
 	RESETS_RESET_IO_BANK0_BITS | RESETS_RESET_PADS_BANK0_BITS |	\
-	RESETS_RESET_PWM_BITS)
+	RESETS_RESET_PWM_BITS | RESETS_RESET_ADC_BITS)
 
 /* The linker script's symbols (rp2040.ld). */
 extern uint32_t smlm_rp2040_stack_top[];

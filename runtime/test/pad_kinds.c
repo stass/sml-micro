@@ -26,12 +26,13 @@
 
 /* ---- the port ---- */
 
-typedef enum { NOTHING, RELEASED, LEVEL, WAVE } asked_t;
+typedef enum { NOTHING, RELEASED, LEVEL, WAVE, CLAIMED, CONVERTED } asked_t;
 
-/* The last thing asked, how often anything was, and what a wave is answered. */
+/* The last thing asked, how often anything was, and what is answered. */
 static struct {
 	asked_t		what;
 	uint32_t	pad, first, second, times;
+	uint32_t	count;
 	bool		makes;
 } port;
 
@@ -72,6 +73,21 @@ smlm_pwm_wave(uint32_t pad, uint32_t period, uint32_t high)
 {
 	ask(WAVE, pad, period, high);
 	return (port.makes);
+}
+
+const uint32_t smlm_analog_greatest = 4095;
+
+void
+smlm_analog_claim(uint32_t input)
+{
+	ask(CLAIMED, input, 0, 0);
+}
+
+uint32_t
+smlm_analog_count(uint32_t input)
+{
+	ask(CONVERTED, input, 0, 0);
+	return (port.count);
 }
 
 /* ---- the table ---- */
@@ -185,6 +201,67 @@ test_pwm_ends(smlm_unit_t *unit)
 	}
 }
 
+/* ---- the driver of analog inputs ---- */
+
+static uint32_t
+convert(const smlm_device_t *input, uint32_t operation)
+{
+	return ((uint32_t)input->calls[operation](input->state, 0, 0, 0));
+}
+
+static uint64_t
+distance(uint64_t a, uint64_t b)
+{
+	return (a > b ? a - b : b - a);
+}
+
+/*
+ * Each count of a converter of 12 bits, on both scales, is the nearest number to
+ * its part of the whole, by one conversion of the entry's own input: A2 is GPIO 28.
+ */
+static void
+test_analog_scales(smlm_unit_t *unit)
+{
+	const uint32_t entry = entry_of(SMLM_KINDS_KIND_Analog_input, "A2");
+	const smlm_device_t *input;
+
+	SMLM_CHECK(unit, entry < smlm_board.device_count);
+	input = &smlm_board.devices[entry];
+	SMLM_CHECK_EQ(unit, unit_of(entry)->pins[0], 28);
+	input->configure(input->state, NULL,
+	    SMLM_KINDS_END_Analog_input_release);
+	SMLM_CHECK(unit, port.what == CLAIMED && port.pad == 2);
+	for (port.count = 0; port.count <= 4095; port.count++) {
+		const uint32_t before = port.times;
+		const uint64_t part = convert(input,
+		    SMLM_KINDS_OPERATION_Analog_input_read);
+		const uint64_t volts = convert(input,
+		    SMLM_KINDS_OPERATION_Analog_input_microvolts);
+
+		SMLM_CHECK_EQ(unit, port.times - before, 2);
+		SMLM_CHECK(unit, port.what == CONVERTED && port.pad == 2);
+		SMLM_CHECK(unit, 2 * distance(part * 4095,
+		    port.count * UINT64_C(65535)) <= 4095);
+		SMLM_CHECK(unit, 2 * distance(volts * 4095,
+		    port.count * UINT64_C(3300000)) <= 4095);
+	}
+}
+
+/* The arithmetic of both scales at the widest converter and the greatest whole. */
+static void
+test_analog_scaled_widest(smlm_unit_t *unit)
+{
+	SMLM_CHECK_EQ(unit, smlm_analog_scaled(65535, 65535, INT32_MAX),
+	    INT32_MAX);
+	SMLM_CHECK_EQ(unit, smlm_analog_scaled(65534, 65535, INT32_MAX),
+	    2147450879);
+	SMLM_CHECK_EQ(unit, smlm_analog_scaled(65535, 65535, 65535), 65535);
+	/* The most that the division leaves over. */
+	SMLM_CHECK_EQ(unit, smlm_analog_scaled(65535, 65535, 2147450879),
+	    2147450879);
+	SMLM_CHECK_EQ(unit, smlm_analog_scaled(1, 1, INT32_MAX), INT32_MAX);
+}
+
 /* ---- two entries at once ---- */
 
 static uint64_t
@@ -264,6 +341,7 @@ test_two_at_once(smlm_unit_t *unit)
 {
 	const uint32_t pwm = SMLM_KINDS_KIND_Pwm_output;
 	const uint32_t pin = SMLM_KINDS_KIND_Pin_output;
+	const uint32_t analog = SMLM_KINDS_KIND_Analog_input;
 	char line[256];
 
 	SMLM_CHECK_EQ(unit, load_two(unit, pwm, FIRST, pwm, SECOND, line,
@@ -280,12 +358,19 @@ test_two_at_once(smlm_unit_t *unit)
 	    sizeof(line)), SMLM_OK);
 	SMLM_CHECK_EQ(unit, load_two(unit, pwm, FIRST, pin, SECOND, line,
 	    sizeof(line)), SMLM_OK);
+	/* A pad is an input or an output; two inputs share no more than a call. */
+	SMLM_CHECK_EQ(unit, load_two(unit, analog, "A0", pin, "A0", line,
+	    sizeof(line)), SMLM_ERR_CATALOG);
+	SMLM_CHECK_EQ(unit, load_two(unit, analog, "A0", analog, "A1", line,
+	    sizeof(line)), SMLM_OK);
 }
 
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_pwm_entries),
 	SMLM_UNIT_CASE(test_pwm_set),
 	SMLM_UNIT_CASE(test_pwm_ends),
+	SMLM_UNIT_CASE(test_analog_scales),
+	SMLM_UNIT_CASE(test_analog_scaled_widest),
 	SMLM_UNIT_CASE(test_two_at_once),
 };
 

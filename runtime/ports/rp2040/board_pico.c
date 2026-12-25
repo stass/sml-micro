@@ -49,19 +49,38 @@
 	ROW(A2, "A2", 28)	\
 	ROW(LED, "LED", 25)
 
+/* The analog inputs, by the converter's number of each. */
+#define	INPUTS(ROW)	\
+	ROW(GP26, "GP26", 0)	\
+	ROW(GP27, "GP27", 1)	\
+	ROW(GP28, "GP28", 2)	\
+	ROW(A0, "A0", 0)	\
+	ROW(A1, "A1", 1)	\
+	ROW(A2, "A2", 2)
+
+/* The converter's reference is the board's supply of 3.3 V, not measured. */
+#ifdef SMLM_ANALOG_SEED_REFERENCE
+const uint32_t smlm_analog_full_scale = 3000000;
+#else
+const uint32_t smlm_analog_full_scale = 3300000;
+#endif
+
 enum {
 	OUTPUTS(SMLM_PIN_NUMBER)
 	OUTPUTS(SMLM_PWM_NUMBER)
+	INPUTS(SMLM_ANALOG_NUMBER)
 };
 
 static const smlm_unit_t units[] = {
 	OUTPUTS(SMLM_PIN_UNIT)
 	OUTPUTS(SMLM_RP2040_PWM_UNIT)
+	INPUTS(SMLM_RP2040_ANALOG_UNIT)
 };
 
 static const smlm_device_t devices[] = {
 	OUTPUTS(SMLM_PIN_ENTRY)
 	OUTPUTS(SMLM_PWM_ENTRY)
+	INPUTS(SMLM_ANALOG_ENTRY)
 };
 
 const smlm_board_t smlm_board = {

@@ -1,0 +1,13 @@
+# The kinds of a pin of a board whose voltage is read.
+
+structure = "Analog"
+
+# A voltage that each call measures once: read answers it as a part of the
+# converter's full scale, from 0 to 65535, and microvolts in millionths of a volt.
+[kind.input]
+ends = ["release"]
+default_end = "release"
+
+[kind.input.operations]
+microvolts = { form = "call", results = ["i32"], price = 1 }
+read = { form = "call", results = ["i32"], price = 1 }

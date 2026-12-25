@@ -192,7 +192,8 @@ fun thermometer ({sensor : I2c.device}, _ : unit Process.mailbox) = measure sens
   blinking LED, for somebody new to all this.
 - [docs/language/](docs/language): notes for programmers: how to write a process
   that [waits in several steps](docs/language/waiting.md),
-  [regions and locality](docs/language/locality.md), and
+  [regions and locality](docs/language/locality.md),
+  [reading a voltage](docs/language/analog.md), and
   [what a pin does when the app ends](docs/language/devices.md).
 - [docs/implementation-plan.md](docs/implementation-plan.md): milestones,
   work items, design gates and the working method.

@@ -5,8 +5,7 @@
    cannot tell leaves the identification and every number as they were, what
    it can tell changes the identification, and a fault is refused with exactly
    its reason and its line.  The identification of each kind of the release is
-   pinned to the
-   digest that another implementation of BLAKE2b computed. *)
+   pinned to the digest that another implementation of BLAKE2b computed. *)
 
 let bus =
   "structure = \"Bus\"\n\
@@ -156,7 +155,8 @@ let release () =
   let stated (kind : Kind.t) = (kind.name, hex kind.identification) in
   Alcotest.(check (list (pair string string)))
     "the kinds, each with its identification"
-    [ ("ColorLed.strip", "bdc7ae4932278fd1"); ("Pin.output", "0eff753db215f522"); ("Pwm.output", "4c63ee040962afcc") ]
+    [ ("Analog.input", "22766d49608026a1"); ("ColorLed.strip", "bdc7ae4932278fd1"); ("Pin.output", "0eff753db215f522");
+      ("Pwm.output", "4c63ee040962afcc") ]
     (List.concat_map
        (fun (declared : Kind.structure) -> List.map stated declared.kinds)
        (Kinds.release ()))
@@ -340,8 +340,9 @@ let of_a_build () =
     Alcotest.(check (result (list string) string)) what expected (names files)
   in
   let door = swapped "\"Bus\"" "\"Door\"" in
-  check "with a product's" (Ok [ "Bus"; "ColorLed"; "Door"; "Pin"; "Pwm" ]) [ ("d.toml", door); ("b.toml", bus) ];
-  check "in the other order" (Ok [ "Bus"; "ColorLed"; "Door"; "Pin"; "Pwm" ]) [ ("b.toml", bus); ("d.toml", door) ];
+  check "with a product's" (Ok [ "Analog"; "Bus"; "ColorLed"; "Door"; "Pin"; "Pwm" ]) [ ("d.toml", door); ("b.toml", bus) ];
+  check "in the other order" (Ok [ "Analog"; "Bus"; "ColorLed"; "Door"; "Pin"; "Pwm" ])
+    [ ("b.toml", bus); ("d.toml", door) ];
   check "one of the release" (Error "p.toml: structure Pin: this smlmc's release has a structure Pin")
     [ ("p.toml", swapped "\"Bus\"" "\"Pin\"") ];
   check "one of the Basis" (Error "l.toml: structure List: the Basis has a structure List")

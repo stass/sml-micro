@@ -13,15 +13,19 @@
 #include "devices.h"
 #include "runner_devices.h"
 
+#define	ANALOG_INPUT_ID	{ 0x22, 0x76, 0x6d, 0x49, 0x60, 0x80, 0x26, 0xa1 }
 #define	COLOR_LED_STRIP_ID						\
 	{ 0xbd, 0xc7, 0xae, 0x49, 0x32, 0x27, 0x8f, 0xd1 }
 #define	PIN_OUTPUT_ID	{ 0x0e, 0xff, 0x75, 0x3d, 0xb2, 0x15, 0xf5, 0x22 }
 #define	PWM_OUTPUT_ID	{ 0x4c, 0x63, 0xee, 0x04, 0x09, 0x62, 0xaf, 0xcc }
 #define	PROBE_ID	{ 0x71, 0xcb, 0x84, 0x6b, 0x72, 0xfb, 0x54, 0x9f }
 
-enum { COLOR_LED_STRIP, PIN_OUTPUT, PWM_OUTPUT, PROBE, RUNNER_KINDS };
+enum { ANALOG_INPUT, COLOR_LED_STRIP, PIN_OUTPUT, PWM_OUTPUT, PROBE, RUNNER_KINDS };
 
 /* Each table is in the order of the operations' names. */
+static const smlm_operation_t analog_operations[] = {
+	{ .results = 1, .units = 1 },				/* microvolts */
+	{ .results = 1, .units = 1 } };				/* read */
 static const smlm_operation_t strip_operations[] = {
 	{ .results = 1, .units = 1 },				/* length */
 	{ .arguments = 2, .results = 1, .units = 1 },		/* set */
@@ -47,6 +51,9 @@ static const smlm_parameter_t strip_parameters[STRIP_PARAMETERS] = {
 	{ .least = 0, .greatest = 3 }, { .least = 1, .greatest = 65535 } };
 
 static const smlm_kind_t runner_kinds[RUNNER_KINDS] = {
+	[ANALOG_INPUT] = { .operations = analog_operations,
+	    .operation_count = 2, .end_count = 1,
+	    .identification = ANALOG_INPUT_ID },
 	[COLOR_LED_STRIP] = { .operations = strip_operations,
 	    .operation_count = 3, .parameters = strip_parameters,
 	    .parameter_count = STRIP_PARAMETERS, .end_count = 2,
@@ -116,6 +123,40 @@ pin_set(void *state, uint32_t on, uint32_t b, uint32_t c)
 	print_call(state, 0);
 	printf(" %" PRIu32 " =\n", on);
 	return (0);
+}
+
+/*
+ * A knob on a supply of 3.3 V, from one end of its way to the other in six steps
+ * and back to the start, each place being held for two conversions.
+ */
+static uint64_t
+analog_answer(void *state, uint32_t operation, uint32_t full)
+{
+	runner_device_state_t *device = state;
+	const uint32_t place = device->serial++ / 2 % 7;
+	const uint32_t answer = (uint32_t)((uint64_t)full * place / 6);
+
+	print_call(state, operation);
+	printf(" = %" PRIu32 "\n", answer);
+	return (answer);
+}
+
+static uint64_t
+analog_microvolts(void *state, uint32_t a, uint32_t b, uint32_t c)
+{
+	(void)a;
+	(void)b;
+	(void)c;
+	return (analog_answer(state, 0, 3300000));
+}
+
+static uint64_t
+analog_read(void *state, uint32_t a, uint32_t b, uint32_t c)
+{
+	(void)a;
+	(void)b;
+	(void)c;
+	return (analog_answer(state, 1, UINT16_MAX));
 }
 
 /* As a counter of 8 ns to a count that makes periods up to a second. */
@@ -227,6 +268,8 @@ static const int64_t strip_values[STRIP_PARAMETERS] = { 0, 1 };
 static const smlm_range_t strip_admits[STRIP_PARAMETERS] = { { 0, 0 },
 	{ 1, 1 } };
 
+static smlm_device_call_t *const analog_calls[] = { analog_microvolts,
+    analog_read };
 static smlm_device_call_t *const strip_calls[] = { strip_length, strip_set,
 	strip_show };
 static smlm_device_call_t *const pin_calls[] = { pin_set };
@@ -234,8 +277,9 @@ static smlm_device_call_t *const pwm_calls[] = { pwm_set };
 static smlm_device_call_t *const probe_calls[] = { probe_drop, never,
 	probe_read, probe_ready, never, probe_named, never, probe_wide };
 static smlm_device_call_t *const *const runner_calls[RUNNER_KINDS] = {
-	[COLOR_LED_STRIP] = strip_calls, [PIN_OUTPUT] = pin_calls,
-	[PWM_OUTPUT] = pwm_calls, [PROBE] = probe_calls };
+	[ANALOG_INPUT] = analog_calls, [COLOR_LED_STRIP] = strip_calls,
+	[PIN_OUTPUT] = pin_calls, [PWM_OUTPUT] = pwm_calls,
+	[PROBE] = probe_calls };
 
 static uint32_t
 class_needs(const smlm_sections_t *sections, uint32_t index)

@@ -247,8 +247,9 @@ struct smlm_kind {
  * after it the arguments, zero for one that the operation does not have.  The
  * low half of the answer is the first result and the high half the second; what
  * the operation does not have is not looked at.  The engine calls it on its own
- * thread, one call at a time.  It never waits, calls no function of the engine
- * and reads nothing of it.
+ * thread, one call at a time.  It calls no function of the engine and reads
+ * nothing of it, and it never waits, but for a time that the chip fixes and the
+ * function counts itself, within the operation's price.
  */
 typedef uint64_t smlm_device_call_t(void *state, uint32_t first,
     uint32_t second, uint32_t third);

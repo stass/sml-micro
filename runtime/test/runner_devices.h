@@ -13,8 +13,8 @@
  *
  * for the device in that place among those of the process in slot S, of
  * generation G, with a number for each argument and for each part of the
- * answer.  Its kinds are the pin of a release and the kind that the
- * differential test of apps declares.
+ * answer, a number of a signed type with its sign.  Its kinds are a release's and
+ * the kind that the differential test of apps declares.
  */
 
 #ifndef SMLM_RUNNER_DEVICES_H
@@ -31,6 +31,7 @@ enum { RUNNER_DEVICES = 64 };
 typedef struct {
 	uint32_t	slot;		/* of the holder */
 	uint32_t	place;		/* among the holder's devices */
+	uint32_t	serial;		/* the conversions so far */
 } runner_device_state_t;
 
 typedef struct {

@@ -62,9 +62,24 @@
 
 #define	LED_GPIO	17
 
+/* The analog inputs, by the converter's number of each. */
+#define	INPUTS(ROW)	\
+	ROW(A0, "A0", 0)	\
+	ROW(A1, "A1", 1)	\
+	ROW(A2, "A2", 2)	\
+	ROW(A3, "A3", 3)
+
+/* The converter's reference is the board's supply of 3.3 V, not measured. */
+#ifdef SMLM_ANALOG_SEED_REFERENCE
+const uint32_t smlm_analog_full_scale = 3000000;
+#else
+const uint32_t smlm_analog_full_scale = 3300000;
+#endif
+
 enum {
 	OUTPUTS(SMLM_PIN_NUMBER)
 	OUTPUTS(SMLM_PWM_NUMBER)
+	INPUTS(SMLM_ANALOG_NUMBER)
 	UNIT_LED
 };
 
@@ -73,6 +88,7 @@ SMLM_RP2040_GENERATOR(led_generator, 0, 1);
 static const smlm_unit_t units[] = {
 	OUTPUTS(SMLM_PIN_UNIT)
 	OUTPUTS(SMLM_RP2040_PWM_UNIT)
+	INPUTS(SMLM_RP2040_ANALOG_UNIT)
 	SMLM_COLOR_LED_UNIT(UNIT_LED, LED_GPIO, SMLM_RP2040_FIRST_GENERATOR)
 };
 
@@ -84,6 +100,7 @@ static const smlm_unit_t units[] = {
 static const smlm_device_t devices[] = {
 	OUTPUTS(SMLM_PIN_ENTRY)
 	OUTPUTS(SMLM_PWM_ENTRY)
+	INPUTS(SMLM_ANALOG_ENTRY)
 	LED_ENTRY("NEOPIXEL")
 	LED_ENTRY("LED")
 };

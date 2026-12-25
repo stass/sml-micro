@@ -223,9 +223,10 @@ smlm_need_kinds("the tables of the RP2040's boards")
 foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
     engine_hang exchange_probed exchange_unmasked fast_pulses short_latch)
 	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c
-	    pin.c pwm.c color_led.c board_kb2040.c
+	    pin.c pwm.c analog.c color_led.c board_kb2040.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins)
@@ -385,6 +386,24 @@ smlm_rp2040_port_test(seed_wave_at_once "test_pwm.c;pwm.c" engine
 # No engine runs in these: the room is the test's own.
 set_target_properties(rp2040_pwm rp2040_seed_high_one_off
     rp2040_seed_wave_at_once PROPERTIES SMLM_ARENA_BYTES 98304)
+
+# The analog inputs, at the rails that the pads give themselves, with the seeds of
+# the converter's own count handed out, of another board's reference, of a wait
+# for the converter's flag, and of a conversion begun while another is at work.
+set(analog test_analog.c)
+smlm_rp2040_port_test(analog ${analog} engine)
+smlm_rp2040_port_test(seed_analog_count
+    "${analog};${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c" engine
+    SMLM_ANALOG_SEED_COUNT)
+smlm_rp2040_port_test(seed_analog_reference "${analog};board_kb2040.c" engine
+    SMLM_ANALOG_SEED_REFERENCE)
+smlm_rp2040_port_test(seed_analog_unbounded "${analog};analog.c" engine
+    SMLM_RP2040_SEED_WAIT_UNBOUNDED)
+smlm_rp2040_port_test(seed_analog_overdue "${analog};analog.c" engine
+    SMLM_RP2040_SEED_OVERDUE_TAKEN)
+set_target_properties(rp2040_analog rp2040_seed_analog_count
+    rp2040_seed_analog_reference rp2040_seed_analog_unbounded
+    rp2040_seed_analog_overdue PROPERTIES SMLM_ARENA_BYTES 98304)
 
 # The float vectors through the runtime's own steps, with its seed.
 include(${PROJECT_SOURCE_DIR}/ports/arm-m/float_steps.cmake)

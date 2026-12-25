@@ -73,6 +73,7 @@ test_table(void)
 		{ DEVICE(A_b__c) },
 		{ DEVICE(A__b_c) },
 		{ DEVICE(Bus_device) },
+		{ DEVICE(Analog_input) },
 		{ DEVICE(ColorLed_strip) },
 		{ DEVICE(Pin_output) },
 		{ DEVICE(Pwm_output) },
