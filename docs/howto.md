@@ -4453,6 +4453,15 @@ Run from repo root.
   `spec/slot/slot.dl` (`line_kind`, `field_of`, `follow`), then
   `state_line()` in the reader and the writer in `fuzz_slot.c`; a change
   of place, capacity, header or lines raises `format`.
+* `smlm new NAME` (a first project): `tools/smlm/new_project.{h,c}` writes
+  `NAME/NAME.sml` + `NAME/NAME.toml`, the bytes of
+  `examples/blink/blink.{sml,toml}` put in by `#embed` (a change of
+  them rebuilds smlm). Test `compiler/test/end_to_end/new_project.rb`
+  (end-to-end): files, refusals, `smlm run`'s build, the pin's changes from
+  `app_runner_switch`'s `called` lines (its clock counts ms). The page a
+  newcomer follows, `docs/first-blink.md`, quotes messages of
+  `board_words.c`, `program_words.c`, `new_project.c` and smlmc: change
+  one -> change the page.
 * `smlm run [IMAGE]`, `smlm stop` (a board's app slot): `smlm.c`
   `run_board()` -> `make_program()` (image read + judged; w/o IMAGE the
   current directory's project: `project.{h,c}` finds the one `NAME.toml` +

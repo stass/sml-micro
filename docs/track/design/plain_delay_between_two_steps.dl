@@ -1,0 +1,13 @@
+item(id: :plain_delay_between_two_steps, title: "A pause between two steps has no short form", severity: :low) {
+  body(text: """
+    A person who comes from Arduino or Python looks for "on, wait, off, wait". Here it is
+    Process.receiveBy (inbox, Time.deadline (Time.fromMilliseconds 250)) on a mailbox that nobody
+    writes to, with an annotation, inbox : unit Process.mailbox, that only this use needs, and it
+    goes wrong silently on the day somebody does write to it. So examples/blink uses a repeating
+    timer, whose message says nothing, `()`, and waits by Process.receive ticks: on, wait, off, wait
+    as in the others, but the pause's length stands in another function, and two pauses of
+    different lengths are counted in ticks. A form of its own, such as Process.sleep (mailbox, duration)
+    that leaves messages where they are, would be new surface for the owner to decide; the
+    question is worth asking once more people have read the example.
+    """).
+}

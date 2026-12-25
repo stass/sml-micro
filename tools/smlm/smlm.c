@@ -11,18 +11,20 @@
  * puts an image on a board that is attached, or removes the one there:
  *
  *	smlm IMAGE...
+ *	smlm new NAME
  *	smlm run [IMAGE]
  *	smlm stop
  *	smlm --schedule FILE [--trace FILE]
  *	    [--limit-bytes N] [--limit-records N] [--limit-line N]
  *	    [--limit-memory N] [--limit-fuel N] [--limit-loads N]
  *
- * run and stop are commands for a board, and only as the first argument; an
- * image file of such a name is given as ./run.  smlm run alone builds the
- * project of the current directory (project.h), and is refused where a file
- * named run lies.  The work on the board is board.h's: smlm reads and judges
- * the image as it does one it runs itself, and nothing is sent to a board
- * before.
+ * new makes a directory with a program to start from (new_project.h).  run and
+ * stop are commands for a board.  All three are commands only as the first
+ * argument; an image file of such a name is given as ./run.  smlm run alone
+ * builds the project of the current directory (project.h), and is refused where
+ * a file named run lies.  The work on the board is board.h's: smlm reads and
+ * judges the image as it does one it runs itself, and nothing is sent to a
+ * board before.
  *
  * Each option serves smlm's job of running images on a host, by the host
  * policy its command line states: a schedule
@@ -114,6 +116,7 @@
 #include "engine.h"
 #include "fault_words.h"
 #include "host_loop.h"
+#include "new_project.h"
 #include "project.h"
 #include "schedule.h"
 #include "section_file.h"
@@ -223,6 +226,7 @@ static void
 usage(void)
 {
 	fputs("usage: smlm IMAGE...\n"
+	    "       smlm new NAME\n"
 	    "       smlm run [IMAGE]\n"
 	    "       smlm stop\n"
 	    "       smlm --schedule FILE [--trace FILE]\n"
@@ -539,6 +543,14 @@ run(held_t *h, int argc, char *argv[])
 		/* Heard only if standard error is open. */
 		say(NULL, "cannot hold a closed standard descriptor");
 		return (HOST_EXIT_REFUSED);
+	}
+	if (argc >= 2 && strcmp(argv[1], "new") == 0) {
+		if (argc != 3 || argv[2][0] == '-') {
+			usage();
+			return (HOST_EXIT_REFUSED);
+		}
+		return (new_project(argv[2]) ?
+		    HOST_EXIT_SUCCESS : HOST_EXIT_REFUSED);
 	}
 	if (run_board(h, argc, argv, &status))
 		return (status);

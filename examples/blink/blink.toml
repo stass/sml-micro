@@ -1,0 +1,2 @@
+[devices]
+led = "D7"  # the pin that your LED is on, as the board's maker names it

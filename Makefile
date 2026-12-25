@@ -302,6 +302,7 @@ stage-smlmc: kinds-c
 # (compiler/test/end_to_end/kinds.rb).
 # Then the programs of compiler/test/end_to_end/apps.rb, built with their
 # manifests and run through smlm_load, compared with the private runner.
+# Then smlm run on projects, and smlm new, whose program is built and run.
 check-end-to-end: stage-smlmc
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' \
@@ -318,6 +319,9 @@ check-end-to-end: stage-smlmc
 	    '$(abspath $(BUILD))/board-run'
 	$(RUBY) compiler/test/end_to_end/fault_lines.rb '$(abspath $(BUILD))/bin' \
 	    '$(abspath $(BUILD))/fault-lines'
+	$(RUBY) compiler/test/end_to_end/new_project.rb '$(abspath $(BUILD))/bin' \
+	    '$(abspath $(BUILD))/runtime/plain/test/app_runner_switch' \
+	    '$(abspath $(BUILD))/new-project'
 	$(RUBY) compiler/test/layout_facts/admitted.rb \
 	    '$(abspath $(BUILD))/compiler/default/compiler/test/layout_facts/shape_image.exe' \
 	    '$(abspath $(BUILD))/bin/smlm-verify' compiler/test/layout_facts \

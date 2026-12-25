@@ -382,7 +382,8 @@ if(NOT CMAKE_CROSSCOMPILING)
 
 	# smlm's work on a board (tools/smlm/board.h), and under it the
 	# computer: the list of USB devices, which each system gives its own way,
-	# a board's console and the runs of picotool.
+	# a board's console and the runs of picotool; and the project that a
+	# person starts from.
 	if(APPLE)
 		set(smlm_usb_devices usb_devices_macos.c)
 	elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -395,9 +396,9 @@ if(NOT CMAKE_CROSSCOMPILING)
 		    "source for it")
 	endif()
 	add_library(smlm_board STATIC)
-	foreach(source IN ITEMS board.c board_words.c console.c own_path.c
-	    fault_words.c picotool.c program_words.c
-	    project.c source_map.c tool_run.c usb_text.c ${smlm_usb_devices})
+	foreach(source IN ITEMS board.c board_words.c console.c fault_words.c
+	    new_project.c own_path.c picotool.c program_words.c project.c
+	    source_map.c tool_run.c usb_text.c ${smlm_usb_devices})
 		target_sources(smlm_board PRIVATE
 		    ${smlm_root}/tools/smlm/${source})
 	endforeach()

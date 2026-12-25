@@ -17,6 +17,8 @@ and the interfaces still change without notice.
 | In progress | access to devices: pins, serial lines, I2C; faster execution |
 | Not started | embedding in C firmware, sleep, restarting failed processes, Zephyr, a release |
 
+To see an LED blink on a board, start at [Blink an LED](docs/first-blink.md).
+
 Programs run on macOS, Linux and FreeBSD, on QEMU's `mps3-an547` machine, and
 on three boards: Alif's Ensemble DevKit (Cortex-M55), Nordic's nRF54L15-PDK
 (Cortex-M33) and Adafruit's KB2040 (RP2040, Cortex-M0+), which is not tuned for
@@ -186,6 +188,8 @@ fun thermometer ({sensor : I2c.device}, inbox) = measure (sensor, inbox)
 ## Documents
 
 - [docs/design/](docs/design/README.md): the design, the one normative document, one file per section.
+- [docs/first-blink.md](docs/first-blink.md): from a board in its box to a
+  blinking LED, for somebody new to all this.
 - [docs/language/](docs/language): notes for programmers: how to write a process
   that [waits in several steps](docs/language/waiting.md),
   [regions and locality](docs/language/locality.md), and
