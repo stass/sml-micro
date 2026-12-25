@@ -4320,7 +4320,16 @@ Run from repo root.
   `CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE`, else pairing setup faults at boot;
   a debugger that halts the core while the radio runs (probe-rs verify after a
   load) makes the controller stop w/ a kernel oops, gone after the runner's
-  reset.
+  reset. A start that opened Bluetooth takes 7 times as long for each flash
+  write to its end, advertising or not.
+* nRF54L15 console at 1,000,000 baud (design 28, "The rate"; the test firmware
+  stays at 115200): Zephyr's async UART API, not `uart_irq_*`, which loses bytes
+  beside the radio; start the receiver again on `UART_RX_DISABLED`, since each
+  change of the port's rate gives framing errors. Host: macOS
+  `termios` + `stty` refuse the rate -> `ioctl` `IOSSIOSPEED` behind the raw
+  settings; send nothing for 10 ms behind the opening. Probe firmware + host
+  scripts (lines, flash, cuts, resets, pads):
+  records:measurements/2026-12-25-serial-loader-on-the-nrf54l15/scripts@7bceb90.
 * Zephyr port (`runtime/ports/zephyr/`): `make zephyr-nrf54l15 BUILD=DIR`
   (needs fetch + fetch-zephyr, ARM_TOOLCHAIN) -> `BUILD/zephyr/zephyr_<case>.elf`
   (`ZEPHYR_CASES`; one: `zephyr-nrf54l15-app`; ~1 min each; a failed build leaves

@@ -9,5 +9,5 @@ item(id: :serial_report_lines_unchecked, title: "A report's lines behind the fir
     it was not. The bridge's USB side has checks of its own; the UART between the chips has none.
     """).
   idea(name: :failure_heard_twice, claim: "Taking a report that names a failure only when the next one says the same removes every wrong failure of test_random_losses, at a cost of one report interval for a real one", verdict: :untested,
-    evidence: "Not run: worth it only if Z1.N15's thousand lines show damaged bytes on the board's wire.").
+    evidence: "Not run: worth it only if the board's wire damages bytes, and in 1,000 lines of 159 characters from the board at 115200 and at 1,000,000 baud none was damaged; records:measurements/2026-12-25-serial-loader-on-the-nrf54l15.md@7bceb90").
 }

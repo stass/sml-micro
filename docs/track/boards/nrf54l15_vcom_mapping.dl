@@ -30,5 +30,8 @@ item(id: :nrf54l15_vcom_mapping, title: "Which macOS device is the PDK's serial 
     Decided (coordinator): the runner asserts DTR on open as a terminal does and relies on
     nothing else of it, so no board case asserts a DTR rule and the strict case is removed;
     the observation stays as the record of what this probe does.
+    With the port closed the J-Link OB also held the chip's receive line, P1.05, high against
+    the chip's own pull down, where the user guide has the lines released
+    (records:measurements/2026-12-25-serial-loader-on-the-nrf54l15.md@7bceb90).
     """).
 }
