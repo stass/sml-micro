@@ -1942,6 +1942,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Device_watch, _ -> refuse Device_watch exp.span
   | Instant_after, [ duration ] ->
       compute builder (Core_ir.instant_after cx.state.authority ~duration)
+  | Sleep, [ instant ] -> compute builder (Core_ir.sleep cx.state.authority ~instant)
   | Timer { repeats }, duration :: value ->
       let message = message_of cx exp primitive ~arg_ty in
       define cx builder name exp.span result
@@ -2067,7 +2068,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | Bytes_seal | Bytes_seal_in
       | Expect | Reply
       | Receive { form = Waiting | Into_region | Until_instant | Closing_target; origin = _ }
-      | Instant_after | Timer _ | Cancel | Own_address | Service_address
+      | Instant_after | Sleep | Timer _ | Cancel | Own_address | Service_address
       | Service_number _ ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"

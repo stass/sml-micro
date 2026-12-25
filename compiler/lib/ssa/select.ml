@@ -95,7 +95,7 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_steb | Opcode_freeze | Opcode_callc | Opcode_tailcallc
   | Opcode_send | Opcode_sends | Opcode_recv | Opcode_recvr | Opcode_self
   | Opcode_whereis | Opcode_recvby | Opcode_due | Opcode_timer | Opcode_cancel | Opcode_expect
-  | Opcode_reply | Opcode_device
+  | Opcode_reply | Opcode_device | Opcode_sleep
   | Opcode_buildw | Opcode_truncw | Opcode_ldeh | Opcode_ldehs | Opcode_steh | Opcode_ldby ->
       false
 
@@ -988,6 +988,11 @@ let message_step (scratch : scratch) (step : Core_ir.message_step) =
   | Instant_after duration ->
       let duration = second scratch Opcode_due duration 0 in
       { nothing with scratch = loaded scratch; steps = [ at_result Opcode_due duration ] }
+  | Sleep instant ->
+      let instant = from_slot scratch instant 0 in
+      { nothing with
+        scratch = loaded scratch;
+        steps = [ { opcode = Opcode_sleep; a = instant; second = Immediate 0 } ] }
   | Own_address -> { nothing with steps = [ at_result Opcode_self (Immediate 0) ] }
   | Service_address service ->
       let service = second scratch Opcode_whereis service 0 in
@@ -1004,7 +1009,7 @@ let awaited : Ssa_ir.operation -> awaited option = function
       Some { message; by_deadline = false }
   | Compute
       ( Message_step
-          ( Send _ | Instant_after _ | Timer _ | Device_call _ | Cancel _ | Expect | Reply _ | Own_address
+          ( Send _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Cancel _ | Expect | Reply _ | Own_address
           | Service_address _ )
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Call_with_environment _ | Call_value _ | Construct _ | New_ref _ | Read_ref _

@@ -365,6 +365,7 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (mailbox a) (pid a)))
   | Time_due -> Types.monomorphic (arrow (integer U64) (integer U64))
+  | Process_sleep -> Types.monomorphic (arrow (integer U64) unit)
   | Process_send_after | Process_send_every ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a ->

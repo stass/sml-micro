@@ -83,6 +83,7 @@ type act =
       (** a receive found the place of a canceled registration at the head of the mailbox
           and removed it; the receive itself is still to come *)
   | Made_instant of Logical_time.ticks
+  | Slept  (** went on, the clock being later than the instant of its sleep *)
   | Called of { device : int; operation : int; arguments : Exact.t list; answers : Exact.t list }
       (** an operation, by its number, of the device in this place among those of
           the process, with what crossed and what the driver answered *)
@@ -131,7 +132,9 @@ type choice =
 (** Why a choice cannot be. *)
 type misfit =
   | No_process  (** none has this address, or it has ended *)
-  | Waits  (** it receives, its mailbox is empty, and its deadline has not come *)
+  | Waits
+      (** it receives, its mailbox is empty, and its deadline has not come; or it
+          sleeps, and the clock has not gone past the instant *)
   | Not_a_send  (** [Mailbox_full] for another act *)
   | Not_a_resource_fault  (** a fault that only the program can cause *)
   | Not_due  (** the process has no timer of this token that is due *)

@@ -7,5 +7,15 @@ item(id: :endless_entry_needs_a_type, title: "A first program that blinks foreve
     writes, so either a free result type is taken for unit, which no caller can see, or the
     diagnostic names the result. Example: runtime/test/device_apps/ready/lamp.sml without its
     annotation.
+
+    The mailbox has the same trouble since Process.sleep: a process that only blinks uses none, and
+    examples/blink still writes `fun main ({led : Pin.output}, _ : unit Process.mailbox) = blink led`
+    and `fun blink led : unit`, both annotations for the entry alone. Recommended: where the type of
+    the messages or the result is free, take unit for it, in Process_entry.find and
+    Process_entry.declared (which holds a use of the class's service to it) and as the arguments of the
+    root's instance in Mono; a free type anywhere else in the entry stays refused. Then the program is
+    `fun main ({led : Pin.output}, _) = blink led`. An entry that takes the record alone, `fun main
+    {led : Pin.output} = blink led`, would be shorter still, but is a second form of an entry, and
+    new surface: design 12 has the pair of the argument and the mailbox.
     """).
 }

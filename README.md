@@ -164,20 +164,20 @@ fun question out = Buffer.buildInto (out, <<0:u8>>)
 fun number (answer : bytes) =
   case answer of <<n:i16be>> => SOME n | _ => NONE
 
-fun measure (sensor, inbox : unit Process.mailbox) : unit =
+fun measure sensor : unit =
   (I2c.exchange (sensor, 2, question);                (* ask for two bytes *)
-   Process.receiveBy (inbox, Time.deadline (Time.fromSeconds 1));  (* wait *)
+   Process.sleep (Time.fromSeconds 1);                (* wait *)
    case I2c.answer (sensor, number) of                (* look at the answer *)
      Ok (SOME n) => Service.send (Services.display, Celsius n)
    | _ => Service.send (Services.display, NoReading);
-   measure (sensor, inbox))                           (* and again *)
+   measure sensor)                                    (* and again *)
 
-fun thermometer ({sensor : I2c.device}, inbox) = measure (sensor, inbox)
+fun thermometer ({sensor : I2c.device}, _ : unit Process.mailbox) = measure sensor
 ```
 
 - **Talking to a device never blocks.** `exchange` starts the work and returns
-  at once; the answer is there to be looked at later. Nobody writes to this
-  process, so its `receiveBy` just waits for a second.
+  at once; the answer is there to be looked at later. `sleep` lets a second pass
+  for this process alone; the others go on.
 - **A sensor that is broken or missing** gives `NoReading`, and the program
   goes on asking.
 - **Bytes have a layout.** `<<n:i16be>>` matches an answer of exactly two bytes

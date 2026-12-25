@@ -136,6 +136,7 @@ type message_step =
       given : given;
     }
   | Instant_after of operand
+  | Sleep of operand
   | Timer of { duration : operand; repeats : bool; message : message; value : operand list }
   | Device_call of {
       device : operand;
@@ -346,6 +347,7 @@ let receive_by (_ : Core_name.authority) ~deadline ~closes ~message ~origin ~giv
   Message_step (Receive_by { deadline; closes; message; origin; given })
 
 let instant_after (_ : Core_name.authority) ~duration = Message_step (Instant_after duration)
+let sleep (_ : Core_name.authority) ~instant = Message_step (Sleep instant)
 
 let timer (_ : Core_name.authority) ~duration ~repeats ~message ~value =
   Message_step (Timer { duration; repeats; message; value })
@@ -384,6 +386,7 @@ let message_step_operands = function
   | Receive_by { deadline; closes; message = _; origin = _; given = _ } ->
       deadline :: Option.to_list closes
   | Instant_after duration -> [ duration ]
+  | Sleep instant -> [ instant ]
   | Timer { duration; repeats = _; message = _; value } -> duration :: value
   | Device_call { device; arguments; _ } -> device :: arguments
   | Cancel token -> [ token ]
@@ -657,6 +660,7 @@ let map_operands f computation =
             Receive_by
               { deadline = f deadline; closes = Option.map f closes; message; origin; given }
         | Instant_after duration -> Instant_after (f duration)
+        | Sleep instant -> Sleep (f instant)
         | Timer { duration; repeats; message; value } ->
             Timer { duration = f duration; repeats; message; value = fs value }
         | Reply { target; serial; message; value } ->
@@ -712,7 +716,7 @@ let rec renamed_in ~from ~into block =
     | ( Build { place = Appended_to _; _ }
       | Build_step (Copy _ | Put _)
       | Message_step
-          ( Send _ | Receive_by _ | Instant_after _ | Timer _ | Device_call _ | Cancel _ | Expect
+          ( Send _ | Receive_by _ | Instant_after _ | Sleep _ | Timer _ | Device_call _ | Cancel _ | Expect
           | Reply _ | Own_address | Service_address _ ) ) as computation ->
         computation
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Read_ref _ | Write_ref _

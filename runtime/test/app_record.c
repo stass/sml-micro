@@ -276,6 +276,18 @@ recorded_receive_by(const smlm_peers_t *peers, uint32_t slot,
 	return (receipt);
 }
 
+bool
+recorded_sleep(const smlm_peers_t *peers, uint32_t slot, uint64_t instant)
+{
+	const bool over = smlm_peers_sleep(peers, slot, instant);
+
+	if (over && peers != NULL) {
+		print_actor(peers, slot);
+		puts("slept");
+	}
+	return (over);
+}
+
 uint64_t
 recorded_instant(const smlm_peers_t *peers, uint32_t slot, uint64_t us)
 {

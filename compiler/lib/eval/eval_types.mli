@@ -112,6 +112,11 @@ type process =
       resume : Logical_time.ticks -> process;
       abandon : unit -> unit;
     }  (** resumed with the instant so many microseconds after the clock *)
+  | Sleeps_past of {
+      instant : Logical_time.ticks;
+      resume : unit -> process;
+      abandon : unit -> unit;
+    }  (** resumed once the clock is later than the instant *)
   | Calls_device of {
       device : int;
       call : Device_kind.call;

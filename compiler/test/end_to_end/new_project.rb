@@ -6,7 +6,7 @@
 #
 # smlm new, with the smlmc that lies beside smlm in BIN: what it makes is the
 # program of examples/blink, which smlm run builds as it stands, and which
-# APP_RUNNER runs: its pin must be set at each tick, on and off in turn; and what
+# APP_RUNNER runs: its pin must be set after each pause, on and off in turn; and what
 # it refuses changes nothing.  PATH leads to nothing, so there is no picotool and
 # no board is ever reached.
 #
@@ -24,12 +24,13 @@ class NewProject
   # What a newcomer gets wrong first, each a change of the program, whose message
   # the page for newcomers quotes.
   PAGE = File.expand_path("../../../docs/first-blink.md", __dir__)
-  SLIPS = [["Pin.set", "Pin.Set"], ["250, ()", "2.5, ()"], ["blink (led, ticks))", "blink (led, ticks)"]].freeze
+  SLIPS = [["Pin.set", "Pin.Set"], ["Milliseconds 250", "Milliseconds 2.5"], ["250);", "250)"], ["blink led)", "blink led"]].freeze
   # What smlm run says after the build, where picotool is missing or the board in use.
   NO_BOARD = /\A(Another command is using the board|picotool is missing\. )/
-  # The milliseconds from one change of the pin to the next, two blinks in a second:
-  # what the runner's clock counts.
-  HALF_BLINK = 250
+  # The ticks from one change of the pin to the next, of a millisecond each, by the
+  # runner's clock, which is read at each wake time: a pause of 250 is over at the
+  # first tick past it, counted from the first one past its start.
+  HALF_BLINK = 252
   CHANGES = 8
 
   attr_reader :failures

@@ -136,13 +136,13 @@ smlm_peers_t	*smlm_app_peers(const smlm_app_layout_t *l, void *normal,
 
 /*
  * The timer entries that each process of class c has: one for each of its
- * registration slots, and then, with a mailbox, one for the deadline of a
- * receive.
+ * registration slots, and then one for the wait it is in, a receive's deadline
+ * or a sleep, which a process without a mailbox can be in too.
  */
 static inline uint32_t
 smlm_class_timers(const smlm_class_t *c)
 {
-	return (c->registrations + (c->mailbox != 0));
+	return (c->registrations + 1);
 }
 
 /*

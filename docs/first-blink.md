@@ -95,7 +95,7 @@ smlm run
 says:
 
 ```
-Built blink, 660 bytes.
+Built blink, 964 bytes.
 Found a KB2040 running SMLMicro 0.1.
 Running. led is D7. It starts by itself whenever the board has power.
 Ctrl-C ends this command and leaves the program running.
@@ -111,18 +111,22 @@ charger too. To take the program off the board, type
 
 ## 4. Change the speed
 
-Open `blink.sml` in your editor and find this line near the end:
+Open `blink.sml` in your editor. This line is there twice:
 
 ```sml
-  (Process.sendEvery (ticks, Time.fromMilliseconds 250, ());
+   Process.sleep (Time.fromMilliseconds 250);
 ```
 
-It gives your program a tick every 250 thousandths of a second. The LED is on for one tick
-and off for one. Change `250` to `100`, save the file, and type `smlm run` again, still in
+It waits for 250 thousandths of a second: once while the LED is on, and once while it is
+off. Change both `250` to `100`, save the file, and type `smlm run` again, still in
 the directory `blink`. The new program takes the place of the old one.
 
-To keep the LED off for longer than it is on, wait for more ticks. Put a second line
-`Process.receive ticks;` under the one that follows `Pin.set (led, false);`.
+To keep the LED off for longer than it is on, write a larger number in the second line, the
+one under `Pin.set (led, false);`.
+
+For an exact rhythm, as of a clock, a pause is not enough: the time of the work between the
+pauses is added to them. For that there are ticks, which `Process.sendEvery` asks for; see
+[Waiting for messages](language/waiting.md).
 
 ## 5. Change the pin
 
@@ -154,15 +158,17 @@ Take one of the pins that it lists, and type `smlm run`.
 **You wrote something that the language does not take.** The program that was on the board
 before stays there and runs on. The second number is the place in the line.
 
-- `blink.sml:7:4: this name is not bound`: there is nothing of that name. Capital letters
+- `blink.sml:8:4: this name is not bound`: there is nothing of that name. Capital letters
   count: `Pin.Set` is not `Pin.set`.
-- `blink.sml:16:52: type mismatch in the argument of an application: expected int, found
+- `blink.sml:9:41: type mismatch in the argument of an application: expected int, found
   real`: a value of the wrong sort. You get this for 2.5 in place of 250, since the time must
   be a whole number (`int`), and 2.5 is not one (`real`).
-- ``blink.sml:15:1: syntax error: `fun` is not expected here``: a parenthesis is missing
-  above this place, sometimes several lines above: here the last one of line 11.
-- A `type mismatch` or `cyclic type` that is long and makes no sense: look for a missing `;`
-  at the end of that line or of one above it.
+- ``blink.sml:16:1: syntax error: `fun` is not expected here``: a parenthesis is missing
+  above this place, sometimes several lines above: here the last one of line 12.
+- `blink.sml:9:4: type mismatch in the applied expression, which must be a function: expected
+  'a -> 'b, found unit`: a `;` is missing at the end of that line.
+- Another `type mismatch`, or a `cyclic type`, that is long and makes no sense: look for a
+  missing `;` at the end of that line or of one above it.
 
 **`smlm` does not reach the board:**
 

@@ -1,7 +1,7 @@
-# An instant made from a duration, and the receive with a deadline. The
+# An instant made from a duration, the receive with a deadline and the sleep. The
 # descriptors are those of the case messages. Each function ends its spans in
 # its frame's last slot: function 0 with a word, function 1
-# with nine slots and with none, and function 2 makes the reservation that its
+# with nine slots and with none and with a sleep, and function 2 makes the reservation that its
 # receive takes.
 program(id: :deadlines, role: :test) {
   descriptor(number: 0, slots: 1, words: 0, largest: 4).
@@ -16,7 +16,8 @@ program(id: :deadlines, role: :test) {
   function(id: 1, last_slot: 255) {
     code(at: 0, size: 4, value: 0x66F30100).  # RECVBY r243,d1
     code(at: 4, size: 4, value: 0x66FC0200).  # RECVBY r252,d2
-    code(at: 8, size: 2, value: 0x0700).      # HALT r0
+    code(at: 8, size: 2, value: 0x6DFE).      # SLEEP r254
+    code(at: 10, size: 2, value: 0x0700).     # HALT r0
   }
   function(id: 2, last_slot: 6) {
     code(at: 0, size: 3, value: 0x341200).    # RESERVE 18

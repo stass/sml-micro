@@ -20,6 +20,7 @@
 #define	smlm_peers_expect	recorded_expect
 #define	smlm_peers_reply	recorded_reply
 #define	smlm_peers_cancel	recorded_cancel
+#define	smlm_peers_sleep	recorded_sleep
 /*
  * Stands in the scope of the step, for the number of the process's slot, which
  * the peers do not hold.

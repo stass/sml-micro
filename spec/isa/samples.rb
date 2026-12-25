@@ -60,6 +60,7 @@ module IsaSamples
     receive_by_outcome_past_frame: [[:recode, 3, "66 02 00 00"]],
     receive_by_nine_past_frame: [[:recode, 0, "66 F4 01 00", 1]],
     receive_by_no_slot_past_frame: [[:recode, 4, "66 FD 02 00", 1]],
+    sleep_instant_past_frame: [[:recode, 8, "6D FF", 1]],
     receive_by_descriptor_unknown: [[:recode, 3, "66 01 04 00"]],
     receive_by_reservation_short: [[:recode, 0, "34 11 00", 2]]
   }.freeze

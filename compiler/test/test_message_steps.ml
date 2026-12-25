@@ -465,8 +465,13 @@ let refusals =
     refused "a wait where none may be" one
       "@nosuspend fun next (m : int Process.mailbox) = Process.receive m\n\
        fun main ((), self) = ignore (next self)"
-      [ "p.sml:1:1: next is annotated @nosuspend, but next -> a receive waits for a message at \
+      [ "p.sml:1:1: next is annotated @nosuspend, but next -> a receive waits at \
          p.sml:1:49" ];
+    refused "a sleep where no wait may be" one
+      "@nosuspend fun rest () = Process.sleep (Time.fromSeconds 1)\n\
+       fun main ((), _ : int Process.mailbox) = rest ()"
+      [ "p.sml:1:1: rest is annotated @nosuspend, but rest -> sleep -> a sleep waits at \
+         basis/process.sml:167:9" ];
     refused "a received message that leaves its region" one
       "fun main ((), self : bytes Process.mailbox) =\n\
        ignore (region r limit 512 in Process.receiveIn (r, self) end)"

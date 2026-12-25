@@ -122,6 +122,7 @@ type act =
   | Gave_up
   | Removed_marker
   | Made_instant of Logical_time.ticks
+  | Slept
   | Called of { device : int; operation : int; arguments : Exact.t list; answers : Exact.t list }
   | Registered of { token : Mailbox.token; due : Logical_time.ticks }
   | Canceled of Mailbox.token
@@ -203,6 +204,7 @@ let waits { clock; _ } { next; mailbox; _ } =
       match Mailbox.head mailbox with
       | Dead_marker _ | Item _ -> false
       | Empty -> clock < deadline_of deadline)
+  | Sleeps_past { instant; _ } -> clock <= instant
   | Sends _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Expects _ | Replies _ | Cancels _
   | Returned | Stopped _ ->
       false
@@ -243,6 +245,7 @@ let abandon live =
   | Receives { abandon; _ }
   | Looks_up { abandon; _ }
   | Makes_instant { abandon; _ }
+  | Sleeps_past { abandon; _ }
   | Calls_device { abandon; _ }
   | Registers { abandon; _ }
   | Expects { abandon; _ }
@@ -308,6 +311,11 @@ let receive state live deadline closes resume =
 let make_instant t state live microseconds resume =
   let instant = Logical_time.(after state.clock (ticks ~hz:t.tick_hz microseconds)) in
   acted state { live with next = resume instant } (Made_instant instant)
+
+(* No arrival ends a sleep: it stays in the mailbox. *)
+let sleep state live instant resume =
+  if state.clock <= instant then Misfits Waits
+  else acted state { live with next = resume () } Slept
 
 let look_up t state live class_name resume =
   let found = Option.map (fun live -> live.address) (live_of_service t state class_name) in
@@ -394,7 +402,7 @@ let end_from_outside t state live (fault : Eval_types.fault) =
   | Expects _ when fault = Quota && Mailbox.has_free_slot live.mailbox ->
       Misfits Not_a_resource_fault
   | Replies _ when fault = Quota -> Misfits Not_a_resource_fault
-  | Registers _ | Expects _ | Replies _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _ | Calls_device _
+  | Registers _ | Expects _ | Replies _ | Sends _ | Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _
   | Cancels _ | Returned | Stopped _ ->
       cut_short state live fault
 
@@ -410,11 +418,12 @@ let act t state process supplied =
           send t state supplied live destination message resume
       | (Nothing | Mailbox_full), Stopped stopped -> stop state supplied live stopped
       | ( Mailbox_full,
-          ( Receives _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Expects _ | Replies _
+          ( Receives _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Registers _ | Expects _ | Replies _
           | Cancels _ | Returned ) ) ->
           Misfits Not_a_send
       | Nothing, Makes_instant { microseconds; resume; abandon = _ } ->
           make_instant t state live microseconds resume
+      | Nothing, Sleeps_past { instant; resume; abandon = _ } -> sleep state live instant resume
       | (Nothing | Answers _), Calls_device { device; call; arguments; resume; abandon = _ } ->
           let parts = List.length (Device_kind.answers call.called) in
           let answers =
@@ -487,7 +496,8 @@ let wakes live =
     match live.next with
     | Receives { deadline = Some deadline; _ } when deadline < Logical_time.time_end ->
         Some deadline
-    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Calls_device _ | Registers _ | Expects _ | Replies _
+    | Sleeps_past { instant; _ } when instant < Logical_time.time_end - 1 -> Some (instant + 1)
+    | Receives _ | Sends _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Registers _ | Expects _ | Replies _
     | Cancels _ | Returned | Stopped _ ->
         None
   in
@@ -560,7 +570,7 @@ let supplied_at : act -> supplied = function
   | Faulted fault when is_resource_fault fault -> Resource_fault fault
   | Sent { sent = Refused (Closed | Too_large) | Delivered _; _ }
   | Expected _ | Replied _ | Received_answer _
-  | Received _ | Received_from_timer _ | Gave_up | Removed_marker | Made_instant _ | Registered _ | Canceled _
+  | Received _ | Received_from_timer _ | Gave_up | Removed_marker | Made_instant _ | Slept | Registered _ | Canceled _
   | Looked_up _ | Returned | Faulted _ ->
       Nothing
 
@@ -573,7 +583,7 @@ let choice_of = function
 let registers live =
   match live.next with
   | Registers _ | Expects _ -> true
-  | Sends _ | Receives _ | Replies _ | Looks_up _ | Makes_instant _ | Calls_device _ | Cancels _ | Returned
+  | Sends _ | Receives _ | Replies _ | Looks_up _ | Makes_instant _ | Sleeps_past _ | Calls_device _ | Cancels _ | Returned
   | Stopped _ ->
       false
 
@@ -716,6 +726,7 @@ let act_text = function
       Printf.sprintf "calls operation %d of device %d with (%s), answered (%s)" operation device
         (words arguments) (words answers)
   | Made_instant instant -> Printf.sprintf "makes the instant %d" instant
+  | Slept -> "ends a sleep"
   | Registered { token; due } -> Printf.sprintf "registers timer %d, due at %d" token due
   | Canceled token -> Printf.sprintf "cancels registration %d" token
   | Looked_up { class_name; found } ->
@@ -733,7 +744,7 @@ let describe_event = function
 
 let misfit_text = function
   | No_process -> "the process has ended or never was"
-  | Waits -> "the process waits for a message"
+  | Waits -> "the process waits"
   | Not_a_send -> "the process does not send"
   | Not_a_resource_fault -> "the process has no such fault from outside"
   | Not_due -> "the process has no such timer that is due"

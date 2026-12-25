@@ -101,7 +101,8 @@ M0 in progress (repo + skeletons). Today:
   Traces: `registration_replay.rb` (steps X A N O B).
 * A receive w/ a deadline (RECVBY) = `smlm_peers_receive_by` (peers.c: the
   receive, then the deadline only where the ring is empty; arms + removes its
-  timer entry); DUE = `smlm_peers_instant`; a duration -> ticks only by
+  timer entry); SLEEP = `smlm_peers_sleep`, in the same entry, which every process
+  slot has, a mailbox or not; DUE = `smlm_peers_instant`; a duration -> ticks only by
   `smlm_ticks` (`runtime/src/ticks.h`), an instant only by `smlm_instant`.
   Test: `test_deadlines.c`: hand-built images on a clock moved to each wake
   time, + the tables + ring steps of spec/mailbox (`smlm_timer_vectors.h`, by
@@ -1361,7 +1362,9 @@ each test's comment names its seed).
   `processReceive{,From}{,In,By}` = one `Primitive.Process_receive {form; origin}`,
   `processSendAfter`, `processSendEvery`, `processCancel`) type + evaluate + compile.
   Compiled (M8.7d): `timeDue` = `Core_ir.Instant_after` = DUE; `processReceiveBy`
-  = `Receive_by` = RECVBY, `Lower.lower_receive_by`: an option w/ its number in
+  = `Receive_by` = RECVBY; `processSleep` (instant in ticks) = `Core_ir.Sleep` = SLEEP
+  = `smlm_peers_sleep`, and `Process.sleep` = two of them, the first until a clock
+  reading later than the call; `Lower.lower_receive_by`: an option w/ its number in
   its own slots (Flat, Enumeration) = the step's span itself (`Whole_option`);
   one that is a reference (Nullable, Boxed) is made on the fall-through after
   one test (`Beside_message`), its object in the RESERVE before the wait
@@ -1398,7 +1401,7 @@ each test's comment names its seed).
   what some run must reach; `mailboxes_hold` judges `Full`, which `compare`
   takes as given. Time: the runner's clock moves by PACE a reading (4th argument)
   and to the next wake when nothing runs (`engine_run_on`, also `engine_runner`);
-  lines `clock N`, `S G instant N`, `S G gave_up`; of timers `S G registered TOKEN DUE`,
+  lines `clock N`, `S G instant N`, `S G gave_up`, `S G slept`; of timers `S G registered TOKEN DUE`,
   `S G canceled TOKEN`, of replies `S G expected WORD SERIAL TOKEN`, `S G reply WORD SERIAL
   ANSWER`, `S G answer TOKEN BYTES`, `fired S G TOKEN COUNT` (`smlm_peers_serve_timer`), `S G tick
   TOKEN MISSED BYTES`, `S G removed`; a program that leaves a repeating timer to a
@@ -3339,7 +3342,7 @@ each test's comment names its seed).
   served by engine.c `serve_timers` (source number = `config.queues`), armed
   by a step through `smlm_peers_arm_deadline`/`_remove_deadline` alone (they
   settle whether the source is ready); entries of a slot =
-  `smlm_class_timers`: its registrations', then its receive's; registration
+  `smlm_class_timers`: its registrations', then its wait's, a mailbox or not; registration
   slots = `runtime/src/registrations.{h,c}` (token, firing, merge, dead marker,
   lowest free slot; no clock, no wake), at the end of the process's block, 32
   bytes + the app's message limit in whole words each, reached as
@@ -4433,7 +4436,7 @@ Run from repo root.
   Library `smlm_rp2040_engine`, seeds `passed_unseen`, `lap_unseen`,
   `sleep_unbounded` (ends in BOOTSEL w/o a result), `exchange_unmasked`. Link: images +
   schedules (`.images`, app_images.c) and the code of admission.c,
-  container.c, loader.c, verifier.c stay in flash; arena = SRAM left after
+  container.c, loader.c, verifier.c, sha256.c, slot_header.c stay in flash; arena = SRAM left after
   `.bss`, floor `SMLM_ARENA_BYTES` (128 KiB; scripted 32: the mode holds 64
   KB of records). Trap: the boot ROM leaves IRQs 6, 15, 16 pending, so
   "quiet" reads enabled lines + the alarms', never all of ISPR. Firmware:
@@ -4554,7 +4557,8 @@ Run from repo root.
   `examples/blink/blink.{sml,toml}` put in by `#embed` (a change of
   them rebuilds smlm). Test `compiler/test/end_to_end/new_project.rb`
   (end-to-end): files, refusals, `smlm run`'s build, the pin's changes from
-  `app_runner_switch`'s `called` lines (its clock counts ms). The page a
+  `app_runner_switch`'s `called` lines (its clock counts ms, so a pause
+  of 250 shows as 252). The page a
   newcomer follows, `docs/first-blink.md`, quotes messages of
   `board_words.c`, `program_words.c`, `new_project.c` and smlmc: change
   one -> change the page.

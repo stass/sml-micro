@@ -120,6 +120,7 @@ type form =
           region argument names; without [origin], the words that say where the
           message came from are not read *)
   | Instant_after  (** the instant a count of microseconds after the clock *)
+  | Sleep  (** the wait until the clock is later than an instant *)
   | Device_operation of Device_kind.call
       (** a call is one step; the other forms are not compiled *)
   | Device_watch  (** not compiled *)

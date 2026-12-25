@@ -220,6 +220,9 @@ type named =
   | Time_due
       (** [u64 -> u64]: the instant, in ticks of the engine's clock, that lies
           so many microseconds after the clock's value *)
+  | Process_sleep
+      (** [u64 -> unit]: the process waits until the engine's clock is later than
+          the instant, in ticks, and leaves its mailbox alone meanwhile *)
   | Process_send_after
       (** ['a mailbox * u64 * 'a -> token]: [Process.sendAfter], a copy of the
           message delivered to the process itself after so many microseconds *)

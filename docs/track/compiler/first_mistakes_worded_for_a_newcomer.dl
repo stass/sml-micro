@@ -3,13 +3,13 @@ item(id: :first_mistakes_worded_for_a_newcomer, title: "The errors that a first 
     One slip at a time in examples/blink/blink.sml, and what smlmc says of it:
     a missing `)` at the end of blink: "syntax error: `fun` is not expected here", at the next
     function, four lines on; that a parenthesis is open, and where, is not said.
-    A missing `;` at the end of a line `Process.receive ticks`: no error there, since the two lines
-    read as one application, but after the first of them a type mismatch in main, nine lines on,
-    and after the second a cyclic type at the last line of blink.
+    A missing `;` at the end of a line `Process.sleep (...)`: "type mismatch in the applied
+    expression, which must be a function: expected 'a -> 'b, found unit", at the right line, but
+    that a `;` is missing is not said.
     `Pin.Set` for `Pin.set`: "this name is not bound"; which name, and the near one that is, are
     not said.
     2.5 for 250: "type mismatch in the argument of an application: expected int, found real",
-    whose place is the whole argument in Time.fromMilliseconds 2.5.
+    whose place is the number.
     docs/first-blink.md helps out with a sentence for each until the messages do; the wording of an
     entry that never returns is endless_entry_needs_a_type. Closes when each of these names the thing to change,
     with a golden for each.

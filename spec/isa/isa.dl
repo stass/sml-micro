@@ -856,7 +856,10 @@ forbid refusal_outside_the_builders if
 # refused: a word that names no waiting target ends none.
 #
 # DUE A,B writes to the pair A the instant that lies the duration in the pair
-# B, microseconds read unsigned, after the engine's clock value. TIMER A,B,d
+# B, microseconds read unsigned, after the engine's clock value. SLEEP A ends once
+# the clock value is later than the instant in the pair A; until then the process
+# waits at it, and whatever makes the process ready runs it again from its test.
+# It looks at no mailbox and changes no slot. TIMER A,B,d
 # registers a timer in the lowest free registration slot of the process that runs
 # it: the message in the slots from B is encoded into the slot, and delivered
 # to the process itself once the duration in slots A and A + 1, read as DUE
@@ -926,6 +929,7 @@ opcode(number: 0x68, mnemonic: "TIMER", trailing: :descriptor, a: :timer_request
 opcode(number: 0x69, mnemonic: "CANCEL", trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x6B, mnemonic: "EXPECT", trailing: :none, a: :target_out, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x6C, mnemonic: "REPLY", trailing: :descriptor, a: :reply_address, b: :message_in, low: 0, high: 0, flow: :seq, faults: 1, cost: 12, pricing: :message, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x6D, mnemonic: "SLEEP", trailing: :none, a: :read_pair, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 3, pricing: :table, collection_point: 0, resumes: 1, test_only: 0).
 
 # DEVICE A,B,n,k calls operation k of the kind that need n of the image states,
 # on the device whose word is in slot B, which stays there. The word is the

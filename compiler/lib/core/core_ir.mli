@@ -329,6 +329,9 @@ type message_step = private
   | Instant_after of operand
       (** reads the clock and defines the instant, a [u64], this many
           microseconds, a [u64], later *)
+  | Sleep of operand
+      (** lets the process wait until the clock is later than the instant, a
+          [u64], whatever arrives meanwhile *)
   | Timer of { duration : operand; repeats : bool; message : message; value : operand list }
       (** registers a timer that delivers a copy of [value], the leaves of
           [message], to the process itself [duration] microseconds, a [u64],
@@ -902,6 +905,7 @@ val receive_by :
   message:message -> origin:Core_type.leaf option -> given:given -> computation
 
 val instant_after : Core_name.authority -> duration:operand -> computation
+val sleep : Core_name.authority -> instant:operand -> computation
 
 val timer :
   Core_name.authority ->

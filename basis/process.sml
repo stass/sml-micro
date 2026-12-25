@@ -9,8 +9,9 @@
    `deadline d` is the instant a duration `d` from now, `compare (a, b)` is
    `LESS` where `a` is the earlier one, and `reached t` says whether `t` has
    come.  "Now" is the engine's last reading of its clock, which can be older
-   than the call by as long as one turn of a process takes, so a wait can end
-   early by that much: it is no delay for hardware.
+   than the call by as long as one turn of a process takes, so a wait until an
+   instant can end early by that much: for a delay that must not be shorter there is
+   `Process.sleep`.
 
    A `'a pid` is the
    address of one process whose messages have the type `'a`; it is itself
@@ -64,6 +65,12 @@
    it takes at most the first, so a mailbox that is never empty does not hold it
    past `t`.  Its `NONE` leaves a reply target open, whose answer still comes:
    wait for one with `Reply.receiveBy`.
+
+   `sleep d` lets the duration `d` pass, for this process and no other.  It
+   never ends early; it ends late by the time that the other work of the board
+   takes, and by a little even for a duration of zero.  Messages that arrive
+   meanwhile wait in the mailbox in their order, and do not end it.  Between two
+   sleeps the time of the work is added: for an exact rhythm use `sendEvery`.
 
    `sendAfter (mailbox, d, message)` has a copy of the message arrive in the
    process's own mailbox once the duration `d` has passed, and `sendEvery` again
@@ -154,6 +161,11 @@ in
       in
         wait ()
       end
+    fun sleep duration =
+      (* The first wait ends at a reading of the clock made after this call: the
+         one before it can be older, and the pause counted from it too short. *)
+      ( Primitive.processSleep (Time.ticks (Time.deadline (Time.duration 0w0)))
+      ; Primitive.processSleep (Time.ticks (Time.deadline duration)) )
     fun sendAfter (mailbox, delay, message) =
       Primitive.processSendAfter (mailbox, Time.microseconds delay, message)
     fun sendEvery (mailbox, period, message) =

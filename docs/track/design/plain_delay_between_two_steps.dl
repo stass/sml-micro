@@ -10,4 +10,5 @@ item(id: :plain_delay_between_two_steps, title: "A pause between two steps has n
     that leaves messages where they are, would be new surface for the owner to decide; the
     question is worth asking once more people have read the example.
     """).
+  closed(as: :done, note: "Process.sleep: the owner decided it on 24 December 2026; it names no mailbox, never ends early and takes no message.").
 }

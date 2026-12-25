@@ -585,6 +585,7 @@ let expected_types =
       "Process.receiveFromBy : 'a mailbox * Time.instant -> \
        {message : 'a, origin : origin} option";
       "Process.receiveUntil : 'a mailbox * Time.instant * ('a -> 'b option) -> 'b option";
+      "Process.sleep : Time.duration -> unit";
       "Process.sendAfter : 'a mailbox * Time.duration * 'a -> token";
       "Process.sendEvery : 'a mailbox * Time.duration * 'a -> token";
       "Process.watch : 'a device * 'b mailbox * local 'b -> token";

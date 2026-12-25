@@ -130,7 +130,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3F, 0x40, *0x50..0x58, *0x60..0x6C, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xEB], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x0A, *0x0C..0x24, *0x30..0x3F, 0x40, *0x50..0x58, *0x60..0x6D, 0x70, *0x80..0xAF, *0xB0..0xB4, *0xC0..0xDF, *0xE0..0xEB], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 512, trailing_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, operand_values: 256, call_words: 13, creation_chunk: 12, bulk_chunk: 8, walk_units: 16, walk_object: 2, walk_elements: 4, walk_text: 4, walk_bytes: 64, walk_commit: 2, origin_words: 3, record_pc_bits: 24,
                    device_argument_slots: 3, device_result_slots: 2, device_units_max: 13,
@@ -139,7 +139,7 @@ class TestIsa < Minitest::Test
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal %w[ALLOCN BUILD RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
-    assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR REPLY RESERVE SEND SENDS TIMER TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
+    assert_equal %w[ALLOC ALLOCN ALLOCR ALLOCRN BUILD PUTV PUTZ RECV RECVBY RECVR REPLY RESERVE SEND SENDS SLEEP TIMER TRYALLOCRN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL TAILCALLC], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [0x09, 0x0A, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x40, 0x52, 0x65, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xB3, 0xC9, 0xCC, 0xEB], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x37, 0x3B, 0x3C, 0x3F, 0x57, 0x67, 0x8B, 0x8C, *0xCD..0xD2, 0xE0, 0xE1, 0xE4, 0xE5], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
@@ -163,7 +163,7 @@ class TestIsa < Minitest::Test
     forms = m.rows(:opcode).map do |row|
       [[row.a, row.b].count { _1 != :none }, kinds.fetch(row.trailing), m.fetch(:length, mnemonic: row.mnemonic).bytes]
     end
-    assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 10, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [2, 2, 5] => 19,
+    assert_equal({ [0, 0, 1] => 3, [1, 0, 2] => 11, [2, 0, 3] => 112, [0, 2, 3] => 2, [1, 2, 4] => 8, [2, 2, 5] => 19,
                    [2, 3, 6] => 15, [2, 4, 7] => 4 }, forms.tally)
   end
 
@@ -1421,18 +1421,18 @@ class TestIsa < Minitest::Test
     m = model("deadlines")
     assert_equal [], refusals(m, :deadlines)
     assert_equal [], verifier_breaches(m, :deadlines)
-    assert_equal({ "RECVBY" => :takes, "DUE" => :passes },
-                 %w[RECVBY DUE].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
+    assert_equal({ "RECVBY" => :takes, "DUE" => :passes, "SLEEP" => :passes },
+                 %w[RECVBY DUE SLEEP].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
     assert_equal({ message_out: 3, message_by: 4 }, m.rows(:destination).to_h { [_1.name, _1.beside] })
     {
       due_instant_past_frame: [0, 0, :slot_out_of_frame], due_duration_past_frame: [0, 0, :slot_out_of_frame],
       receive_by_outcome_past_frame: [0, 3, :slot_out_of_frame], receive_by_nine_past_frame: [1, 9, :slot_out_of_frame],
-      receive_by_no_slot_past_frame: [1, 13, :slot_out_of_frame],
+      receive_by_no_slot_past_frame: [1, 13, :slot_out_of_frame], sleep_instant_past_frame: [1, 17, :slot_out_of_frame],
       receive_by_descriptor_unknown: [0, 3, :descriptor_out_of_range]
     }.each { |name, (fn, pc, rule)| assert_refused(sample(name), :deadlines, [[fn, 1, pc, rule]], [fn, pc, rule]) }
     short = sample(:receive_by_reservation_short).check!
     assert_equal [], refusals(short, :deadlines)
-    assert_equal [[2, 22, :allocation_exceeds_reservation]], verifier_breaches(short, :deadlines)
+    assert_equal [[2, 24, :allocation_exceeds_reservation]], verifier_breaches(short, :deadlines)
     narrow = patched("destination(name: :message_by, beside: k + 1)" => "destination(name: :message_by, beside: k)")
     %i[receive_by_outcome_past_frame receive_by_nine_past_frame].each do |name|
       assert_equal [], refusals(IsaSamples.sample(name, rules: narrow).first.check!, :deadlines), name

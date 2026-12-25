@@ -71,6 +71,7 @@ type _ Effect.t +=
   | Expect : (Mailbox.token * Value.reply_address) Effect.t
   | Reply : { target : Value.reply_address; message : Value.t } -> Eval_types.send_outcome Effect.t
   | Make_instant : { microseconds : Exact.t } -> Logical_time.ticks Effect.t
+  | Sleep_past : { instant : Logical_time.ticks } -> unit Effect.t
   | Call_device : {
       device : int;
       call : Device_kind.call;
@@ -758,6 +759,7 @@ let at_build_time : Primitive.t -> build_time = function
   | Named (Process_send | Service_send) -> State "sending a message"
   | Named (Process_receive _) -> State "receiving a message"
   | Named Time_due -> State "reading the clock"
+  | Named Process_sleep -> State "a sleep"
   | Named (Process_send_after | Process_send_every) -> State "registering a timer"
   | Named Process_cancel -> State "canceling a timer"
   | Named (Device_operation _) -> State "an operation of a device"
@@ -1057,6 +1059,13 @@ let instant_after run span microseconds =
   | App_process _ -> number (Effect.perform (Make_instant { microseconds }))
   | Build_time | Program_entry -> stop_at span (Unsupported Clock_outside_app)
 
+let sleep_past run span instant =
+  match run.running with
+  | App_process _ ->
+      Effect.perform (Sleep_past { instant = Logical_time.of_word instant });
+      tuple []
+  | Build_time | Program_entry -> stop_at span (Unsupported Clock_outside_app)
+
 let register run span ~repeats arg : Value.t =
   ignore (process_of run span : Message_codec.t * Types.t option);
   match Iarray.to_list (record_fields span arg) with
@@ -1200,6 +1209,7 @@ let named_result run ~apply span (named : Primitive.named) arg : Value.t =
           option_value run (receive_by run span Global ~origin ~deadline ~closes mailbox)
       | _ -> not_a span "a triple")
   | Time_due -> instant_after run span (integer_of span arg)
+  | Process_sleep -> sleep_past run span (integer_of span arg)
   | Device_operation call -> call_device run span call arg
   | Process_watch ->
       stop_at span (Unsupported (Scoped_device_operation { spelled = "Process.watch" }))
@@ -1965,6 +1975,13 @@ let progress body : Eval_types.process =
                 (fun rest ->
                   Eval_types.Makes_instant
                     { microseconds;
+                      resume = Effect.Deep.continue rest;
+                      abandon = (fun () -> abandoned rest) })
+          | Sleep_past { instant } ->
+              Some
+                (fun rest ->
+                  Eval_types.Sleeps_past
+                    { instant;
                       resume = Effect.Deep.continue rest;
                       abandon = (fun () -> abandoned rest) })
           | Call_device { device; call; arguments } ->

@@ -32,6 +32,7 @@
  *	S G reply WORD SERIAL ANSWER
  *	S G canceled TOKEN
  *	S G instant TICKS
+ *	S G slept
  *	S G whereis N none
  *	S G whereis N W S G
  *	S G returned

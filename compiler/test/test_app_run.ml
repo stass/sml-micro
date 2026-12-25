@@ -199,7 +199,7 @@ let seen : App_run.event -> seen = function
       | Received_from_timer { bytes; _ } -> Takes { from_timer = true; bytes }
       | Gave_up -> Gives_up
       | Sent { sent = Refused _; _ }
-      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _ | Called _
+      | Expected _ | Replied _ | Received_answer _ | Removed_marker | Made_instant _ | Slept | Called _
       | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->
           Other)
 
@@ -506,7 +506,7 @@ let comparisons =
     compares "a receive from an empty mailbox"
       (fun () -> recorded to_the_end List.tl true)
       "differs at event 0: recorded: process 1.0 receives 01 00 00 00 00 00 00 00 00 00 00 00; \
-       evaluated: the process waits for a message";
+       evaluated: the process waits";
     compares "a full mailbox is the record's to say"
       (fun () -> recorded [ turn 0 ~supplied:Mailbox_full ] same true)
       "agrees";
@@ -1040,7 +1040,7 @@ let recorded_times =
       ~choices:[ turn 0; observe 3; turn 0; turn 0 ]
       ~edit:(with_event 1 (App_run.Observed 2))
       "differs at event 2: recorded: process 0.0 receives nothing by its deadline; evaluated: the \
-       process waits for a message";
+       process waits";
     compares_time "the fault of a registration with no slot, which the evaluator sees"
       ~app:(timed ~registrations:0 (main "ignore (Process.sendAfter (self, ms 3, 0w1))"))
       ~choices:[ turn 0 ] "agrees";

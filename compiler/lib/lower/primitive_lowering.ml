@@ -50,6 +50,7 @@ type form =
   | Send
   | Receive of { form : Primitive.receive_form; origin : bool }
   | Instant_after
+  | Sleep
   | Device_operation of Device_kind.call
   | Device_watch
   | Timer of { repeats : bool }
@@ -160,6 +161,7 @@ let form : Primitive.t -> form = function
   | Named Process_self -> Own_address
   | Named Service_whereis -> Service_address
   | Named Time_due -> Instant_after
+  | Named Process_sleep -> Sleep
   | Named (Device_operation call) -> Device_operation call
   | Named Process_watch -> Device_watch
   | Named Process_send_after -> Timer { repeats = false }

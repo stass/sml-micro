@@ -69,6 +69,7 @@ type built =
   | Bit_string_object
   | Message
   | Receive
+  | Sleep
 
 (* What a call enters: the function it names, or the node of the type of
    the function value it goes through. *)
@@ -169,6 +170,7 @@ let computation_step layout span (computation : Core_ir.computation) =
       received (placed placement) message
   | Message_step (Receive_by { deadline = _; closes = _; message; origin = _; given = _ }) ->
       received Heap_allocation message
+  | Message_step (Sleep _) -> Has [ { kind = Waiting; built = Sleep } ]
   | Message_step
       ( Send _ | Instant_after _ | Timer _ | Device_call _ | Cancel _ | Expect | Reply _ | Own_address
       | Service_address _ ) ->
@@ -346,11 +348,12 @@ let description t span built =
   | Bit_string_object -> "a bytes or bits value"
   | Message -> "a received message"
   | Receive -> "a receive"
+  | Sleep -> "a sleep"
 
 (* A receive builds nothing itself and shares the text of its message. *)
 let placed_by = function
   | Closure _ | Constructed _ | Ref_cell -> At
-  | Array_object | Bit_string_object | Message | Receive -> In_function
+  | Array_object | Bit_string_object | Message | Receive | Sleep -> In_function
 
 let witness t func kind =
   let sources = sources t kind in
@@ -408,7 +411,7 @@ let kind_text kind =
   match kind with
   | Heap_allocation -> "allocates on the heap"
   | Region_allocation -> "allocates in a region"
-  | Waiting -> "waits for a message"
+  | Waiting -> "waits"
 
 (* What to write in place of an allocation that the annotation forbids.
    Only [@noheap] leaves another place to allocate in. *)

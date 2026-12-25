@@ -75,8 +75,8 @@ struct smlm_inbox {
  * that a reply target of the slot was given, by whichever of its processes, and
  * nothing sets it back: so no two targets of a slot share one, and once the
  * serials are spent the slot opens no further target.  timers_end is one
- * past the number of its last timer entry in the app, which with a mailbox is
- * the deadline of its receive; those of its registrations come before it.
+ * past the number of its last timer entry in the app, which is that of its wait,
+ * a receive's deadline or a sleep; those of its registrations come before it.
  * objects is the object memory in its block, or NULL before its first process.
  * cleanup is the units that the cleanup of its last process still owes, 0 once
  * the slot is empty, and discarded what that cleanup has counted, saturating:
@@ -438,7 +438,7 @@ void	smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot,
 
 /*
  * Serves timer entry number of the app, which is due and belongs to the process
- * slot slot, in constant work and one arming.  A deadline is taken out.  A
+ * slot slot, in constant work and one arming.  That of a wait is taken out.  A
  * timer fires once with the count of its due times that the clock has reached,
  * and its entry goes to the first later one, or out where it fires once.
  * Either wakes the process; where that has ended or its app has halted, the
@@ -446,6 +446,17 @@ void	smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot,
  */
 void	smlm_peers_serve_timer(const smlm_peers_t *peers, uint32_t slot,
     uint32_t number);
+
+/*
+ * Whether the engine's clock is later than instant, any word pair, for the
+ * process in slot slot, which waits for that and nothing else.  Where it is not,
+ * the entry of the slot's wait is armed for the first tick later, or for the
+ * clock's end, which wakes nothing; where it is, the entry is taken out.  A
+ * message that waits or arrives changes neither.  True for a process that is
+ * alone, whose peers are NULL: it has no clock to wait for.
+ */
+[[nodiscard]] bool	smlm_peers_sleep(const smlm_peers_t *peers,
+    uint32_t slot, uint64_t instant);
 
 /*
  * The instant that lies us microseconds after the engine's clock, at most the
@@ -465,8 +476,8 @@ void	smlm_peers_set_timer(const smlm_peers_t *peers, uint32_t number,
     uint64_t due);
 
 /*
- * Arms the deadline of a receive of the process in slot slot, which has a
- * mailbox, at due, later than the clock, in place of one it had.  Once the
+ * Arms the wait of the process in slot slot, the deadline of a receive or a
+ * sleep, at due, later than the clock, in place of one it had.  Once the
  * clock has reached it the process is woken, and nothing else happens.  A due
  * time past the clock's end is its end, which wakes nothing.
  */
@@ -474,8 +485,8 @@ void	smlm_peers_arm_deadline(const smlm_peers_t *peers, uint32_t slot,
     uint64_t due);
 
 /*
- * Removes the deadline of the process in slot slot, which has a mailbox: it
- * wakes nothing from here on.  One comparison where none is armed.
+ * Removes the due time of the wait of the process in slot slot: it wakes
+ * nothing from here on.  One comparison where none is armed.
  */
 void	smlm_peers_remove_deadline(const smlm_peers_t *peers, uint32_t slot);
 

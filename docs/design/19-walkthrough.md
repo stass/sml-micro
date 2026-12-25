@@ -58,16 +58,15 @@ The types carry the protocol. The process is handed its reader in the record its
 Someone connects an LED to the pin marked D7 of a board that runs its ready-made firmware. The program names a kind, and the `[devices]` table of the app's project file names the pin (section 13, "Choosing a device"):
 
 ```sml
-fun blink (led, ticks) : unit =
+fun blink led : unit =
   (Pin.set (led, true);
-   Process.receive ticks;
+   Process.sleep (Time.fromMilliseconds 250);
    Pin.set (led, false);
-   Process.receive ticks;
-   blink (led, ticks))
+   Process.sleep (Time.fromMilliseconds 250);
+   blink led)
 
-fun main ({led : Pin.output}, ticks) =
-  (Process.sendEvery (ticks, Time.fromMilliseconds 250, ());
-   blink (led, ticks))
+fun main ({led : Pin.output}, _ : unit Process.mailbox) =
+  blink led
 ```
 
 ```toml

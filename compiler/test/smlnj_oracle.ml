@@ -494,7 +494,7 @@ let primitive_value (named : Primitive.named) =
   | Bytes_limit -> Printf.sprintf "fn () => %d" Image.element_payload_bytes
   | Object_too_large_fault -> "Shim.objectTooLargeFault"
   | Process_send | Process_receive _ | Process_self | Service_send
-  | Service_whereis | Time_due | Process_send_after | Process_send_every
+  | Service_whereis | Time_due | Process_sleep | Process_send_after | Process_send_every
   | Process_cancel | Reply_expect | Reply_send | Reply_cancel | Process_watch
   | Device_operation _ ->
       "Shim.processOnly"

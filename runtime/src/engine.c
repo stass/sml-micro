@@ -1592,8 +1592,7 @@ end_process(smlm_engine_t *e, uint32_t app, uint32_t index, smlm_call_t end)
 
 #ifndef SMLM_ENGINE_SEED_DEADLINE_LEFT
 	/* Seeded fault: without this, an entry outlives its process. */
-	if (slot->inbox != NULL)
-		smlm_peers_remove_deadline(peers, index);
+	smlm_peers_remove_deadline(peers, index);
 #endif
 	smlm_process_slot_end(slot, end);
 #ifdef SMLM_ENGINE_SEED_OTHER_END

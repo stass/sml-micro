@@ -672,6 +672,7 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
         (Process_receive { form; origin = Option.is_some origin })
         (([] :: named) @ [ [ deadline ] ])
   | Message_step (Instant_after duration) -> native Time_due [ [ duration ] ]
+  | Message_step (Sleep instant) -> native Process_sleep [ [ instant ] ]
   | Message_step (Timer { duration; repeats; message = _; value }) ->
       native
         (if repeats then Process_send_every else Process_send_after)

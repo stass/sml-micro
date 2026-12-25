@@ -759,12 +759,46 @@ fire_timer(const smlm_peers_t *peers, smlm_inbox_t *inbox,
 
 /*
  * The number of the first timer entry of the process in s, which has a mailbox:
- * that of its first registration slot, and with none that of its deadline.
+ * that of its first registration slot, and with none that of its wait.
  */
 static uint32_t
 first_timer(const smlm_process_slot_t *s)
 {
 	return (s->timers_end - 1 - s->inbox->registrations.count);
+}
+
+bool
+smlm_peers_sleep(const smlm_peers_t *peers, uint32_t slot, uint64_t instant)
+{
+	uint64_t due = SMLM_CLOCK_END;
+	bool over;
+
+	if (peers == NULL)
+		return (true);
+#ifdef SMLM_PEERS_SEED_SLEEP_LOSES_MESSAGE
+	/* Seeded fault: a message that finds its receiver asleep is lost. */
+	if (peers->slots[slot].inbox != NULL)
+		(void)smlm_mailbox_discard(&peers->slots[slot].inbox->mailbox,
+		    1);
+#endif
+#ifdef SMLM_PEERS_SEED_MESSAGE_ENDS_SLEEP
+	/* Seeded fault: an arrival ends a sleep as it ends a receive. */
+	if (peers->slots[slot].inbox != NULL &&
+	    !smlm_mailbox_empty(&peers->slots[slot].inbox->mailbox))
+		return (true);
+#endif
+#ifndef SMLM_PEERS_SEED_SLEEP_ENDS_AT_INSTANT
+	over = *peers->clock > instant;
+#else
+	/* Seeded fault: a sleep ends early by the part of a tick. */
+	over = *peers->clock >= instant;
+#endif
+	if (over)
+		due = SMLM_DUE_NEVER;
+	else if (instant < SMLM_CLOCK_END)
+		due = instant + 1;
+	smlm_peers_set_timer(peers, peers->slots[slot].timers_end - 1, due);
+	return (over);
 }
 
 uint64_t

@@ -4394,6 +4394,24 @@ meaning_due(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
+ * SLEEP A: the process goes on once the clock is later than the instant in the
+ * pair A.  Until then the PC stays at the instruction, which runs again from its
+ * test whatever has made the process ready.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sleep(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end)
+{
+	const smlm_process_t *process = r->call->process;
+
+	if (!smlm_peers_sleep(process->peers, process->slot,
+	    pair_at(r->slots, o->a)))
+		return (SMLM_STEP_WAITING);
+	r->at = end;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * A step of the registration by the instruction at pc of a timer with the
  * message at message and the request at at.
  */

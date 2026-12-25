@@ -5,8 +5,8 @@
  */
 
 /*
- * A receive with a deadline, in logical time: images written by hand, whose
- * processes make an instant and wait for a message until it, run by the
+ * A receive with a deadline and a sleep, in logical time: images written by
+ * hand, whose processes make an instant and wait for it, run by the
  * engine's own entries on a clock that the test moves to the wake time each run
  * returns, and what each process's frame holds while it waits and at its end.
  */
@@ -23,6 +23,7 @@
 #include "exchange_samples.h"
 #include "peers.h"
 #include "period.h"
+#include "process_block.h"
 #include "scheduler.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -411,6 +412,230 @@ test_costs(smlm_unit_t *unit)
 	host_close(&h);
 }
 
+/* ------------------------------------------------------------ a sleep */
+
+#define	SLEEP_PRICE	3u
+#define	SLEEPER_SLOTS	8u
+
+/* Waits until the clock has gone past us ticks from now, in slots 0 and 1. */
+static void
+sleep_past(program_t *p, uint64_t us)
+{
+	pair_in(p, 0, us);
+	smlm_op_due(&p->code, 0, 0);
+	smlm_op_sleep(&p->code, 0);
+}
+
+/* A pause of us microseconds, as the Basis makes one. */
+static void
+pause_for(program_t *p, uint64_t us)
+{
+	sleep_past(p, 0);
+	sleep_past(p, us);
+}
+
+/* A function whose class has no mailbox. */
+static void
+without_mailbox(program_t *p, uint32_t slots)
+{
+	function(p, slots, WORD, 32);
+	p->classes[p->class_count - 1].mailbox = 0;
+	p->classes[p->class_count - 1].mailbox_bytes = 0;
+}
+
+/*
+ * A sleep ends only at a clock later than its instant, and one that waits has
+ * its wake time at the first such, with its instant and its slots as they were,
+ * and costs its price each time that it is tried.
+ */
+static void
+test_sleep_table(smlm_unit_t *unit)
+{
+	static const struct {
+		uint64_t	clock, instant, wake;
+	} rows[] = {
+		{ 5, 0, SMLM_NEVER }, { 5, 4, SMLM_NEVER }, { 5, 5, 6 },
+		{ 5, 6, 7 }, { 0, 0, 1 }, { 0, 1ull << 32, (1ull << 32) + 1 },
+		{ 5, SMLM_CLOCK_END - 2, SMLM_CLOCK_END - 1 },
+		{ 5, SMLM_CLOCK_END - 1, SMLM_CLOCK_END },
+		{ 5, SMLM_CLOCK_END, SMLM_CLOCK_END },
+		{ SMLM_CLOCK_END - 1, UINT64_MAX, SMLM_CLOCK_END },
+	};
+
+	for (uint32_t i = 0; i < COUNT(rows); i++) {
+		const uint32_t want[] = { (uint32_t)rows[i].instant,
+		    (uint32_t)(rows[i].instant >> 32), CANARY };
+		program_t p = { .code.size = 0 };
+		uint32_t spent = 0;
+		host_t h;
+
+		without_mailbox(&p, SLEEPER_SLOTS);
+		pair_in(&p, 0, rows[i].instant);
+		word_in(&p, 2, CANARY);
+		smlm_op_sleep(&p.code, 0);
+		smlm_op_ret(&p.code, 0, 1);
+		host_open(unit, &h, &p, TICK_HZ, 0);
+		SMLM_CHECK(unit, run_out(unit, &h, rows[i].clock, GRANT,
+		    &spent) == rows[i].wake);
+		SMLM_CHECK(unit, holds(&h, 0, want, COUNT(want)));
+		SMLM_CHECK(unit, returned(&h, 0) ==
+		    (rows[i].wake == SMLM_NEVER));
+		if (rows[i].wake != SMLM_NEVER) {
+			SMLM_CHECK_EQ(unit, spent, 6 + SLEEP_PRICE);
+			spent = 0;
+			wake_for_nothing(&h);
+			SMLM_CHECK(unit, run_out(unit, &h, rows[i].clock,
+			    GRANT, &spent) == rows[i].wake);
+			SMLM_CHECK_EQ(unit, spent, SLEEP_PRICE);
+		}
+		host_close(&h);
+	}
+}
+
+/*
+ * A pause is counted from a reading made after it began: the clock stood at 0
+ * when the turn started and is read next at 4, so a pause of 3 is over at 8.
+ */
+static void
+test_pause_not_early(smlm_unit_t *unit)
+{
+	program_t p = { .code.size = 0 };
+	uint32_t spent = 0;
+	host_t h;
+
+	without_mailbox(&p, SLEEPER_SLOTS);
+	pause_for(&p, 3);
+	smlm_op_ret(&p.code, 0, 1);
+	host_open(unit, &h, &p, TICK_HZ, 0);
+	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 1);
+	SMLM_CHECK(unit, run_out(unit, &h, 4, GRANT, &spent) == 8);
+	SMLM_CHECK(unit, run_out(unit, &h, 7, GRANT, &spent) == 8);
+	SMLM_CHECK(unit, !returned(&h, 0));
+	SMLM_CHECK(unit, run_out(unit, &h, 8, GRANT, &spent) == SMLM_NEVER);
+	SMLM_CHECK(unit, returned(&h, 0));
+	host_close(&h);
+}
+
+/*
+ * Three messages come at 2 to a process that sleeps past 9: they wait in its
+ * ring in their order, a fourth finds the ring full, and none ends the sleep.
+ */
+static void
+test_messages_during_sleep(smlm_unit_t *unit)
+{
+	program_t p = { .code.size = 0 };
+	const smlm_mailbox_t *ring;
+	uint32_t spent = 0;
+	host_t h;
+
+	function(&p, 20, WORD, 48);
+	sleep_past(&p, 9);
+	for (uint32_t i = 0; i < 3; i++)
+		smlm_op_recv(&p.code, 4 + 4 * i, WORD);
+	smlm_op_ret(&p.code, 0, 1);
+	function(&p, 12, WORD, 32);
+	wait_for(&p, 2);
+	for (uint32_t i = 0; i < 4; i++) {
+		send_word(&p, 0, 7 + i);
+		smlm_op_mov(&p.code, 8 + i, 6);
+	}
+	smlm_op_ret(&p.code, 0, 1);
+	p.classes[0].stack_bytes = p.classes[1].stack_bytes = 160;
+	host_open(unit, &h, &p, TICK_HZ, 0);
+	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 2);
+	SMLM_CHECK(unit, run_out(unit, &h, 2, GRANT, &spent) == 10);
+	ring = &smlm_engine_peers(h.e, 0)->slots[0].inbox->mailbox;
+	SMLM_CHECK_EQ(unit, ring->messages, 3 * 4);
+	SMLM_CHECK(unit, returned(&h, 1) && !returned(&h, 0));
+	SMLM_CHECK_EQ(unit, frame_of(&h, 1)[10], SMLM_ISA_SEND_OUTCOME_SENT);
+	SMLM_CHECK_EQ(unit, frame_of(&h, 1)[11], SMLM_ISA_SEND_OUTCOME_FULL);
+	SMLM_CHECK(unit, run_out(unit, &h, 10, GRANT, &spent) == SMLM_NEVER);
+	SMLM_CHECK(unit, returned(&h, 0));
+	for (uint32_t i = 0; i < 3; i++)
+		SMLM_CHECK_EQ(unit, frame_of(&h, 0)[4 + 4 * i], 7 + i);
+	host_close(&h);
+}
+
+/*
+ * One process sleeps past 5 and one counts without an end: the count goes on
+ * while the other sleeps, and the sleeper has ended once the clock has gone
+ * past, however the fuel is divided.
+ */
+static void
+test_sleeper_beside_busy(smlm_unit_t *unit)
+{
+	for (uint32_t grant = 40; grant <= 4000; grant *= 10) {
+		program_t p = { .code.size = 0 };
+		smlm_label_t again;
+		uint32_t counted = 0;
+		smlm_result_t r;
+		host_t h;
+
+		without_mailbox(&p, SLEEPER_SLOTS);
+		sleep_past(&p, 5);
+		smlm_op_ret(&p.code, 0, 1);
+		without_mailbox(&p, 4);
+		word_in(&p, 0, 0);
+		word_in(&p, 1, 1);
+		again = smlm_asm_here(&p.code);
+		smlm_op_add(&p.code, 0, 1);
+		smlm_op_jmp(&p.code, again);
+		host_open(unit, &h, &p, TICK_HZ, 0);
+		for (h.clock = 0; h.clock <= 5; h.clock++) {
+			for (uint32_t i = 0; i < 4000 / grant; i++) {
+				r = smlm_run(h.e, grant, SMLM_NEVER);
+				SMLM_CHECK(unit, r.reason == SMLM_RUN_GRANT);
+			}
+			SMLM_CHECK(unit, !returned(&h, 0));
+			SMLM_CHECK(unit, frame_of(&h, 1)[0] > counted);
+			counted = frame_of(&h, 1)[0];
+		}
+		for (uint32_t i = 0; i < 4000 / grant; i++)
+			(void)smlm_run(h.e, grant, SMLM_NEVER);
+		SMLM_CHECK(unit, returned(&h, 0) && !returned(&h, 1));
+		host_close(&h);
+	}
+}
+
+/*
+ * A process that starts in the slot of one that ended asleep, whose due time
+ * still stands: it sleeps its own time, and the wake that is left over ends
+ * nothing.
+ */
+static void
+test_sleep_after_restart(smlm_unit_t *unit)
+{
+	program_t p = { .code.size = 0 };
+	smlm_process_block_t block;
+	const smlm_peers_t *peers;
+	uint32_t spent = 0;
+	host_t h;
+	void *base;
+
+	without_mailbox(&p, SLEEPER_SLOTS);
+	sleep_past(&p, 5);
+	smlm_op_ret(&p.code, 0, 1);
+	host_open(unit, &h, &p, TICK_HZ, 0);
+	peers = smlm_engine_peers(h.e, 0);
+	base = peers->slots[0].process;
+	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 6);
+	/* As a stop from outside leaves it, asleep, its cleanup done. */
+	smlm_process_slot_end(&peers->slots[0],
+	    (smlm_call_t){ .result = SMLM_ISA_RESULT_RETURNED });
+	SMLM_CHECK(unit, !smlm_peers_clean(peers, 0,
+	    smlm_engine_app(h.e, 0)));
+	SMLM_CHECK(unit, smlm_process_block(&p.classes[0], SMLM_EXCHANGE_LIMIT,
+	    &block) && smlm_process_block_begin(&block, base, &p.classes[0],
+	    smlm_engine_app(h.e, 0), peers, 0).started);
+	(void)smlm_sched_wake(peers->sched, 0, 0);
+	SMLM_CHECK(unit, run_out(unit, &h, 3, GRANT, &spent) == 9);
+	SMLM_CHECK(unit, run_out(unit, &h, 6, GRANT, &spent) == 9);
+	SMLM_CHECK(unit, peers->slots[0].process != NULL);
+	SMLM_CHECK(unit, run_out(unit, &h, 9, GRANT, &spent) == SMLM_NEVER);
+	SMLM_CHECK(unit, returned(&h, 0));
+	host_close(&h);
+}
+
 /* ------------------------------------------------- faults and admission */
 
 /* A string of one byte, whatever slot 3 holds, in slots 0 to 2. */
@@ -579,6 +804,11 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_waits_in_a_row),
 	SMLM_UNIT_CASE(test_end_of_time),
 	SMLM_UNIT_CASE(test_costs),
+	SMLM_UNIT_CASE(test_sleep_table),
+	SMLM_UNIT_CASE(test_pause_not_early),
+	SMLM_UNIT_CASE(test_messages_during_sleep),
+	SMLM_UNIT_CASE(test_sleeper_beside_busy),
+	SMLM_UNIT_CASE(test_sleep_after_restart),
 	SMLM_UNIT_CASE(test_faults),
 	SMLM_UNIT_CASE(test_outcome_in_frame),
 	SMLM_UNIT_CASE(test_mailbox_steps),

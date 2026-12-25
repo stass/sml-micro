@@ -19,7 +19,11 @@ in [design section 12](../design/12-applications-and-processes.md).
 ## Reading the programs
 
 A process receives messages from its own mailbox, one at a time, in the order in
-which they arrived. All its waiting is receiving.
+which they arrived. It waits by receiving, or by `Process.sleep`, which lets a time pass
+for this process alone and leaves its messages where they are. A process that has nothing to
+answer meanwhile, such as one that only blinks a lamp, needs no more than `sleep`; the patterns
+here are for the others. For an exact rhythm use a timer, as `sendEvery` below: between two
+sleeps the time of the work is added.
 
 - `datatype message = Show | Celsius of int` lists the messages a process takes:
   `Show`, which says nothing more, and `Celsius`, which carries a number.

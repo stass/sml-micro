@@ -33,7 +33,7 @@
     a constructor whose value is an object built from its payload, a ref
     or an array, or the objects of a received message.  [Region_allocation]:
     one of those placed in a region.  [Waiting]: a receive, which waits while
-    the mailbox is empty. *)
+    the mailbox is empty, or a sleep. *)
 type kind = Heap_allocation | Region_allocation | Waiting
 
 (** A call of [callee], made by the binding at [span]. *)

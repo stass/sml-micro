@@ -1,0 +1,8 @@
+item(id: :sleep_price_at_largest_table, title: "The price of a sleep's step is taken from CANCEL's and not measured", severity: :low) {
+  body(text: """
+    SLEEP costs 3, as CANCEL does, which plays the same matches in the table of due times: as many
+    as the logarithm of the app's entries and of the app slots. Neither is measured at the largest
+    table a board's configuration admits, where the matches are most.
+    """).
+  idea(name: :measure_at_largest_table, claim: "At the largest table of due times that a board's configuration admits, the step of a sleep that arms takes at most 3 R cycles on each board. Settled by a row of the board's cycle table for SLEEP and CANCEL at that size.", verdict: :untested, evidence: "").
+}

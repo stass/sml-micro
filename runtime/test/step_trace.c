@@ -133,7 +133,7 @@ effect_of(smlm_isa_opcode_t opcode)
 		return (UNKNOWN);
 	OP(TRYALLOCRN): OP(SEND): OP(SENDS): OP(RECV): OP(RECVR): OP(RECVBY): OP(SELF):
 	OP(WHEREIS): OP(DUE): OP(TIMER): OP(CANCEL): OP(DEVICE):
-	OP(EXPECT): OP(REPLY):
+	OP(EXPECT): OP(REPLY): OP(SLEEP):
 		return (REFUSED);
 #undef OP
 	}

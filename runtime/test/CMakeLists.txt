@@ -2334,8 +2334,9 @@ endforeach()
 # only if each of its cases fails on a check of the test: an entry that stays
 # armed after a message was taken, which leaves a wake time and wakes the next
 # wait; a wait at an instant that has come; a duration rounded down; a timeout
-# that leaves the outcome's slot; and a receive whose last word may lie past the
-# frame.
+# that leaves the outcome's slot; a receive whose last word may lie past the
+# frame; and a sleep that a message ends, that ends at its instant, or during
+# which a message is lost.
 #
 # The timers of a process (test_own_timers.c) run over the same archives, with
 # faults of their own: a canceled timer whose entry stays; a period that starts
@@ -2356,6 +2357,9 @@ set(deadline_variants "switch|smlmicro_messages_switch|SMLM_DISPATCH_IS_SWITCH"
 set(deadline_seeds
     "PEERS_SEED_TAKEN_STAYS_ARMED|test_taken_disarms|test_next_wait"
     "PEERS_SEED_ARMED_WHEN_PAST|test_receive_table"
+    "PEERS_SEED_MESSAGE_ENDS_SLEEP|test_messages_during_sleep"
+    "PEERS_SEED_SLEEP_ENDS_AT_INSTANT|test_sleep_table|test_pause_not_early"
+    "PEERS_SEED_SLEEP_LOSES_MESSAGE|test_messages_during_sleep"
     "TICKS_SEED_ROUNDED_DOWN|test_instants"
     "PEERS_SEED_OUTCOME_UNWRITTEN|test_receive_table"
     "ADMISSION_SEED_NO_OUTCOME|test_outcome_in_frame")

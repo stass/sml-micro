@@ -107,6 +107,7 @@ let act_of_line classes line =
             Registered { token = number token; due = number due }
         | [ "canceled"; token ] -> Canceled (number token)
         | [ "gave_up" ] -> Gave_up
+        | [ "slept" ] -> Slept
         | "called" :: device :: operation :: crossed ->
             let rec split arguments = function
               | "=" :: answers -> (List.rev arguments, answers)
@@ -248,7 +249,7 @@ let mailboxes_hold ({ manifest = { classes; _ }; _ } : App_programs.t) lines =
           fail "event %d is refused a mailbox with room" index
     | Received _ -> ignore (Queue.pop queues.(process.slot))
     | Returned | Faulted _ -> Queue.clear queues.(process.slot)
-    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Called _ | Made_instant _
+    | Sent { sent = Refused (Closed | Too_large); _ } | Looked_up _ | Gave_up | Slept | Called _ | Made_instant _
     | Received_from_timer _ | Received_answer _ | Expected _ | Replied _ | Removed_marker
     | Registered _ | Canceled _ ->
         ()
@@ -285,7 +286,7 @@ let orders (events : App_run.event list) =
           else "an answer in time"
         in
         (clock, limit, None, Option.to_list (Option.map order arrived) @ said)
-    | Called _ | Made_instant _ | Gave_up | Received _
+    | Called _ | Made_instant _ | Slept | Gave_up | Received _
     | Sent { destination = To_process _ | To_service _; sent = Delivered _ | Refused _ }
     | Received_from_timer _ | Received_answer _ | Expected _ | Replied _ | Removed_marker
     | Registered _ | Canceled _ | Looked_up _ | Returned | Faulted _ ->

@@ -707,6 +707,27 @@ let taken_with_origin ?(declarations = "") ?(limit = 64) ?(ring = 192) ~ty ~valu
 
 let origins =
   [
+    (* The sleeper's ring has room for two of the four, so the busy sender meets
+       a full one; what was taken before the sleep's end shows in the log. *)
+    program "a process asleep beside a busy one"
+      [ class_ "sleeper" "sleeper" ~ring:40; class_ "busy" "busy"; class_ "idler" "idler" ~mailbox:false;
+        class_ "log" "log" ]
+      ~shows:[ "ends a sleep"; "Full"; "process 1.0 returns"; "process 2.0 returns" ]
+      (ticks
+     ^ "fun log ((), self : int Process.mailbox) : unit = (ignore (Process.receive self); log ((), self))\n\
+        fun tell n = ignore (Service.send (Services.log, n))\n\
+        fun sleeper ((), self : int Process.mailbox) : unit =\n\
+        (Process.sleep (ms 3); tell 100;\n\
+        tell (Process.receive self); tell (Process.receive self);\n\
+        Process.sleep (ms 0); sleeper ((), self))\n\
+        fun busy ((), self : unit Process.mailbox) =\n\
+        let fun go 5 = () | go n =\n\
+        (work 40;\n\
+        case Service.send (Services.sleeper, n) of Ok () => () | Err _ => tell (0 - n);\n\
+        go (n + 1))\n\
+        in go 1 end\n\
+        fun idler ((), self : unit Process.mailbox) =\n\
+        (Process.sleep (ms 2); tell 200; Process.sleep (ms 2); tell 201)");
     program "which of two timers"
       [ class_ "main" "main" ~registrations:2; class_ "log" "log" ~registrations:0 ]
       ~shows:[ "2 missed"; "process 0.0 returns" ]

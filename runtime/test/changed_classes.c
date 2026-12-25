@@ -109,7 +109,7 @@ static const uint32_t schemas[] = { 1,
 
 /*
  * Writes the image of one instruction and two classes to out, with the
- * descriptor if the last has registration slots.
+ * descriptor if either has registration slots.
  */
 static size_t
 image_of(const smlm_class_t *first, const smlm_class_t *last,
@@ -122,7 +122,8 @@ image_of(const smlm_class_t *first, const smlm_class_t *last,
 	smlm_op_ret(&p, 0, 1);
 	return (smlm_sample_messaging_app(p.bytes, smlm_asm_finish(&p),
 	    table, sizeof(table), classes, 2,
-	    last->registrations != 0 ? schemas : NULL,
+	    first->registrations != 0 || last->registrations != 0 ?
+	    schemas : NULL,
 	    sizeof(schemas) / sizeof(schemas[0]), out));
 }
 
@@ -151,7 +152,7 @@ check_change_behind(smlm_unit_t *unit, smlm_class_t first, smlm_class_t before,
 	const smlm_port_t port = { .now = now, .alarm = alarm,
 	    .tick_hz = 1000000 };
 	/* Far more than the image takes, so that what is added fits too. */
-	const smlm_config_t cfg = { .apps = 1, .fast_bytes = 1u << 17,
+	const smlm_config_t cfg = { .apps = 1, .fast_bytes = 1u << 18,
 	    .normal_bytes = 1u << 18 };
 	smlm_arena_t arenas[] = {
 		{ .memory_class = SMLM_MEMORY_NORMAL },
@@ -225,16 +226,22 @@ test_grown_fast_class(smlm_unit_t *unit)
 /*
  * One large block that becomes many small ones: they fit the bytes reserved
  * for it, and their slots pass the table of slots by more than the rest of the
- * NORMAL reservation, also where a pointer takes four bytes.
+ * NORMAL reservation, also where a pointer takes four bytes.  The
+ * registration slots of a class that a spawn starts leave entries enough for
+ * their due times.
  */
 static void
 test_split_class(smlm_unit_t *unit)
 {
 	smlm_class_t many = class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1, 64);
+	smlm_class_t first = class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 0, 64);
 
+	first.mailbox = 1;
+	first.mailbox_bytes = 2048;
+	first.registrations = 100;
 	many.start = many.slots = 80;
-	check_change(unit, class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1,
-	    100000), many);
+	check_change_behind(unit, first,
+	    class_in(SMLM_IMAGE_PROCESS_MEMORY_FAST, 1, 100000), many);
 }
 
 /*
