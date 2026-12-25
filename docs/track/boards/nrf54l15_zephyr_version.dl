@@ -5,7 +5,7 @@ item(id: :nrf54l15_zephyr_version, title: "Which Zephyr release and board defini
     among the boards of the Zephyr port. Unread: which Zephyr release (upstream, or
     Nordic's nRF Connect SDK) carries a board definition for the PDK revision at hand; whether its
     UARTE driver offers Zephyr's asynchronous UART interface, which a reference
-    driver on this board would need (Z1.3 runs on the M55 board); and which toolchain builds it. At B1.5 fetch the release from its official source,
+    driver on this board would need (Z1.3 runs on the M55 board); and which toolchain builds it. At Z1.N1 fetch the release from its official source,
     record it and its SHA-256 in the plan's toolchain table, and treat the workspace as a pinned
     input.
     Read and run on 24 December 2026: upstream v4.5.0 (41d10b59) builds and runs its hello_world

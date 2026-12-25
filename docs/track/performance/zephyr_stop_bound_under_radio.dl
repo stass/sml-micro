@@ -1,0 +1,14 @@
+item(id: :zephyr_stop_bound_under_radio, title: "The stop bound's figures under Zephyr with the radio on, nRF54L15", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :hypothesis).
+  idea(name: :bound_holds_per_load, claim: "Under Zephyr on the nRF54L15, the time from a stop request to the return of smlm_run stays within P + (C + J) / (1 - U) of design 16 for each load design 24 names; windows of the engine thread's own time and of wall time, with the radio off and advertising at Z1.N6 and under a connection, a pairing and a stored bond at Z1.N10, settle it with the figures", verdict: :untested, evidence: "").
+  idea(name: :radio_share_is_small, claim: "With one connection at the shortest interval the firmware's configuration admits and writes and notifications of full length, what runs above the engine takes under a fifth of the processor; U in Z1.N10's record settles it", verdict: :untested, evidence: "").
+  idea(name: :flash_write_stalls_reads, claim: "A write of Zephyr's settings to RRAM delays the engine by no more than the write's own time and changes no byte outside the storage partition; J while a bond is stored and the digests of the admitted images afterwards, at Z1.N10, settle it", verdict: :untested, evidence: "").
+  body(text: """
+    Under Zephyr every interrupt handler and every thread of Zephyr's runs above the engine
+    thread, so the bound in time is weaker than the bare-metal port's and rests on two measured
+    figures for each load: U, the share a repeating load takes, and J, the longest burst
+    (design 16, under a kernel; design 30, the stop bound). None is measured. The
+    bare-metal figure, 504 microseconds, is not this build's.
+    """).
+}

@@ -1,0 +1,15 @@
+item(id: :zephyr_nrf54l15_app_slot, title: "Whether the nRF54L15's Zephyr firmware gets an app slot", severity: :low) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :question).
+  asks(question: "Shall the nRF54L15's Zephyr firmware become a ready-made firmware with design 28's app slot in 0.1, so that smlm run puts a program on the Nordic board through its debugger? Recommended: not in 0.1. The lamp example's image is linked into its firmware, and the flash map keeps 712 KiB free for a slot, so a later yes changes no layout").
+  body(text: """
+    Design 28 offers the slot and the ready-made firmware on the Raspberry Pi Pico and the
+    KB2040, where the chip's own loader writes it over USB. The nRF54L15 has no loader in its
+    boot path, so the writer would be the debugger's load, which resets the core first; the
+    rule that the firmware writes no flash and that a program is replaced only while the
+    firmware does not run would hold as it stands (design 30, the part on flash). A yes adds this chip
+    to spec/slot, a writer in smlm that drives the debugger, and the report on Zephyr's
+    console. Under Zephyr a new program always ends the phone's connection, since the load
+    resets the board.
+    """).
+}

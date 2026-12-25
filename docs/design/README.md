@@ -40,6 +40,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [27 Avoidable work](27-avoidable-work.md)
 - [28 The app slot and the ready-made firmware](28-app-slot.md)
 - [29 Color LEDs, analog inputs and PWM outputs](29-color-leds-analog-pwm.md)
+- [30 The Zephyr port, with a radio stack beside the engine](30-zephyr-port.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)
@@ -83,6 +84,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 26 | Instruction search |
 | 27 | Avoidable work |
 | 28 | The app slot and the ready-made firmware |
+| 30 | The Zephyr port, with a radio stack beside the engine |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope
@@ -118,7 +120,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | Scheduling | Fuel, weighted round robin across apps, period caps, rotation of processes inside an app | Priorities, deadline scheduling |
 | Devices | Devices handed to a process at its start, in a record that policy binds to the board's table; kinds declared once, with calls, bytes lent to read and to fill, watches and end policies; pins, I2C, and byte streams with one complete reference driver that receives by copy; timers; on POSIX hosts, console streams, program arguments and exit status, calendar time, and files opened beneath granted directories (section 21) | A full description language for kinds, direct loans of DMA spans, a service interface for the NPU; sockets and further file operations on POSIX hosts |
 | Firmware integration | Arenas by memory class, typed C endpoints into services, health interface for the watchdog, next-wake and sleep information, crash record and snapshot decoder, typed store interface with a file backend on POSIX hosts; the same C interface embedding the runtime in a host program, with the POSIX port as a library | A flash backend for the store, sleep modes that lose memory, independent app update, VM-level breakpoints |
-| Hosts | macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64; bare metal on QEMU `mps3-an547`; bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards, ports to the ESP32-S3 and the ESP32-P4 |
+| Hosts | macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64; bare metal on QEMU `mps3-an547`; bare metal and Zephyr on one measured M55 board; Zephyr with its Bluetooth on the nRF54L15, for the example of section 30 | FreeRTOS, Zephyr on other boards, ports to the ESP32-S3 and the ESP32-P4 |
 | Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, `smlm` to run images on a host in real time or under a schedule and to replay traces, CMake integration, prebuilt for each host platform | Automatic timing analysis, live host session |
 | Trust | Trusted compiler, structural verifier run at build time, formal specifications of the rules and protocols | Device-side typed verifier, untrusted images, updates with rollback |
 | Performance | Three dispatch strategies (`switch`, computed goto, `musttail` tail calls) from one definition of each step, with a measured default per platform; scalar C helpers; the bulk kernel family with the two `CRC` rows as its first rows, and scalar rows for `Math` and the shortest digits, each priced by measurement on the boards (section 22) | Superinstructions, the numeric bulk kernels with the `Dsp` structures and their MVE overrides, each override on a measured gain (section 22), a native Thumb-2 back end from the typed SSA program |
@@ -155,7 +157,7 @@ macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, throug
 | Bare metal on a Cortex-M55 board (the Alif DevKit with the E3 part, section 25; the E8 on the E8-AK board among others) | A supported port: `make board`, functional checks, and the M55's own timing, memory and energy measurements, MVE among them, labeled by board (section 15) | 0.1 |
 | Bare metal on the RP2040 (Adafruit KB2040) | A supported port: `make board`, functional checks, and the Cortex-M0+'s own measurements, labeled RP2040 (section 23) | Development and test; a supported release target once functional and vetted (section 23) |
 | Bare metal on the nRF54L15 (Nordic nRF54L15-PDK) | A supported port: `make board` through the on-board debugger, functional checks, and the Cortex-M33's own measurements, labeled nRF54L15 (section 24) | Development and test; a supported release target once functional and vetted (section 24) |
-| Zephyr on Alif's M55 boards and on the nRF54L15 | Same engine behind the port interface of section 14, in one engine thread. Functional parity with bare metal; its timings are reported beside the bare-metal ones. | 0.1 on an M55 board; development and test on the nRF54L15, as its bare-metal port (section 24) |
+| Zephyr on Alif's M55 boards and on the nRF54L15 | Same engine behind the port interface of section 14, in one engine thread, as a guest of the kernel (section 30). Functional parity with bare metal; its timings are reported beside the bare-metal ones. | 0.1 on an M55 board; on the nRF54L15, where the port is built first, development and test as its bare-metal port (section 24), with Zephyr's Bluetooth beside the engine for the example |
 | FreeRTOS | Same engine behind the port interface of section 14. | Later |
 
 ### Startup and admission
