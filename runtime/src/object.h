@@ -317,22 +317,48 @@ typedef struct smlm_objects smlm_objects_t;
 /*
  * A scope is a region that the opening of a scoped call on a device made.  Its
  * mark holds the word that names the device to the process, and its first object
- * is the loan descriptor, which holds that word too: a reference to it names the
- * bytes that the device's driver has lent, and no instruction writes one.
- *
- * smlm_scope_ready() says whether a scope can be opened: REFUSED as an ENTER,
- * LIMIT where no mark is free or the innermost region has no room for the
- * descriptor.  smlm_scope_open(), after a DONE with nothing between, opens the
- * scope of device, which names one of smlm_objects_devices(), and returns the
- * reference to its descriptor.  smlm_scope_innermost() fills *device with that
- * of the scope that a closing would close: REFUSED as a LEAVE, LIMIT where the
- * innermost mark is no scope's.  smlm_scope_close(), after a DONE, leaves its
- * region.
+ * is its record, which no instruction writes.  A loan's is the loan descriptor,
+ * which holds that word too: a reference to it names the bytes that the device's
+ * driver has lent.  A writer's holds the number that names the writer and the
+ * count of the bytes written to the room that the driver has lent.
  */
-smlm_region_outcome_t	smlm_scope_ready(const smlm_objects_t *objects);
-uint32_t	smlm_scope_open(smlm_objects_t *objects, uint32_t device);
+typedef enum smlm_scope_kind {
+	SMLM_SCOPE_LOAN = 1,
+	SMLM_SCOPE_WRITER,
+} smlm_scope_kind_t;
+
+/*
+ * Whether a scope of kind can be opened: REFUSED as an ENTER, LIMIT where no
+ * mark is free or the innermost region has no room for the record.
+ */
+smlm_region_outcome_t	smlm_scope_ready(const smlm_objects_t *objects,
+    smlm_scope_kind_t kind);
+
+/* Whether a scope of device is open, whose loan a second one would replace. */
+bool		smlm_scope_holds(const smlm_objects_t *objects,
+    uint32_t device);
+
+/*
+ * Each opens the scope of device, which names one of smlm_objects_devices(),
+ * after a DONE for its kind with nothing between: a loan, and returns the
+ * reference to its descriptor, or a writer of nothing yet, and returns the
+ * number that names it.
+ */
+uint32_t	smlm_loan_open(smlm_objects_t *objects, uint32_t device);
+uint64_t	smlm_writer_open(smlm_objects_t *objects, uint32_t device);
+
+/* The scope that a closing would close; written is 0 of a loan. */
+typedef struct smlm_innermost {
+	uint32_t	device;
+	uint32_t	written;	/* the count of a writer */
+} smlm_innermost_t;
+
+/*
+ * Fills *scope: REFUSED as a LEAVE, LIMIT where the innermost mark is no
+ * scope's.  smlm_scope_close(), after a DONE, leaves its region.
+ */
 smlm_region_outcome_t	smlm_scope_innermost(const smlm_objects_t *objects,
-    uint32_t *device);
+    smlm_innermost_t *scope);
 void		smlm_scope_close(smlm_objects_t *objects);
 
 typedef struct smlm_objects_storage smlm_objects_storage_t;
@@ -641,66 +667,18 @@ bool		smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
 /* ------------------------------------------------------------ writers */
 
 /*
- * A writer: a block of bytes that was lent to the process, and the count of
- * the bytes written there, which only the seal of an append raises.  An
- * append is an open build whose destination is a writer: it is begun by
- * smlm_append_begin(), filled by the writes of any build, and ended by
- * smlm_append_seal().
+ * A writer: the room that the driver of a device has lent for the length of a
+ * scope (smlm_writer_open()), and the count of the bytes written there, which
+ * only the seal of an append raises.  An append is an open build whose
+ * destination is a writer: it is begun by smlm_append_begin(), filled by the
+ * writes of any build, and ended by smlm_append_seal().
  *
  * The words of a program name a writer by the number its opening took.  The
  * numbers of a process start at 0 and none is taken twice, so a word kept
  * from a writer that is closed names nothing.  An append looks its writer up
- * once, as it begins, and holds its place among the open ones, which no
+ * once, as it begins, and holds its place among the open scopes, which no
  * request changes while a build is open.
  */
-
-/* The writers a process may have open at once, which bounds a look-up. */
-#define	SMLM_OPEN_WRITERS	4
-
-typedef struct smlm_writer smlm_writer_t;
-
-struct smlm_writer {
-	uint8_t		*bytes;
-	uint32_t	 capacity;
-	uint32_t	 count;
-	uint64_t	 number;
-};
-
-/*
- * The writers of one process, in storage its host lends; the fields are the
- * object memory's own.  The first `open` are open, the last opened last.
- */
-typedef struct smlm_writers smlm_writers_t;
-
-struct smlm_writers {
-	uint64_t	opened;		/* the number of the next opening */
-	uint32_t	open;
-	smlm_writer_t	open_writers[SMLM_OPEN_WRITERS];
-};
-
-/*
- * Gives the process of objects, just started, room for its writers, none of
- * them open.  *writers stays until the process has ended.  A process begins
- * without that room, and no word of it names a writer then.
- */
-void		smlm_writers_lend(smlm_objects_t *objects,
-    smlm_writers_t *writers);
-
-/*
- * Opens a writer over the capacity bytes at bytes, which nothing else uses
- * until it is closed: nothing written, *number the word that names it.
- * False, changing nothing, while a build or another operation is under way,
- * for more bytes than an int counts and where no room or no number is left.
- */
-bool		smlm_writer_open(smlm_objects_t *objects, uint8_t *bytes,
-    uint32_t capacity, uint64_t *number);
-
-/*
- * Closes the writer opened last, *count the bytes written to it.  False,
- * changing nothing, while a build or another operation is under way, and
- * where none is open.
- */
-bool		smlm_writer_close(smlm_objects_t *objects, uint32_t *count);
 
 /* The count of the open writer number; false where it names none. */
 bool		smlm_writer_count(const smlm_objects_t *objects,

@@ -92,20 +92,20 @@ parameters_whole(const smlm_kind_t *kind)
 	return (true);
 }
 
-/*
- * Whether device has what its driver is asked the operation by; no instruction
- * asks for a fill, so nothing is needed of one.
- */
+/* Whether device has every function that its driver is asked the operation by. */
 static bool
 asked_whole(const smlm_device_t *device, uint32_t operation)
 {
-	if (device->kind->operations[operation].form == SMLM_FORM_CALL)
+	const uint32_t form = device->kind->operations[operation].form;
+	const smlm_scope_t *scope;
+
+	if (form == SMLM_FORM_CALL)
 		return (device->calls[operation] != NULL);
-	if (device->kind->operations[operation].form == SMLM_FORM_FILL)
-		return (true);
-	return (device->scopes != NULL &&
-	    device->scopes[operation].open != NULL &&
-	    device->scopes[operation].close != NULL);
+	if (device->scopes == NULL)
+		return (false);
+	scope = &device->scopes[operation];
+	return (scope->open != NULL && scope->close != NULL &&
+	    (form != SMLM_FORM_FILL || scope->discard != NULL));
 }
 
 /* Whether device is of an entry of cfg's kinds, with all its functions. */

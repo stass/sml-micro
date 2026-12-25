@@ -76,14 +76,23 @@ sample_close(void *state, uint32_t taken)
 	(void)taken;
 }
 
+static inline void
+sample_discard(void *state)
+{
+	(void)state;
+}
+
 /* The functions of the bus's operations that are no calls. */
 #ifndef SAMPLE_SCOPES
-#define	SAMPLE_SCOPES	{ sample_open, sample_close }
+#define	SAMPLE_SCOPES	{ .open = sample_open, .close = sample_close }
+#endif
+#ifndef SAMPLE_FILL
+#define	SAMPLE_FILL	{ sample_open, sample_close, sample_discard }
 #endif
 static const smlm_scope_t sample_scopes[BUS_OPERATIONS] = {
 	[BUS_TAKE] = SAMPLE_SCOPES,
 	[BUS_PREFIX] = SAMPLE_SCOPES,
-	[BUS_FILL] = SAMPLE_SCOPES };
+	[BUS_FILL] = SAMPLE_FILL };
 
 /*
  * An entry of a board's table, on the first unit and with no place, which admits

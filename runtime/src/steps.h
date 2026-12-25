@@ -4617,18 +4617,19 @@ typedef enum opening : unsigned char {
 
 /*
  * What the engine keeps of what a driver lent.  The view that the callback
- * gets, the bytes it can read and the count that the driver is told at the
- * close all follow from it, so they agree whatever a driver answers: of more
- * bytes than the interface allows, the first ones, as many as it does, whose
- * bits fit a word; and for a null address, by which every reader of an owner
- * knows that there is none, no bytes at an address that is not null.
+ * gets, the bytes it can read or the room it can write, and the count that the
+ * driver is told at the close all follow from it, so they agree whatever a
+ * driver answers: of more bytes than the interface allows, the first ones, as
+ * many as it does, whose bits fit a word; and for a take at a null address, by
+ * which every reader of an owner knows that there is none, no bytes at an
+ * address that is not null.
  */
 static inline smlm_lent_t
-lent_kept(smlm_lent_t lent)
+lent_kept(smlm_lent_t lent, smlm_scope_kind_t scope)
 {
 	static const uint8_t none[1];
 
-	if (lent.bytes == NULL)
+	if (scope == SMLM_SCOPE_LOAN && lent.bytes == NULL)
 		return ((smlm_lent_t){ .bytes = none });
 #ifndef SMLM_STEPS_SEED_LENT_UNBOUNDED
 	if (lent.length > SMLM_LENT_BYTES_MAX)
@@ -4641,7 +4642,10 @@ lent_kept(smlm_lent_t lent)
  * Opens the scope of the operation that named says on the device whose word is
  * word, for the scoped call whose slots begin at a.  What the process lacks is
  * settled before the driver is asked, so nothing is ever lent that no scope
- * holds.
+ * holds.  What is lent stands in the device's row, whose scope names it by the
+ * device, so a driver that lends while a scope holds its row, against its
+ * contract, ends the process before the row changes.  So does one that lends a
+ * fill room at no address, where a refusal was due.
  */
 [[gnu::noinline]] static opening_t
 open_scope(const smlm_process_t *process, smlm_objects_t *objects,
@@ -4653,9 +4657,11 @@ open_scope(const smlm_process_t *process, smlm_objects_t *objects,
 	    process->slot, word);
 	const smlm_operation_t *operation = &kind->operations[named >> 16];
 	const uint32_t count = operation->arguments;
+	const smlm_scope_kind_t scope = operation->form == SMLM_FORM_FILL ?
+	    SMLM_SCOPE_WRITER : SMLM_SCOPE_LOAN;
 	smlm_region_outcome_t ready;
 	smlm_lent_t lent;
-	uint64_t answer;
+	uint64_t answer, number;
 
 #ifndef SMLM_STEPS_SEED_DEVICE_OF_ANY_KIND
 	if (device == NULL || device->entry->kind != kind || objects == NULL)
@@ -4664,7 +4670,7 @@ open_scope(const smlm_process_t *process, smlm_objects_t *objects,
 	if (device == NULL || objects == NULL)
 #endif
 		return (OPENING_BOUNDS);
-	ready = smlm_scope_ready(objects);
+	ready = smlm_scope_ready(objects, scope);
 	if (ready == SMLM_REGION_REFUSED)
 		return (OPENING_BOUNDS);
 #ifndef SMLM_STEPS_SEED_ASKED_WITHOUT_ROOM
@@ -4683,9 +4689,22 @@ open_scope(const smlm_process_t *process, smlm_objects_t *objects,
 			a[1] = (uint32_t)(answer >> 32);
 		return (OPENING_DECLINED);
 	}
-	lent = lent_kept(lent);
+#ifndef SMLM_STEPS_SEED_SECOND_LOAN
+	/* Seeded fault: without this, a second loan moves the first one. */
+	if (smlm_scope_holds(objects, word))
+		return (OPENING_BOUNDS);
+#endif
+	if (scope == SMLM_SCOPE_WRITER && lent.room == NULL)
+		return (OPENING_BOUNDS);
+	lent = lent_kept(lent, scope);
 	smlm_peers_lent(process->peers, device, lent);
-	a[2] = smlm_scope_open(objects, word);
+	if (scope == SMLM_SCOPE_WRITER) {
+		number = smlm_writer_open(objects, word);
+		a[2] = (uint32_t)number;
+		a[3] = (uint32_t)(number >> 32);
+		return (OPENING_LENT);
+	}
+	a[2] = smlm_loan_open(objects, word);
 	a[3] = 0;
 	a[4] = 8 * lent.length;
 	return (OPENING_LENT);
@@ -4702,9 +4721,9 @@ bytes_of(smlm_isa_opcode_t op)
 }
 
 /*
- * OPEN A,B,n,k: the driver of the device whose word is in B lends bytes for
- * operation k of the kind of need n, and the process goes on at the call of the
- * callback; or it refuses, and the process goes on after the closing, which
+ * OPEN A,B,n,k: the driver of the device whose word is in B lends bytes or room
+ * for operation k of the kind of need n, and the process goes on at the call of
+ * the callback; or it refuses, and the process goes on after the closing, which
  * admission keeps behind that call.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
@@ -4730,7 +4749,9 @@ meaning_open(smlm_hot_t *r, const smlm_operands_t *o, const uint8_t *end)
 /*
  * Closes the scope of the operation that named says, for the scoped call whose
  * slots begin at a.  The mark says whose scope it is, so the driver told is the
- * one that lent, and nothing is told or changed where the step faults.
+ * one that lent, and nothing is told or changed where the step faults.  The
+ * seeded fault SMLM_STEPS_SEED_FILL_WHOLE tells the driver to send all the room,
+ * and SMLM_STEPS_SEED_DISPOSITION_UNREAD to send where the callback failed.
  */
 [[gnu::noinline]] static smlm_region_outcome_t
 close_scope(const smlm_process_t *process, smlm_objects_t *objects,
@@ -4738,31 +4759,45 @@ close_scope(const smlm_process_t *process, smlm_objects_t *objects,
 {
 	const smlm_kind_t *kind = smlm_code_need_kind(process->code,
 	    named & UINT16_MAX);
+	const uint32_t form = kind->operations[named >> 16].form;
 	const smlm_held_t *device;
+	const smlm_scope_t *driver;
 	smlm_region_outcome_t outcome;
-	uint32_t word, taken;
+	smlm_innermost_t scope;
+	uint32_t count;
 
 	if (objects == NULL)
 		return (SMLM_REGION_LIMIT);
-	outcome = smlm_scope_innermost(objects, &word);
+	outcome = smlm_scope_innermost(objects, &scope);
 	if (outcome != SMLM_REGION_DONE)
 		return (outcome);
-	device = smlm_peer_device(process->peers, process->slot, word);
+	device = smlm_peer_device(process->peers, process->slot, scope.device);
 	if (device == NULL)
 		return (SMLM_REGION_REFUSED);
-	taken = device->lent.length;
-	if (kind->operations[named >> 16].form == SMLM_FORM_TAKE_PREFIX) {
-		taken = a[1];
+	driver = &device->entry->scopes[named >> 16];
+	count = device->lent.length;
+	if (form == SMLM_FORM_TAKE_PREFIX) {
+		count = a[1];
 #ifdef SMLM_STEPS_SEED_COUNT_SIGNED
 		/* The seeded fault: a count below zero passes. */
-		if ((int32_t)taken > (int32_t)device->lent.length)
+		if ((int32_t)count > (int32_t)device->lent.length)
 #else
 		/* A count below zero is above every length as a word. */
-		if (taken > device->lent.length)
+		if (count > device->lent.length)
 #endif
 			return (SMLM_REGION_REFUSED);
 	}
-	device->entry->scopes[named >> 16].close(device->state, taken);
+#ifndef SMLM_STEPS_SEED_FILL_WHOLE
+	if (form == SMLM_FORM_FILL)
+		count = scope.written;
+#endif
+#ifndef SMLM_STEPS_SEED_DISPOSITION_UNREAD
+	/* The word of an Ok alone is zero. */
+	if (form == SMLM_FORM_FILL && a[1] != 0)
+		driver->discard(device->state);
+	else
+#endif
+		driver->close(device->state, count);
 	smlm_scope_close(objects);
 	a[0] = 0;
 	return (SMLM_REGION_DONE);

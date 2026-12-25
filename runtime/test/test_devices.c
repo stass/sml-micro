@@ -31,7 +31,7 @@
 /* The functions of the scoped operations, below. */
 static smlm_scope_open_t	lend;
 static smlm_scope_close_t	take_back;
-#define	SAMPLE_SCOPES	{ lend, take_back }
+#define	SAMPLE_SCOPES	{ .open = lend, .close = take_back }
 
 #include "sample_devices.h"
 #include "scheduler.h"
@@ -411,11 +411,13 @@ test_tables_whole(smlm_unit_t *unit)
 	static smlm_device_call_t *const one_missing[BUS_OPERATIONS] = {
 	    operation_0, NULL, operation_2 };
 	static const smlm_scope_t none_opens[BUS_OPERATIONS] = {
-	    [BUS_TAKE] = { NULL, take_back },
-	    [BUS_PREFIX] = { lend, take_back } };
+	    [BUS_TAKE] = { .close = take_back },
+	    [BUS_PREFIX] = SAMPLE_SCOPES,
+	    [BUS_FILL] = SAMPLE_FILL };
 	static const smlm_scope_t none_closes[BUS_OPERATIONS] = {
-	    [BUS_TAKE] = { lend, take_back },
-	    [BUS_PREFIX] = { lend, NULL } };
+	    [BUS_TAKE] = SAMPLE_SCOPES,
+	    [BUS_PREFIX] = { .open = lend },
+	    [BUS_FILL] = SAMPLE_FILL };
 	static const char *const names[] = { NULL, "", "a b", "D\x7f",
 	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef" };
 	static const uint16_t beyond[] = { 0, PINS };

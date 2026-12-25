@@ -434,10 +434,17 @@ configure(void *state SMLM_UNUSED, const int64_t values[] SMLM_UNUSED,
 /* The operations of the bus that no program here names are the same again. */
 static smlm_device_call_t *const calls[BUS_OPERATIONS] = { [NEXT] = next,
 	[BUS_READ] = next, [BUS_POKE] = next };
+/* The program opens no fill, whose functions the engine asks a board for. */
+static void
+discard_frame(void *state SMLM_UNUSED)
+{
+	EXPECT(false);
+}
+
 static const smlm_scope_t scopes[BUS_OPERATIONS] = {
 	[OPEN_FRAME] = { open_frame, close_frame },
 	[OPEN_REPLY] = { open_reply, close_reply },
-	[BUS_FILL] = { open_frame, close_frame } };
+	[BUS_FILL] = { open_frame, close_frame, discard_frame } };
 
 #define	DEVICE(at, printed)						\
 	{ .kind = &sample_kinds[BUS], .name = (printed), .calls = calls,	\

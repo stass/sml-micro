@@ -361,7 +361,7 @@ walk_admitted(const smlm_code_t *code, bool *starts)
 /*
  * Whether the operation that instr names is of its need's kind and of a form that
  * the instruction runs: for a call one with its arguments and its results in the
- * frame that ends at slot last, and for either end of a scoped call a take.
+ * frame that ends at slot last, and for either end of a scoped call no call.
  */
 static bool
 operation_fits(const smlm_test_instr_t *instr, uint32_t last)
@@ -374,8 +374,7 @@ operation_fits(const smlm_test_instr_t *instr, uint32_t last)
 		return (false);
 	operation = &sample_kinds[need].operations[instr->field];
 	if (instr->opcode.number != SMLM_ISA_OPCODE_DEVICE)
-		return (operation->form == SMLM_FORM_TAKE ||
-		    operation->form == SMLM_FORM_TAKE_PREFIX);
+		return (operation->form != SMLM_FORM_CALL);
 	return (operation->form == SMLM_FORM_CALL &&
 	    instr->a + operation->arguments <= last + 1 &&
 	    instr->a + operation->results <= last + 1);

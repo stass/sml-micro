@@ -254,6 +254,17 @@ static_assert(sizeof(smlm_message_place_t) <= sizeof(collection_t) &&
 #define	PENDING_NONE	((smlm_pending_kind_t)0)
 
 /*
+ * The destination of an append: the place of its writer's scope among the
+ * marks, and the count that the writer had, behind which the value begins.
+ */
+typedef struct append append_t;
+
+struct append {
+	uint32_t	mark;
+	uint32_t	begin;
+};
+
+/*
  * The build that is open, if one is: the figures of the object its seal
  * publishes, validated and placed as a creation's, and the write of its
  * value, whose position is the one record of how far it has come (the
@@ -263,10 +274,12 @@ typedef struct build build_t;
 
 struct build {
 	bool			open;
-	/* An append, to writers->open_writers[writer]; object is unused. */
+	/* An append to a writer, or else a build of object. */
 	bool			appends;
-	uint32_t		writer;
-	creation_t		object;
+	union {
+		creation_t	object;
+		append_t	append;
+	};
 	smlm_bit_write_t	write;
 };
 
@@ -285,8 +298,6 @@ struct smlm_objects {
 	smlm_regions_t		*regions;
 	pending_t		 pending;
 	build_t			 build;
-	/* The writers of the process; NULL until some are lent. */
-	smlm_writers_t		*writers;
 	/* The rows of its devices, in the order of the words that name them. */
 	const smlm_held_t	*devices;
 	/* The collector's working memory (smlm_block_layout_t). */
@@ -296,6 +307,8 @@ struct smlm_objects {
 	uint32_t		 mark_stack_entries;
 	bool			 collect_always;
 	smlm_collections_t	 collections;
+	/* The number that the next writer to be opened takes. */
+	uint64_t		 openings;
 #ifdef SMLM_STRESS_COLLECT
 	/* The lowest place of the heap, and the words it may lie above it. */
 	uint32_t		 heap_lowest;

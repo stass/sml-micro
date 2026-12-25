@@ -42,9 +42,10 @@
  * than the registration slot of the process that has the device's watch, or 0
  * without one.  lent is what the device's driver lent at the opening of the
  * scope that the process has on it, and stale without one.  The driver's bytes
- * are reached through this row alone, by the loan descriptor that the scope
- * put in its region; there is one row and so one loan, since a driver lends
- * nothing while it has bytes lent.  next is the engine's, in the first row of
+ * and room are reached through this row alone, by the loan descriptor or the
+ * writer record of the scope, so it stays as it is while that is open: the
+ * opening of a second scope on the device faults, whatever the driver answers.
+ * next is the engine's, in the first row of
  * a process: while the process has ended and owes resets, the first row of the
  * one that owes them after it.
  */

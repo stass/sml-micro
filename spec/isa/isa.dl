@@ -975,31 +975,39 @@ opcode(number: 0x6E, mnemonic: "WATCH", trailing: :descriptor, a: :watched_devic
 opcode(number: 0x6A, mnemonic: "DEVICE", trailing: :operation, a: :device_values, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :operation, collection_point: 0, resumes: 0, test_only: 0).
 
 # OPEN A,B,n,k and CLOSE A,n,k are the first and the last instruction of a
-# scoped call, which is an operation whose driver lends a callback bytes while it
-# runs. Between them stands CALLC A, the call of the callback, and admission
-# keeps the three together: they name one A, the two that name an operation name
-# the same one, and no branch lands on the second or the third. So a scope that
-# has opened is closed by its own closing or ends with its process.
+# scoped call, which is an operation whose driver lends a callback bytes to
+# read, or room to write, while it runs. Between them stands CALLC A, the call
+# of the callback, and admission keeps the three together: they name one A, the
+# two that name an operation name the same one, and no branch lands on the
+# second or the third. So a scope that has opened is closed by its own closing
+# or ends with its process.
 #
-# OPEN tests the process before it asks the driver: Bounds where a build is open
-# or the word in slot B names no device of the need's kind, then RegionLimit
-# where every mark is in use or the innermost region lacks the room of a loan
-# descriptor. It then asks once, with the operation's arguments from the slots at
-# A + 2. A first word that is not zero is a refusal: the results go to the slots
-# from A and the process goes on after the CLOSE. Otherwise the driver has lent
-# bytes, and the same step opens a region whose mark records the scope and which
-# has the room of the one it lies in, puts the loan descriptor there and writes
-# the view of the bytes to the slots from A + 2: the descriptor, a bit offset of
-# zero and the length in bits.
+# OPEN tests the process before it asks the driver: Bounds where a build is
+# open or the word in slot B names no device of the need's kind, then
+# RegionLimit where every mark is in use or the innermost region lacks the room
+# of the scope's record, a loan descriptor or for a fill a writer record. It
+# then asks once, with the operation's arguments from the slots at A + 2. A
+# first word that is not zero is a refusal: the results go to the slots from A
+# and the process goes on after the CLOSE. Otherwise the driver has lent, and
+# the same step opens a region whose mark records the scope and which has the
+# room of the one it lies in, puts the record there and writes the callback's
+# argument to the slots from A + 2: of bytes the view, which is the descriptor,
+# a bit offset of zero and the length in bits; for a fill the writer in a pair,
+# which has the room and a count of zero, slot A + 4 staying as it was. A
+# driver that lends while a scope on its device is open, or lends a fill room
+# at no address, breaks its contract, and the step faults with Bounds, having
+# opened nothing.
 #
 # CLOSE faults with Bounds where a build is open, with RegionLimit where the
-# innermost mark is no scope's, before it reads a word of the result, and, for a
-# take_prefix, with Bounds where the word in slot A + 1, read signed, is below
-# zero or above the count of bytes lent. A fault changes nothing. Otherwise it
-# tells the driver, once, how many bytes were taken, all of a take's, leaves the
-# region and writes zero to slot A. The callback's result stays where its return
-# left it, in the slots from A + 1, so slot A tells the two outcomes apart as a
-# call's status does.
+# innermost mark is no scope's, before it reads a word of the result, and, for
+# a take_prefix, with Bounds where the word in slot A + 1, read signed, is
+# below zero or above the count of bytes lent. A fault changes nothing.
+# Otherwise it tells the driver, once, how many bytes were taken, all of a
+# take's. Of a fill the word in slot A + 1 says what the driver is told: zero,
+# which is an Ok, the writer's count, whose bytes it sends; any other word that
+# it sends nothing. The step then leaves the region and writes zero to slot A.
+# The callback's result stays where its return left it, in the slots from A +
+# 1, so slot A tells the two outcomes apart as a call's status does.
 #
 # Each is priced as a call is, with the units of the operation, since each asks
 # the driver once.
@@ -1025,12 +1033,11 @@ constant(name: :device_argument_slots, value: 3).
 constant(name: :device_result_slots,   value: 2).
 relation device_operation(kind: symbol, number: 0..255, form: symbol, arguments: integer, results: integer,
                           units: integer) lone per (kind, number), in operation_form(form).
-# The forms of the operations that each instruction runs. None runs a fill,
-# whose room is written through a writer.
+# The forms of the operations that each instruction runs.
 relation runs_form(mnemonic: opcode, form: operation_form).
 runs_form(mnemonic: "DEVICE", form: :call).
-runs_form(mnemonic: "OPEN", form: :take). runs_form(mnemonic: "OPEN", form: :take_prefix).
-runs_form(mnemonic: "CLOSE", form: :take). runs_form(mnemonic: "CLOSE", form: :take_prefix).
+runs_form(mnemonic: "OPEN", form: f) if operation_form(name: f), f != :call.
+runs_form(mnemonic: "CLOSE", form: f) if operation_form(name: f), f != :call.
 forbid operation_of_no_form if opcode(mnemonic: m, trailing: :operation), not runs_form(mnemonic: m).
 # Admission knows a scoped call's three instructions by their flow and roles.
 forbid scoped_call_of_two_rows if

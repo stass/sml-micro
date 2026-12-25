@@ -608,7 +608,7 @@ smlm_peers_lent(const smlm_peers_t *peers, const smlm_held_t *device,
 
 #ifdef SMLM_PEERS_SEED_LENT_COPIED
 	/* Seeded fault: the engine copies short loans, which nothing reads. */
-	if (lent.length <= sizeof(rows->copy))
+	if (lent.bytes != NULL && lent.length <= sizeof(rows->copy))
 		__builtin_memcpy(rows[device - rows].copy, lent.bytes,
 		    lent.length);
 #endif

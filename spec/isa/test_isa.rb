@@ -1518,14 +1518,15 @@ class TestIsa < Minitest::Test
     assert_equal [], verifier_breaches(m, :scoped_calls)
     assert_equal({ "OPEN" => :ends, "CALLC" => :ends, "CLOSE" => :passes },
                  %w[OPEN CALLC CLOSE].to_h { [_1, m.fetch(:balance_effect, mnemonic: _1).effect] })
-    assert_equal [[0, 0, 5], [0, 8, 5], [0, 17, 16], [0, 25, 16], [0, 30, 3], [1, 38, 5], [1, 46, 5]],
+    assert_equal [[0, 0, 5], [0, 8, 5], [0, 17, 16], [0, 25, 16], [0, 30, 3], [1, 38, 5], [1, 46, 5],
+                  [2, 53, 7], [2, 61, 7]],
                  m.rows(:device_price, prog: :scoped_calls).map { [_1.fn, _1.pc, _1.fuel] }.sort
     {
       scope_past_frame: [17, :slot_out_of_frame], scope_device_past_frame: [0, :slot_out_of_frame],
       scope_need_unknown: [0, :need_out_of_range], scope_operation_unknown: [0, :operation_out_of_range],
-      scope_of_a_call: [0, :operation_of_other_form], scope_of_a_fill: [0, :operation_of_other_form],
+      scope_of_a_call: [0, :operation_of_other_form], close_of_a_call: [8, :operation_of_other_form],
       call_of_a_take: [30, :operation_of_other_form], call_of_a_fill: [30, :operation_of_other_form],
-      close_of_a_fill: [8, :operation_of_other_form], scope_result_past_frame: [25, :slot_out_of_frame]
+      scope_result_past_frame: [25, :slot_out_of_frame]
     }.each do |name, (pc, rule)|
       program = sample(name).check!
       assert_includes refusals(program, :scoped_calls), [0, 1, pc, rule], name
@@ -1533,6 +1534,8 @@ class TestIsa < Minitest::Test
     end
     {
       close_of_another_form: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
+      scope_of_a_fill_alone: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
+      close_of_a_fill_alone: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
       close_of_another_need: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
       close_at_another_slot: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
       callback_at_another_slot: [[0, :scoped_call_apart], [8, :scoped_call_apart]],
@@ -1564,7 +1567,8 @@ class TestIsa < Minitest::Test
     assert_violates :operation_of_no_form, 'runs_form(mnemonic: "DEVICE", form: :call).' => ""
     tail = 'mnemonic: "TAILCALLC", trailing: :none, a: :moved, b: :immediate, low: 1'
     assert_includes findings(patched(tail => tail.sub(":moved", ":record_closure")).database).map { _1[1] }, :scoped_call_of_two_rows
-    assert_violates :scope_opened_not_closed, 'runs_form(mnemonic: "CLOSE", form: :take_prefix).' => ""
+    closes = 'runs_form(mnemonic: "CLOSE", form: f) if operation_form(name: f), f != :call'
+    assert_violates :scope_opened_not_closed, closes => "#{closes}, f != :fill"
     assert_violates :price_without_its_operation, cancel => cancel.sub("pricing: :table", "pricing: :operation")
   end
 

@@ -708,8 +708,9 @@ shape(id: b, kind: :builtin) if builtin_shape(name: b).
 # the shape (step 7), and a closure's its captures in order: each the sequence
 # of its owner. An object type's (a ref's) holds one value of its element. The
 # loan descriptor holds the word that names the device to its process, one
-# scalar word; Records of a scope: it is pointer-free. The writer record is pointer-free too; its words
-# are not yet stated (README, "What is abstracted away").
+# scalar word, and the writer record three, the count of the bytes written and
+# the two words of the number that names the writer: Records of a scope, both
+# pointer-free.
 relation payload(shape: shape, slots: string) lone per shape.
 
 payload(shape: x, slots: s) if
@@ -718,6 +719,7 @@ payload(shape: t, slots: s) if
   object_type(id: t, kind: k, element: e), shape_kind(name: k, described: :bitmap),
   expand(type: e, slots: s).
 payload(shape: :loan_descriptor, slots: "s").
+payload(shape: :writer_record, slots: "sss").
 
 # The object of a shape with a reference bitmap: payload words, and bytes
 # with the header.

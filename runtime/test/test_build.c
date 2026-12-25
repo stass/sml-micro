@@ -1721,7 +1721,7 @@ enum {
 typedef struct lent lent_t;
 
 struct lent {
-	smlm_writers_t	 writers;
+	smlm_held_t	 device;
 	uint64_t	 number;
 	uint32_t	 capacity;
 	uint8_t		 bytes[MARGIN + LENT_BYTES + MARGIN];
@@ -1732,9 +1732,28 @@ lend(smlm_unit_t *unit, fixture_t *f, lent_t *lent, uint32_t capacity)
 {
 	memset(lent->bytes, UNWRITTEN, sizeof(lent->bytes));
 	lent->capacity = capacity;
-	smlm_writers_lend(f->objects, &lent->writers);
-	SMLM_CHECK(unit, smlm_writer_open(f->objects, lent->bytes + MARGIN,
-	    capacity, &lent->number));
+	lent->device = (smlm_held_t){ .lent = { .room = lent->bytes + MARGIN,
+	    .length = capacity } };
+	smlm_objects_devices(f->objects, &lent->device);
+	SMLM_CHECK(unit, smlm_scope_ready(f->objects, SMLM_SCOPE_WRITER) ==
+	    SMLM_REGION_DONE);
+	lent->number = smlm_writer_open(f->objects, 0);
+}
+
+/* The words of a writer record, the number in the last two. */
+enum { RECORD_WORDS = 4 };
+
+/*
+ * Gives the writer whose record is the one at place in f's scratch, which
+ * holds nothing else, the number.
+ */
+static void
+renumber(fixture_t *f, uint32_t place, uint64_t number)
+{
+	uint32_t *record = f->block + SCRATCH_AT + RECORD_WORDS * place;
+
+	record[2] = (uint32_t)number;
+	record[3] = (uint32_t)(number >> 32);
 }
 
 /* True when the block holds count bytes of model and nothing else is written. */
@@ -1803,6 +1822,8 @@ test_append_every_fill(smlm_unit_t *unit)
 
 		if (filled > capacity)
 			continue;
+		smlm_objects_bind(f->objects, f->code,
+		    smlm_regions_init(&f->region_storage, UINT32_MAX));
 		lend(unit, f, &lent, capacity);
 		SMLM_CHECK(unit, smlm_append_begin(f->objects, lent.number,
 		    (int32_t)(8 * filled)) == SMLM_APPEND_STARTED);
@@ -1821,7 +1842,6 @@ test_append_every_fill(smlm_unit_t *unit)
 		SMLM_CHECK(unit, count_of(f, lent.number) == filled);
 		if (gave != want || gave != SMLM_APPEND_STARTED) {
 			SMLM_CHECK(unit, lent_holds(&lent, model, filled));
-			smlm_objects_bind(f->objects, f->code, f->regions);
 			continue;
 		}
 		fill_append(unit, f, model, &position, bytes);
@@ -1843,18 +1863,17 @@ static void
 test_append_refuses_moves(smlm_unit_t *unit)
 {
 	fixture_t *f = interface_fixture(unit, 0);
-	uint8_t other[1];
+	smlm_innermost_t scope;
 	smlm_object_t o;
-	uint64_t number;
-	uint32_t count, sealed;
+	uint32_t sealed;
 	lent_t lent;
 
 	lend(unit, f, &lent, 4);
 	SMLM_CHECK(unit, smlm_append_begin(f->objects, lent.number, 16) ==
 	    SMLM_APPEND_STARTED && smlm_build_integer(f->objects, 0x12, 8));
-	SMLM_CHECK(unit, !smlm_writer_open(f->objects, other, 1, &number) &&
-	    !smlm_writer_close(f->objects, &count) &&
-	    !smlm_writer_truncate(f->objects, lent.number, 0) &&
+	SMLM_CHECK(unit, smlm_scope_ready(f->objects, SMLM_SCOPE_WRITER) ==
+	    SMLM_REGION_REFUSED && smlm_scope_innermost(f->objects, &scope) ==
+	    SMLM_REGION_REFUSED && !smlm_writer_truncate(f->objects, lent.number, 0) &&
 	    smlm_append_begin(f->objects, lent.number, 8) ==
 	    SMLM_APPEND_REFUSED);
 	SMLM_CHECK(unit, begin(f, SMLM_SPACE_HEAP, BYTES, 8) ==
@@ -1883,41 +1902,51 @@ static void
 test_append_writers(smlm_unit_t *unit)
 {
 	fixture_t *f = interface_fixture(unit, 0);
-	uint8_t other[2] = { 0, 0 };
-	uint64_t inner, next, last;
-	uint32_t count;
-	lent_t lent;
+	uint8_t outer[4] = { 0 }, inner[2] = { 0 };
+	const smlm_held_t devices[] = {
+		{ .lent = { .room = outer, .length = sizeof(outer) } },
+		{ .lent = { .room = inner, .length = sizeof(inner) } } };
+	smlm_innermost_t scope;
+	uint64_t first, second, third;
 
-	SMLM_CHECK(unit, !smlm_writer_open(f->objects, other, 2, &inner) &&
-	    !smlm_writer_close(f->objects, &count) &&
-	    !smlm_writer_truncate(f->objects, 0, 0) &&
+	SMLM_CHECK(unit, smlm_scope_innermost(f->objects, &scope) ==
+	    SMLM_REGION_LIMIT && !smlm_writer_truncate(f->objects, 0, 0) &&
 	    smlm_append_begin(f->objects, 0, 0) == SMLM_APPEND_REFUSED);
-	lend(unit, f, &lent, 4);
-	SMLM_CHECK(unit, smlm_writer_open(f->objects, other, 2, &inner) &&
-	    inner != lent.number);
-	SMLM_CHECK(unit, smlm_append_begin(f->objects, lent.number, 24) ==
+	smlm_objects_devices(f->objects, devices);
+	first = smlm_writer_open(f->objects, 0);
+	SMLM_CHECK(unit, smlm_scope_holds(f->objects, 0) &&
+	    !smlm_scope_holds(f->objects, 1));
+	second = smlm_writer_open(f->objects, 1);
+	SMLM_CHECK(unit, second != first);
+	SMLM_CHECK(unit, smlm_append_begin(f->objects, first, 24) ==
 	    SMLM_APPEND_STARTED &&
 	    smlm_build_integer(f->objects, 0x010203, 24) &&
 	    smlm_append_seal(f->objects));
-	SMLM_CHECK(unit, smlm_append_begin(f->objects, inner, 8) ==
+	SMLM_CHECK(unit, smlm_append_begin(f->objects, second, 8) ==
 	    SMLM_APPEND_STARTED && smlm_build_integer(f->objects, 9, 8) &&
 	    smlm_append_seal(f->objects));
-	SMLM_CHECK(unit, count_of(f, lent.number) == 3 &&
-	    count_of(f, inner) == 1 && other[0] == 9 && other[1] == 0);
-	SMLM_CHECK(unit, smlm_writer_close(f->objects, &count) && count == 1);
-	SMLM_CHECK(unit, smlm_writer_open(f->objects, other, 2, &next) &&
-	    next != inner &&
-	    smlm_append_begin(f->objects, inner, 8) == SMLM_APPEND_REFUSED &&
-	    !smlm_writer_truncate(f->objects, inner, 0));
+	SMLM_CHECK(unit, count_of(f, first) == 3 && count_of(f, second) == 1 &&
+	    outer[2] == 3 && inner[0] == 9 && inner[1] == 0);
+	SMLM_CHECK(unit, smlm_scope_innermost(f->objects, &scope) ==
+	    SMLM_REGION_DONE && scope.device == 1 && scope.written == 1);
+	smlm_scope_close(f->objects);
+	third = smlm_writer_open(f->objects, 1);
+	SMLM_CHECK(unit, third != second &&
+	    smlm_append_begin(f->objects, second, 8) == SMLM_APPEND_REFUSED &&
+	    !smlm_writer_truncate(f->objects, second, 0));
 	/* A count is lowered, to itself at most. */
-	SMLM_CHECK(unit, !smlm_writer_truncate(f->objects, lent.number, 4) &&
-	    smlm_writer_truncate(f->objects, lent.number, 3) &&
-	    smlm_writer_truncate(f->objects, lent.number, 1) &&
-	    !smlm_writer_truncate(f->objects, lent.number, 2) &&
-	    count_of(f, lent.number) == 1);
-	for (uint32_t open = 2; open < SMLM_OPEN_WRITERS; open++)
-		SMLM_CHECK(unit, smlm_writer_open(f->objects, other, 0, &last));
-	SMLM_CHECK(unit, !smlm_writer_open(f->objects, other, 0, &last));
+	SMLM_CHECK(unit, !smlm_writer_truncate(f->objects, first, 4) &&
+	    smlm_writer_truncate(f->objects, first, 3) &&
+	    smlm_writer_truncate(f->objects, first, 1) &&
+	    !smlm_writer_truncate(f->objects, first, 2) &&
+	    count_of(f, first) == 1);
+	/* A loan has no number, and what it is innermost of has no count. */
+	smlm_scope_close(f->objects);
+	(void)smlm_loan_open(f->objects, 1);
+	SMLM_CHECK(unit, smlm_scope_innermost(f->objects, &scope) ==
+	    SMLM_REGION_DONE && scope.device == 1 && scope.written == 0 &&
+	    count_of(f, first) == 1 && count_of(f, second) == UINT32_MAX &&
+	    count_of(f, third) == UINT32_MAX);
 	release(f);
 }
 
@@ -1979,7 +2008,7 @@ test_step_append_counts(smlm_unit_t *unit)
 			for (uint32_t i = 0; i < sizeof(lent.bytes); i++)
 				if (lent.bytes[i] != UNWRITTEN)
 					lent.bytes[i] = 0x5A;
-			lent.writers.open_writers[0].number = UINT64_MAX;
+			renumber(f, 0, UINT64_MAX);
 			SMLM_CHECK(unit, count_of(f, UINT64_MAX) ==
 			    (smlm_build_open(f->objects) ? 0 : bytes));
 		} while (smlm_build_open(f->objects) && steps < 100);
@@ -1994,8 +2023,8 @@ test_step_append_counts(smlm_unit_t *unit)
 }
 
 /*
- * Four writers open, their numbers apart in the low word, the high word or
- * both, and a fifth number whose writer is closed: an append of a zero fill
+ * Several writers open, their numbers apart in the low word, the high word or
+ * both, and another number whose writer is closed: an append of a zero fill
  * and a truncation in a program reach the writer whose number they hold in two
  * slots and no other, and fault for the one that is closed.
  */
@@ -2004,19 +2033,19 @@ test_step_append_names(smlm_unit_t *unit)
 {
 	static const uint64_t numbers[] = { 0, 1, UINT64_C(1) << 32,
 		(UINT64_C(1) << 32) + 1, 7 };
-	const uint32_t count = sizeof(numbers) / sizeof(numbers[0]);
+	enum { COUNT = sizeof(numbers) / sizeof(numbers[0]),
+	    WRITERS = COUNT - 1 };
 
-	for (uint32_t c = 0; c < 2 * count; c++) {
+	for (uint32_t c = 0; c < 2 * COUNT; c++) {
 		uint32_t named = c / 2;
 		bool cut = c % 2 != 0;
 		fixture_t *f = smlm_unit_alloc(sizeof(*f));
-		uint8_t bytes[SMLM_OPEN_WRITERS][2];
-		smlm_writers_t writers;
+		uint8_t bytes[WRITERS][2];
+		smlm_held_t devices[WRITERS];
 		smlm_process_t *process;
 		smlm_call_work_t work;
 		smlm_call_t call;
 		smlm_label_t past;
-		uint64_t number;
 
 		memset(f, 0, sizeof(*f));
 		memset(bytes, UNWRITTEN, sizeof(bytes));
@@ -2035,21 +2064,24 @@ test_step_append_names(smlm_unit_t *unit)
 		}
 		admit(unit, f, 0);
 		process = start(unit, f, f->objects);
-		smlm_writers_lend(f->objects, &writers);
-		for (uint32_t w = 0; w < SMLM_OPEN_WRITERS; w++) {
-			writers.opened = numbers[w];
-			SMLM_CHECK(unit, smlm_writer_open(f->objects, bytes[w],
-			    2, &number) && number == numbers[w]);
-			SMLM_CHECK(unit, smlm_append_begin(f->objects, number,
-			    8) == SMLM_APPEND_STARTED &&
+		smlm_objects_devices(f->objects, devices);
+		for (uint32_t w = 0; w < WRITERS; w++) {
+			devices[w] = (smlm_held_t){ .lent = { .room = bytes[w],
+			    .length = 2 } };
+			SMLM_CHECK(unit, smlm_scope_ready(f->objects,
+			    SMLM_SCOPE_WRITER) == SMLM_REGION_DONE &&
+			    smlm_writer_open(f->objects, w) == w);
+			renumber(f, w, numbers[w]);
+			SMLM_CHECK(unit, smlm_append_begin(f->objects,
+			    numbers[w], 8) == SMLM_APPEND_STARTED &&
 			    smlm_build_integer(f->objects, 9, 8) &&
 			    smlm_append_seal(f->objects));
 		}
 		call = smlm_interpret_by(strategies[0], process, smlm_fuel(1000),
 		    &smlm_unstopped, &work, NULL);
-		SMLM_CHECK(unit, call.result == (named < SMLM_OPEN_WRITERS ?
+		SMLM_CHECK(unit, call.result == (named < WRITERS ?
 		    SMLM_ISA_RESULT_HALTED : SMLM_ISA_RESULT_FAULTED));
-		for (uint32_t w = 0; w < SMLM_OPEN_WRITERS; w++) {
+		for (uint32_t w = 0; w < WRITERS; w++) {
 			SMLM_CHECK(unit, count_of(f, numbers[w]) ==
 			    (w != named ? 1 : cut ? 0 : 2));
 			SMLM_CHECK(unit, bytes[w][0] == 9 && bytes[w][1] ==
@@ -2185,23 +2217,20 @@ test_step_append_refused(smlm_unit_t *unit)
 		}
 		release(f);
 	}
-	/* A word that names no writer, with room lent for writers and without. */
-	for (uint32_t c = 0; c < 4; c++) {
+	/* A word that names no writer. */
+	for (uint32_t c = 0; c < 2; c++) {
 		fixture_t *f = smlm_unit_alloc(sizeof(*f));
-		smlm_writers_t none;
 		smlm_process_t *process;
 		smlm_call_work_t work;
 		smlm_call_t call;
 
 		memset(f, 0, sizeof(*f));
-		if ((c & 1) != 0)
+		if (c == 0)
 			emit_append(f);
 		else
 			smlm_op_truncw(&f->program, VALUE, WRITER);
 		admit(unit, f, 0);
 		process = start(unit, f, f->objects);
-		if ((c & 2) != 0)
-			smlm_writers_lend(f->objects, &none);
 		call = smlm_interpret_by(strategies[0], process, smlm_fuel(1000),
 		    &smlm_unstopped, &work, NULL);
 		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_FAULTED &&

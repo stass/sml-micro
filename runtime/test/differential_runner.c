@@ -203,7 +203,7 @@ typedef struct end {
 #define	UNWRITTEN	0xA5
 
 typedef struct block {
-	smlm_writers_t	 writers;
+	smlm_held_t	 device;	/* whose driver lends the block */
 	uint8_t		*storage;	/* MARGIN, capacity and MARGIN bytes */
 	uint32_t	 capacity;
 	uint32_t	 count;
@@ -309,12 +309,14 @@ static void
 lend(smlm_objects_t *objects, block_t *block, uint32_t *stack)
 {
 	memset(block->storage, UNWRITTEN, (size_t)block->capacity + 2 * MARGIN);
-	smlm_writers_lend(objects, &block->writers);
-	if (!smlm_writer_open(objects, block->storage + MARGIN, block->capacity,
-	    &block->number)) {
+	block->device = (smlm_held_t){ .lent = {
+	    .room = block->storage + MARGIN, .length = block->capacity } };
+	smlm_objects_devices(objects, &block->device);
+	if (smlm_scope_ready(objects, SMLM_SCOPE_WRITER) != SMLM_REGION_DONE) {
 		fputs(TOOL ": the writer was refused\n", stderr);
 		exit(STATUS_USAGE);
 	}
+	block->number = smlm_writer_open(objects, 0);
 	stack[0] = (uint32_t)block->number;
 	stack[1] = (uint32_t)(block->number >> 32);
 }

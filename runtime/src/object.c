@@ -320,58 +320,117 @@ unmark(smlm_regions_t *regions)
 	poison_released(regions->bound, regions->now.bump, released_end);
 }
 
-/* The words of a loan descriptor: its header and the word of the device. */
-#define	LOAN_WORDS	(SMLM_IMAGE_OBJECT_HEADER_WORDS + 1)
+/*
+ * The words of the two records of a scope.  Behind its header a loan
+ * descriptor has the word of the device, and a writer record its count and its
+ * number, the low word first.
+ */
+enum {
+	LOAN_DEVICE = SMLM_IMAGE_OBJECT_HEADER_WORDS,
+	LOAN_WORDS,
+	WRITER_COUNT = SMLM_IMAGE_OBJECT_HEADER_WORDS,
+	WRITER_NUMBER,
+	WRITER_NUMBER_HIGH,
+	WRITER_WORDS,
+};
 
 smlm_region_outcome_t
-smlm_scope_ready(const smlm_objects_t *objects)
+smlm_scope_ready(const smlm_objects_t *objects, smlm_scope_kind_t kind)
 {
 	const smlm_regions_t *regions = objects->regions;
+	const uint32_t words = kind == SMLM_SCOPE_WRITER ? WRITER_WORDS :
+	    LOAN_WORDS;
 
 	if (moves_refused(objects))
 		return (SMLM_REGION_REFUSED);
 	if (regions->depth >= SMLM_ISA_REGION_MARKS ||
 	    regions->now.ceiling - regions->now.bump <
-	    LOAN_WORDS * SMLM_IMAGE_WORD_BYTES)
+	    words * SMLM_IMAGE_WORD_BYTES)
 		return (SMLM_REGION_LIMIT);
 	return (SMLM_REGION_DONE);
 }
 
+bool
+smlm_scope_holds(const smlm_objects_t *objects, uint32_t device)
+{
+	const smlm_regions_t *regions = objects->regions;
+
+	for (uint32_t i = 0; i < regions->depth; i++)
+		if (regions->scopes[i] == device + 1)
+			return (true);
+	return (false);
+}
+
 /*
- * The region has the ceiling of the one it lies in.  The object is written whole
- * before the frontier passes it, as a creation's is, with the bits of its two
- * words in the map of starts.
+ * Opens a scope of device, whose record is the words words at record, the
+ * header first, and returns the block word where the record lies.  The region
+ * has the ceiling of the one it lies in.  The record is written whole before
+ * the frontier passes it, as a creation's object is, with the bits of its words
+ * in the map of starts.
  */
-uint32_t
-smlm_scope_open(smlm_objects_t *objects, uint32_t device)
+static uint32_t
+place_scope(smlm_objects_t *objects, uint32_t device, const uint32_t *record,
+    uint32_t words)
 {
 	smlm_regions_t *regions = objects->regions;
-	const smlm_shape_id_t shape = {
-	    .raw = SMLM_IMAGE_BUILTIN_SHAPE_LOAN_DESCRIPTOR };
-	const creation_t loan = { .space = SMLM_SPACE_SCRATCH,
+	const creation_t c = { .space = SMLM_SPACE_SCRATCH,
 	    .at = frontier(objects, SMLM_SPACE_SCRATCH) };
 
 	regions->marks[regions->depth] = regions->now;
 	regions->scopes[regions->depth] = (uint16_t)(device + 1);
 	regions->depth++;
-	objects->block[loan.at] = header_of(shape, 1).raw;
-	objects->block[loan.at + SMLM_IMAGE_OBJECT_HEADER_WORDS] = device;
-	put_start(objects, &loan, 0, true);
-	put_start(objects, &loan, 1, false);
-	publish(objects, SMLM_SPACE_SCRATCH, loan.at + LOAN_WORDS);
-	return (loan.at * SMLM_IMAGE_WORD_BYTES);
+	for (uint32_t w = 0; w < words; w++) {
+		objects->block[c.at + w] = record[w];
+		put_start(objects, &c, w, w == 0);
+	}
+	publish(objects, SMLM_SPACE_SCRATCH, c.at + words);
+	return (c.at);
+}
+
+uint32_t
+smlm_loan_open(smlm_objects_t *objects, uint32_t device)
+{
+	static const smlm_shape_id_t shape = {
+	    .raw = SMLM_IMAGE_BUILTIN_SHAPE_LOAN_DESCRIPTOR };
+	const uint32_t record[LOAN_WORDS] = {
+	    header_of(shape, LOAN_WORDS - SMLM_IMAGE_OBJECT_HEADER_WORDS).raw,
+	    [LOAN_DEVICE] = device };
+
+	return (place_scope(objects, device, record, LOAN_WORDS) *
+	    SMLM_IMAGE_WORD_BYTES);
+}
+
+/*
+ * The writer record at the start of the region of the scope at level mark, in
+ * use, or NULL where that is another scope or a region's.
+ */
+static uint32_t *
+writer_record(const smlm_objects_t *objects, uint32_t mark)
+{
+	const smlm_regions_t *regions = objects->regions;
+	uint32_t *record = objects->block + objects->scratch.at +
+	    regions->marks[mark].bump / SMLM_IMAGE_WORD_BYTES;
+
+	if (regions->scopes[mark] == 0 || smlm_header_shape((smlm_header_t){
+	    .raw = record[0] }).raw != SMLM_IMAGE_BUILTIN_SHAPE_WRITER_RECORD)
+		return (NULL);
+	return (record);
 }
 
 smlm_region_outcome_t
-smlm_scope_innermost(const smlm_objects_t *objects, uint32_t *device)
+smlm_scope_innermost(const smlm_objects_t *objects, smlm_innermost_t *scope)
 {
 	const smlm_regions_t *regions = objects->regions;
+	const uint32_t *record;
 
 	if (moves_refused(objects))
 		return (SMLM_REGION_REFUSED);
 	if (regions->depth == 0 || regions->scopes[regions->depth - 1] == 0)
 		return (SMLM_REGION_LIMIT);
-	*device = regions->scopes[regions->depth - 1] - 1u;
+	record = writer_record(objects, regions->depth - 1);
+	*scope = (smlm_innermost_t){
+	    .device = regions->scopes[regions->depth - 1] - 1u,
+	    .written = record == NULL ? 0 : record[WRITER_COUNT] };
 	return (SMLM_REGION_DONE);
 }
 
@@ -475,7 +534,7 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 	objects->pending.owner.kind = PENDING_NONE;
 #endif
 	objects->build.open = false;
-	objects->writers = NULL;
+	objects->openings = 0;
 	objects->devices = NULL;
 }
 
@@ -1079,11 +1138,13 @@ smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
     uint32_t *bits)
 {
 	build_t *b = &objects->build;
-	const creation_t *c = &b->object;
-	uint32_t *words = objects->block + c->at;
+	const creation_t *c;
+	uint32_t *words;
 
 	if (!b->open || b->appends)
 		return (false);
+	c = &b->object;
+	words = objects->block + c->at;
 #ifndef SMLM_OBJECT_SEED_SEAL_SHORT
 	if (!smlm_bit_write_end(&b->write, build_bytes(objects)))
 		return (false);
@@ -1107,78 +1168,100 @@ smlm_build_seal(smlm_objects_t *objects, smlm_object_t *object,
 
 /* ------------------------------------------------------------ writers */
 
-void
-smlm_writers_lend(smlm_objects_t *objects, smlm_writers_t *writers)
+/*
+ * The seeded fault SMLM_OBJECT_SEED_WRITER_RENAMED (test/CMakeLists.txt) names
+ * each writer as the first was.
+ */
+uint64_t
+smlm_writer_open(smlm_objects_t *objects, uint32_t device)
 {
-	*writers = (smlm_writers_t){ .open = 0 };
-	objects->writers = writers;
+	static const smlm_shape_id_t shape = {
+	    .raw = SMLM_IMAGE_BUILTIN_SHAPE_WRITER_RECORD };
+#ifndef SMLM_OBJECT_SEED_WRITER_RENAMED
+	const uint64_t number = objects->openings++;
+#else
+	const uint64_t number = objects->openings;
+#endif
+	const uint32_t record[WRITER_WORDS] = {
+	    header_of(shape, WRITER_WORDS - SMLM_IMAGE_OBJECT_HEADER_WORDS).raw,
+	    [WRITER_COUNT] = 0,
+	    [WRITER_NUMBER] = (uint32_t)number,
+	    [WRITER_NUMBER_HIGH] = (uint32_t)(number >> 32) };
+
+	(void)place_scope(objects, device, record, WRITER_WORDS);
+	return (number);
 }
 
-bool
-smlm_writer_open(smlm_objects_t *objects, uint8_t *bytes, uint32_t capacity,
-    uint64_t *number)
+/* No open writer has the number asked for. */
+#define	NO_MARK		UINT32_MAX
+
+/*
+ * The place among the marks of the scope of the open writer that number names,
+ * or NO_MARK: the one look-up of a writer.  The seeded fault
+ * SMLM_OBJECT_SEED_WRITER_OUTLIVES finds the one closed last too.
+ */
+static uint32_t
+mark_of_writer(const smlm_objects_t *objects, uint64_t number)
 {
-	smlm_writers_t *w = objects->writers;
+	const uint32_t *record;
+	uint32_t open;
 
-	if (w == NULL || moves_refused(objects) ||
-	    capacity > INT32_MAX || w->open == SMLM_OPEN_WRITERS ||
-	    w->opened == UINT64_MAX)
-		return (false);
-	*number = w->opened++;
-	w->open_writers[w->open++] = (smlm_writer_t){ .bytes = bytes,
-	    .capacity = capacity, .number = *number };
-	return (true);
-}
-
-bool
-smlm_writer_close(smlm_objects_t *objects, uint32_t *count)
-{
-	smlm_writers_t *w = objects->writers;
-
-	if (w == NULL || moves_refused(objects) || w->open == 0)
-		return (false);
-	*count = w->open_writers[--w->open].count;
-	return (true);
-}
-
-/* The open writer that number names, or NULL: the one look-up of a writer. */
-static smlm_writer_t *
-writer_of(const smlm_objects_t *objects, uint64_t number)
-{
-	smlm_writers_t *w = objects->writers;
-
-	if (w == NULL)
-		return (NULL);
-	for (uint32_t i = w->open; i > 0; i--)
-		if (w->open_writers[i - 1].number == number)
-			return (&w->open_writers[i - 1]);
-	return (NULL);
+	if (objects->regions == NULL)
+		return (NO_MARK);
+	open = objects->regions->depth;
+#ifdef SMLM_OBJECT_SEED_WRITER_OUTLIVES
+	open += open < SMLM_ISA_REGION_MARKS ? 1 : 0;
+#endif
+	for (uint32_t i = open; i > 0; i--) {
+		record = writer_record(objects, i - 1);
+		if (record != NULL && record[WRITER_NUMBER] ==
+		    (uint32_t)number && record[WRITER_NUMBER_HIGH] ==
+		    (uint32_t)(number >> 32))
+			return (i - 1);
+	}
+	return (NO_MARK);
 }
 
 bool
 smlm_writer_count(const smlm_objects_t *objects, uint64_t number,
     uint32_t *count)
 {
-	const smlm_writer_t *w = writer_of(objects, number);
+	const uint32_t mark = mark_of_writer(objects, number);
 
-	if (w == NULL)
+	if (mark == NO_MARK)
 		return (false);
-	*count = w->count;
+	*count = writer_record(objects, mark)[WRITER_COUNT];
 	return (true);
 }
 
 bool
 smlm_writer_truncate(smlm_objects_t *objects, uint64_t number, uint32_t count)
 {
-	smlm_writer_t *w;
+	uint32_t mark;
+	uint32_t *record;
 
 	if (moves_refused(objects))
 		return (false);
-	w = writer_of(objects, number);
-	if (w == NULL || count > w->count)
+	mark = mark_of_writer(objects, number);
+	if (mark == NO_MARK)
 		return (false);
-	w->count = count;
+	record = writer_record(objects, mark);
+	if (count > record[WRITER_COUNT])
+		return (false);
+	record[WRITER_COUNT] = count;
 	return (true);
+}
+
+/* What the driver has lent the scope at level mark, in use. */
+static const smlm_lent_t *
+lent_to(const smlm_objects_t *objects, uint32_t mark)
+{
+#ifdef SMLM_OBJECT_SEED_ROOM_OF_FIRST
+	/* Seeded fault: every writer writes the first device's room. */
+	return (&objects->devices[0 * mark].lent);
+#else
+	return (&objects->devices[objects->regions->scopes[mark] - 1u].lent);
+#endif
 }
 
 /*
@@ -1191,20 +1274,21 @@ smlm_append_outcome_t
 smlm_append_begin(smlm_objects_t *objects, uint64_t number, int32_t bits)
 {
 	smlm_append_outcome_t answer = SMLM_APPEND_STARTED;
-	smlm_writer_t *w;
-	uint32_t bytes, room;
+	uint32_t mark, bytes, capacity, count, room;
 
 	if (moves_refused(objects))
 		return (SMLM_APPEND_REFUSED);
-	w = writer_of(objects, number);
-	if (w == NULL || bits < 0 || bits % 8 != 0)
+	mark = mark_of_writer(objects, number);
+	if (mark == NO_MARK || bits < 0 || bits % 8 != 0)
 		return (SMLM_APPEND_REFUSED);
 	bytes = (uint32_t)bits / 8;
-	room = w->capacity - w->count;
+	capacity = lent_to(objects, mark)->length;
+	count = writer_record(objects, mark)[WRITER_COUNT];
+	room = capacity - count;
 #ifdef SMLM_OBJECT_SEED_APPEND_PAST
 	room++;
 #endif
-	if (bytes > w->capacity)
+	if (bytes > capacity)
 		answer = SMLM_APPEND_TOO_LARGE;
 	else if (bytes > room)
 		answer = SMLM_APPEND_FULL;
@@ -1220,11 +1304,11 @@ smlm_append_begin(smlm_objects_t *objects, uint64_t number, int32_t bits)
 	objects->build = (build_t){
 		.open = true,
 		.appends = true,
-		.writer = (uint32_t)(w - objects->writers->open_writers),
+		.append = { .mark = mark, .begin = count },
 		.write = smlm_bit_write_begin((uint32_t)bits),
 	};
 #ifdef SMLM_OBJECT_SEED_APPEND_COUNTED
-	w->count += bytes;
+	writer_record(objects, mark)[WRITER_COUNT] += bytes;
 #endif
 	return (answer);
 }
@@ -1234,11 +1318,15 @@ smlm_append_seal(smlm_objects_t *objects)
 {
 	build_t *b = &objects->build;
 
-	if (!b->open || !b->appends ||
-	    !smlm_bit_write_end(&b->write, build_bytes(objects)))
+	if (!b->open || !b->appends)
 		return (false);
+#ifndef SMLM_OBJECT_SEED_SEAL_SHORT
+	if (!smlm_bit_write_end(&b->write, build_bytes(objects)))
+		return (false);
+#endif
 #ifndef SMLM_OBJECT_SEED_APPEND_COUNTED
-	objects->writers->open_writers[b->writer].count += b->write.size / 8;
+	writer_record(objects, b->append.mark)[WRITER_COUNT] =
+	    b->append.begin + b->write.size / 8;
 #endif
 	b->open = false;
 	return (true);
@@ -1445,12 +1533,9 @@ build_bytes(const smlm_objects_t *objects)
 {
 	const build_t *b = &objects->build;
 
-	if (b->appends) {
-		const smlm_writer_t *w =
-		    &objects->writers->open_writers[b->writer];
-
-		return (w->bytes + w->count);
-	}
+	if (b->appends)
+		return (lent_to(objects, b->append.mark)->room +
+		    b->append.begin);
 	return ((uint8_t *)(objects->block + objects->build.object.at +
 	    SMLM_IMAGE_OBJECT_HEADER_WORDS + SMLM_IMAGE_COUNT_WORD + 1));
 }

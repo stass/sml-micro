@@ -69,12 +69,20 @@ close_nothing(void *state, uint32_t taken)
 	(void)taken;
 }
 
-/* The functions of the bus's operations that lend bytes. */
+static void
+discard_nothing(void *state)
+{
+	(void)state;
+}
+
+/* The functions of the bus's operations that lend. */
 static const smlm_scope_t bus_scopes[SMLM_KINDS_OPERATIONS_Bus_device] = {
 	[SMLM_KINDS_OPERATION_Bus_device_drain] =
-	    { open_nothing, close_nothing },
+	    { .open = open_nothing, .close = close_nothing },
 	[SMLM_KINDS_OPERATION_Bus_device_some] =
-	    { open_nothing, close_nothing },
+	    { .open = open_nothing, .close = close_nothing },
+	[SMLM_KINDS_OPERATION_Bus_device_fill] =
+	    { open_nothing, close_nothing, discard_nothing },
 };
 
 /*

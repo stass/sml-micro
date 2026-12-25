@@ -9,4 +9,5 @@ item(id: :second_loan_of_one_device, title: "A driver that lends again before it
     which makes the views independent and costs 8 bytes of a process for each of its marks on a
     32-bit core; it changes where design 6 and 13 keep what is lent.
   """).
+  closed(as: :done, note: "An opening whose driver lends while a scope on the device is open faults with Bounds before the row changes (open_scope() in runtime/src/steps.h). test_second_loan, seed SMLM_STEPS_SEED_SECOND_LOAN.").
 }

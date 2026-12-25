@@ -68,7 +68,7 @@ device_vector(size_t i)
 	} else if (scoped) {
 		smlm_label_t entered = smlm_asm_here(&code[i]);
 
-		for (uint32_t k = BUS_TAKE; k <= BUS_PREFIX; k++) {
+		for (uint32_t k = BUS_TAKE; k <= BUS_FILL; k++) {
 			smlm_op_open(&code[i], 0, 0, BUS, k);
 			if (!admitted)
 				entered = smlm_asm_here(&code[i]);

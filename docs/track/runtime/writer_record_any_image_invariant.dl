@@ -69,4 +69,5 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     alone raises the count, TRUNCW lowers it. Left for M9b.2: the opening and closing instructions,
     the number in the scope's mark in place of the lent table, and a loan's number refused.
     """).
+  closed(as: :done, note: "The record is an object of the scope's region that only the opening writes, with the number and the count; the mark leads to it, and a take has no number. test_fills.c and test_build.c hold the four statements for hand-made images: seals short of the value, a count raised, stale and later numbers, two writers open, a callback that returns with a build or a region open under either disposition, and a driver that lends twice, each with its seeded fault.").
 }

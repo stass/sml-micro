@@ -1,0 +1,8 @@
+item(id: :replayed_frames_are_fills, title: "The replay of a holder's ends has its frames as takes of a prefix, not as fills", severity: :low) {
+  body(text: """
+    runtime/test/test_scoped_ends.c replays the model's executions, whose frames are fills, with
+    scopes of a take_prefix, whose count says whether the frame was sent: the engine had no fill
+    when it was written. With fills in the engine the frames can be fills, whose close and discard
+    then say it, and the driver's functions for a fill, which nothing calls there, are used.
+    """).
+}

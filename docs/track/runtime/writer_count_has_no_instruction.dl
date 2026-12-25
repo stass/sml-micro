@@ -1,0 +1,10 @@
+item(id: :writer_count_has_no_instruction, title: "No instruction gives a program the count of its writer, so Buffer.written cannot be compiled", severity: :medium) {
+  body(text: """
+    Design 7 (Writers) gives the program Buffer.written, whose count it saves and later hands to
+    Buffer.truncate to withdraw a record that did not fit whole. spec/isa has TRUNCW and no row
+    that reads the count: smlm_writer_count() in runtime/src/object.h is there for the tests
+    alone, and basis/buffer.sml has neither name. A row like TRUNCW, a pair in and a word out,
+    Bounds for a number that names no open writer. To do with the compiler's part of scoped calls,
+    before a program frames records in a writer.
+  """).
+}

@@ -2031,7 +2031,7 @@ runs_form(smlm_isa_operand_t role, uint32_t form)
 		return (form == SMLM_FORM_CALL);
 	return ((role == SMLM_ISA_OPERAND_SCOPE ||
 	    role == SMLM_ISA_OPERAND_SCOPE_RESULT) &&
-	    (form == SMLM_FORM_TAKE || form == SMLM_FORM_TAKE_PREFIX));
+	    form != SMLM_FORM_CALL);
 }
 
 /*

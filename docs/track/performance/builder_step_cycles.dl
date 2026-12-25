@@ -2,7 +2,8 @@ item(id: :builder_step_cycles, title: "The prices of the builder steps are provi
   tag(name: :spec).
   body(text: """
     spec/isa prices BUILD, BUILDR, SEAL and TRUNCW 3, BUILDW 4, PUT 2 and PUT64 3 with no board
-    measurement. BUILDW searches the open writers, at most SMLM_OPEN_WRITERS. PUT64
+    measurement. BUILDW searches the open marks, at most SMLM_ISA_REGION_MARKS, so its
+    worst case is a writer under as many regions as fit; OPEN looks through them too. PUT64
     at a bit offset inside a byte gives up to 9 bytes, stored one at a time, and clears up to 3
     start bits, so it is the step most likely to exceed its price.
     """).

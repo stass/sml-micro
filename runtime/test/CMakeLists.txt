@@ -1597,6 +1597,7 @@ target_link_libraries(test_own_timers PRIVATE smlm_timer_vectors
 target_link_libraries(test_devices PRIVATE smlm_vectors smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_lent PRIVATE smlm_container_samples)
+target_link_libraries(test_fills PRIVATE smlm_container_samples)
 target_link_libraries(test_replies PRIVATE smlm_container_samples)
 target_link_libraries(test_ends PRIVATE smlm_container_samples)
 target_link_libraries(test_restarts PRIVATE smlm_container_samples)
@@ -2832,27 +2833,46 @@ foreach(strategy IN ITEMS switch goto tail)
 endforeach()
 smlm_deadline_seeds(test_devices ${device_seeds})
 
-# What a process reads of lent bytes (test_lent.c): over the archives of
+# What a process reads of lent bytes (test_lent.c) and writes into lent room
+# (test_fills.c): over the archives of
 # test_deadlines but the one that counts the work on timers.  The seeded faults:
 # a descriptor that outlives its scope; every loan read as the first device's; a
 # copy that the engine makes; and more bytes let through than the interface
-# allows.
+# allows.  Of a fill: an append past the room; a seal of a value that is not
+# complete; a writer that outlives its scope; one number for every writer; every
+# writer writing the first device's room; the driver told of all the room, or of a
+# fill whose callback failed; a second loan that moves the first; and a driver
+# asked where no scope can be opened.
 set(lent_seeds
     "OBJECT_SEED_LOAN_OUTLIVES|test_kept"
     "OBJECT_SEED_LENT_BY_FIRST|test_nested|test_kept"
     "PEERS_SEED_LENT_COPIED|test_copies_nothing"
     "STEPS_SEED_LENT_UNBOUNDED|test_lent_bounds")
+set(fill_seeds
+    "OBJECT_SEED_APPEND_PAST|test_fill_counts"
+    "OBJECT_SEED_SEAL_SHORT|test_fill_abandoned"
+    "OBJECT_SEED_WRITER_OUTLIVES|test_fill_names"
+    "OBJECT_SEED_WRITER_RENAMED|test_fill_names|test_fill_nested"
+    "OBJECT_SEED_ROOM_OF_FIRST|test_fill_names|test_fill_nested"
+    "PEERS_SEED_LENT_COPIED|test_fill_copies_nothing"
+    "STEPS_SEED_FILL_WHOLE|test_fill_counts"
+    "STEPS_SEED_DISPOSITION_UNREAD|test_fill_discards"
+    "STEPS_SEED_SECOND_LOAN|test_second_loan"
+    "STEPS_SEED_ASKED_WITHOUT_ROOM|test_fill_unopened")
 set(lent_variants ${deadline_variants})
 list(FILTER lent_variants EXCLUDE REGEX "^counted")
 foreach(row IN LISTS lent_variants)
 	string(REPLACE "|" ";" row "${row}")
 	list(POP_FRONT row suffix archive definition)
-	smlm_deadline_test(test_lent_${suffix} test_lent ${archive}
-	    ${definition})
-	smlm_deadline_case(test_lent_${suffix} test_lent test_lent_${suffix}
-	    "")
+	foreach(test IN ITEMS test_lent test_fills)
+		smlm_deadline_test(${test}_${suffix} ${test} ${archive}
+		    ${definition})
+		smlm_deadline_case(${test}_${suffix} ${test} ${test}_${suffix}
+		    "")
+	endforeach()
 endforeach()
 smlm_deadline_seeds(test_lent ${lent_seeds})
+smlm_deadline_seeds(test_fills ${fill_seeds})
 
 # The ends of a holder inside its scoped calls (test_scoped_ends.c), and the
 # seeded faults: a driver called for each mark of an ended process beside the

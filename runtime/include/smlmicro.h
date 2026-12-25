@@ -191,8 +191,7 @@ struct smlm_arena {
  * driver's function; or a scope, in which the driver lends a callback bytes to
  * read, of which the close takes the whole outcome (TAKE) or as many as the
  * callback says (TAKE_PREFIX), or room to write (FILL).  An image that runs an
- * operation in another way than its form's is refused; the engine has no
- * instruction for a FILL.
+ * operation in another way than its form's is refused.
  */
 typedef enum smlm_form {
 	SMLM_FORM_CALL,
@@ -261,32 +260,42 @@ typedef uint64_t smlm_device_call_t(void *state, uint32_t first,
 #define SMLM_LENT_BYTES_MAX	0x1FFFFFFFu
 
 /*
- * What a driver lends a callback: length bytes at bytes, at most
- * SMLM_LENT_BYTES_MAX, all received since the device's last reset.  They are of
- * the driver's own storage, which it leaves alone until the scope is closed or
- * the device reset.
+ * What a driver lends a callback: length bytes, at most SMLM_LENT_BYTES_MAX,
+ * at bytes to read, all received since the device's last reset; or for a FILL
+ * at room to write, whose contents no program ever sees.  They are of the
+ * driver's own storage, which it leaves alone until the scope is closed or the
+ * device reset.  Each operation looks at its own address alone, and a FILL whose
+ * driver lends without giving room ends the process.
  */
 typedef struct smlm_lent {
 	const uint8_t	*bytes;
+	uint8_t		*room;
 	uint32_t	 length;
 } smlm_lent_t;
 
 /*
- * A driver's two functions for a TAKE or a TAKE_PREFIX, each on the terms of
- * smlm_device_call_t.  The first is asked to lend.  It answers as a call
- * does, and a first result that is not 0 is a refusal, as while the device has
- * bytes lent; with 0 it has filled *lent, and has them lent from then on.  The
- * second ends that: the callback has returned and taken is how many of the bytes
- * it took, from the first, all of them for a TAKE.  Where the holder ends before
- * that the device's reset is all that tells the driver, and takes nothing.
+ * A driver's functions for an operation that lends, each on the terms of
+ * smlm_device_call_t.  open is asked to lend.  It answers as a call does, and a
+ * first result that is not 0 is a refusal, as while the device has bytes lent;
+ * with 0 it has filled *lent, and has them lent from then on.  A driver that
+ * lends while its bytes are lent already ends the process.  One of the other two
+ * ends the loan, once the callback has returned.  close is told how many of the
+ * bytes count, from the first: those that the callback took, all of them for a
+ * TAKE; or for a FILL those that it wrote, which the driver sends, and none
+ * behind them.  The count can be 0, for which a driver of frames sends an empty
+ * one.  discard, which a FILL alone needs, says that the callback failed: the
+ * driver sends nothing.  Where the holder ends before either, the device's reset
+ * is all that tells the driver, which then takes nothing and sends nothing.
  */
 typedef uint64_t smlm_scope_open_t(void *state, uint32_t first,
     uint32_t second, uint32_t third, smlm_lent_t *lent);
-typedef void smlm_scope_close_t(void *state, uint32_t taken);
+typedef void smlm_scope_close_t(void *state, uint32_t count);
+typedef void smlm_scope_discard_t(void *state);
 
 typedef struct smlm_scope {
 	smlm_scope_open_t	*open;
 	smlm_scope_close_t	*close;
+	smlm_scope_discard_t	*discard;	/* null but for a FILL */
 } smlm_scope_t;
 
 /*
@@ -336,7 +345,7 @@ struct smlm_range {
  * An entry of a board's table: one use of one thing that the board has.  Its
  * kind is an entry of the configuration's table of kinds; calls has a function
  * for each operation of the kind, in their order, null for one that is no call;
- * scopes has at its place the two functions of one that lends bytes, and is null
+ * scopes has at its place the functions of one that lends, and is null
  * where no operation of the kind does; state is the driver's own,
  * which the engine passes on and never follows.  The name is what the board
  * prints beside the thing: 1 to SMLM_NAME_BYTES_MAX printable ASCII characters,

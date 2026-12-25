@@ -88,17 +88,19 @@ M0 in progress (repo + skeletons). Today:
   (`smlm_engine_mandatory` = the app's account); a restart in a test =
   `restart_limit` of `test_devices.c`'s app. Fuel of a run in
   which a process ends: `test/cleanup_fuel.h`.
-* Scoped calls (OPEN, CALLC, CLOSE; takes only, no fill): admission keeps the three
+* Scoped calls (OPEN, CALLC, CLOSE): admission keeps the three
   together (`closing_of`, admission.c); a mark of `smlm_regions_t` knows whose
   scope it is (`smlm_scope_*`, object.c), the device's row what is lent
   (`smlm_held_t.lent`, bounded by `lent_kept`, steps.h). Every read of an owner's bytes
   (LDW, LDBY, PUTV, a sent view) finds a loan through `owner_extent`
   (object_access.h; the rows = `smlm_objects_devices`), never on the short way. A
-  driver's two functions = `smlm_scope_t`, `scopes` of its
-  board entry. Tests: `test_scoped_*` in `runtime/test/test_devices.c`
+  fill's record = the writer's; the close of one tells the driver its count, or by
+  `discard` that nothing is sent. A driver's functions = `smlm_scope_t`, `scopes` of its
+  board entry (trap: a board whose kind has a fill needs all three). Tests: `test_scoped_*` in `runtime/test/test_devices.c`
   (`scoped_run` = one scoped call w/ parts before, in, after); reads =
-  `test_lent.c` (two buses that overwrite what they took back, nested + later loans,
-  restarts; every strategy + collect-always). A holder's ends
+  `test_lent.c`, fills = `test_fills.c`, both on the engine + drivers of `lending_bus.h`
+  (two buses that overwrite what they took back, `run` of a hand-made program; every
+  strategy + collect-always). A holder's ends
   inside them: `test_scoped_ends.c`, whose program asks its driver for each next
   step (`step_t`); the model's runs come from `tools/gen/device_traces.rb` (new
   run -> `smlm_device_rows`), a life ended at each step = `life`. An ALLOC
@@ -2836,8 +2838,9 @@ each test's comment names its seed).
   admission or verifier rule on their order: a misplaced step faults
   Bounds as it runs.
   Rows 57-58: BUILDW A,B,s = reserve in a writer (B = its number, a pair; refused: A = `append_outcome`, on at s),
-  TRUNCW A,B lowers its count; both over `smlm_append_*`/`smlm_writer_*` (object.h) + the `smlm_writers_t`
-  a host lends (`smlm_writers_lend`, `smlm_writer_open`; first number 0); SEAL of an append = 3 zeros.
+  TRUNCW A,B lowers its count; both over `smlm_append_*`/`smlm_writer_*` (object.h). A writer =
+  a scope (`smlm_writer_open`) whose record in the scratch holds number (first 0) + count; its room = the
+  row of its device (a test's own `smlm_held_t`, `smlm_objects_devices`); SEAL of an append = 3 zeros.
   Compiled: core `Build` with place `Appended_to writer` (writer = one leaf, `Core_type.Writer`: two scalar words, borrows) gives one u32 leaf, the outcome;
   `Lower.outcome_result` makes the `result` of it and of a send; emission's `Past` label = the refusal edge.
   Tested by `differential.exe --job writer-programs` (`writer_programs.ml` stated, `writer_gen.ml` random): the runner's
