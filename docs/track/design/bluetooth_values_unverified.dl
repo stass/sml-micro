@@ -1,0 +1,15 @@
+item(id: :bluetooth_values_unverified, title: "What design 31 states of Bluetooth values without a measurement", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :design).
+  idea(name: :value_ram_cost, claim: "A value costs 150 to 200 bytes of RAM on a 32-bit core, its word and flags and four or five rows of Zephyr's table; the size report of the firmware with 0 and with 16 places settles it", verdict: :untested, evidence: "").
+  idea(name: :apps_show_the_name, claim: "The common generic phone apps show a value under the name that the firmware serves beside it and render its format; a person's check on both phone systems at Z1.N9c settles it", verdict: :untested, evidence: "").
+  idea(name: :phone_sees_a_new_table, claim: "A phone that knew the last program's table shows the new program's values, and writes to no row of the old table, without being told to forget the board, by what Zephyr's host serves of a changed table; the same check settles it", verdict: :untested, evidence: "").
+  idea(name: :byte_order_of_numbers, claim: "Bluetooth's own values of more than one byte go low byte first; the specification's text, fetched and cited in appendix C, settles it", verdict: :untested, evidence: "").
+  idea(name: :lights_over_zephyr, claim: "The lamp needs a color LED and the sensor an analog input on the Zephyr port, whose drivers of design 29's kinds are not designed over Zephyr's drivers; a design note of the Zephyr port's, or a lamp that dims one LED of the board, settles what Z1.N9 lights", verdict: :untested, evidence: "").
+  body(text: """
+    Design 31 marks each as unverified. It also asks two sentences of design 13 (a parameter
+    whose default the build derives from the line's key, and the field's name handed to a driver
+    at configuration) and a rewording of design 30's lamp case; plan row Z1.N7a makes them after
+    the owner's answers, and spec/bluetooth is written there.
+    """).
+}

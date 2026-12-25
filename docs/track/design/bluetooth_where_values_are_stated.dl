@@ -1,0 +1,9 @@
+item(id: :bluetooth_where_values_are_stated, title: "Where a program's Bluetooth values are stated", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :design).
+  tag(name: :question).
+  asks(question: "Where is a program's table of Bluetooth services stated? (A) One line of [devices] for each value, as a number of a stated format, with identifiers derived from names: color = { at = 'BLUETOOTH', as = 'rgb' }. (B) A [bluetooth] table of services in the project file, identifiers written out by a tool, values as bytes that the program parses with the bit syntax. (C) No table: a ready-made serial line, and the color picker of a maker's phone app whose packets the program parses. (D) The consult's: two kinds that the firmware defines whole, a color that the phone sets and a percentage that the program sets, under three fixed identifiers, so that a thermometer or a second value waits for a release of the firmware. Design 31, 'The options, shown whole', has the lamp and the sensor under A, B and C; under D the lamp's line is color = 'BLUETOOTH' and its program is A's. Recommended: A for 0.1, with B and C as later additions beside it.").
+  body(text: """
+    A is some fifteen lines for each example and adds no section, instruction or load step. B serves any existing service and costs identifiers, a list of properties, a callback and a section of the image. C adds no kind and costs a framed protocol, a region and a parser for a lamp, and rests on one maker's app. D needs nothing of design 13; A needs two sentences of it and one derivation in the build. The consult: records:reviews/2026-12-24-bluetooth-surface-consult-astra-high.md.
+    """).
+}

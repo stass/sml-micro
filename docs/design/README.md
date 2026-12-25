@@ -41,6 +41,7 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [28 The app slot and the ready-made firmware](28-app-slot.md)
 - [29 Color LEDs, analog inputs and PWM outputs](29-color-leds-analog-pwm.md)
 - [30 The Zephyr port, with a radio stack beside the engine](30-zephyr-port.md)
+- [31 Bluetooth for programs: values that a phone reads and sets](31-bluetooth.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)
@@ -85,6 +86,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 27 | Avoidable work |
 | 28 | The app slot and the ready-made firmware |
 | 30 | The Zephyr port, with a radio stack beside the engine |
+| 31 | Bluetooth for programs: values that a phone reads and sets |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope

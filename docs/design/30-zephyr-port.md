@@ -8,7 +8,7 @@
 - **The clock is the kernel's tick count, the alarm one kernel timer on the same count, the idle a wait on the doorbell, which is a kernel semaphore.** The port reads no counter of its own and never puts the processor to sleep: the kernel's idle thread does.
 - **No image lies in the flash that changes while an engine lives.** Zephyr's settings write its storage partition, and the port references no flash interface. That the rest of the native code writes nowhere else is a premise, checked on the firmware as built. A program is replaced only in a start that has no engine and no radio: the load mode of the ready-made firmware (section 28), whose writer is the one part of ours that writes flash, and writes the app slot alone.
 - **One archive for a core.** The runtime archive that clang builds for the bare-metal port of the same core is the one Zephyr's build links, as a prebuilt library; the firmware's configuration states the same ABI. The core build and `make gate`'s host suites never need Zephyr.
-- **A radio stack is a driver that lives in Zephyr's threads and posts to the engine.** The link to a peer belongs to the firmware, not to a process: a process that faults is restarted and the peer stays connected, and the firmware, not a device's reset, ends the link. No type or name of Zephyr reaches a program, `smlmicro.h` or a user. What a program sees of Bluetooth is a design of its own and not this section's.
+- **A radio stack is a driver that lives in Zephyr's threads and posts to the engine.** The link to a peer belongs to the firmware, not to a process: a process that faults is restarted and the peer stays connected, and the firmware, not a device's reset, ends the link. No type or name of Zephyr reaches a program, `smlmicro.h` or a user. What a program sees of Bluetooth is section 31's and not this section's.
 - **Unproven: a connection on the board at hand.** Zephyr's sample starts and advertises and the radio sends and receives; no peer has connected ("Risks and open questions" says what falls if none can).
 
 ## Context and requirements
@@ -35,7 +35,7 @@ The project owner decided on 24 December 2026 that the Nordic example uses Zephy
 | The core build, the host suites and a firmware user without Zephyr need nothing of Zephyr | Every checkout needs a second build system |
 | Nothing of Zephyr's data model reaches programs (section 3's seam rule) | Programs that run on one host only |
 
-Left out: Bluetooth's surface for programs, with its kinds, names, table of services and pairing policy, which the owner decides in a design of its own; a `Store` backend over Zephyr's settings; sleep modes beyond what the kernel's idle does by itself; TrustZone's split; several engines; a second core.
+Left out: Bluetooth's surface for programs, with its kinds, names, table of services and pairing policy, which section 31 designs and the owner decides; a `Store` backend over Zephyr's settings; sleep modes beyond what the kernel's idle does by itself; TrustZone's split; several engines; a second core.
 
 ## Overview
 
@@ -236,4 +236,4 @@ Each passing case is paired with a seeded fault that proves the code under test 
 - **No stop is guaranteed in time, and none is measured** (tracker `zephyr_stop_bound_under_radio`). The same item holds whether the lengthening of a known stretch separates what runs above the engine well enough to state U and J; until it does, the board states the longest stop alone.
 - **What the controller allows a masked stretch to last is unread**, and so is the longest stretch of the kernel calls the engine thread makes (tracker `zephyr_radio_beside_the_engine`). The same item holds whether a connection keeps its service through settings writes, for which the controller aborts radio activity.
 - **The ready-made firmware of this board** is section 28's, with its load mode. What is unproven of it is listed there, the write without the controller among it.
-- **The surface.** Where a program's table of services is stated, how several peers map to processes and what pairing a device asks are open until the surface is designed; requirements 5 and 6 of "What the port offers a radio stack" are the only ones of them this section fixes.
+- **The surface** is section 31's, and its open questions are the owner's; requirements 5 and 6 of "What the port offers a radio stack" are the only parts of it that this section fixes.

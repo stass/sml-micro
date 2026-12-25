@@ -1,0 +1,9 @@
+item(id: :bluetooth_what_a_restart_finds, title: "What a restarted process finds in its Bluetooth values", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :design).
+  tag(name: :question).
+  asks(question: "When the lamp's process faults and is started again, what does it find? (1) Nothing: an input is 0 and an output has no reading, so the lamp is dark until the phone writes again, and a value that made the process fault is not handed to the next one. (2) The last value: the lamp comes back in its color, and a value that faults the process faults it again until its restarts run out. (3) The line's choice, an end policy keep beside the default of (1). Recommended: (1) in 0.1, with (3) as the next step.").
+  body(text: """
+    Design 30 requires that the next holder receives nothing of the old one's, and design 13 gives every kind end policies, of which hold for a pin is the precedent for (3). In every option the phone stays connected and the table is untouched.
+    """).
+}

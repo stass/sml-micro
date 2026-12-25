@@ -1,0 +1,8 @@
+item(id: :bluetooth_device_name, title: "The name under which a board is seen on Bluetooth", severity: :medium) {
+  tag(name: :design).
+  tag(name: :question).
+  asks(question: "What is the board called on the air? (1) The app's name followed by four characters of the board's address, as lamp-3F2A, so that twenty lamps in a room are twenty names; the loading tool prints it. (2) The app's name alone. (3) A name stated in the project file. Recommended: (1) in 0.1, with (3) later.").
+  body(text: """
+    (1) and (2) add no key and no string to a request; whether an image states its app's name, or the load must hand it to the firmware, is not verified. CircuitPython names a board with characters of its address by default; ArduinoBLE and MicroPython take the name from the program.
+    """).
+}

@@ -1,0 +1,9 @@
+item(id: :bluetooth_surface_names, title: "The names a program and a project file write for Bluetooth values", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :design).
+  tag(name: :question).
+  asks(question: "Do you accept the names of design 31? Structure Bluetooth; kinds Bluetooth.input (the phone sets it, the program reads it) and Bluetooth.output (the program sets it, the phone reads it and is told); operations Bluetooth.get (a number), Bluetooth.color (the same value as a color) and Bluetooth.set; the error case Range; the board's entry BLUETOOTH; in a project file the key as with the words bool, u8, u16, i16, i32 and rgb. Options: (1) these; (2) Ble for the structure and BLE for the entry; (3) the kinds named by what the phone does, Bluetooth.setting and Bluetooth.reading. Recommended: (1), since input and output are what Pin, Analog and Pwm already call the two directions, and Bluetooth is the word a hobbyist knows; the consult prefers (2), as short as I2c and Pwm.").
+  body(text: """
+    Surface names are the owner's (design 20). A change is a rename in the declaration of basis/kinds and in design 31, free before the release. Rejected names: Gatt and characteristic, which promise the attribute protocol's model that a value does not have (no properties, no descriptors, no handles); value for a single kind, which leaves the direction to a parameter and a wrong set to an error while running.
+    """).
+}

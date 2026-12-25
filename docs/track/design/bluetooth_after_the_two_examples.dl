@@ -1,0 +1,11 @@
+item(id: :bluetooth_after_the_two_examples, title: "What Bluetooth for programs leaves out of 0.1", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 31, "Left out of 0.1", in the order a hobbyist is likely to miss them: a value kept
+    over an end and a first value other than 0, so that a lamp is lit before a phone connects;
+    a unit and a scale beside a format; pairing; values longer than a word and a serial line;
+    connection and disconnection as a device that signals; standard services as words of the
+    format; several phones; a name stated in the project file. Each is an addition beside 0.1's
+    two kinds and changes no program written for them.
+    """).
+}
