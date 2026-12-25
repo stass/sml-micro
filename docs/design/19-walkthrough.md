@@ -81,7 +81,7 @@ Made blink/blink.sml, the program, and blink/blink.toml, which names the LED's p
 To put it on your board: cd blink && smlm run
 $ cd blink
 $ smlm run
-Built blink, 252 bytes.
+Built blink, 660 bytes.
 Found a KB2040 running SMLMicro 0.1.
 Running. led is D7. It starts by itself whenever the board has power.
 Ctrl-C ends this command and leaves the program running.
