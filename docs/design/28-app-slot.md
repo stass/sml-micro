@@ -90,8 +90,8 @@ The load mode needs nothing of Zephyr. Its port hands it the console's bytes, th
 
 | Frame | What the loader does |
 |---|---|
-| begin, with the image's length and digest | Refuses a length above the slot's capacity. Erases the header's unit, whatever it reads, and reads it back as erased; from here the slot is **none**. Erases the image's units where the memory needs that before a write. Expects offset 0. A begin at any time starts over |
-| data, with an offset and bytes | Writes the bytes if the offset is the one expected, the bytes end within the stated length, and they are whole write blocks or end the image. Refuses anything else |
+| begin, with the image's length and digest | Refuses a length above the slot's capacity. Erases the header's unit, whatever it reads, and reads it back as erased; from here the slot is **none**. Expects offset 0. A begin at any time starts over |
+| data, with an offset and bytes | Writes the bytes if the offset is the one expected, the bytes end within the stated length, and they are whole write blocks or end the image. On a memory whose units need an erase before a write, erases a unit just before its first bytes. Refuses anything else |
 | end | Refuses unless every byte of the stated length has come. Writes the header from the length and digest that begin stated, stores the mark as done and resets |
 | clear | Erases the header's unit and reads it back as erased, stores the mark as done and resets: `smlm stop` |
 
@@ -102,6 +102,10 @@ The loader answers with the offset it expects next or with a refusal that names 
 One line without a number is heard as well: the opening line of a load mode that the watchdog brought, which belongs to no command. While `smlm` listens for a board it says who is there, and the request goes to it. After an end was sent it says that the new program started and SMLMicro failed; `smlm` then says so and stops, where another try would load the same program again. It never counts as a result, so a program that prints such a line can at most end the command that watches it.
 
 The loader drops, without an answer, a line that is damaged, longer than its storage or not spelled as `spec/slot` states, up to the newline, and a frame that does not carry its own number. A load mode that the watchdog brought has no number, so it admits the request alone. When an erase or a write fails, it leaves what a cut one does, the loader refuses by that rule and the transfer is over: of the frames, only begin and clear go on from there.
+
+No line asks for more than one erase of the image's units and one write, so the loader feeds the watchdog between any two of them; a begin that erased the whole image first would starve it on a memory that is slow to erase.
+
+**An answer waits for room, and only the last one.** The loader never waits for the console: an answer that finds an earlier line still on its way out goes out after it, and one that comes before that replaces it, since `smlm` sends one frame at a time and an older answer has no reader. So the opening line that repeats at its interval, in every state, delays an answer by its own length at most and costs no transfer.
 
 The loader writes whole write blocks. The last block of an image and the header's blocks are filled up with erased bytes, which lie outside the image's length, and the digest stays that of the image's bytes alone.
 
