@@ -54,7 +54,7 @@ enum {
 	IN_HANDLER = 3,
 };
 
-const uint32_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
+const uint64_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
 
 /* The clock cross-check's window. */
 #define WINDOW_US	10000u

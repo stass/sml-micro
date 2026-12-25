@@ -1,0 +1,12 @@
+item(id: :ready_load_unfed, title: "How long a hostile image of the slot's size keeps the ready-made firmware from feeding", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :hostile_load_within_a_period, claim: "The load of any image of 256 KiB takes less than the watchdog's 8.4 s on the RP2040; a load of the slowest image that the verifier's fuzz corpus and a search give, timed on a KB2040, settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The ready-made firmware feeds the watchdog before and after smlm_load and not within it. An
+    image that takes the verifier longer than a period ends in the chip's loader instead of in a
+    report that says refused: the board stays reachable, and smlm names SMLMicro as the cause.
+    The digest of a full slot and the refusal at its container pass within the period (a case of
+    make board).
+    """).
+}

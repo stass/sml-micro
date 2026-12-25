@@ -169,6 +169,7 @@ check-runner:
 	$(RUBY) tools/board/test_nrf54l15_suite.rb
 	$(RUBY) tools/board/test_rp2040.rb
 	$(RUBY) tools/board/test_rp2040_suite.rb
+	$(RUBY) tools/board/test_rp2040_ready_suite.rb
 	$(RUBY) tools/board/test_alif_hp.rb
 	$(RUBY) tools/board/test_alif_hp_setup_check.rb
 	$(RUBY) tools/board/test_alif_hp_suite.rb
@@ -407,6 +408,9 @@ check-cbmc:
 # the images of the blink test (test_blink.c), which then runs here with them on
 # a pin of the host's.
 APP_IMAGES = $(abspath $(BUILD))/app-images/app_images.c
+# The programs that the ready-made firmware of a board is tested with.
+READY_PROGRAMS = lamp spin fault crowd
+READY_APPS = runtime/test/device_apps/ready
 
 app-images: image-tools
 	$(RUBY) runtime/ports/arm-m/app_images.rb \
@@ -419,6 +423,9 @@ app-images: image-tools
 	    --out '$(dir $(APP_IMAGES))'
 	$(CMAKE) --build '$(BUILD)/runtime/plain' --target test_blink_asked
 	'$(BUILD)/runtime/plain/test/test_blink_asked'
+	set -e; for program in $(READY_PROGRAMS); do \
+	    '$(abspath $(BUILD))/bin/smlmc' build "$(READY_APPS)/$$program.toml" \
+	    "$(READY_APPS)/$$program.sml" '$(dir $(APP_IMAGES))'"$$program.img"; done
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
@@ -639,13 +646,20 @@ board-alif-hp: check-alif-hp board-host-smlm
 # The board cases on the one RP2040 board attached to this host (a Mac), over
 # the port's firmware that check-rp2040 builds, with the runner's transcripts
 # in BOARD_LOGS.  RP2040_CONFIG names picotool; no other RP2040 or RP2350 may
-# be attached.  It starts no run on a board that needs a hand.
+# be attached.  It starts no run on a board that needs a hand.  The cases of the
+# ready-made firmware come last, and leave it on the board with no program.
 board-rp2040: check-rp2040 board-host-smlm
 	mkdir -p '$(BOARD_LOGS)'
 	$(RUBY) tools/board/rp2040_suite.rb --config '$(RP2040_CONFIG)' \
 	    --firmware '$(BUILD)/runtime/rp2040/ports/rp2040' \
 	    --logs '$(BOARD_LOGS)' \
 	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
+	$(RUBY) tools/board/rp2040_ready_suite.rb --config '$(RP2040_CONFIG)' \
+	    --firmware '$(BUILD)/runtime/rp2040/ports/rp2040' \
+	    --logs '$(BOARD_LOGS)' \
+	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm' \
+	    --images '$(dir $(APP_IMAGES))' \
+	    --slot '$(BUILD)/runtime/rp2040/gen/c/smlm_slot.h'
 
 # Cycles of compiled benchmark programs on a board, under each dispatch
 # strategy: ROUNDS runs of each strategy's firmware, the strategies

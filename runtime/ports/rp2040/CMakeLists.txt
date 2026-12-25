@@ -243,7 +243,7 @@ function(smlm_rp2040_link name source port deadline_us)
 	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING}
 	    --embed-dir=${CMAKE_CURRENT_BINARY_DIR})
 	target_compile_definitions(${name} PRIVATE SMLM_RP2040_BUILD=0x${build}u
-	    SMLM_RP2040_RUN_DEADLINE_US=${deadline_us}u ${ARGN})
+	    SMLM_RP2040_RUN_DEADLINE_US=${deadline_us} ${ARGN})
 	add_dependencies(${name} stage2_block)
 	target_link_libraries(${name} PRIVATE smlm_rp2040_${port}
 	    ${SMLM_ARM_RUNTIMES}/lib/libc.a
@@ -261,7 +261,8 @@ function(smlm_rp2040_link name source port deadline_us)
 	    ${CMAKE_CURRENT_SOURCE_DIR}/firmware_check.rb
 	    ${SMLM_LLVM_OBJDUMP} ${SMLM_LLVM_NM} $<TARGET_FILE:${name}>
 	    $<TARGET_FILE:${name}>.map
-	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
+	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a
+	    $<$<BOOL:$<TARGET_PROPERTY:${name},SMLM_READY_MADE>>:${smlm_tables_dir}/smlm_slot.h>)
 endfunction()
 
 # The stack bound of a firmware (arm-m/stack_bound.rb), a build step.  With
@@ -389,6 +390,57 @@ if(SMLM_APP_IMAGES)
 	set_tests_properties(${seed} PROPERTIES PASS_REGULAR_EXPRESSION
 	    "stack bound: undeclared_target: the address of unnamed_call")
 endif()
+
+# The ready-made firmware (ready.c) of a board, over the port's engine: the one
+# firmware with an app slot, and with no run deadline.  Beside the two boards', the
+# KB2040's that also counts in the witness the changes of the pin D7, and seeds: for
+# the board, one that faults; and for the link check, one that reads the console,
+# one that waits for a reader, one without an identity line, one that reaches the
+# slot, and a test firmware that
+# has the start decision.
+add_library(smlm_readymade STATIC
+    ${PROJECT_SOURCE_DIR}/ports/readymade/start.c
+    ${PROJECT_SOURCE_DIR}/ports/readymade/report.c)
+target_compile_options(smlm_readymade PRIVATE ${SMLM_FREESTANDING}
+    -ffunction-sections -fdata-sections)
+target_include_directories(smlm_readymade PUBLIC
+    ${PROJECT_SOURCE_DIR}/ports/readymade)
+target_link_libraries(smlm_readymade PUBLIC smlm_slot smlmicro)
+function(smlm_rp2040_ready name table board)
+	smlm_rp2040_link(rp2040_${name} ready.c engine SMLM_NEVER
+	    "SMLM_READY_BOARD=\"${board}\""
+	    "SMLM_READY_RELEASE=\"${PROJECT_VERSION}\"" ${ARGN})
+	target_sources(rp2040_${name} PRIVATE ${table})
+	target_link_libraries(rp2040_${name} PRIVATE smlm_readymade)
+	set_target_properties(rp2040_${name} PROPERTIES SMLM_READY_MADE ON)
+	smlm_rp2040_bound(rp2040_${name})
+endfunction()
+smlm_rp2040_ready(ready_pico board_pico.c "Raspberry Pi Pico")
+smlm_rp2040_ready(ready board_kb2040.c "KB2040")
+smlm_rp2040_ready(ready_watched board_kb2040.c "KB2040"
+    SMLM_READY_WATCH_PIN=7)
+smlm_rp2040_ready(ready_seed_fault board_kb2040.c "KB2040"
+    SMLM_READY_SEED_FAULT)
+foreach(seed_finding IN ITEMS "reads|console_input: the firmware links"
+    "waits|console_waits: the firmware links smlm_rp2040_console_write"
+    "identity|identity_place: no identity line"
+    "reaches_slot|reaches_slot: the firmware ends at")
+	string(REPLACE "|" ";" seed_finding "${seed_finding}")
+	list(GET seed_finding 0 seed)
+	list(GET seed_finding 1 finding)
+	string(TOUPPER ${seed} definition)
+	smlm_rp2040_ready(ready_seed_${seed} board_kb2040.c "KB2040"
+	    SMLM_READY_SEED_${definition})
+	set_tests_properties(firmware_check_rp2040_ready_seed_${seed} PROPERTIES
+	    PASS_REGULAR_EXPRESSION "${finding}")
+endforeach()
+target_sources(rp2040_ready_seed_reaches_slot PRIVATE seed_reaches_slot.c)
+smlm_rp2040_link(rp2040_seed_app_slot ready.c engine SMLM_NEVER
+    "SMLM_READY_BOARD=\"KB2040\""
+    "SMLM_READY_RELEASE=\"${PROJECT_VERSION}\"")
+target_link_libraries(rp2040_seed_app_slot PRIVATE smlm_readymade)
+set_tests_properties(firmware_check_rp2040_seed_app_slot PROPERTIES
+    PASS_REGULAR_EXPRESSION "app_slot: the firmware links smlm_ready_start")
 
 # The measurement firmware of compiled programs (test_figures.c over the
 # shared measure.c), when a build is given them: over the runtime of the

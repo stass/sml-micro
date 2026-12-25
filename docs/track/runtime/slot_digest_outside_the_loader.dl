@@ -1,0 +1,12 @@
+item(id: :slot_digest_outside_the_loader, title: "The ready-made firmware compares the slot's digest itself, before the loader", severity: :medium) {
+  needs(on: :g8a_admission_activation).
+  tag(name: :stopgap).
+  body(text: """
+    Design 28 gives the comparison of the slot's digest to the loader, which takes a catalog entry
+    with a digest. smlm_load of this build takes the image's bytes and count alone, so the start
+    decision of the ready-made firmware (runtime/ports/readymade/start.c) reads the image once and
+    hands it on only when the digest agrees. When smlm_load takes a catalog, the decision gives it
+    the header's digest, reads no byte of the image, and the report's damaged line comes from the
+    load's refusal.
+    """).
+}

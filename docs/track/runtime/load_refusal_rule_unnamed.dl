@@ -1,0 +1,10 @@
+item(id: :load_refusal_rule_unnamed, title: "A load refused over anything but a device says only image, memory or unsupported", severity: :medium) {
+  needs(on: :g8a_admission_activation).
+  body(text: """
+    smlm_health reports the rule of a refusal over a device; every other refusal leaves the engine
+    as an error code. The ready-made firmware's report therefore says "refused image" both for an
+    image of another release and for one with broken bytes, and smlm cannot tell the person which
+    release to use, as design 28 ("At power on") promises. An image too large for the board says
+    "refused memory" and no figure. Design 10's refusal value, with its phase, closes both.
+    """).
+}

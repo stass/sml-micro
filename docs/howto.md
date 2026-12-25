@@ -4352,7 +4352,7 @@ Run from repo root.
   masked (`irq_set_enabled`), so add calls only in `console.c`. BOOTSEL
   request = forced watchdog reset (the mark rule does the rest). Calls
   through a pointer: `arm-m/stack_targets.txt`. Linker script takes no orphan section. On
-  the host: `ioreg -r -c IOUSBHostDevice -n "SMLMicro test firmware" -l`
+  the host: `ioreg -r -c IOUSBHostDevice -n SMLMicro -l`
   -> `IOCalloutDevice`; ready line comes when the console is opened; leave
   w/ `picotool reboot -f -u`.
 * KB2040 runner (`tools/board/rp2040.rb`, one run; macOS): `make board
@@ -4452,7 +4452,27 @@ Run from repo root.
   `test_board_seed_*`), `test_board_tools` (real processes, a
   pseudo-terminal, `runtime/src/sha256.c`), fuzz target
   `fuzz_board_text`. No test may run `smlm run`/`stop` w/ a good command
-  line: it would drive the board attached to the host.
+  line where `PATH` leads to a picotool: it would drive the board attached
+  to the host. Images for a board are judged by the boards' kinds
+  (`smlm_kinds`); this host's own runs have none.
+* Ready-made firmware (runs the app slot's program; reports on the
+  console): board-neutral `runtime/ports/readymade/`: `start.{h,c}` = slot's
+  bytes -> image or none, engine sized to the arena, policy "any entry";
+  `report.{h,c}` = the report's lines, piece by piece, one snapshot each
+  (`smlm_ready_report_next`/`_took`/`_wake`). RP2040 main:
+  `runtime/ports/rp2040/ready.c`; one firmware per board =
+  `smlm_rp2040_ready(NAME TABLE BOARD)` in the port's CMakeLists.txt
+  (`rp2040_ready`, `rp2040_ready_pico`; `_watched` counts D7's changes in
+  the witness). A feed w/o run deadline = `SMLM_NEVER`. Link check
+  (`firmware_check.rb`, last argument = `smlm_slot.h`): below the slot,
+  identity line at its place, no console input, no waiting writer; any
+  other firmware w/ `smlm_ready_start` is refused. App's state for a host:
+  `smlm_health_app`, `smlm_health_process`. Host tests `test_ready_start`,
+  `test_ready_report[_pico]`, seeds `*_seed_*`. Board cases:
+  `tools/board/rp2040_ready_suite.rb` (last part of `make board
+  RP2040_CONFIG=`; programs `runtime/test/device_apps/ready/`, built by
+  `make app-images`); leaves the slot empty. New board: its table, a
+  `smlm_rp2040_ready` line, a `test_ready_report_*` over the table.
 * Soak: `make soak CC=<clang w/ libFuzzer> BUILD=DIR` (Mac: Homebrew
   `/usr/local/opt/llvm/bin/clang`; FreeBSD: `clang23`; Apple clang
   refused at configure; CC change -> remove `DIR/runtime/soak`).

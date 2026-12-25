@@ -1,0 +1,159 @@
+[devices]
+led = "D7"
+
+[app]
+max_message_bytes = 48
+
+[[process]]
+name = "blink"
+entry = "main"
+start = 1
+stack_bytes = 1024
+heap_space_bytes = 2048
+scratch_bytes = 1024
+mailbox_bytes = 128
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "idler"
+entry = "idler"
+start = 40
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends1"
+entry = "ends1"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends2"
+entry = "ends2"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends3"
+entry = "ends3"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends4"
+entry = "ends4"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends5"
+entry = "ends5"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends6"
+entry = "ends6"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends7"
+entry = "ends7"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends8"
+entry = "ends8"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends9"
+entry = "ends9"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends10"
+entry = "ends10"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends11"
+entry = "ends11"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"
+
+[[process]]
+name = "ends12"
+entry = "ends12"
+start = 1
+stack_bytes = 512
+heap_space_bytes = 256
+scratch_bytes = 256
+mailbox_bytes = 64
+registrations = 1
+on_fault = "stop"

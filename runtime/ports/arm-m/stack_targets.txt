@@ -89,3 +89,8 @@ seed_place: step_declared
 
 # The test of what RAM may run.
 smlm_fault_run: smlm_fault_in_loop
+
+# TinyUSB's console driver calls the port's count of the openings by its name,
+# after it has compared its address with null.
+cdcd_control_xfer_cb: tud_cdc_line_state_cb
+class_request: tud_cdc_line_state_cb

@@ -95,7 +95,8 @@ module Gen
 
   # Where a specification's tables are. path: its file; uses: files of
   # facts it shares with another specification, which its program loads
-  # before path; constants: a relation of (name, value) rows; enums:
+  # before path; constants: a relation of (name, value) rows; texts: one whose
+  # values are strings, for a specification read in C alone; enums:
   # relations whose rows become an enumeration, named by the `name` column
   # and encoded by the `key` column, and, with of_layouts, whose members name
   # layouts; layouts: the shape of the spec's `layout` and `field` relations,
@@ -134,9 +135,9 @@ module Gen
   # the file is checked only with a configuration (spec/sched's cases), or
   # nil for the whole file. languages: the renderers whose output has a
   # consumer; spec/sched has none in OCaml, so it renders no OCaml module.
-  Source = Data.define(:spec, :path, :uses, :constants, :enums, :layouts, :section,
+  Source = Data.define(:spec, :path, :uses, :constants, :texts, :enums, :layouts, :section,
                        :languages, :encoders) do
-    def initialize(spec:, path:, uses:, constants:, enums:, layouts:, section: nil,
+    def initialize(spec:, path:, uses:, constants:, enums:, layouts:, texts: nil, section: nil,
                    languages: %w[c ocaml], encoders: layouts == :indexed)
       super
     end
@@ -289,7 +290,7 @@ module Gen
     # report's lines; smlm writes the header and reads the lines.
     Source.new(
       spec: :slot, path: "spec/slot/slot.dl", uses: [], languages: %w[c],
-      constants: :constant,
+      constants: :constant, texts: :text_constant,
       enums: [EnumSource.new(relation: :slot_state, name: :name),
               EnumSource.new(relation: :app_state, name: :name),
               EnumSource.new(relation: :process_state, name: :name),
@@ -317,7 +318,7 @@ module Gen
                 end
       Tables.new(
         spec: Name.of(source.spec), path: source.path,
-        constants: constants(source, program, model),
+        constants: constants(source, program, model) + texts(source, model),
         enums: source.enums.map { enum(_1, program, model, enum_relations) },
         layouts:, encoders: source.encoders,
         text: source.layouts == :indexed ? text_kinds(model, layouts) : []
@@ -341,6 +342,12 @@ module Gen
       TextField.new(name: Gen.plain(row.name.to_s, origin: "text_field #{row.kind} #{row.name}"),
                     header: row.layout == :header, field:,
                     max_carry: field.size ? nil : layout.max_carry, form: Name.of(form))
+    end
+
+    def texts(source, model)
+      return [] unless source.texts
+
+      model.rows(source.texts).map { Constant.new(name: Name.of(_1.name), value: Gen.plain(_1.value, origin: _1.name.to_s), hex: false) }
     end
 
     def constants(source, program, model)

@@ -1,0 +1,11 @@
+item(id: :endless_entry_needs_a_type, title: "A first program that blinks forever is refused until its entry is annotated", severity: :medium) {
+  body(text: """
+    A process whose entry never returns has the result type 'a, and smlmc refuses it: "its entry
+    main has the polymorphic type {led : Pin.output} * msg mailbox -> 'a; the messages of a class
+    have one type: annotate the mailbox with it". The mailbox was annotated; what helps is a result
+    type, fun main (...) : unit = .... A lamp that blinks for ever is the first program a person
+    writes, so either a free result type is taken for unit, which no caller can see, or the
+    diagnostic names the result. Example: runtime/test/device_apps/ready/lamp.sml without its
+    annotation.
+    """).
+}

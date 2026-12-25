@@ -24,7 +24,7 @@
 
 #include "rp2040.h"
 
-const uint32_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
+const uint64_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
 
 [[gnu::section(".images")]] static const uint8_t schedule[] = {
 #embed SMLM_RP2040_SCHEDULE

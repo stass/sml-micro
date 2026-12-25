@@ -102,7 +102,7 @@ static_assert(sizeof(configuration_descriptor) == CONFIGURATION_BYTES);
  * A string descriptor: its header, then UTF-16 text; the terminator that C
  * adds is not counted and so not sent.
  */
-#define PRODUCT_TEXT	u"SMLMicro test firmware"
+#define PRODUCT_TEXT	u"SMLMicro"
 static const struct {
 	uint8_t bytes;
 	uint8_t type;
@@ -244,6 +244,13 @@ void
 tud_resume_cb(void)
 {
 	(void)tud_cdc_write_flush();
+	smlm_rp2040_doorbell_ring();
+}
+
+/* The doorbell of a firmware without the idle that waits on it (idle.c). */
+[[gnu::weak]] void
+smlm_rp2040_doorbell_ring(void)
+{
 }
 
 /*
@@ -308,10 +315,68 @@ smlm_rp2040_console_init(void)
 	(void)tud_init(0);
 }
 
+/*
+ * The openings of the console, counted where the host's change of its line state
+ * is handled, so that a program that opens it as another closes it is seen.  A
+ * new opening starts with an empty transmit buffer, without what the program
+ * before it left unread, and wakes the loop.
+ */
+static volatile uint32_t openings;
+
+static bool open;
+
+/* The host has the device anew, and with it no program has the console open. */
+void
+tud_mount_cb(void)
+{
+	open = false;
+}
+
+void
+tud_cdc_line_state_cb([[maybe_unused]] uint8_t interface, bool opened,
+    [[maybe_unused]] bool carrier)
+{
+	if (opened && !open) {
+		openings++;
+		(void)tud_cdc_write_clear();
+		smlm_rp2040_doorbell_ring();
+	}
+	open = opened;
+}
+
+uint32_t
+smlm_rp2040_console_opening(void)
+{
+	return (tud_cdc_connected() ? openings : 0);
+}
+
 bool
 smlm_rp2040_console_opened(void)
 {
 	return (tud_cdc_connected());
+}
+
+/* Writes what there is room for; only outside TinyUSB's handler, masked. */
+static uint32_t
+write_masked(const char *bytes, size_t length)
+{
+	const uint32_t taken = tud_cdc_write(bytes, length);
+
+	(void)tud_cdc_write_flush();
+	return (taken);
+}
+
+size_t
+smlm_rp2040_console_offer(uint32_t opening, const char *bytes, size_t length)
+{
+	uint32_t taken = 0;
+
+	irq_set_enabled(USBCTRL_IRQ, false);
+	/* A closed console would take all, over what is still unread. */
+	if (smlm_rp2040_console_opening() == opening)
+		taken = write_masked(bytes, length);
+	irq_set_enabled(USBCTRL_IRQ, true);
+	return (taken);
 }
 
 void
@@ -321,8 +386,7 @@ smlm_rp2040_console_write(const char *bytes, size_t length)
 		uint32_t taken;
 
 		irq_set_enabled(USBCTRL_IRQ, false);
-		taken = tud_cdc_write(bytes, length);
-		(void)tud_cdc_write_flush();
+		taken = write_masked(bytes, length);
 		irq_set_enabled(USBCTRL_IRQ, true);
 		bytes += taken;
 		length -= taken;

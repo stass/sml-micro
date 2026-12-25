@@ -113,6 +113,7 @@
 #include "section_file.h"
 #include "smlm_isa.h"
 #include "smlm_posix.h"
+#include "smlm_kinds.h"
 #include "smlmicro.h"
 #include "verdict.h"
 
@@ -188,7 +189,8 @@ static const char	*fault_name(smlm_isa_fault_t fault);
 static bool		 parse_limit(const char *name, const char *text,
 			    uint64_t *out);
 static bool		 parse_options(int argc, char *argv[], options_t *o);
-static bool		 read_images(image_t images[], size_t count);
+static bool		 read_images(image_t images[], size_t count,
+			    bool for_board);
 static void		 release(held_t *h);
 static int		 run(held_t *h, int argc, char *argv[]);
 static bool		 run_board(held_t *h, int argc, char *argv[],
@@ -206,7 +208,7 @@ static const char	*section_name(smlm_image_section_kind_t kind);
 static void		 say_verdict(const char *path,
 			    const image_verdict_t *v);
 static bool		 take_images(held_t *h, size_t count,
-			    char *const paths[]);
+			    char *const paths[], bool for_board);
 static void		 usage(void);
 
 static void
@@ -279,10 +281,12 @@ hold_console(void)
  * its diagnostic.  The bound on an image is the reader's (image_cap); the
  * images together hold at most IMAGES_TOTAL_MAX bytes.  Each file is read
  * under a cap one byte past the smaller of the two, so a file that reaches
- * the cap is longer than either allows and is refused unread past it.
+ * the cap is longer than either allows and is refused unread past it.  An image
+ * for a board may need devices of the kinds that smlm's own release knows, which
+ * are its boards'; this host gives an app none.
  */
 static bool
-read_images(image_t images[], size_t count)
+read_images(image_t images[], size_t count, bool for_board)
 {
 	image_verdict_t verdict;
 	size_t image_max, left, cap;
@@ -311,7 +315,9 @@ read_images(image_t images[], size_t count)
 		}
 		left -= image->file.size;
 
-		verdict = image_judge(SMLM_ISA_ROLE_APP, NULL, 0, image->file.bytes,
+		verdict = image_judge(SMLM_ISA_ROLE_APP,
+		    for_board ? smlm_kinds_table : NULL,
+		    for_board ? SMLM_KINDS_COUNT : 0, image->file.bytes,
 		    image->file.size);
 		if (verdict.kind != IMAGE_ADMITTED) {
 			say_verdict(image->path, &verdict);
@@ -847,7 +853,7 @@ run_schedule(held_t *h, const options_t *o)
  * a diagnostic when one is not read or not admitted.
  */
 static bool
-take_images(held_t *h, size_t count, char *const paths[])
+take_images(held_t *h, size_t count, char *const paths[], bool for_board)
 {
 	h->images = calloc(count, sizeof(h->images[0]));
 	if (h->images == NULL) {
@@ -857,7 +863,7 @@ take_images(held_t *h, size_t count, char *const paths[])
 	h->count = count;
 	for (size_t i = 0; i < count; i++)
 		h->images[i].path = paths[i];
-	return (read_images(h->images, count));
+	return (read_images(h->images, count, for_board));
 }
 
 /*
@@ -883,7 +889,7 @@ run_board(held_t *h, int argc, char *argv[], int *status)
 		usage();
 		return (true);
 	}
-	if (!take_images(h, 1, argv + 2))
+	if (!take_images(h, 1, argv + 2, true))
 		return (true);
 	file = &h->images[0].file;
 	if (file->size > BOARD_IMAGE_BYTES)
@@ -904,7 +910,7 @@ run_images(held_t *h, size_t count, char *const paths[])
 	smlm_err err;
 	int rc;
 
-	if (!take_images(h, count, paths))
+	if (!take_images(h, count, paths, false))
 		return (HOST_EXIT_REFUSED);
 
 	if (!size_engine(h->images, count, &cfg))

@@ -29,9 +29,9 @@
 /*
  * The run deadline in microseconds of the timer, which counts from zero at
  * startup: past it the feed does nothing.  Each firmware defines it, fixed
- * when it is built.
+ * when it is built; SMLM_NEVER is none, for a firmware that is no test.
  */
-extern const uint32_t smlm_rp2040_run_deadline_us;
+extern const uint64_t smlm_rp2040_run_deadline_us;
 
 /*
  * The witness: a record in the last 4 KB bank but one of SRAM, which no
@@ -146,12 +146,18 @@ void	smlm_rp2040_idle_until(uint64_t wake);
  * USB device up; opened says whether a program on the host has the console
  * open.  write waits for room, feeding the watchdog, so a host that stops
  * reading ends the run at its deadline; while no program has the console
- * open, the newest bytes are kept and older ones dropped.  read takes the
+ * open, the newest bytes are kept and older ones dropped.  offer never waits:
+ * it returns how many of the bytes there was room for, none once the console is
+ * no longer open for the opening given.  opening is the number of
+ * the opening, from 1 on, or 0 while no program has the console open.  read takes the
  * oldest bytes from the host once a runner's line's length has arrived, and
  * returns false until then; discard drops what has arrived.
  */
 void	smlm_rp2040_console_init(void);
 bool	smlm_rp2040_console_opened(void);
+uint32_t	smlm_rp2040_console_opening(void);
+size_t	smlm_rp2040_console_offer(uint32_t opening, const char *bytes,
+	    size_t length);
 void	smlm_rp2040_console_write(const char *bytes, size_t length);
 void	smlm_rp2040_console_discard(void);
 bool	smlm_rp2040_console_read(

@@ -28,7 +28,7 @@ module Gen
       # guard ends in _H, never shares a generated header's guard.
       guard = "#{prefix.upper}_TABLES_H"
       constants = tables.constants.map do
-        [(prefix + _1.name).upper, number(_1.value, hex: _1.hex)]
+        [(prefix + _1.name).upper, _1.value.is_a?(String) ? _1.value.dump : number(_1.value, hex: _1.hex)]
       end
       [banner(tables),
        "#ifndef #{guard}\n#define\t#{guard}\n",

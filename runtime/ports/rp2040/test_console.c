@@ -21,7 +21,7 @@ enum {
 /* The quiet period before the last lines. */
 #define QUIET_US	3000000u
 
-const uint32_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
+const uint64_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
 
 void
 smlm_rp2040_main(void)

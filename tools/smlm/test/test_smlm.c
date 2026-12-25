@@ -53,6 +53,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "blink_images.h"
 #include "container_samples.h"
 #include "host_loop.h"
 #include "section_file.h"
@@ -453,6 +454,34 @@ smlm_board_refusals(smlm_unit_t *unit)
 	SMLM_CHECK(unit, strstr(o.err, "halt.img: ") != NULL);
 	SMLM_CHECK_EQ(unit, (intmax_t)o.out_bytes, 0);
 	dir_close((const char *const[]){ "halt.img" }, 1);
+}
+
+/*
+ * An image that needs a device is none for this host, and one for a board: smlm
+ * run judges it by the boards' kinds and goes on, here to find no picotool, or
+ * the board's lock with another program.
+ */
+static void
+smlm_board_device_image(smlm_unit_t *unit)
+{
+	const char *const search = getenv("PATH");
+	char path[128];
+	outcome_t o;
+
+	dir_open(unit);
+	write_file(unit, "blink.img", smlm_blink_ends_low.image,
+	    smlm_blink_ends_low.bytes);
+	path_of(path, "blink.img");
+	o = run_smlm(unit, (const char *const[]){ "smlm", path, NULL }, false);
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strstr(o.err, "need_kind_unknown") != NULL);
+	SMLM_CHECK(unit, search != NULL && setenv("PATH", "/nonexistent", 1) == 0);
+	o = run_smlm(unit, (const char *const[]){ "smlm", "run", path, NULL },
+	    false);
+	SMLM_CHECK(unit, setenv("PATH", search, 1) == 0);
+	SMLM_CHECK(unit, strstr(o.err, "blink.img: ") == NULL);
+	SMLM_CHECK(unit, o.err[0] != '\0');
+	dir_close((const char *const[]){ "blink.img" }, 1);
 }
 
 /*
@@ -997,6 +1026,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(smlm_refuses_large),
 	SMLM_UNIT_CASE(smlm_usage),
 	SMLM_UNIT_CASE(smlm_board_refusals),
+	SMLM_UNIT_CASE(smlm_board_device_image),
 	SMLM_UNIT_CASE(smlm_follows_schedule),
 	SMLM_UNIT_CASE(smlm_schedule_repeats),
 	SMLM_UNIT_CASE(smlm_refuses_schedule),

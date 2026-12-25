@@ -75,7 +75,7 @@ The entry is required because the engine has nothing to run without it; a refuse
 |---|---|---|
 | Storage and identity (the digest) | damaged | The program on the board is damaged. Run it again |
 | The header: an image version, cost profile or import ABI that this firmware does not run | the rule | That this board's SMLMicro cannot run what this `smlm` builds, with the firmware's version from the identity line and `smlm`'s own, and the file to drag or the `smlm` to use. Two releases that agree in all three run each other's images, and nothing is refused |
-| Policy: a name the board lacks, a kind that differs, a pin in use | the rule, the need's number, for a thing in use its holder, which is a need's number or the firmware, and for a missing name the table's names of that kind, which the firmware's build holds to the report's bound | The line of the project file, the name asked for and the names the board has (section 13, "What a refusal says") |
+| Policy: a name the board lacks, a kind that differs, a pin in use | the rule, the need's number, for a thing in use its holder, which is a need's number or the firmware, and for a missing name the table's names of that kind that the firmware does not hold itself, which its build holds to the report's bound | The line of the project file, the name asked for and the names the board has (section 13, "What a refusal says") |
 | Any other phase | the rule | The rule's own words, and that this is a defect to report if `smlmc` built the image |
 
 Whatever the outcome, the firmware goes on to its loop: it runs the engine if one started, feeds the watchdog on every pass, sleeps as section 23's idle does, and writes the report. A firmware with no program is a healthy firmware.
@@ -118,7 +118,7 @@ The firmware keeps pico-sdk's development USB identity, as the owner decided for
 
 `smlm run` builds the project with `smlmc`, which verifies the image; finds the one board; takes it into its loader if it runs; reads the identity line; writes the slot; restarts the board; and reads the report until the slot's state and the load's outcome are known. It says that the program runs only after a whole report that states the digest it wrote. It then stays, showing each change of the report as a file and a line where it can, until it is interrupted; the program runs on.
 
-`smlm run IMAGE` is the same command for an image that is already built. It judges the image with the verifier, does everything after the build alike, and ends once the program runs, since it has no project whose lines it could show: a refusal or a fault is told by the report's names and numbers. `run` and `stop` are commands only as the first argument, where `smlm` otherwise takes the images to run on the computer (section 21); an image file of such a name is given as `./run`.
+`smlm run IMAGE` is the same command for an image that is already built. It judges the image with the verifier, by the kinds of device that the boards of its release have, does everything after the build alike, and ends once the program runs, since it has no project whose lines it could show: a refusal or a fault is told by the report's names and numbers. `run` and `stop` are commands only as the first argument, where `smlm` otherwise takes the images to run on the computer (section 21); an image file of such a name is given as `./run`.
 
 `smlm stop` takes the board into its loader, checks the identity line, erases the header's unit and restarts the board. It reports success only when the report then says **none**; otherwise it says that the program may still start at power on. After a success the slot is **none** at every later start, so no program starts. What a pin does before a program holds it is section 13's to state (tracker `pin_level_before_first_holder`), and this firmware adds nothing to it: it configures no entry that nothing holds. Whether a wired part is then off is the wiring's. `smlm stop` is not an emergency stop: until the board has restarted the program runs, and what a pin does while the chip is in reset is the hardware's.
 
@@ -198,7 +198,7 @@ Each case is paired with the seed that shows the code under test ran.
 | Two candidates attached; a board of another firmware (host, with a stand-in for `picotool`) | Nothing is written; the counts or the file to drag are named | The identity check removed: the stand-in records an erase |
 | Every erase and write command `smlm` can build (host) | Each names a range inside the slot | A command built without its range: the check on the one builder refuses it |
 | A slot with a program, then the firmware's file dragged (board) | The report says none | The file built without the header's unit: the program starts |
-| A reader that opens the console and stops reading, beside a program that faults (board) | The loop keeps passing, and the reset request is answered within the bound | The waiting writer linked in: the loop stops, and the test's deadline ends it |
+| A console that takes few bytes at a time or none (host); a program that opens the console and does not read it, beside reports that go on (board) | The loop keeps passing, the next reader gets a whole report, and the reset request is answered within the bound | The waiting writer linked in: the link check refuses it |
 | The readers of the identity line, the report and `picotool`'s output under fuzz; a report with control bytes | No crash; escaped output | A known finding replayed from the corpus |
 
 `spec/slot` carries a broken sample for each rule of the header and each line of the report. The board cases join `make board` for the RP2040.
@@ -209,6 +209,7 @@ Each case is paired with the seed that shows the code under test ran.
 |---|---|---|---|
 | A start with a program | One read of the header; one SHA-256 pass over the image, the load's own; no copy of the image | The same: the digest is what binds the header to the bytes | The boot report's count of bytes digested equals the image's length |
 | RAM for the image | None | None | The arena's use equals that of the same app linked into a firmware |
+| RAM for the app | All that the board has left beside the firmware and the engine's tables: at least 128 KiB of the RP2040's 264 KiB, the floor that the firmware's link holds | What the firmware itself needs | The link's floor; a board case reads the share that the engine was given |
 | Flash writes by the firmware | None | None | The link check |
 | `smlm run`, after the build | Two USB reconnections and the write of the header's unit and the image's units; unmeasured until F1.1, which measures a small image and one of the slot's capacity against a median of 3 s | One reconnection, with the serial writer | F1.1's record, then a board test that fails above the bound |
 | Flash wear | By the firmware, none. By a write, the erases that the loading tool makes, which F1.1 counts | One erase of each unit written | F1.1's record |

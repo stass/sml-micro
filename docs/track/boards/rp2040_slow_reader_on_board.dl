@@ -6,6 +6,10 @@ item(id: :rp2040_slow_reader_on_board, title: "No board case has a host that rea
     The writer that waits for room feeds the watchdog until the run deadline (design 23, The feed).
     By hand a flood from the host and a console closed after the start line behaved so; no case of
     make board repeats it, since no test firmware writes enough to fill the host's own buffers.
+    For the ready-made firmware a console that is open and unread stalls nothing: under 25 KiB of
+    reports the seeded writer that waits (rp2040_ready_seed_waits) kept its program running for
+    12 s on the KB2040, since the Mac's driver takes the bytes whether or not a program reads
+    them. A host that opens the console and does not poll the endpoint is needed for the case.
     Displaced images (design 23, Verification) have no case on the board either.
     """).
 }

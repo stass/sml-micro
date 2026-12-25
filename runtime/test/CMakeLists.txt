@@ -1337,7 +1337,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c
     VERBATIM)
 add_library(smlm_blink_images OBJECT
     ${CMAKE_CURRENT_BINARY_DIR}/blink_images_source.c)
-target_include_directories(smlm_blink_images PRIVATE
+target_include_directories(smlm_blink_images PUBLIC
     ${PROJECT_SOURCE_DIR}/ports/arm-m)
 function(smlm_board_program name table pin test images)
 	add_executable(${name} port_test_host.c
@@ -1639,6 +1639,68 @@ foreach(seed_case IN ITEMS
 	add_test(NAME ${name} COMMAND ${name} ${case})
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
 	    "FAIL ${case}: .*test_slot\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
+# The ready-made firmware's decisions and words (ports/readymade): test_ready_start
+# over the engine, and test_ready_report over an engine of its own, with the table
+# of each board that has the firmware.  Their seeds: an image taken whatever its
+# digest; the name that an image asked for among the lines; a new opening of the
+# console unseen while a report goes on; a report of every change; and a state
+# read within a report.
+function(smlm_ready_test name test)
+	if(NOT TARGET ${name})
+		add_executable(${name} ${test}.c)
+	endif()
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/ports/readymade)
+	target_compile_definitions(${name} PRIVATE ${ARGN})
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_slot smlm_tables
+	    smlm_kinds)
+	if(test STREQUAL "test_ready_start")
+		target_sources(${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/ports/readymade/start.c)
+		target_link_libraries(${name} PRIVATE smlmicro)
+	else()
+		target_sources(${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/ports/readymade/report.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+		    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c)
+		target_include_directories(${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/ports/pins
+		    ${PROJECT_SOURCE_DIR}/ports/posix)
+	endif()
+endfunction()
+smlm_ready_test(test_ready_start test_ready_start)
+smlm_ready_test(test_ready_report test_ready_report)
+target_sources(test_ready_report PRIVATE
+    ${PROJECT_SOURCE_DIR}/ports/rp2040/board_kb2040.c)
+smlm_ready_test(test_ready_report_pico test_ready_report)
+target_sources(test_ready_report_pico PRIVATE
+    ${PROJECT_SOURCE_DIR}/ports/rp2040/board_pico.c)
+add_test(NAME test_ready_report_pico COMMAND test_ready_report_pico)
+foreach(seed_case IN ITEMS "digest|test_ready_start|test_damaged"
+    "asked_name|test_ready_report|test_names"
+    "opening|test_ready_report|test_opening"
+    "no_pause|test_ready_report|test_change"
+    "late_look|test_ready_report|test_change")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 test)
+	list(GET seed_case 2 case)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name ${test}_seed_${seed})
+	smlm_ready_test(${name} ${test} SMLM_READYMADE_SEED_${seed_macro})
+	if(test STREQUAL "test_ready_report")
+		target_sources(${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/ports/rp2040/board_kb2040.c)
+	endif()
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*${test}\\.c:[0-9]+")
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")

@@ -28,7 +28,7 @@ enum {
 	ENDED = 2,
 };
 
-const uint32_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
+const uint64_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
 
 const uint32_t smlm_port_test_ms = SMLM_RP2040_TICK_HZ / 1000;
 const bool smlm_port_test_board_clock = true;

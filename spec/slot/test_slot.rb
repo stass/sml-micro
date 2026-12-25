@@ -28,7 +28,7 @@ class TestSlot < Minitest::Test
     tag_not_letters: %i[t], field_gap: %i[k p], text_not_last: %i[k], line_bound_short: %i[k],
     line_unreached: %i[k], line_never_closes: %i[k], opening_follows: %i[a], line_after_close: %i[b],
     repeat_unbounded: %i[k], repeat_without_bound: %i[k], state_unsaid: %i[s],
-    state_line_out_of_place: %i[k], second_line_no_state: %i[k]
+    state_line_out_of_place: %i[k], second_line_no_state: %i[k], identity_start_long: %i[f]
   }.freeze
 
   # Each rule's sample: the edits of the specification that break it, and
@@ -57,6 +57,7 @@ class TestSlot < Minitest::Test
     line_bound_short: [[["name: :line_bytes, value: 128", "name: :line_bytes, value: 100"]],
                        [[:line_bound_short, :identity]]],
     line_unreached: [[["follow(from: :need, to: :holder).\n", ""]], [[:line_unreached, :holder]]],
+    identity_start_long: [[["f > 9.", "f > 0."]], [[:identity_start_long, 1]]],
     line_never_closes: [[["follow(from: :more, to: :close).\n", ""]], [[:line_never_closes, :more]]],
     opening_follows: [[["follow(from: :more, to: :close).", "follow(from: :more, to: :close).\nfollow(from: :none, to: :identity)."]],
                       [[:opening_follows, :none], *%i[identity none].map { [:repeat_unbounded, _1] }]],

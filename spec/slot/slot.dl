@@ -301,6 +301,17 @@ relation closing(kind: line_kind) one.
 opening(kind: :identity).
 closing(kind: :close).
 
+# The bytes that open the identity line of this format, up to the space before
+# the version: a constant text, since the line also lies in the flash.  The
+# number's digits are written for a format of one digit.
+relation text_constant(name: symbol, value: string) lone per name.
+
+text_constant(name: :identity_start, value: s) if
+  opening(kind: k), line_kind(name: k, tag: t), constant(name: :format, value: f),
+  s = cat(t, " 0000000", string(f)).
+
+forbid identity_start_long if constant(name: :format, value: f), f > 9.
+
 # The line that says each state of the slot.
 relation state_line(state: slot_state, kind: line_kind) lone per state, lone per kind.
 

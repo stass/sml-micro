@@ -44,6 +44,15 @@ SECTIONS {
 		KEEP(*(.vectors))
 	} >FLASH
 
+	/*
+	 * The ready-made firmware's identity line, past the vector table and in
+	 * the first erase unit; its link check holds the place to the slot's
+	 * format.  No other firmware has one.
+	 */
+	.identity ORIGIN(FLASH) + 0x200 : {
+		KEEP(*(.identity))
+	} >FLASH
+
 	.boot : {
 		*(.boot .boot.*)
 	} >FLASH

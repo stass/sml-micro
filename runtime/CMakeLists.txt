@@ -416,8 +416,10 @@ if(NOT CMAKE_CROSSCOMPILING)
 	add_executable(smlm ${smlm_root}/tools/smlm/smlm.c
 	    ${smlm_root}/tools/smlm/schedule.c)
 	target_include_directories(smlm PRIVATE src)
+	# An image for a board is judged by the kinds that its firmware has.
+	smlm_need_kinds("smlm run")
 	target_link_libraries(smlm PRIVATE smlm_board_command smlm_host_loop
-	    smlm_section_file
+	    smlm_section_file smlm_kinds
 	    smlm_verdict smlm_trace_readers smlm_posix smlmicro smlm_tables)
 endif()
 
@@ -446,7 +448,7 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	    SMLM_BINARY="$<TARGET_FILE:smlm>")
 	target_link_libraries(test_smlm PRIVATE smlm_host_loop smlm_trace_readers
 	    smlm_section_file smlm_container_samples smlm_unit smlm_tables
-	    smlm_vectors smlm_posix smlmicro)
+	    smlm_vectors smlm_blink_images smlm_posix smlmicro)
 	add_dependencies(test_smlm smlm)
 	add_test(NAME test_smlm COMMAND test_smlm)
 	if(SMLM_SANITIZE)
@@ -540,11 +542,11 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 		target_include_directories(${name} PRIVATE src test
 		    ${smlm_root}/tools/smlm)
 		target_link_libraries(${seeded} PRIVATE smlm_board_command
-		    smlm_section_file
+		    smlm_section_file smlm_kinds
 		    smlm_verdict smlm_trace_readers smlm_posix smlmicro smlm_tables)
 		target_link_libraries(${name} PRIVATE smlm_section_file
 		    smlm_trace_readers smlm_container_samples smlm_unit smlm_tables smlm_vectors
-		    smlm_posix smlmicro)
+		    smlm_blink_images smlm_posix smlmicro)
 		target_compile_definitions(${seeded} PRIVATE
 		    SMLM_SMLM_SEED_${seed_macro})
 		target_compile_definitions(${name} PRIVATE

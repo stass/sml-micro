@@ -33,7 +33,7 @@ enum {
 	ENDED = 2,
 };
 
-const uint32_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
+const uint64_t smlm_rp2040_run_deadline_us = SMLM_RP2040_RUN_DEADLINE_US;
 
 /* The cycles up to SysTick's last reading, and that reading. */
 static struct {

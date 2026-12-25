@@ -9,6 +9,7 @@ The program is `slot.dl`; the cases of the header's unit are `cases/units.dl` an
 | Relation | Content | Design 28 |
 |---|---|---|
 | `constant` | The slot's format number, the header's magic, the byte that erased flash reads as, the bounds of a line and of the processes and names of a report; and, derived, each chip's addresses and capacity | "The slot", "What the firmware says" |
+| `text_constant` | The constant start of the identity line of this format, for the firmware that keeps the line in flash | "What the firmware says" |
 | `header_field`; `layout`, `field`, `header_offset` | The header's fields in order; their offsets and the header's size are derived | "The slot" |
 | `chip`, `chip_figure` | Where a chip's flash is mapped, the smallest flash of a supported board, the erase unit, the bytes the chip fixes at a firmware's start, and the places of the identity line and of the slot | "The slot", "What the firmware says" |
 | `slot_state`, `decided`, `unit_erased`, `holds_header` | The three states and the bytes of the header's unit that give each | "The slot" |
@@ -23,6 +24,7 @@ The program is `slot.dl`; the cases of the header's unit are `cases/units.dl` an
 | `identity_over_start`, `identity_past_unit`, `slot_over_identity` | An identity line over what the chip fixes at the start, past the firmware's first erase unit, or inside the slot |
 | `state_differs`, `state_not_one`, `present_past_flash`, `magic_reads_erased` | A case decided otherwise than it states; a unit of no state or of two; a present header whose image ends past the flash; a magic that erased flash reads as |
 | `number_not_fixed`, `state_word_long`, `state_without_words` | A number of no fixed width; a state its form has no room for; a form of states with none |
+| `identity_start_long` | A format whose digits the identity line's constant start does not write |
 | `tag_not_letters`, `field_gap`, `text_not_last`, `line_bound_short` | A tag that is not 1 to 16 lower-case letters; a gap in a line's fields; text that is not a line's last field; a line that fills the reader's room, so that a cut line could read as whole |
 | `line_unreached`, `line_never_closes`, `opening_follows`, `line_after_close` | A line no report holds; one that leads to no end; a second opening line; a line after the closing one |
 | `repeat_unbounded`, `repeat_without_bound` | A line that may repeat without a count; a count with no figure |

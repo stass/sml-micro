@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The link check of an RP2040 firmware, run on its linked ELF.  Three rules, beside
+# The link check of an RP2040 firmware, run on its linked ELF.  Its rules, beside
 # the stack bound that the M-profile ports share (stack_bound.rb):
 #
 # no_flash_routine  The firmware links no flash routine: no symbol of
@@ -23,7 +23,22 @@
 #   pico-sdk's or the firmware's own, computes with code that no vector ran
 #   through.
 #
-#   ruby firmware_check.rb OBJDUMP NM FIRMWARE MAP LIBRARY
+# app_slot  No firmware but a ready-made one links the start decision on the app
+#   slot or the reader of the slot's header, so no other runs what it holds.
+#
+# A ready-made firmware, checked with SLOT, the generated header of the app slot's
+# format, has these rules in that one's place:
+#
+# reaches_slot  Every byte that the firmware puts into flash lies below the
+#   slot's header.
+#
+# identity_place  The identity line of the format stands at its place in flash,
+#   whole and within the line's bound.
+#
+# console_input, console_waits  The firmware links no function that reads what
+#   the console received, and not the writer that waits for a reader.
+#
+#   ruby firmware_check.rb OBJDUMP NM FIRMWARE MAP LIBRARY [SLOT]
 #
 # OBJDUMP and NM are llvm-objdump and llvm-nm, MAP the linker's map of the
 # firmware and LIBRARY the qualified run-time library as the link named it.  Findings go to standard error, one
@@ -34,6 +49,10 @@ module FirmwareCheck
   FLASH_ROUTINE = /(\A|_)flash_|\Arom_(func|funcs|data|table)_lookup\z/
   HELPER = /\A(__wrap_)?__aeabi_/
   MEMORY = /\A(__aeabi_)?mem/
+  START_DECISION = /\Asmlm_(ready_start|slot_read_header)\z/
+  CONSOLE_INPUT = /\Asmlm_rp2040_(console_(read|discard)|run_(begin|out|trace|end))\z|\Atud_cdc_n_(read|peek|available|read_flush)\z/
+  CONSOLE_WAITS = "smlm_rp2040_console_write"
+  FLASH = (0x1000_0000...0x2000_0000)
   VECTORS = ".vectors"
   BOOT = ".boot"
   PHASE_THREE = "phase_three"
@@ -124,7 +143,53 @@ module FirmwareCheck
         .map { "helper_origin: #{_1} comes from #{origins[_1] || 'no input of the map'}" }
   end
 
-  def self.check(objdump, nm, elf, map, library)
+  # The constants of the generated header at path, by name without their prefix.
+  def self.slot_constants(path)
+    File.read(path).scan(/^#define\s+SMLM_SLOT_(\w+)\s+(0x\h+|"[^"]*")$/).to_h do |name, value|
+      [name, value.start_with?('"') ? value[1..-2] : Integer(value, 16)]
+    end
+  end
+
+  # The end of what the ELF puts into flash, by its loadable segments.
+  def self.flash_end(objdump, elf)
+    lines = run(objdump, "-p", elf).lines
+    ends = lines.each_cons(2).filter_map do |first, second|
+      address = first[/\A\s*LOAD\b.*\bpaddr (0x\h+)/, 1] or next
+      size = Integer(second[/\bfilesz (0x\h+)/, 1], 16)
+      Integer(address, 16) + size if size.positive? && FLASH.cover?(Integer(address, 16))
+    end
+    ends.max || abort("firmware_check.rb: #{elf} puts nothing into flash")
+  end
+
+  # The bytes of a section, and the address of the first.
+  def self.section(objdump, elf, name)
+    rows = run(objdump, "-s", "-j", name, elf).lines.filter_map { _1.match(/\A\s*(\h+) ((?:\h{1,8} ?){1,4})/) }
+    [rows.first && Integer(rows.first[1], 16), rows.map { [_1[2].delete(" ")].pack("H*") }.join]
+  end
+
+  def self.ready_made(objdump, elf, names, slot)
+    findings = []
+    ends = flash_end(objdump, elf)
+    header = slot.fetch("RP2040_HEADER_ADDRESS")
+    findings << format("reaches_slot: the firmware ends at 0x%x, past the slot at 0x%x", ends, header) if ends > header
+    at, bytes = section(objdump, elf, ".identity")
+    line = bytes[/\A[ -~]+\n/] || ""
+    unless at == slot.fetch("RP2040_IDENTITY_ADDRESS") && line.start_with?("#{slot.fetch('IDENTITY_START')} ") &&
+           line.size < slot.fetch("LINE_BYTES")
+      findings << "identity_place: no identity line of the format at its place"
+    end
+    findings.concat(names.grep(CONSOLE_INPUT).map { "console_input: the firmware links #{_1}" })
+    findings << "console_waits: the firmware links #{CONSOLE_WAITS}" if names.include?(CONSOLE_WAITS)
+    findings
+  end
+
+  def self.slot_findings(objdump, elf, names, slot)
+    return ready_made(objdump, elf, names, slot_constants(slot)) if slot
+
+    names.grep(START_DECISION).map { "app_slot: the firmware links #{_1}" }
+  end
+
+  def self.check(objdump, nm, elf, map, library, slot = nil)
     findings = all_names(nm, elf).grep(FLASH_ROUTINE).uniq.map do |name|
       "no_flash_routine: the firmware links #{name}"
     end
@@ -132,7 +197,7 @@ module FirmwareCheck
     by_address = symbols(nm, elf).select { |name, _, type| type.match?(/[TtWw]/) && functions.key?(name) }
                                  .to_h { |name, address, _| [address, name] }
     findings + boot_calls(functions) + boot_vectors(functions, vectors(objdump, elf, by_address)) +
-      helper_origins(nm, elf, map, library)
+      helper_origins(nm, elf, map, library) + slot_findings(objdump, elf, all_names(nm, elf).uniq, slot)
   end
 
   def self.run(*argv)
@@ -142,7 +207,9 @@ module FirmwareCheck
   end
 
   def self.main(argv)
-    abort "usage: ruby firmware_check.rb OBJDUMP NM FIRMWARE MAP LIBRARY" unless argv.size == 5
+    # The build passes an empty word for a firmware without a slot.
+    argv = argv.reject(&:empty?)
+    abort "usage: ruby firmware_check.rb OBJDUMP NM FIRMWARE MAP LIBRARY [SLOT]" unless [5, 6].include?(argv.size)
     findings = check(*argv)
     findings.each { |finding| warn "#{argv[2]}: #{finding}" }
     exit(findings.empty? ? 0 : 1)
