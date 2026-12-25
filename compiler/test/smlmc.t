@@ -171,14 +171,14 @@ another's partial file, are refused before the verifier runs (status 2),
 and nothing is left behind.
 
   $ tools/smlmc build --listing ./k end_to_end/sum_loop.sml k
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ mkdir b
   $ tools/smlmc build --listing b/x end_to_end/sum_loop.sml b/x.partial
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ tools/smlmc build --listing b/y.partial end_to_end/sum_loop.sml b/y
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ ls b
   $ test -e k -o -e k.partial
@@ -192,15 +192,15 @@ stays as it was.
   $ cp m.toml m.orig
   $ cp end_to_end/sum_loop.sml m.sml
   $ tools/smlmc build ./m.toml m.sml m.toml
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ ln m.toml m.link
   $ tools/smlmc build m.toml m.sml m.link
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ cp m.toml n.partial
   $ tools/smlmc build n.partial m.sml n
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ cmp m.toml m.orig
   $ cmp n.partial m.orig
@@ -214,22 +214,22 @@ before anything is written (status 2): the source stays as it was.
   $ cp end_to_end/sum_loop.sml s.sml
   $ cp s.sml s.orig
   $ tools/smlmc build s.sml s.sml
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ tools/smlmc build --listing ./s.sml s.sml s.smlb
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ ln s.sml s.link
   $ tools/smlmc build s.sml s.link
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ ln -s s.sml s.symlink
   $ tools/smlmc build s.symlink s.sml
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ cp s.sml x.partial
   $ tools/smlmc build x.partial x
-  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
+  smlmc build: two of KINDS, MANIFEST, SOURCE, IMAGE, LISTING and PLACES name the same file, or one names another's .partial file
   [2]
   $ cmp s.sml s.orig
   $ cmp x.partial s.orig
