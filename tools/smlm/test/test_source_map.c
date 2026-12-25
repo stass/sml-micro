@@ -113,12 +113,11 @@ test_refused(smlm_unit_t *unit)
 
 /* Whether fault, of the class of index 0 with the project, is said so. */
 static bool
-says(smlm_isa_fault_t kind, uint32_t offset, const project_t *project,
-    const char *words)
+says_of(uint32_t heap, smlm_isa_fault_t kind, uint32_t offset,
+    const project_t *project, const char *words)
 {
-	static const uint8_t class[SMLM_IMAGE_PROCESS_CLASS_SIZE] = {
+	uint8_t class[SMLM_IMAGE_PROCESS_CLASS_SIZE] = {
 	    [SMLM_IMAGE_PROCESS_CLASS_STACK_BYTES_OFFSET] = WORD(4096),
-	    [SMLM_IMAGE_PROCESS_CLASS_HEAP_SPACE_BYTES_OFFSET] = WORD(8192),
 	    [SMLM_IMAGE_PROCESS_CLASS_SCRATCH_BYTES_OFFSET] = WORD(1024) };
 	fault_image_t image = { .has_debug = true, .classes = class,
 	    .class_count = 1 };
@@ -133,6 +132,9 @@ says(smlm_isa_fault_t kind, uint32_t offset, const project_t *project,
 	if (f == NULL ||
 	    !source_map_read(&image.lines, section, sizeof(section)))
 		return (false);
+	for (int i = 0; i < 4; i++)
+		class[SMLM_IMAGE_PROCESS_CLASS_HEAP_SPACE_BYTES_OFFSET + i] =
+		    (uint8_t)(heap >> 8 * i);
 	fault_say(f, &image, project, &fault);
 	fputc('\n', f);
 	fault_say_more(f, &image, project, &fault);
@@ -144,10 +146,60 @@ says(smlm_isa_fault_t kind, uint32_t offset, const project_t *project,
 	return (strcmp(text, words) == 0);
 }
 
+/* The same, of a class whose heap is the least. */
+static bool
+says(smlm_isa_fault_t kind, uint32_t offset, const project_t *project,
+    const char *words)
+{
+	return (says_of(8192, kind, offset, project, words));
+}
+
+/*
+ * A heap that the file leaves out is the default for every slot of every class
+ * that states none, whatever class faulted.
+ */
+static void
+test_shared_heap(smlm_unit_t *unit)
+{
+#define	STOPPED	"b\\\\sml:3: the process main stopped: it ran out of heap "	\
+	"(HeapLimit).\n"
+	project_class_t classes[] = {
+		{ .slots = 1, .name_untrusted = "main" },
+		{ .slots = 3, .line = 7, .name_untrusted = "worker" },
+		{ .slots = 2, .line = 9, .name_untrusted = "log" },
+	};
+	project_t project = { .file_untrusted = "blink.toml",
+	    .classes = classes, .class_count = 1 };
+
+	SMLM_CHECK(unit, says_of(88480, SMLM_ISA_FAULT_HEAP_LIMIT, 0, &project,
+	    STOPPED "Its heap is 88480 bytes, the default for 1 process. "
+	    "To try more, if the board has room, add to blink.toml:\n"
+	    "    [[process]]\n    heap_space_bytes = 176960\n"));
+	project.class_count = 2;
+	classes[0].line = 2;
+	SMLM_CHECK(unit, says_of(16868, SMLM_ISA_FAULT_HEAP_LIMIT, 0, &project,
+	    STOPPED "Its heap is 16868 bytes, the default for each of 4 "
+	    "processes. To try more, if the board has room, add to the table "
+	    "on line 2 of blink.toml:\n    heap_space_bytes = 33736\n"));
+	/* A class that states its heap shares nothing. */
+	project.class_count = 3;
+	classes[1].sizes[PROJECT_HEAP].line = 8;
+	SMLM_CHECK(unit, says_of(8192, SMLM_ISA_FAULT_HEAP_LIMIT, 0, &project,
+	    STOPPED "Its heap is 8192 bytes, the default for each of 3 "
+	    "processes. To try more, if the board has room, add to the table "
+	    "on line 2 of blink.toml:\n    heap_space_bytes = 16384\n"));
+	classes[0].sizes[PROJECT_HEAP].line = 3;
+	SMLM_CHECK(unit, says_of(8192, SMLM_ISA_FAULT_HEAP_LIMIT, 0, &project,
+	    STOPPED "Its heap is 8192 bytes. To try more, if the board has "
+	    "room, change line 3 of blink.toml:\n"
+	    "    heap_space_bytes = 16384\n"));
+#undef STOPPED
+}
+
 static void
 test_words(smlm_unit_t *unit)
 {
-	project_class_t class = { .name_untrusted = "main" };
+	project_class_t class = { .slots = 1, .name_untrusted = "main" };
 	const project_t project = { .file_untrusted = "blink.toml",
 	    .classes = &class, .class_count = 1 };
 
@@ -156,8 +208,9 @@ test_words(smlm_unit_t *unit)
 	    "something (Bounds), in nth, l/lsml:181, reached from main.\n"));
 	SMLM_CHECK(unit, says(SMLM_ISA_FAULT_HEAP_LIMIT, 0, &project,
 	    "b\\\\sml:3: the process main stopped: it ran out of heap "
-	    "(HeapLimit).\nIts heap is 8192 bytes, the default. To try more, "
-	    "add to blink.toml:\n    [[process]]\n    heap_space_bytes = "
+	    "(HeapLimit).\nIts heap is 8192 bytes, the default for 1 process. "
+	    "To try more, if the board has room, add to blink.toml:\n"
+	    "    [[process]]\n    heap_space_bytes = "
 	    "16384\n"));
 	class.line = 3;
 	SMLM_CHECK(unit, says(SMLM_ISA_FAULT_STACK_LIMIT, 0, &project,
@@ -173,14 +226,15 @@ test_words(smlm_unit_t *unit)
 	    "change line 5 of blink.toml:\n    scratch_bytes = 2048\n"));
 	SMLM_CHECK(unit, says(SMLM_ISA_FAULT_HEAP_LIMIT, 0, NULL,
 	    "b\\\\sml:3: the process 2 stopped: it ran out of heap "
-	    "(HeapLimit).\nIts heap is 8192 bytes. To try more, write in the "
-	    "project file:\n    [[process]]\n    heap_space_bytes = 16384\n"));
+	    "(HeapLimit).\nIts heap is 8192 bytes. To try more, if the board "
+	    "has room, write in the project file:\n    [[process]]\n    heap_space_bytes = 16384\n"));
 }
 
 static const smlm_unit_case_t	cases[] = {
 	SMLM_UNIT_CASE(test_places),
 	SMLM_UNIT_CASE(test_refused),
 	SMLM_UNIT_CASE(test_words),
+	SMLM_UNIT_CASE(test_shared_heap),
 };
 
 int

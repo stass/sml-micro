@@ -162,13 +162,14 @@ module Rp2040Ready
   end
 
   LIVE = "process 00000000 00000000 live 00000000"
-  FAULTED = ["app stopped", "process 00000000 00000000 stopped 00000000"].freeze
+  # What a report says of a program whose one process has ended, by a fault or not.
+  STOPPED = ["app stopped", "process 00000000 00000000 stopped 00000000"].freeze
 
   def faults(image)
     lambda do |lines, _|
       return "no whole report: #{lines.inspect}" unless lines && lines.last == "end"
 
-      lines[1, 3] == [present(image), *FAULTED] && lines[4..]&.join("\n")&.match?(/\Afaulted divide_by_zero \h{8}\nend\z/) ? nil :
+      lines[1, 3] == [present(image), *STOPPED] && lines[4..]&.join("\n")&.match?(/\Afaulted divide_by_zero \h{8}\nend\z/) ? nil :
         "it says #{lines.inspect}"
     end
   end
@@ -181,6 +182,11 @@ module Rp2040Ready
     running = says(present(lamp), "app running", LIVE)
     empty = says("none")
     path = ->(name) { File.join(images, "#{name}.img") }
+    # Programs that state no size, and fault under the least heap: each runs to its end.
+    ending = %w[numbers words].map do |name|
+      Case.new(name: "smlm run, #{name} in a shared heap", smlm: [["run", path[name]], /^The program came to its end\. The board is ready\.$/, true],
+               expect: says(present(File.binread(path[name])), *STOPPED, "returned"))
+    end
     [
       Case.new(name: "no program", firmware: "ready", slot: slot.empty, expect: empty),
       Case.new(name: "bytes that are no header", slot: [[slot.header_address, "not a header".ljust(slot.unit, "\0").b]], expect: says("foreign")),
@@ -212,6 +218,7 @@ module Rp2040Ready
       Case.new(name: "smlm run, a program that spins", smlm: [["run", path["spin"]], /^Running\./, true], expect: says(present(spin), "app running", LIVE)),
       Case.new(name: "smlm run, a program that faults", smlm: [["run", path["fault"]], /process 0 stopped: it divided by zero \(DivideByZero\), at code offset \d+\.\n/, false],
                expect: faults(fault)),
+      *ending,
       Case.new(name: "smlm stop, power on again", smlm: [["stop"], /^Stopped\. The board has no program/, true], seconds: 2, expect: both(empty, toggles(0..0))),
       Case.new(name: "no program, the last", firmware: "ready", slot: slot.empty, expect: empty)
     ]

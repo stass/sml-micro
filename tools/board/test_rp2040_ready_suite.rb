@@ -28,7 +28,7 @@ class TestRp2040ReadySuite < Minitest::Test
 
   def cases
     @cases ||= Dir.mktmpdir do |dir|
-      %w[lamp spin fault crowd blink_D77_none_main].each { File.binwrite(File.join(dir, "#{_1}.img"), "the image #{_1}") }
+      %w[lamp spin fault crowd blink_D77_none_main numbers words].each { File.binwrite(File.join(dir, "#{_1}.img"), "the image #{_1}") }
       R.cases(AppSlot.new(HEADER), dir, "the file")
     end
   end
@@ -61,8 +61,14 @@ class TestRp2040ReadySuite < Minitest::Test
     assert_match(/it says/, wrong("a lamp", [digest("spin"), *lines[1..]], changes: 90))
   end
 
+  def test_a_program_that_needs_the_share_ends_without_a_fault
+    name = "smlm run, words in a shared heap"
+    assert_nil wrong(name, [digest("words"), *R::STOPPED, "returned", "end"])
+    refute_nil wrong(name, [digest("words"), *R::STOPPED, "faulted heap_limit 00000008", "end"])
+  end
+
   def test_a_fault_has_its_name_and_a_place
-    lines = [digest("fault"), *R::FAULTED, "faulted divide_by_zero 00000008", "end"]
+    lines = [digest("fault"), *R::STOPPED, "faulted divide_by_zero 00000008", "end"]
     assert_nil wrong("a program that faults at every start", lines)
     assert_match(/it says/, wrong("a program that faults at every start", lines - [lines[3]]))
   end

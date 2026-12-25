@@ -214,7 +214,22 @@ key_of(smlm_isa_fault_t fault)
 }
 
 /*
- * "To try more, " and where: in place of the line that states the key, in the
+ * The process slots that share the default memory: every slot of every class
+ * that states no heap.
+ */
+static uint32_t
+sharing_slots(const project_t *project)
+{
+	uint32_t slots = 0;
+
+	for (size_t i = 0; i < project->class_count; i++)
+		if (project->classes[i].sizes[PROJECT_HEAP].line == 0)
+			slots += project->classes[i].slots;
+	return (slots);
+}
+
+/*
+ * After "To try more", where: in place of the line that states the key, in the
  * class's own table, or in a table that the file is to get.
  */
 static void
@@ -222,16 +237,16 @@ say_where(FILE *to, const project_t *project, const project_class_t *class,
     uint32_t line)
 {
 	if (project == NULL) {
-		fputs(" To try more, write in the project file:\n", to);
+		fputs(", write in the project file:\n", to);
 		return;
 	}
 	if (line != 0)
-		fprintf(to, " To try more, change line %" PRIu32 " of ", line);
+		fprintf(to, ", change line %" PRIu32 " of ", line);
 	else if (class->line != 0)
-		fprintf(to, " To try more, add to the table on line %" PRIu32
-		    " of ", class->line);
+		fprintf(to, ", add to the table on line %" PRIu32 " of ",
+		    class->line);
 	else
-		fputs(" To try more, add to ", to);
+		fputs(", add to ", to);
 	put_untrusted(to, (untrusted_text_t){ project->file_untrusted });
 	fputs(":\n", to);
 }
@@ -241,14 +256,24 @@ say_size(FILE *to, const memory_key_t *key, uint32_t bytes,
     const project_t *project, const project_class_t *class)
 {
 	const uint32_t line = class == NULL ? 0 : class->sizes[key->key].line;
+	uint32_t slots;
 
 	fprintf(to, "Its %s is %" PRIu32 " bytes", key->name, bytes);
-	if (class != NULL && line == 0)
+	if (class != NULL && line == 0) {
 		fputs(", the default", to);
+		if (key->key == PROJECT_HEAP) {
+			slots = sharing_slots(project);
+			fprintf(to, " for %s%" PRIu32 " process%s",
+			    slots == 1 ? "" : "each of ", slots,
+			    slots == 1 ? "" : "es");
+		}
+	}
 	fputc('.', to);
 	if (key->key == PROJECT_SCRATCH)
 		fputs(" That may be what ran out, or the limit that the program "
 		    "gave the region.", to);
+	fputs(key->key == PROJECT_HEAP ?
+	    " To try more, if the board has room" : " To try more", to);
 	say_where(to, class == NULL ? NULL : project, class, line);
 	if (class == NULL || class->line == 0)
 		fputs("    [[process]]\n", to);
