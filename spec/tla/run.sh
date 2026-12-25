@@ -376,6 +376,7 @@ Device                Device_broken_span_over_reset.cfg    VIOLATION:LentIsOpen 
 Device                Device_broken_turn_at_opening.cfg    VIOLATION:TurnIsAccepted                   plain  always
 Device                Device_broken_unit_freed_at_timeout.cfg VIOLATION:OnlyTheTurnActs                  plain  always
 DeviceRuns            DeviceRuns_callback_kept.cfg         VIOLATION:Unfinished                       scenario always
+DeviceRuns            DeviceRuns_ends_beside.cfg           VIOLATION:Unfinished                       scenario always
 DeviceRuns            DeviceRuns_ends_in_a_call.cfg        VIOLATION:Unfinished                       scenario always
 DeviceRuns            DeviceRuns_ends_in_nested.cfg        VIOLATION:Unfinished                       scenario always
 DeviceRuns            DeviceRuns_ends_twice.cfg            VIOLATION:Unfinished                       scenario always

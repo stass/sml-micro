@@ -283,7 +283,10 @@ smlm_region_enter(smlm_regions_t *regions, uint32_t limit)
 	if (regions->depth >= SMLM_ISA_REGION_MARKS)
 		return (SMLM_REGION_LIMIT);
 	regions->marks[regions->depth] = regions->now;
+#ifndef SMLM_OBJECT_SEED_SCOPE_REMEMBERED
+	/* Seeded fault: without this, the mark is still a closed scope's. */
 	regions->scopes[regions->depth] = 0;
+#endif
 	regions->depth++;
 	room = regions->now.ceiling - regions->now.bump;
 	regions->now.ceiling = regions->now.bump + (limit < room ? limit : room);

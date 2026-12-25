@@ -1161,6 +1161,11 @@ smlm_reset_devices(const smlm_engine_t *e)
 #endif
 	for (uint32_t i = 0; i < e->bound.count; i++) {
 		held = &e->bound.rows[i];
+#ifdef SMLM_ENGINE_SEED_RESET_OF_LENDERS
+		/* Seeded fault: a device that has never lent is left as it is. */
+		if (held->lent == 0)
+			continue;
+#endif
 		held->entry->reset(held->state);
 	}
 }
@@ -1745,6 +1750,13 @@ end_process(smlm_engine_t *e, uint32_t app, uint32_t index, smlm_call_t end)
 #endif
 	smlm_peers_remove_deadline(peers, index);
 #endif
+#ifdef SMLM_ENGINE_SEED_CALL_FOR_EACH_MARK
+	/* Seeded fault: the end walks the marks and resets each scope's device. */
+	for (uint32_t word; slot->objects != NULL && smlm_scope_innermost(
+	    slot->objects, &word) == SMLM_REGION_DONE;
+	    smlm_scope_close(slot->objects))
+		slot->held[word].entry->reset(slot->held[word].state);
+#endif
 	smlm_process_slot_end(slot, end);
 #ifdef SMLM_ENGINE_SEED_OTHER_END
 	/* Seeded fault: an end is charged to the app's first process. */
@@ -1859,6 +1871,11 @@ reset_tranche(run_t *run)
 	pay_mandatory(run, device->app, SMLM_TRACE_TRANCHE_KIND_RESET,
 	    SMLM_SCHED_RESET_TRANCHE,
 	    (uint32_t)(device->entry - e->config.board->devices));
+#ifdef SMLM_ENGINE_SEED_RESET_OF_LENDERS
+	/* The seeded fault of smlm_reset_devices(). */
+	if (device->lent == 0)
+		return;
+#endif
 	device->entry->reset(device->state);
 }
 

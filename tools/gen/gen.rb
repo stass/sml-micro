@@ -67,6 +67,18 @@ module Gen
     (stale - files.keys.map { File.join(dir, _1) }).each { File.delete(_1) }
   end
 
+  # The setup and the steps, a line each, of the scenario that
+  # spec/tla/run.sh exported to dir under the name of its row.
+  def self.scenario(dir, row)
+    text = File.binread(File.join(dir, "#{row}.trace"))
+    raise Error, "#{row}: not ASCII" unless text.ascii_only?
+
+    kind, *lines, last = text.lines(chomp: true)
+    raise Error, "#{row}: not a whole scenario" unless kind == "kind scenario" && last == "end" && lines.size > 1
+
+    lines
+  end
+
   def self.replace(path, text)
     return if File.file?(path) && File.binread(path) == text
 

@@ -345,6 +345,34 @@ add_custom_command(
 add_library(smlm_watch_traces INTERFACE
     ${smlm_watch_traces_dir}/smlm_watch_traces.h)
 target_include_directories(smlm_watch_traces INTERFACE ${smlm_watch_traces_dir})
+# The executions of the model of who owns what a device works with, for
+# test_scoped_ends.
+set(smlm_device_rows DeviceRuns_callback_kept DeviceRuns_ends_beside
+    DeviceRuns_ends_in_a_call
+    DeviceRuns_ends_in_nested DeviceRuns_ends_twice DeviceRuns_given_up
+    DeviceRuns_late_report DeviceRuns_old_work_first)
+list(TRANSFORM smlm_device_rows APPEND .cfg OUTPUT_VARIABLE smlm_device_cfgs)
+list(TRANSFORM smlm_device_cfgs PREPEND ${smlm_root}/spec/tla/)
+set(smlm_device_traces_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/device_traces)
+set(smlm_device_tla_dir ${CMAKE_CURRENT_BINARY_DIR}/tla_device)
+add_custom_command(
+    OUTPUT ${smlm_device_traces_dir}/smlm_device_traces.h
+    COMMAND ${CMAKE_COMMAND} -E env TLA_TRACE_DIR=${smlm_device_tla_dir}/traces
+        TLA_LOG_DIR=${smlm_device_tla_dir}/logs
+        RUBY=${SMLM_RUBY} sh ${smlm_root}/spec/tla/run.sh ${smlm_device_rows}
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/device_traces.rb
+        ${smlm_device_tla_dir}/traces ${smlm_device_traces_dir}
+        ${smlm_device_rows}
+    DEPENDS ${smlm_root}/spec/tla/Device.tla ${smlm_root}/spec/tla/DeviceRuns.tla
+        ${smlm_root}/spec/tla/Execution.tla ${smlm_device_cfgs}
+        ${smlm_root}/spec/tla/run.sh ${smlm_root}/spec/tla/export_trace.rb
+        ${smlm_root}/tools/gen/device_traces.rb ${smlm_root}/tools/gen/gen.rb
+    COMMENT "Exporting the executions of the devices' model"
+    VERBATIM)
+add_library(smlm_device_traces INTERFACE
+    ${smlm_device_traces_dir}/smlm_device_traces.h)
+target_include_directories(smlm_device_traces INTERFACE
+    ${smlm_device_traces_dir})
 add_library(smlm_sched_traces INTERFACE
     ${smlm_traces_dir}/smlm_sched_traces.h)
 target_include_directories(smlm_sched_traces INTERFACE ${smlm_traces_dir})
@@ -382,6 +410,8 @@ endforeach()
 
 target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
 target_link_libraries(test_requests PRIVATE smlm_container_samples)
+target_link_libraries(test_scoped_ends PRIVATE smlm_container_samples
+    smlm_device_traces)
 target_link_libraries(test_timers PRIVATE smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_sched_replay PRIVATE smlm_sched_traces)
@@ -2644,6 +2674,9 @@ function(smlm_deadline_test name source archive definition)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
 	    smlm_vectors smlm_timer_vectors smlm_container_samples
 	    smlm_trace_readers ${archive})
+	if(source STREQUAL test_scoped_ends)
+		target_link_libraries(${name} PRIVATE smlm_device_traces)
+	endif()
 endfunction()
 function(smlm_deadline_case name source program case)
 	add_test(NAME ${name} COMMAND ${program} ${case})
@@ -2820,6 +2853,21 @@ foreach(row IN LISTS lent_variants)
 	    "")
 endforeach()
 smlm_deadline_seeds(test_lent ${lent_seeds})
+
+# The ends of a holder inside its scoped calls (test_scoped_ends.c), and the
+# seeded faults: a driver called for each mark of an ended process beside the
+# resets; its marks left to the process that begins in its place; a device that
+# has never lent not reset, by the engine or in its place; a mark that a region
+# takes and that is still a closed scope's; and a collection that visits nothing
+# in the scratch, or only what lies in the innermost scope.
+set(scoped_end_seeds
+    "ENGINE_SEED_CALL_FOR_EACH_MARK|test_faults_at_each_question|test_model_traces"
+    "INTERP_SEED_MARKS_KEPT|test_faults_at_each_question"
+    "ENGINE_SEED_RESET_OF_LENDERS|test_faults_at_each_question|test_stopped_at_each_unit|test_given_up_at_each_unit"
+    "OBJECT_SEED_SCOPE_REMEMBERED|test_faults_at_each_question"
+    "OBJECT_SEED_NO_SCRATCH_WALK|test_faults_at_each_question"
+    "OBJECT_SEED_INNERMOST_ONLY|test_faults_at_each_question")
+smlm_deadline_seeds(test_scoped_ends ${scoped_end_seeds})
 
 # What the needs of an app are bound to at a load (test_requests.c), and the
 # seeded faults: two units on one pin; two needs with one device; two devices with

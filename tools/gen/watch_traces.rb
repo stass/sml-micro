@@ -29,7 +29,7 @@ module Gen
     def line(text, where)
       action, parameter, *rest = text.split
       name, value = parameter.to_s.split("=", 2)
-      raise Error, "#{where}: no line of the model: #{text}" unless rest.empty? && ACTIONS[action] == name && name
+      raise Error, "#{where}: no line of the model: #{text.inspect}" unless rest.empty? && ACTIONS[action] == name && name
 
       known = action == "Attempt" ? ANSWERS : %w[0 1]
       raise Error, "#{where}: no value of #{name}: #{value}" unless known.include?(value)
@@ -39,14 +39,12 @@ module Gen
 
     def setup(text, where)
       found = /\AInit kind=(take|send) cap=(\d+) frame=(\d+)\z/.match(text) or
-        raise Error, "#{where}: no setup of the model: #{text}"
+        raise Error, "#{where}: no setup of the model: #{text.inspect}"
       ".takes = #{found[1] == 'take'}, .cap = #{found[2]}, .frame = #{found[3]}"
     end
 
     def trace(dir, row)
-      kind, init, *lines, last = File.readlines(File.join(dir, "#{row}.trace"), chomp: true)
-      raise Error, "#{row}: not a whole scenario" unless kind == "kind scenario" && last == "end" && !lines.empty?
-
+      init, *lines = Gen.scenario(dir, row)
       name = row.downcase
       ["static const smlm_watch_line_t #{name}_lines[] = {\n" \
        "#{lines.each_with_index.map { |text, i| line(text, "#{row}:#{i + 3}") }.join("\n")}\n};",

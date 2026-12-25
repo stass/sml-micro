@@ -40,6 +40,14 @@ EndsInNested == <<
     Opens(1, "Room"), Opens(4, "Busy"),
     <<"Sent", [left |-> 0]>>, Flags(4), Opens(4, "Room")>>
 
+\* A holder ended in a callback beside another's, which keeps its scope and
+\* closes it once the first is reset, before the first begins again.
+EndsBeside == <<
+    Opens(1, "Room"), Opens(2, "Room"), Ended(1, 1), Resets(1),
+    Sends(2), Restarts(1), Opens(1, "Room"), Reports(2, "running"), Flags(2),
+    Takes(2, "Reply"), Ended(1, 1), Resets(1), Taken(2), Restarts(1),
+    Opens(1, "Room")>>
+
 \* A timeout taken, a restart, a start refused, the old completion, and a
 \* start accepted.
 OldWorkFirst == <<

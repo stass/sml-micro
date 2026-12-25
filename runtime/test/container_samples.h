@@ -198,8 +198,9 @@ size_t	smlm_sample_calling_app(const uint8_t *code, size_t code_bytes,
     size_t shapes_bytes, uint8_t out[SMLM_SAMPLE_MAX]);
 
 /*
- * The same with the schema section that smlm_sample_messaging_app() takes; its
- * first class restarts unless restart_limit is 0.
+ * The app of smlm_sample_devices_app() with the schema section that
+ * smlm_sample_messaging_app() takes; its first class restarts unless
+ * restart_limit is 0.
  */
 size_t	smlm_sample_messaging_devices_app(const uint8_t *code,
     size_t code_bytes, const uint8_t *table, size_t table_bytes,

@@ -148,7 +148,17 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 void
 smlm_process_again(smlm_process_t *p)
 {
+#ifdef SMLM_INTERP_SEED_MARKS_KEPT
+	/* Seeded fault: as many marks as the process before had stay in use. */
+	const uint32_t kept = p->regions == NULL ? 0 :
+	    smlm_region_depth(p->regions);
+#endif
+
 	p->regions = smlm_regions_init(&p->regions_storage, p->scratch_bytes);
+#ifdef SMLM_INTERP_SEED_MARKS_KEPT
+	for (uint32_t i = 0; i < kept; i++)
+		(void)smlm_region_enter(p->regions, UINT32_MAX);
+#endif
 	if (p->objects != NULL)
 		smlm_objects_bind(p->objects, p->code, p->regions);
 	if (p->peers != NULL)

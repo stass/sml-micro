@@ -98,7 +98,11 @@ M0 in progress (repo + skeletons). Today:
   board entry. Tests: `test_scoped_*` in `runtime/test/test_devices.c`
   (`scoped_run` = one scoped call w/ parts before, in, after); reads =
   `test_lent.c` (two buses that overwrite what they took back, nested + later loans,
-  restarts; every strategy + collect-always)
+  restarts; every strategy + collect-always). A holder's ends
+  inside them: `test_scoped_ends.c`, whose program asks its driver for each next
+  step (`step_t`); the model's runs come from `tools/gen/device_traces.rb` (new
+  run -> `smlm_device_rows`), a life ended at each step = `life`. An ALLOC
+  collects nothing by itself: RESERVE before it does
 * Watch of a device (WATCH) = `smlm_peers_watch` (TIMER's walk, `enroll_step`;
   the last step sets the watch + fires it), peers.c. Which device signaled +
   whose turn = `watches.c` (a bit per row of `smlm_bound_t`, one word search);

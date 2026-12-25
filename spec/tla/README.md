@@ -591,6 +591,7 @@ its first line the setup, then each step with its parameters.
 | Trace | Execution |
 |---|---|
 | `DeviceRuns_ends_in_a_call` | A holder ended in a fill's callback, just behind the commit, and in a take's callback, with a restart each time |
+| `DeviceRuns_ends_beside` | An end in a callback while another process has one open, which is closed as if nothing had ended |
 | `DeviceRuns_ends_in_nested` | An end while a frame is built inside the callback of a reply: the frame is not sent, an earlier one drains |
 | `DeviceRuns_old_work_first` | A timeout, a restart, a start refused as `Busy`, the old completion, a start accepted |
 | `DeviceRuns_broken_accepted_early` | The same with the start accepted early: the old report becomes the new operation's reply |
