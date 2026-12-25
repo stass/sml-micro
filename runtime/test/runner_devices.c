@@ -307,6 +307,22 @@ never(void *state, uint32_t a, uint32_t b, uint32_t c)
 	return (0);
 }
 
+/* Nor asks it to lend. */
+static uint64_t
+never_opened(void *state, uint32_t a, uint32_t b, uint32_t c,
+    smlm_lent_t *lent)
+{
+	(void)lent;
+	(void)never(state, a, b, c);
+	return (1);
+}
+
+static void
+never_closed(void *state, uint32_t taken)
+{
+	(void)never(state, taken, 0, 0);
+}
+
 static void
 reset(void *state)
 {
@@ -351,6 +367,11 @@ static smlm_device_call_t *const pin_calls[] = { pin_set };
 static smlm_device_call_t *const pwm_calls[] = { pwm_set };
 static smlm_device_call_t *const probe_calls[] = { probe_drop, never,
 	probe_read, probe_ready, never, probe_named, never, probe_wide };
+static const smlm_scope_t probe_scopes[] = {
+	[1] = { never_opened, never_closed },		/* part */
+	[6] = { never_opened, never_closed } };		/* take */
+static const smlm_scope_t *const runner_scopes[RUNNER_KINDS] = {
+	[PROBE] = probe_scopes };
 static smlm_device_call_t *const *const runner_calls[RUNNER_KINDS] = {
 	[ANALOG_INPUT] = analog_calls, [COLOR_LED_STRIP] = strip_calls,
 	[PIN_INPUT] = input_calls, [PIN_OUTPUT] = pin_calls,
@@ -406,6 +427,7 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 			    .place = place, .ready = &d->ready[at] };
 			d->devices[at] = (smlm_device_t){ .kind = kind,
 			    .calls = runner_calls[of],
+			    .scopes = runner_scopes[of],
 			    .reset = reset, .configure = configure,
 			    .state = &d->states[at], .ready = &d->ready[at],
 			    .name = d->names[at],

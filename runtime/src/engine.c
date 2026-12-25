@@ -1163,7 +1163,7 @@ smlm_reset_devices(const smlm_engine_t *e)
 		held = &e->bound.rows[i];
 #ifdef SMLM_ENGINE_SEED_RESET_OF_LENDERS
 		/* Seeded fault: a device that has never lent is left as it is. */
-		if (held->lent == 0)
+		if (held->lent.length == 0)
 			continue;
 #endif
 		held->entry->reset(held->state);
@@ -1873,7 +1873,7 @@ reset_tranche(run_t *run)
 	    (uint32_t)(device->entry - e->config.board->devices));
 #ifdef SMLM_ENGINE_SEED_RESET_OF_LENDERS
 	/* The seeded fault of smlm_reset_devices(). */
-	if (device->lent == 0)
+	if (device->lent.length == 0)
 		return;
 #endif
 	device->entry->reset(device->state);

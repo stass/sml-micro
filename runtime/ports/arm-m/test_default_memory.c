@@ -39,7 +39,7 @@
 enum {
 	SMALLEST_ARENA = 128 * 1024,
 	/* A class of the default sizes at the least heap: its block. */
-	LEAST_CLASS = 16032,
+	LEAST_CLASS = 16072,
 	/* A load clears what it takes, before the board's first process runs. */
 	LOAD_MS = 50,
 };
