@@ -1,0 +1,11 @@
+item(id: :rp2040_input_test_apart, title: "The RP2040's test of its input pins is a second copy of the shared one", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    runtime/ports/arm-m/test_input.c tests the input pins of the Alif and the nRF54L15 over the few
+    functions of test_input.h. runtime/ports/rp2040/test_input.c came first and states the same cases
+    over the RP2040's registers. Its part of test_input.h is some forty lines, most of them in the file
+    already: its pads drive themselves, held is the BOOT button's pin, asked is the bank's enable, and
+    SysTick counts the cycles. Then its copy goes. The shared cases ask more, each pull of each entry
+    and a report on each, so the change needs a run on the KB2040.
+    """).
+}

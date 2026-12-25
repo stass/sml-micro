@@ -105,8 +105,9 @@ foreach(variant IN ITEMS plain seed_no_bound seed_line_unchecked
 		set(runtime smlmicro_${variant})
 	endif()
 	add_library(${library} STATIC startup.c vectors.c utimer.c timer.c clock.c
-	    console.c receive.c run.c pin.c board_devkit.c
+	    console.c receive.c run.c pin.c input.c board_devkit.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/fault.c)
 	target_compile_options(${library} PRIVATE ${SMLM_FREESTANDING}
 	    -ffunction-sections -fdata-sections)
@@ -337,6 +338,28 @@ if(SMLM_APP_IMAGES)
 		target_sources(alif_hp_${name} PRIVATE test_pin.c
 		    ${smlm_app_images_dir}/blink_images.c)
 	endforeach()
+	# The input pins, whose pads the test holds itself, with a program that
+	# follows one of them (arm-m/test_input.c); and its seeds, a handler that
+	# rings no doorbell, whose loop sleeps on, and one pin of a port served as
+	# if the others were not there.
+	foreach(name IN ITEMS input seed_input_unrung seed_input_alone)
+		smlm_alif_hp_port_test(${name} input plain)
+		target_sources(alif_hp_${name} PRIVATE input.c test_pin.c
+		    test_input_pad.c
+		    ${PROJECT_SOURCE_DIR}/ports/readymade/start.c)
+		target_include_directories(alif_hp_${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/ports/readymade)
+		target_compile_options(alif_hp_${name} PRIVATE
+		    --embed-dir=${smlm_app_images_dir}/alif-hp)
+		target_link_libraries(alif_hp_${name} PRIVATE smlm_slot)
+	endforeach()
+	target_compile_definitions(alif_hp_seed_input_unrung PRIVATE
+	    SMLM_ALIF_HP_SEED_INPUT_UNRUNG)
+	target_compile_definitions(alif_hp_seed_input_alone PRIVATE
+	    SMLM_ALIF_HP_SEED_INPUT_ALONE)
+	set_property(SOURCE ${PROJECT_SOURCE_DIR}/ports/arm-m/test_input.c
+	    APPEND PROPERTY OBJECT_DEPENDS
+	    ${smlm_app_images_dir}/alif-hp/button.img)
 	target_compile_definitions(alif_hp_seed_wrong_pin PRIVATE
 	    SMLM_PINS_SEED_WRONG_PIN)
 	target_compile_definitions(alif_hp_blink_seed_held PRIVATE
@@ -457,8 +480,8 @@ execute_process(COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
     COMMAND_ERROR_IS_FATAL ANY)
 set(smlm_include_roots ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/test ${PROJECT_SOURCE_DIR}/ports/arm-m
-    ${PROJECT_SOURCE_DIR}/ports/pins ${SMLM_KINDS}
-    ${smlm_scripted} ${smlm_changed_schedule}
+    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/ports/readymade
+    ${SMLM_KINDS} ${smlm_scripted} ${smlm_changed_schedule}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${smlm_cmsis_core} ${smlm_resource_dir} ${PROJECT_BINARY_DIR}/gen
     ${smlm_app_images_dir})

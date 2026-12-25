@@ -1,0 +1,11 @@
+item(id: :input_wake_by_pin_alone, title: "No test shows that an input pin alone ends the idle's sleep", severity: :medium) {
+  body(text: """
+    The board tests of input pins (runtime/ports/arm-m/test_input.c, runtime/ports/rp2040/test_input.c)
+    change the pin from the core: before the idle, or in the handler of the test's device, whose own
+    interrupt has ended the sleep already. The pin's interrupt then only follows it. So a pin whose
+    line could not wake a sleeping core would pass on every board, though each line is enabled at the
+    interrupt controller as the lines that do wake it are. A change without the core settles it: on
+    the nRF54L15 a compare of the GRTC that drives a pad through a GPIOTE task, on the RP2040 a PWM slice
+    on the pad's neighbor and a wire, or a person who presses a button while a program sleeps.
+    """).
+}

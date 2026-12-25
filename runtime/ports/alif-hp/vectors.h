@@ -56,4 +56,33 @@ extern uint32_t	smlm_alif_hp_stack_top[];
 	[12] = smlm_hard_fault,	/* DebugMonitor */ \
 	[14] = smlm_hard_fault	/* PendSV */
 
+/*
+ * The lines of the input pins, those of the GPIO ports 0 to 14.  The table does
+ * not bring the handler into a firmware with no input: its entries are zero there,
+ * so that a stray interrupt goes to an address without the Thumb bit, which faults,
+ * and the fault reports it.
+ */
+[[gnu::weak]] void	smlm_alif_hp_input_irq(void);
+#define	SMLM_ALIF_HP_PIN_VECTOR(pin)	\
+	[SMLM_ALIF_HP_VECTOR(SMLM_ALIF_HP_IRQ_GPIO) + (pin)] = \
+	    smlm_alif_hp_input_irq
+#define	SMLM_ALIF_HP_PORT_VECTORS(port)	\
+	SMLM_ALIF_HP_PIN_VECTOR((port) * 8 + 0), \
+	SMLM_ALIF_HP_PIN_VECTOR((port) * 8 + 1), \
+	SMLM_ALIF_HP_PIN_VECTOR((port) * 8 + 2), \
+	SMLM_ALIF_HP_PIN_VECTOR((port) * 8 + 3), \
+	SMLM_ALIF_HP_PIN_VECTOR((port) * 8 + 4), \
+	SMLM_ALIF_HP_PIN_VECTOR((port) * 8 + 5), \
+	SMLM_ALIF_HP_PIN_VECTOR((port) * 8 + 6), \
+	SMLM_ALIF_HP_PIN_VECTOR((port) * 8 + 7)
+#define	SMLM_ALIF_HP_INPUT_VECTORS	\
+	SMLM_ALIF_HP_PORT_VECTORS(0), SMLM_ALIF_HP_PORT_VECTORS(1), \
+	SMLM_ALIF_HP_PORT_VECTORS(2), SMLM_ALIF_HP_PORT_VECTORS(3), \
+	SMLM_ALIF_HP_PORT_VECTORS(4), SMLM_ALIF_HP_PORT_VECTORS(5), \
+	SMLM_ALIF_HP_PORT_VECTORS(6), SMLM_ALIF_HP_PORT_VECTORS(7), \
+	SMLM_ALIF_HP_PORT_VECTORS(8), SMLM_ALIF_HP_PORT_VECTORS(9), \
+	SMLM_ALIF_HP_PORT_VECTORS(10), SMLM_ALIF_HP_PORT_VECTORS(11), \
+	SMLM_ALIF_HP_PORT_VECTORS(12), SMLM_ALIF_HP_PORT_VECTORS(13), \
+	SMLM_ALIF_HP_PORT_VECTORS(14)
+
 #endif /* SMLM_ALIF_HP_VECTORS_H */

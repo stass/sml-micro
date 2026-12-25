@@ -1,0 +1,17 @@
+[devices]
+led = "P0_1"
+button = { at = "P0_0", pull = "up" }
+
+[app]
+max_message_bytes = 48
+
+[[process]]
+name = "button"
+entry = "main"
+start = 1
+stack_bytes = 1024
+heap_space_bytes = 2048
+scratch_bytes = 1024
+mailbox_bytes = 128
+registrations = 1
+on_fault = "stop"

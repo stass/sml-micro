@@ -94,6 +94,13 @@ void		smlm_alif_hp_quiesce(void);
 void		smlm_alif_hp_interrupts_off(void);
 
 /*
+ * The handler of a level that an input pin was asked for, on the pin's own line,
+ * whose priority is the lowest, so that the timer's handler comes first.
+ */
+void		smlm_alif_hp_input_irq(void);
+#define	SMLM_ALIF_HP_LOWEST_PRIORITY	255u
+
+/*
  * The host loop's doorbell and idle.  Whoever gives the loop work makes the
  * work visible and rings; the loop clears the doorbell before each run.
  * idle_until sleeps until the doorbell rings or the clock reaches wake; it

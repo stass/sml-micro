@@ -15,10 +15,16 @@
 
 #include <stdint.h>
 
-/* A GPIO port's registers for its pins' levels and directions, by offset. */
+/* A GPIO port's registers, a bit for each of its pins, by offset. */
 #define	SMLM_ALIF_HP_GPIO_DR		0x00u
 #define	SMLM_ALIF_HP_GPIO_DDR		0x04u
+#define	SMLM_ALIF_HP_GPIO_INTEN		0x30u
+#define	SMLM_ALIF_HP_GPIO_INTMASK	0x34u
+#define	SMLM_ALIF_HP_GPIO_INTTYPE_LEVEL	0x38u
+#define	SMLM_ALIF_HP_GPIO_INT_POLARITY	0x3cu
+#define	SMLM_ALIF_HP_GPIO_DEBOUNCE	0x48u
 #define	SMLM_ALIF_HP_GPIO_EXT_PORTA	0x50u
+#define	SMLM_ALIF_HP_GPIO_INT_BOTHEDGE	0x68u
 
 /* The register at offset of the GPIO port that has pin. */
 static inline volatile uint32_t *

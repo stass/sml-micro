@@ -35,6 +35,7 @@ const smlm_alif_hp_vector
 	[1] = smlm_alif_hp_reset,
 	SMLM_ALIF_HP_NOT_SYSTICK_VECTORS,
 	[15] = smlm_port_test_device_irq,
+	SMLM_ALIF_HP_INPUT_VECTORS,
 	[SMLM_ALIF_HP_VECTOR(SMLM_ALIF_HP_IRQ_TIMER)] = smlm_alif_hp_timer_irq,
 };
 

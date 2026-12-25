@@ -1,0 +1,19 @@
+item(id: :alif_joystick_slow_port, title: "The Alif DevKit's joystick is no Pin.input: a register of its port takes 0.17 ms to read", severity: :low) {
+  tag(name: :portability).
+  tag(name: :design).
+  idea(name: :level_from_pending_line, claim: "The level of a pin of port 15 can be read without the port: with the polarity set once to active-low, a clear of the line's pending bit at the core is followed by a new one exactly while the pin is low; a loop over a pad that is pulled both ways settles it. A change to high still needs the polarity turned, or a timer that looks, so it settles the read and not the watch",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The five switches short P15_0 to P15_4 to ground, and the pads' own pull-ups hold them. The port's
+    register interface runs on the 32 kHz clock (hardware reference manual AHRM0007 v2.11, table 13-2).
+    Measured on the DevKit with the core at 400 MHz: a read of its level register 65,183 and 69,788
+    cycles, a read and a write of its polarity register 144,017. The pads' pulls work: all five read high
+    under a pull up and low under a pull down.
+
+    A call never waits so long, so the board's table leaves the pins out and the note on buttons says
+    so. Ways to offer them: (1) leave them out, as now; (2) a kind of its own for slow
+    pins, whose driver looks at the ticks of a timer or in its handler and whose read answers what it
+    saw last; (3) the idea above for the read, and a look by the timer while the level is low for the
+    release. Recommended: (1) until a program for this board wants the joystick.
+    """).
+}
