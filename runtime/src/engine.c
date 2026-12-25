@@ -1582,7 +1582,7 @@ owe_resets(smlm_engine_t *e, uint32_t app, const smlm_held_t *held)
 /*
  * Ends the process of slot in app by the call end: from here on the slot owes
  * its cleanup, the resets of its devices are owed, which go first, and the
- * deadline of its receive is taken out.
+ * due time of its wait, a receive's or a sleep's, is taken out.
  */
 static void
 end_process(smlm_engine_t *e, uint32_t app, uint32_t index, smlm_call_t end)
@@ -1592,6 +1592,10 @@ end_process(smlm_engine_t *e, uint32_t app, uint32_t index, smlm_call_t end)
 
 #ifndef SMLM_ENGINE_SEED_DEADLINE_LEFT
 	/* Seeded fault: without this, an entry outlives its process. */
+#ifdef SMLM_ENGINE_SEED_SLEEP_LEFT
+	/* Seeded fault: only the entry of a process with a mailbox goes. */
+	if (slot->inbox != NULL)
+#endif
 	smlm_peers_remove_deadline(peers, index);
 #endif
 	smlm_process_slot_end(slot, end);

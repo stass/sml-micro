@@ -415,16 +415,6 @@ test_costs(smlm_unit_t *unit)
 /* ------------------------------------------------------------ a sleep */
 
 #define	SLEEP_PRICE	3u
-#define	SLEEPER_SLOTS	8u
-
-/* Waits until the clock has gone past us ticks from now, in slots 0 and 1. */
-static void
-sleep_past(program_t *p, uint64_t us)
-{
-	pair_in(p, 0, us);
-	smlm_op_due(&p->code, 0, 0);
-	smlm_op_sleep(&p->code, 0);
-}
 
 /* A pause of us microseconds, as the Basis makes one. */
 static void
@@ -432,15 +422,6 @@ pause_for(program_t *p, uint64_t us)
 {
 	sleep_past(p, 0);
 	sleep_past(p, us);
-}
-
-/* A function whose class has no mailbox. */
-static void
-without_mailbox(program_t *p, uint32_t slots)
-{
-	function(p, slots, WORD, 32);
-	p->classes[p->class_count - 1].mailbox = 0;
-	p->classes[p->class_count - 1].mailbox_bytes = 0;
 }
 
 /*

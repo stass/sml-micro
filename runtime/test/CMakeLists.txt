@@ -2390,8 +2390,8 @@ set(reply_seeds
 # does; and one that another app pays for.  Of the halt of an app: a process
 # that is still reached; a halt that waits until its app has fuel; one that
 # another app pays for; a second stop that visits every slot again; visits
-# without a poll between; and the deadline of a receive that outlives its
-# process.
+# without a poll between; the deadline of a receive that outlives its process;
+# and the instant of a sleep that does so where the process has no mailbox.
 set(end_seeds
     "PEERS_SEED_REGISTRATIONS_STAY|test_next_begins_clean"
     "PEERS_SEED_TIMERS_STAY|test_next_begins_clean"
@@ -2411,7 +2411,8 @@ set(end_seeds
     "ENGINE_SEED_HALT_ACCOUNT|test_halt"
     "ENGINE_SEED_HALT_AGAIN|test_halt|test_stop_before_start"
     "ENGINE_SEED_RESETS_UNPOLLED|test_stop_between_visits"
-    "ENGINE_SEED_DEADLINE_LEFT|test_halt")
+    "ENGINE_SEED_DEADLINE_LEFT|test_halt|test_sleepers_ended"
+    "ENGINE_SEED_SLEEP_LEFT|test_sleepers_ended")
 function(smlm_deadline_test name source archive definition)
 	add_executable(${name} ${source}.c)
 	target_compile_definitions(${name} PRIVATE ${definition})

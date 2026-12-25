@@ -112,6 +112,26 @@ timer(program_t *p, uint32_t a, uint32_t via, uint64_t us, bool repeats,
 	smlm_op_timer(&p->code, a, via, WORD);
 }
 
+/* A function whose class has no mailbox. */
+static inline void
+without_mailbox(program_t *p, uint32_t slots)
+{
+	function(p, slots, WORD, 32);
+	p->classes[p->class_count - 1].mailbox = 0;
+	p->classes[p->class_count - 1].mailbox_bytes = 0;
+}
+
+#define	SLEEPER_SLOTS	8u
+
+/* Waits until the clock has gone past us ticks from now, in slots 0 and 1. */
+static inline void
+sleep_past(program_t *p, uint64_t us)
+{
+	pair_in(p, 0, us);
+	smlm_op_due(&p->code, 0, 0);
+	smlm_op_sleep(&p->code, 0);
+}
+
 /* The next message and its origin, in the four slots from a. */
 static inline void
 receive(program_t *p, uint32_t a)

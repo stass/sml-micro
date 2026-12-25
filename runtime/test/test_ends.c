@@ -515,6 +515,69 @@ test_halt_without_fuel(smlm_unit_t *unit)
 }
 
 /*
+ * An app of two processes asleep, the first without a mailbox, and one that
+ * faults beside them.  The fault reaches neither: each sleeps its own time.  A
+ * stop ends both and takes their due times with them: the visits and the
+ * cleanups are all that is owed, the app is quiet, no wake is left, and past
+ * the instants nothing is served.
+ */
+static void
+test_sleepers_ended(smlm_unit_t *unit)
+{
+	for (uint32_t stops = 0; stops < 2; stops++) {
+		program_t p = { .code.size = 0 };
+		const smlm_peers_t *peers;
+		uint32_t spent = 0;
+		smlm_result_t r;
+		host_t h;
+
+		without_mailbox(&p, SLEEPER_SLOTS);
+		sleep_past(&p, 50);
+		smlm_op_ret(&p.code, 0, 1);
+		function(&p, SLEEPER_SLOTS, WORD, 32);
+		sleep_past(&p, 60);
+		smlm_op_ret(&p.code, 0, 1);
+		registering(&p, SLEEPER_SLOTS, 0);
+		timer(&p, 0, 3, 5, false, 7);
+		smlm_op_ret(&p.code, 0, 1);
+		host_open(unit, &h, &p, TICK_HZ, 0);
+		peers = smlm_engine_peers(h.e, 0);
+		SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 51);
+		SMLM_CHECK(unit, faulted(&h, 2, SMLM_ISA_FAULT_QUOTA));
+		SMLM_CHECK(unit, peers->slots[0].inbox == NULL &&
+		    peers->slots[1].inbox != NULL);
+		SMLM_CHECK(unit, peers->slots[0].process != NULL &&
+		    peers->slots[1].process != NULL);
+		if (stops == 0) {
+			SMLM_CHECK(unit, run_out(unit, &h, 51, GRANT,
+			    &spent) == 61);
+			SMLM_CHECK(unit, returned(&h, 0) && !returned(&h, 1));
+			SMLM_CHECK(unit, run_out(unit, &h, 61, GRANT,
+			    &spent) == SMLM_NEVER);
+			SMLM_CHECK(unit, returned(&h, 1));
+			host_close(&h);
+			continue;
+		}
+		SMLM_CHECK_EQ(unit, smlm_stop(h.e, numbered(1)), SMLM_OK);
+		r = smlm_run(h.e, GRANT, SMLM_NEVER);
+		SMLM_CHECK(unit, r.reason == SMLM_RUN_IDLE &&
+		    r.wake == SMLM_NEVER);
+		SMLM_CHECK(unit, process_health(&h, 0, 0).end ==
+		    SMLM_END_STOPPED && process_health(&h, 0, 1).end ==
+		    SMLM_END_STOPPED);
+		SMLM_CHECK_EQ(unit, app_health(&h, 0).quiet, 1);
+		SMLM_CHECK(unit, smlm_timers_earliest(peers->timers) ==
+		    SMLM_DUE_NEVER);
+		h.clock = 1000;
+		r = smlm_run(h.e, GRANT, SMLM_NEVER);
+		SMLM_CHECK(unit, r.reason == SMLM_RUN_IDLE && r.spent == 0 &&
+		    r.wake == SMLM_NEVER);
+		SMLM_CHECK(unit, smlm_engine_served(h.e, 0) == 0);
+		host_close(&h);
+	}
+}
+
+/*
  * A stop before the start leaves the app out of it, for good and for nothing:
  * the other app starts, and the engine has nothing to end.
  */
@@ -720,6 +783,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_stop_between_units),
 	SMLM_UNIT_CASE(test_halt),
 	SMLM_UNIT_CASE(test_halt_without_fuel),
+	SMLM_UNIT_CASE(test_sleepers_ended),
 	SMLM_UNIT_CASE(test_stop_before_start),
 	SMLM_UNIT_CASE(test_stop_between_visits),
 	SMLM_UNIT_CASE(test_halt_inside),
