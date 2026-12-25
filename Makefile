@@ -53,7 +53,7 @@ ZEPHYR_CASES = app fault stack loop_store data_run clock wake post tick float \
 	seed_unprotected_loop_store seed_unprotected_data_run \
 	seed_thread seed_priority seed_idle seed_window seed_alarm seed_post \
 	$(ZEPHYR_LIGHTS)
-ZEPHYR_LIGHTS = lights lights_exchanged lights_level_short lights_period_at_once
+ZEPHYR_LIGHTS = lights radio_lights lights_exchanged lights_level_short lights_period_at_once
 ZEPHYR_CASES += $(addprefix radio_,app fault clock wake post tick float \
 	$(filter-out script_seed_changed,$(ZEPHYR_SCRIPTS:%=script_%)) \
 	stop masked seed_lock seed_hold seed_settings)
@@ -677,12 +677,13 @@ zephyr_firmware = $(ZEPHYR_BUILD) --app runtime/ports/zephyr/firmware \
 
 $(ZEPHYR_CASES:%=zephyr-nrf54l15-%): zephyr-nrf54l15-%: zephyr-nrf54l15-archives
 	$(call zephyr_firmware,$*,$*) $(ZEPHYR_SEED) $(ZEPHYR_ARENA) $(ZEPHYR_CONF)
-	$(if $(filter app float lights radio_app radio_float,$*),$(call zephyr_stack,$*))
+	$(if $(filter app float lights radio_app radio_float radio_lights,$*),$(call zephyr_stack,$*))
 
 # The firmware of the lights has the PWM units' driver beside the rest, and the
 # radio's has Zephyr's Bluetooth.
-ZEPHYR_CONF = $(if $(filter $(ZEPHYR_LIGHTS),$*),-DEXTRA_CONF_FILE=lights.conf)$(if \
-    $(filter radio_%,$*),-DEXTRA_CONF_FILE=radio.conf)
+ZEPHYR_CONFS = $(strip $(if $(filter $(ZEPHYR_LIGHTS),$*),lights.conf) \
+    $(if $(filter radio_%,$*),radio.conf))
+ZEPHYR_CONF = $(if $(ZEPHYR_CONFS),'-DEXTRA_CONF_FILE=$(subst $(space),;,$(ZEPHYR_CONFS))')
 
 # What a case's firmware has in place of the port's.
 ZEPHYR_SEED = $(patsubst seed_%,-DSMLM_SEED=%,$(filter seed_%,$*))

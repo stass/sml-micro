@@ -129,8 +129,8 @@ if(SMLM_APP_IMAGES)
 	# The outputs on PWM channels.  The seeds: a wave whose period and pulse
 	# are exchanged; a level that is a wave one step short of its period; and a
 	# new period written under a wave.
-	foreach(name IN ITEMS lights lights_exchanged lights_level_short
-	    lights_period_at_once)
+	foreach(name IN ITEMS lights radio_lights lights_exchanged
+	    lights_level_short lights_period_at_once)
 		string(REPLACE lights seed seed ${name})
 		string(TOUPPER ${seed} seed)
 		smlm_zephyr_port_test(${name} TEST ${smlm_zephyr}/test_lights.c

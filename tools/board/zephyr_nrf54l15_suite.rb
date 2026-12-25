@@ -79,7 +79,7 @@ module ZephyrNrf54l15Suite
   # The same cases in firmwares that advertise while each runs.
   RADIO = [
     plain("radio_clock"), plain("radio_wake"), plain("radio_post"), plain("radio_tick"),
-    bounded("radio_app", seconds: S::APP_SECONDS), bounded("radio_float", seconds: 60),
+    bounded("radio_app", seconds: S::APP_SECONDS), bounded("radio_float", seconds: 60), bounded("radio_lights", seconds: 60),
     *S::SCRIPTS.map { |name, *ends| S.plain_case("scripted #{name}, on air", "radio_script_#{name}", S.script(name, *ends)) },
     plain("radio_masked", seconds: 90), plain("radio_stop", seconds: 320),
     S.plain_case("an undefined instruction, on air", "radio_fault", faulted(0x24)),
