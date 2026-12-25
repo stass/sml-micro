@@ -685,7 +685,7 @@
 (executable
  (name differential)
  (modules differential writer_gen row_programs float_programs bit_programs build_programs
-  bytes_programs string_programs text_programs range_programs constant_programs repeat_programs forwarding_programs
+  bytes_programs string_programs text_programs color_programs range_programs constant_programs repeat_programs forwarding_programs
   sinking_programs
   held_constant_programs
   ref_programs

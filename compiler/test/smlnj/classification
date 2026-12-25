@@ -396,6 +396,10 @@ Option.valOf pair NJ.Option.valOf
 Option.withDefault added SML's Option has no withDefault
 ord pair NJ.Char.ord
 real pair NJ.Real.fromInt
+Color.dim added SMLMicro's colors, which SML lacks
+Color.rgb added SMLMicro's colors, which SML lacks
+Color.rgbw added SMLMicro's colors, which SML lacks
+Color.wheel added SMLMicro's colors, which SML lacks
 Process.cancel added SMLMicro's processes, which SML lacks
 Reply.expect added SMLMicro's processes, which SML lacks
 Reply.send added SMLMicro's processes, which SML lacks

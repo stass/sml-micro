@@ -1035,7 +1035,9 @@ each test's comment names its seed).
   `Same_leaves` between them), `bytesCopyHeap`, `bytesCopyIn`, `bytesConcatWith`, `bytesFromWords` (up
   to 24 bytes from three u64, for integers' texts) over the open build + `bytesPutU8`, `bytesPutChar`,
   `bytesPutLast1`-`8` (body-only, core `Build_step (Put ...)`, PUT/PUT64; no arithmetic while open:
-  compute before the reserve). Programs: `test/bytes_programs.ml`, `test/text_programs.ml` (each states truths: `check`);
+  compute before the reserve). Programs: `test/bytes_programs.ml`, `test/text_programs.ml` (each states truths: `check`),
+  `test/color_programs.ml` (`basis/color.sml`; seeds = `color_seeds` in
+  `differential.ml`, by `seeded_basis`);
   their truths are the only oracle of Basis code SML/NJ does not pair (`Bits`): evaluator + VM run one source.
   Texts: `string.sml` (STRING but the escape texts; top-level `size substring str concat implode
   explode`; integers' `toString`/`fromString` in `integer.sml`, which loads before it) = SM over the primitives `stringToBytes`,
@@ -3866,7 +3868,10 @@ Run from repo root.
   `compiler/lib/basis/dune`, `Makefile` `kinds-c` (the header's copy) and
   `compiler/test/test_cli.ml` (`released`), its identification in
   `compiler/test/test_kind.ml` (`release`), its device in
-  `compiler/test/end_to_end/kinds/firmware.c`; its fake is generated.
+  `compiler/test/end_to_end/kinds/firmware.c`; its fake is generated. A program of it
+  against the evaluator: `runtime/test/device_apps/NAME.{sml,toml}`, which must end,
+  and the kind in `runtime/test/runner_devices.c`, whose devices print each call
+  (`rainbow` for `ColorLed.strip`).
 * **Needs bound at load** (`runtime/src/bound.c` = the record of rows, one for
   each place of the table, + the judgment; `loader.c` `bind_needs` asks need by
   need; `smlm_bound_drop` takes a refused app's back): policy's binding, else

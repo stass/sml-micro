@@ -4,18 +4,9 @@
 
 datatype msg = Never
 
-fun color (red, green, blue) =
-  U32.orb (U32.shiftLeft (U32.fromInt red, 0w16),
-    U32.orb (U32.shiftLeft (U32.fromInt green, 0w8), U32.fromInt blue))
-
-fun wheel hue =
-  if hue < 85 then color (85 - hue, hue, 0)
-  else if hue < 170 then color (0, 170 - hue, hue - 85)
-  else color (hue - 170, 0, 255 - hue)
-
 (* What is refused while a frame is out is asked again, and never waited for. *)
 fun race (led, hue) =
-  case ColorLed.set (led, ColorLed.length led - 1, wheel hue) of
+  case ColorLed.set (led, ColorLed.length led - 1, Color.dim (Color.wheel hue, 85)) of
     Ok () => (ignore (ColorLed.show led); race (led, (hue + 1) mod 256))
   | Err _ => race (led, (hue + 1) mod 256)
 

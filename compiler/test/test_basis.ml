@@ -189,6 +189,14 @@ let bits_types =
     "Bits.exists : (bool -> bool) -> bits -> bool";
     "Bits.all : (bool -> bool) -> bits -> bool" ]
 
+let color_types =
+  [ "part : int -> u32";
+    "scaled : u32 * u32 -> u32";
+    "Color.rgbw : int * int * int * int -> u32";
+    "Color.rgb : int * int * int -> u32";
+    "Color.wheel : int -> u32";
+    "Color.dim : u32 * int -> u32" ]
+
 let string_types =
   [ "String.toBytes : local string -> local bytes";
     "String.append : string * string -> string";
@@ -561,7 +569,7 @@ let expected_types =
       "Array.collate : ('a * 'a -> order) -> 'a array * 'a array -> \
        order" ]
   @ math_types @ float_text_types @ float_types
-  @ bits_types
+  @ bits_types @ color_types
   @ [ "Time.duration : u64 -> u64";
       "Time.microseconds : u64 -> u64";
       "Time.ticks : u64 -> u64";

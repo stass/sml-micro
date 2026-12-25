@@ -13,12 +13,18 @@
 #include "devices.h"
 #include "runner_devices.h"
 
+#define	COLOR_LED_STRIP_ID						\
+	{ 0xbd, 0xc7, 0xae, 0x49, 0x32, 0x27, 0x8f, 0xd1 }
 #define	PIN_OUTPUT_ID	{ 0x0e, 0xff, 0x75, 0x3d, 0xb2, 0x15, 0xf5, 0x22 }
 #define	PROBE_ID	{ 0x71, 0xcb, 0x84, 0x6b, 0x72, 0xfb, 0x54, 0x9f }
 
-enum { PIN_OUTPUT, PROBE, RUNNER_KINDS };
+enum { COLOR_LED_STRIP, PIN_OUTPUT, PROBE, RUNNER_KINDS };
 
 /* Each table is in the order of the operations' names. */
+static const smlm_operation_t strip_operations[] = {
+	{ .results = 1, .units = 1 },				/* length */
+	{ .arguments = 2, .results = 1, .units = 1 },		/* set */
+	{ .results = 1, .units = 1 } };				/* show */
 static const smlm_operation_t pin_operations[] = {
 	{ .arguments = 1, .units = 1 } };
 static const smlm_operation_t probe_operations[] = {
@@ -32,7 +38,16 @@ static const smlm_operation_t probe_operations[] = {
 	{ .results = 1, .form = SMLM_FORM_TAKE, .units = 1 },	/* take */
 	{ .arguments = 2, .results = 2, .units = 1 } };		/* wide */
 
+/* The order of a pixel's bytes and the count of pixels. */
+enum { STRIP_PARAMETERS = 2 };
+static const smlm_parameter_t strip_parameters[STRIP_PARAMETERS] = {
+	{ .least = 0, .greatest = 3 }, { .least = 1, .greatest = 65535 } };
+
 static const smlm_kind_t runner_kinds[RUNNER_KINDS] = {
+	[COLOR_LED_STRIP] = { .operations = strip_operations,
+	    .operation_count = 3, .parameters = strip_parameters,
+	    .parameter_count = STRIP_PARAMETERS, .end_count = 2,
+	    .identification = COLOR_LED_STRIP_ID },
 	[PIN_OUTPUT] = { .operations = pin_operations, .operation_count = 1,
 	    .end_count = 4, .identification = PIN_OUTPUT_ID },
 	[PROBE] = { .operations = probe_operations, .operation_count = 8,
@@ -51,6 +66,41 @@ print_call(void *state, uint32_t operation)
 
 	printf("%" PRIu32 " 0 called %" PRIu32 " %" PRIu32, device->slot,
 	    device->place, operation);
+}
+
+/* A strip of one LED, whose frame is never out when the program asks. */
+static uint64_t
+strip_length(void *state, uint32_t a, uint32_t b, uint32_t c)
+{
+	(void)a;
+	(void)b;
+	(void)c;
+	print_call(state, 0);
+	puts(" = 1");
+	return (1);
+}
+
+static uint64_t
+strip_set(void *state, uint32_t index, uint32_t color, uint32_t c)
+{
+	const uint32_t status = index == 0 ? 0 : 2;
+
+	(void)c;
+	print_call(state, 1);
+	printf(" %" PRId32 " %" PRIu32 " = %" PRIu32 "\n", (int32_t)index,
+	    color, status);
+	return (status);
+}
+
+static uint64_t
+strip_show(void *state, uint32_t a, uint32_t b, uint32_t c)
+{
+	(void)a;
+	(void)b;
+	(void)c;
+	print_call(state, 2);
+	puts(" = 0");
+	return (0);
 }
 
 static uint64_t
@@ -153,10 +203,19 @@ configure(void *state, const int64_t parameters[], uint32_t end)
 /* What every entry here admits: the first end policy of its kind. */
 static const uint8_t first_end[] = { 1 };
 static const smlm_unit_t one_unit;
+/* A strip here: green, red, blue, and one pixel. */
+static const int64_t strip_values[STRIP_PARAMETERS] = { 0, 1 };
+static const smlm_range_t strip_admits[STRIP_PARAMETERS] = { { 0, 0 },
+	{ 1, 1 } };
 
+static smlm_device_call_t *const strip_calls[] = { strip_length, strip_set,
+	strip_show };
 static smlm_device_call_t *const pin_calls[] = { pin_set };
 static smlm_device_call_t *const probe_calls[] = { probe_drop, never,
 	probe_read, probe_ready, never, probe_named, never, probe_wide };
+static smlm_device_call_t *const *const runner_calls[RUNNER_KINDS] = {
+	[COLOR_LED_STRIP] = strip_calls, [PIN_OUTPUT] = pin_calls,
+	[PROBE] = probe_calls };
 
 static uint32_t
 class_needs(const smlm_sections_t *sections, uint32_t index)
@@ -195,6 +254,9 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 			const smlm_kind_t *kind = smlm_kind_identified(
 			    runner_kinds, RUNNER_KINDS, need.kind);
 
+			const bool strip =
+			    kind == &runner_kinds[COLOR_LED_STRIP];
+
 			if (kind == NULL ||
 			    need.name_bytes >= sizeof(d->fields[at]))
 				return (false);
@@ -203,15 +265,17 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 			d->states[at] = (runner_device_state_t){ .slot = slot,
 			    .place = place };
 			d->devices[at] = (smlm_device_t){ .kind = kind,
-			    .calls = kind == &runner_kinds[PROBE] ?
-			    probe_calls : pin_calls,
+			    .calls = runner_calls[kind - runner_kinds],
 			    .reset = reset, .configure = configure,
 			    .state = &d->states[at], .name = d->names[at],
+			    .admits = strip ? strip_admits : NULL,
 			    .ends = first_end, .end_count = 1, .places = 1 };
 			(void)snprintf(d->names[at], sizeof(d->names[at]),
 			    "D%" PRIu32, at);
 			d->bindings[at] = (smlm_binding_t){
 			    .field = d->fields[at], .class_index = c,
+			    .parameters = strip ? strip_values : NULL,
+			    .parameter_count = strip ? STRIP_PARAMETERS : 0,
 			    .device = at, .end = 1 };
 		}
 		if (smlm_class_at(sections, c).start > 0)

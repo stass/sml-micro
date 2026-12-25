@@ -35,6 +35,7 @@
    %{workspace_root}/basis/string_cvt.sml
    %{workspace_root}/basis/real.sml
    %{workspace_root}/basis/bits.sml
+   %{workspace_root}/basis/color.sml
    %{workspace_root}/basis/buffer.sml
    %{workspace_root}/basis/parse.sml
    %{workspace_root}/basis/process.sml

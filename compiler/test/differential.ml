@@ -3963,8 +3963,58 @@ let build_programs_hold runner ~vectors =
     (List.length spec) (List.length generated)
     (List.length Build_programs.checked_before_room)
 
-(* The programs of String_programs, Bytes_programs, Text_programs and
-   Float_texts, whose texts test_float_text holds to their digits: each gives what its writer states, a
+(* The Basis with one seeded fault: [seeded] in place of [sound], a text of its
+   file [file]. *)
+let seeded_basis ~file ~sound ~seeded =
+  let length = String.length sound in
+  let seed text =
+    let at =
+      Seq.find
+        (fun i -> String.sub text i length = sound)
+        (Seq.init (String.length text - length + 1) Fun.id)
+    in
+    match at with
+    | None -> failwith ("differential: the seeded Basis finds no " ^ sound)
+    | Some i ->
+        String.sub text 0 i ^ seeded
+        ^ String.sub text (i + length) (String.length text - i - length)
+  in
+  List.concat_map
+    (fun (path, text) ->
+      let text = if Filename.basename path = file then seed text else text in
+      match Parse.program ~path text with
+      | Ok declarations -> declarations
+      | Error error -> failwith (Parse.describe error))
+    Basis_text.files
+
+(* The seeded faults of [Color.dim], on the evaluator: it scales the white part
+   alone, or loses the correction of its division by 255.  Each program that dims
+   must tell the faulty one from the sound one of the build. *)
+let color_seeds =
+  [
+    ( "a dim that scales the white part alone",
+      "    fun dim (color, level) =\n",
+      "    fun dim (color, level) =\n\
+      \      U32.orb (U32.andb (color, 0wxFFFFFF),\n\
+      \        U32.shiftLeft (U32.shiftRight (color, 0w24) * part level div 0w255, 0w24))\n\
+      \    fun sound (color, level) =\n" );
+    ("a dim that rounds wrong", "products + 0wx10001 + high", "products + 0wx10001");
+  ]
+
+let color_seeds_caught runner ~failed =
+  List.iter
+    (fun (fault, sound, seeded) ->
+      let basis = seeded_basis ~file:"color.sml" ~sound ~seeded in
+      List.iter
+        (fun ({ name; text; _ } : String_programs.program) ->
+          match check ~refusal:Refusal_fails runner ~basis (Integer I32) text with
+          | Agreed _ | No_verdict _ -> failed name ("does not catch " ^ fault)
+          | exception Failed _ -> ())
+        Color_programs.dimming)
+    color_seeds
+
+(* The programs of String_programs, Bytes_programs, Text_programs, Color_programs
+   and Float_texts, whose texts test_float_text holds to their digits: each gives what its writer states, a
    value or the fault [Bounds], as the evaluator gives it, compiled every
    way. *)
 let string_programs_hold runner ~shortest_file =
@@ -3985,7 +4035,8 @@ let string_programs_hold runner ~shortest_file =
   in
   let programs =
     String_programs.written_programs @ String_programs.generated_programs
-    @ Bytes_programs.written_programs @ Text_programs.written_programs @ float_texts
+    @ Bytes_programs.written_programs @ Text_programs.written_programs
+    @ Color_programs.written_programs @ float_texts
   in
   let agree ({ name; text; outcome } : String_programs.program) =
     match
@@ -4005,13 +4056,15 @@ let string_programs_hold runner ~shortest_file =
     (String_programs.past_the_limit @ Bytes_programs.past_the_limit
    @ Vector_programs.past_the_limit @ Float_texts.past_the_limit);
   List.iter (vm_faults runner ~failed Overflow) Text_programs.past_their_type;
+  color_seeds_caught runner ~failed;
   Printf.printf
     "differential: programs over texts agree: %d written, %d generated; %d over bytes and bits, %d \
-     over texts built and numbers read, %d over the texts of floats\n"
+     over texts built and numbers read, %d over colors, %d over the texts of floats\n"
     (List.length String_programs.written_programs)
     (List.length String_programs.generated_programs)
     (List.length Bytes_programs.written_programs)
     (List.length Text_programs.written_programs + List.length Text_programs.past_their_type)
+    (List.length Color_programs.written_programs)
     (List.length float_texts)
 
 let written_programs_agree runner =
@@ -4160,31 +4213,11 @@ let faulting_failures runner (vector : Float_programs.vector) =
   in
   List.map (fun failure -> vector.name ^ ": " ^ failure) (evaluator @ vm @ top_level)
 
-(* The Basis with one seeded fault: [F32.~] computed as an arithmetic
-   step, [0.0 - x], which makes a NaN canonical. *)
-let seeded_basis () =
-  let sound = "  val ~ : f32 -> f32 = ~\n" in
-  let seeded = "  val ~ : f32 -> f32 = fn x => (0.0 : f32) - x\n" in
-  let seed text =
-    let at =
-      Seq.find
-        (fun i -> String.sub text i (String.length sound) = sound)
-        (Seq.init (String.length text - String.length sound + 1) Fun.id)
-    in
-    match at with
-    | None -> failwith "differential: the seeded Basis finds no F32.~"
-    | Some i ->
-        String.sub text 0 i ^ seeded
-        ^ String.sub text (i + String.length sound)
-            (String.length text - i - String.length sound)
-  in
-  List.concat_map
-    (fun (path, text) ->
-      let text = if String.ends_with ~suffix:"real.sml" path then seed text else text in
-      match Parse.program ~path text with
-      | Ok declarations -> declarations
-      | Error error -> failwith (Parse.describe error))
-    Basis_text.files
+(* [F32.~] computed as an arithmetic step, [0.0 - x], which makes a NaN
+   canonical. *)
+let negation_seeded () =
+  seeded_basis ~file:"real.sml" ~sound:"  val ~ : f32 -> f32 = ~\n"
+    ~seeded:"  val ~ : f32 -> f32 = fn x => (0.0 : f32) - x\n"
 
 (* The seeded faults the float programs must catch, each by the one
    failure it causes:
@@ -4219,7 +4252,7 @@ let float_seeds_caught runner ~seeded_nan ~vectors =
   let negation =
     let got =
       List.concat_map
-        (float_program_failures runner ~basis:(seeded_basis ()))
+        (float_program_failures runner ~basis:(negation_seeded ()))
         (Float_programs.programs Float_programs.computed_twice)
     in
     let named = "a negated NaN with a payload" in
