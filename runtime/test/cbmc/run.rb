@@ -68,6 +68,10 @@ module CbmcChecks
     # The hand-out ignores the turn's credit.
     seed("sched_books", "seed_beyond_credit", "SMLM_SCHED_SEED_BEYOND_CREDIT",
          "a hand-out is 1 or more, within what is left and a turn's credit"),
+    # A worker that becomes ready is left out of the count of all the rotations.
+    seed("sched_books", "seed_wake_uncounted", "SMLM_SCHED_SEED_WAKE_UNCOUNTED",
+         "an observation and a plan keep the state well formed and the books " \
+         "bounded"),
     harness("period"),
     # The first value past a period counts as in it.
     seed("period", "seed_end_late", "SMLM_PERIOD_SEED_END_LATE",

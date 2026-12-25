@@ -135,16 +135,23 @@ books_bounded(const smlm_sched_t *s)
 
 /*
  * What the rest of the scheduler keeps true: indexes in range, for memory
- * safety, ready counts that count the ready bits, and costs as the
- * contract answers them.
+ * safety, ready counts that count the ready bits, the scheduler's own over all
+ * the rotations among them, and costs as the contract answers them.
  */
 static bool
 well_formed(const smlm_sched_t *s)
 {
-	for (uint32_t i = 0; i < s->app_count; i++)
+	uint32_t ready;
+
+	if (!rotation_well_formed(&s->service->sources))
+		return (false);
+	ready = s->service->sources.ready_count;
+	for (uint32_t i = 0; i < s->app_count; i++) {
 		if (!rotation_well_formed(&s->apps[i].slots))
 			return (false);
-	if (!rotation_well_formed(&s->service->sources))
+		ready += s->apps[i].slots.ready_count;
+	}
+	if (s->ready_count != ready)
 		return (false);
 	if (s->ring >= s->app_count || s->round_first >= s->app_count)
 		return (false);
@@ -303,6 +310,7 @@ main(void)
 	}
 	service.allowance = nondet_u32();
 	havoc_rotation(&service.sources);
+	s.ready_count = nondet_u32();
 	s.ring = nondet_u32();
 	s.round_first = nondet_u32();
 	s.unobserved = nondet_bool();
