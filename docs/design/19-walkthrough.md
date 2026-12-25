@@ -58,12 +58,16 @@ The types carry the protocol. The process is handed its reader in the record its
 Someone connects an LED to the pin marked D7 of a board that runs its ready-made firmware. The program names a kind, and the `[devices]` table of the app's project file names the pin (section 13, "Choosing a device"):
 
 ```sml
-datatype msg = Tick
-fun blink (self, led, lit) : unit =
-  case Process.receive self of
-    Tick => ( Pin.set (led, lit) ; blink (self, led, not lit) )
-fun main ({led : Pin.output}, self) =
-  ( Process.sendEvery (self, Time.fromSeconds 1, Tick) ; blink (self, led, true) )
+fun blink (led, ticks) : unit =
+  (Pin.set (led, true);
+   Process.receive ticks;
+   Pin.set (led, false);
+   Process.receive ticks;
+   blink (led, ticks))
+
+fun main ({led : Pin.output}, ticks) =
+  (Process.sendEvery (ticks, Time.fromMilliseconds 250, ());
+   blink (led, ticks))
 ```
 
 ```toml
@@ -77,7 +81,7 @@ Made blink/blink.sml, the program, and blink/blink.toml, which names the LED's p
 To put it on your board: cd blink && smlm run
 $ cd blink
 $ smlm run
-Built blink, 256 bytes.
+Built blink, 252 bytes.
 Found a KB2040 running SMLMicro 0.1.
 Running. led is D7. It starts by itself whenever the board has power.
 Ctrl-C ends this command and leaves the program running.
@@ -96,7 +100,7 @@ blink.sml:5: the process main stopped: it went past the end of something (Bounds
 The program stopped. The board is ready: fix the program and run it again.
 $ smlm run                           # with a list that grows at every tick
 Running. led is D7.
-blink.sml:5: the process main stopped: it ran out of heap (HeapLimit).
+blink.sml:6: the process main stopped: it ran out of heap (HeapLimit).
 Its heap is 8192 bytes, the default. To try more, add to blink.toml:
     [[process]]
     heap_space_bytes = 16384
