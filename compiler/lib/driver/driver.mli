@@ -109,6 +109,7 @@ type options = {
   switches : Switch_folding.switch;
   lengths : Known_lengths.switch;
   ranges : Known_ranges.switch;
+  addresses : Known_ranges.addresses;
   objects : Separate_objects.switch;
   repeats : Value_numbering.switch;
   constructions : Constant_objects.switch;
@@ -129,7 +130,7 @@ type options = {
 
 (** The compiler's choice of each option: [Search_tree], [Tests_last],
     [Jump_past_jumps], [Merge_equal], [Fields_together], [Raise], [All],
-    [Hold_values], [Fold], [Use_ranges], [Reuse_values], [Hold_in_image],
+    [Hold_values], [Fold], [Use_ranges], [Constants_in_steps], [Reuse_values], [Hold_in_image],
     [Sink], [Store_flat], [Hold_bounds], [Load_before_loops], [Coalesce], [Shared],
     [Give_code] at [Mono.chosen_figures], [Compare_and_branch],
     [Add_constant], and [Copy_calls] and [Test_at_call] at [Inlining.chosen_figures]. *)

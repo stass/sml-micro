@@ -107,8 +107,10 @@ effect_of(smlm_isa_opcode_t opcode)
 	OP(TAG): OP(LEN):
 		return (HEADER);
 	OP(LDF): OP(LDF2): OP(LDF3): OP(LDE): OP(LDEW): OP(LDED): OP(LDEB):
+	OP(LDEH): OP(LDEHS):
 		return (LOAD);
 	OP(STF): OP(STF2): OP(STF3): OP(STE): OP(STEW): OP(STED): OP(STEB):
+	OP(STEH):
 		return (STORE);
 	OP(ADDOF):
 		return (UPDATE);
@@ -126,7 +128,7 @@ effect_of(smlm_isa_opcode_t opcode)
 		return (TAIL_CALL_CLOSURE);
 	OP(RET):
 		return (RETURN);
-	OP(LDW): OP(ENTER): OP(HALT): OP(FAULT): OP(BUILD): OP(BUILDR):
+	OP(LDW): OP(LDBY): OP(ENTER): OP(HALT): OP(FAULT): OP(BUILD): OP(BUILDR):
 	OP(BUILDW): OP(PUT): OP(PUT64): OP(PUTV): OP(PUTZ): OP(SEAL): OP(TRUNCW):
 		return (UNKNOWN);
 	OP(TRYALLOCRN): OP(SEND): OP(SENDS): OP(RECV): OP(RECVR): OP(RECVBY): OP(SELF):
@@ -529,8 +531,9 @@ before(void)
 		break;
 	case UNKNOWN:
 		read_operands(a, b);
-		/* A window of bits is of a string. */
-		if (now->instr.opcode.number == SMLM_ISA_OPCODE_LDW)
+		/* A window of bits is of a string, as is a byte. */
+		if (now->instr.opcode.number == SMLM_ISA_OPCODE_LDW ||
+		    now->instr.opcode.number == SMLM_ISA_OPCODE_LDBY)
 			test_object(in[OPERAND_WORDS]);
 		break;
 	case REFUSED:

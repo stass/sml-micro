@@ -109,8 +109,9 @@ module Gen
         /*
          * An instruction of opcode, for a test that holds the opcode as a value:
          * a and b its operand bytes, 0 for one that it has not; k its constant, its
-         * function, or the width of its window, whose displacement is the next;
-         * and the target of a branch. It reads those that the opcode has. An
+         * function, the width of its window, whose displacement is the next, or
+         * the slot of its byte's index, to which the next is added as a signed
+         * number; and the target of a branch. It reads those that the opcode has. An
          * opcode that names a shape, a descriptor or a need stops the program.
          */
         static inline void
@@ -139,6 +140,10 @@ module Gen
         \tcase SMLM_ISA_TRAILING_WINDOW:
         \t\tsmlm_op_window(p, name, k, displacement);
         \t\tbreak;
+        \tcase SMLM_ISA_TRAILING_BYTE_AT:
+        \t\tsmlm_op_byte(p, name, "slot", k);
+        \t\tsmlm_op_addend(p, name, (int32_t)displacement);
+        \t\tbreak;
         \tcase SMLM_ISA_TRAILING_S:
         \t\tsmlm_asm_put_delta(p, target, start, SMLM_ISA_TRAILING_UNIT_BYTES);
         \t\tbreak;
@@ -146,6 +151,7 @@ module Gen
         \tcase SMLM_ISA_TRAILING_FIELD:
         \tcase SMLM_ISA_TRAILING_FIELD_ADDEND:
         \tcase SMLM_ISA_TRAILING_INDEXED:
+        \tcase SMLM_ISA_TRAILING_INDEXED_ADDEND:
         \tcase SMLM_ISA_TRAILING_DESCRIPTOR:
         \tcase SMLM_ISA_TRAILING_OPERATION:
         \t\tsmlm_asm_stop("an opcode that names a shape, a descriptor or a need");
@@ -222,6 +228,13 @@ module Gen
         Trailing.new(params: [*field.params, "int32_t addend"],
                      body: [*field.body, "smlm_op_addend(p, #{name}, addend);"])
       when "indexed" then unit(name, "shape", "slot")
+      when "indexed_addend"
+        index = unit(name, "shape", "slot")
+        Trailing.new(params: [*index.params, "int32_t addend"],
+                     body: [*index.body, "smlm_op_addend(p, #{name}, addend);"])
+      when "byte_at"
+        Trailing.new(params: ["uint32_t slot", "int32_t addend"],
+                     body: [%(smlm_op_byte(p, #{name}, "slot", slot);), "smlm_op_addend(p, #{name}, addend);"])
       when "operation" then unit(name, "need", "operation")
       when "window"
         Trailing.new(params: ["uint32_t width", "uint32_t displacement"],

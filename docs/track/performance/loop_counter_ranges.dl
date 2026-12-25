@@ -1,8 +1,8 @@
 item(id: :loop_counter_ranges, title: "The range of a loop's parameter is its type's", severity: :low) {
   body(text: """
-    Known_ranges visits each block once, so a parameter that an edge from later in the walk passes
-    has the range of its type: a counter from 0 is not known to be 0 or more, and what is computed
-    from it keeps its tests and its 64 bits. A fixed point needs a widening rule: a bound that grew
+    Known_ranges visits each block once. A parameter that every jump back keeps, sets to a constant
+    or moves by a constant to one side has a range (Counters); any other has that of its type, as
+    one that a jump passes on through the parameter of a join. A fixed point needs a widening rule: a bound that grew
     on the second visit goes to the end of the type.
   """).
   idea(name: :widened_loop_ranges,

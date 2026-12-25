@@ -567,6 +567,8 @@ Decisions every reader needs:
 
 **What the ranges decide.**
 
+- *A test that a counter equals its bound* is a test of their order where every pass keeps the counter, sets it to a constant on the side of the bound where it begins, or moves it by one towards the bound, and that only after it was found unequal. The bound is a value from above the loop, whatever its range. The branch then goes on into the loop, so the loop's test can be written last.
+- *A constant added to the index* of an element of two bytes, or of a byte of a byte string, goes into the step that uses the index, where the sum cannot overflow: the step has no such fault. The bit position of a byte becomes the byte's index likewise.
 - *A comparison with one outcome* is that outcome, and the switch on it a jump.
 - *An operation with one result* that cannot fault is that constant, and a switch on it a jump. This is the arithmetic that a copy of a function leaves on the constants its call passes, as `0w32 - n` in a rotation by a constant. A conversion with one result is that constant where one place reads it. Where several do it stays a conversion, since the number at a wider type can take longer to load.
 - *A check of a build's field* that every value passes is dropped, and a conversion that every value survives takes no step: the truncation of an unsigned field that fills its window is one.

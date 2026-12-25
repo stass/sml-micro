@@ -87,6 +87,9 @@ let trailing_operands (trailing : Isa.trailing) ~at =
   | Trailing_field_addend ->
     [ (Shape, unit); (Word_index, byte_after); (Addend, byte (at + unit.bytes + 1)) ]
   | Trailing_indexed -> [ (Shape, unit); (Index_slot, byte_after) ]
+  | Trailing_indexed_addend ->
+    [ (Shape, unit); (Index_slot, byte_after); (Addend, byte (at + unit.bytes + 1)) ]
+  | Trailing_byte_at -> [ (Index_slot, byte at); (Addend, byte (at + 1)) ]
   | Trailing_operation -> [ (Need, unit); (Operation, byte_after) ]
   | Trailing_window ->
     [ (Width, window at Isa_types.Width);

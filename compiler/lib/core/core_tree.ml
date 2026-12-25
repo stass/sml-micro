@@ -83,7 +83,7 @@ let own_uses (c : Core_ir.computation) =
   | Length operand
   | Reverse_bytes { at = _; count = _; operand } ->
       plain [ operand ]
-  | Load_window { owner; offset; width = _; displacement = _ } ->
+  | Load_window { owner; offset; counted = _; width = _; displacement = _ } ->
       plain [ owner; offset ]
   | Fault _ -> []
   | New_zeroed_array { length; element = _; placement = _ } -> plain [ length ]
@@ -101,8 +101,8 @@ let own_uses (c : Core_ir.computation) =
   | Read_ref { ref; leaf = _ } -> plain [ ref ]
   | Write_ref { ref; value; leaf = _ } -> plain [ ref; value ]
   | New_array { length; initial; placement = _ } -> plain (length :: initial)
-  | Read_element { indexed; index } -> plain [ indexed; index ]
-  | Write_element { array; index; value } -> plain (array :: index :: value)
+  | Read_element { indexed; index; addend = _ } -> plain [ indexed; index ]
+  | Write_element { array; index; addend = _; value } -> plain (array :: index :: value)
   | Match { subjects; rules } ->
       plain
         (subjects

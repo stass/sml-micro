@@ -1,0 +1,11 @@
+item(id: :constant_index_of_other_widths, title: "A constant added to the index of an element of a word, a pair or a byte is a step of its own", severity: :low) {
+  body(text: """
+    LDEH, STEH and LDBY add a signed byte to the slot of the index; the rows of the other widths do
+    not. In the 45 tuning programs an ADDOI that only gives such an index is 0.42% of the steps
+    before LDEW (sensor-filter 6.8%, sha1 5.2%), 0.37% before LDED (navier-stokes 12.6%), 0.22%
+    before STEB (flames 3.4%, ripples 3.3%, lava 3.1%) and 0.01% before STEW. Rows of their own
+    take room in the loop of the nRF54L15, of which
+    64 bytes are left (records:measurements/2026-12-24-elements-of-two-bytes-and-counters-corrections.md@0c11f7d).
+    """).
+  idea(name: :constant_in_every_element_row, claim: "The rows of all widths with a constant byte in place of the present ones take at least 1% off the cycles of the tuning programs on one board and slow none that adds no constant by more than 0.5%", verdict: :untested, evidence: "").
+}

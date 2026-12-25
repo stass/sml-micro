@@ -930,6 +930,8 @@ let off_switches : (string * Driver.options) list =
     ("with no loop turned", { Driver.chosen with loop_tests = Keep_tests });
     ("with every constant loaded where it is read", { Driver.chosen with loop_constants = Load_at_uses });
     ("with no range of an integer used", { Driver.chosen with ranges = Ignore_ranges });
+    ("with every constant of an index added apart", { Driver.chosen with addresses = Constants_apart });
+    ("with no range of a loop's counter", { Driver.chosen with ranges = Ranges_without_counters });
     ("with every first test in the callee", { Driver.chosen with first_tests = Test_in_callee });
   ]
 
@@ -1015,6 +1017,7 @@ let every_off_switch =
       switches = Keep_switches;
       lengths = Read_each_time;
       ranges = Ignore_ranges;
+      addresses = Constants_apart;
       objects = By_type_alone;
       repeats = Compute_again;
       forwarding = Read_after_joins;
@@ -4785,7 +4788,8 @@ let block_order_counts_hold runner =
 
 (* The counting test of a loop's test written last: how many instructions
    fewer than with each test above its loop, which are the jumps.
-   - One loop, of 100 passes, 1 and 0: 101 jumps back against 3 jumps in.
+   - One loop, of 100 passes, 1 and 0: 101 jumps back against 2 jumps in, since
+     the loop of 0 is known to make no pass.
    - A loop in a loop, 4 passes with 0, 1, 2 and 3 inside: 6 jumps back in
      the inner and 4 in the outer, against 4 jumps in and 1.
    - Two jumps back to one test, 5 passes by each: 10 against 5 by the one
@@ -4810,7 +4814,12 @@ let loop_test_counts_hold runner =
         "fun f (n : int, a : int) = let fun go (i : int, a : int) = if i < n then \
          go (i + 1, a + i) else a in go (0, a) end\n\
          fun main () = f (100, 1) + f (1, 2) + f (0, 3)\n",
-        98 );
+        99 );
+      ( "one loop that ends where its counter equals its bound",
+        "fun f (n : int, a : int) = let fun go (i : int, a : int) = if i = n then a \
+         else go (i + 1, a + i) in go (0, a) end\n\
+         fun main () = f (100, 1)\n",
+        99 );
       ( "a loop in a loop",
         "fun f (n : int) = let fun outer (i : int, a : int) = if i < n then \
          let fun inner (j : int, a : int) = if j < i then inner (j + 1, a + j) \
@@ -4823,6 +4832,33 @@ let loop_test_counts_hold runner =
          fun main () = f (10, 5)\n",
         4 );
     ]
+
+(* The counting test of the constants that steps add to an index.  Each of 8
+   passes reads two neighbors in an array of two-byte elements, an addition
+   each, and a byte of a byte string, whose bit position is the shift of a sum
+   and a move of the owner beside it. *)
+let index_constants_hold runner =
+  let text =
+    "val table = Bytes.fromList [0w3, 0w1, 0w4, 0w1, 0w5, 0w9, 0w2, 0w6, 0w5, 0w3]\n\
+     fun go (a : i16 array, i : int, s : int) = if i = 9 then s else go (a, i + 1, s \
+     + I16.toInt (Array.sub (a, i - 1)) - I16.toInt (Array.sub (a, i + 1)) \
+     + U8.toInt (Bytes.sub (table, i + 1)))\n\
+     fun main () = go (Array.tabulate (10, I16.fromInt), 1, 0)\n"
+  in
+  let executed addresses =
+    let _, started, _, _ =
+      counted_run runner { Driver.chosen with addresses } ~what:"index constants" text
+    in
+    List.fold_left (fun total (_, n) -> total + n) 0 started
+  in
+  let inside = executed Constants_in_steps and apart = executed Constants_apart in
+  let fewer = 8 * 5 in
+  if apart - inside <> fewer then (
+    Printf.eprintf
+      "differential: %d instructions with the constants of indexes in steps and %d without; \
+       expected %d fewer\n"
+      inside apart fewer;
+    exit 1)
 
 (* The counting test of loops turned to hold their constant.  The words of a
    byte string, whose pass is the window load, the steps of the offset and
@@ -5344,7 +5380,7 @@ let build_counts_hold runner =
     ]
   in
   let turns = List.map2 (fun more fewer -> more - fewer) (run 20) (run 10) in
-  let expected = List.map (fun count -> 10 * count) [ 1; 4; 1; 2; 1; 0; 18 ] in
+  let expected = List.map (fun count -> 10 * count) [ 1; 4; 1; 2; 1; 0; 17 ] in
   if turns <> expected then (
     let shown counts = String.concat "; " (List.map string_of_int counts) in
     Printf.eprintf "differential: ten turns of a build's loop count [%s]; expected [%s]\n"
@@ -5508,7 +5544,7 @@ let run_build_counts_hold runner =
     ]
   in
   let turns = List.map2 (fun more fewer -> more - fewer) (run 20) (run 10) in
-  let expected = List.map (fun count -> 10 * count) [ 1; 4; 1; 1; 1; 0; 1; 0; 31 ] in
+  let expected = List.map (fun count -> 10 * count) [ 1; 4; 1; 1; 1; 0; 1; 0; 30 ] in
   if turns <> expected then (
     let shown counts = String.concat "; " (List.map string_of_int counts) in
     Printf.eprintf "differential: ten turns of a loop that builds runs count [%s]; expected [%s]\n"
@@ -7032,6 +7068,7 @@ let jobs (inputs : inputs) =
         fun () -> forged_views_hold runner ~start_only:(runner_of inputs.start_only) );
       ("block-order-counts", fun () -> block_order_counts_hold runner);
       ("loop-test-counts", fun () -> loop_test_counts_hold runner);
+      ("index-constant-counts", fun () -> index_constants_hold runner);
       ("held-bound-counts", fun () -> held_bound_counts_hold runner);
       ("held-constant-counts", fun () -> held_constant_counts_hold runner);
       ("chain-start-counts", fun () -> chain_start_counts_hold runner);

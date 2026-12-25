@@ -826,7 +826,7 @@ let rec results objects ~passes env (block : Core_ir.block) =
           let integer_into = integer_type into in
           let value = Integer_arithmetic.truncate integer_into (integer operand) in
           [ Integer { integer = integer_into; value } ]
-      | Load_window { owner; offset; width; displacement } ->
+      | Load_window { owner; offset; counted = In_bits; width; displacement } ->
           let at = int_exn (value env offset) + displacement in
           [
             Integer
@@ -854,7 +854,8 @@ let rec results objects ~passes env (block : Core_ir.block) =
       | Fault _ | Call _ | Construct _ | New_ref _ | Read_ref _
       | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
       | Write_element _ | Length _ | Match _ | Fn _ | Call_value _ | Call_with_environment _
-      | Region_block _ | Check_field _ | Build _ | Build_step _ | Message_step _ ->
+      | Region_block _ | Check_field _ | Build _ | Build_step _ | Message_step _
+      | Load_window { counted = In_bytes; _ } ->
           Alcotest.fail "a step or a test of the tree does more than read bits"
     in
     List.combine defined given @ env
@@ -1811,13 +1812,14 @@ let rec loads_twice path (tree : Core_ir.tree) =
         List.filter_map
           (fun (binding : Core_ir.binding) ->
             match binding.computation with
-            | Load_window { owner; offset; width; displacement } ->
+            | Load_window { owner; offset; counted = In_bits; width; displacement } ->
                 Some (owner, offset, displacement, displacement + width)
             | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
             | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
             | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
             | Reverse_bytes _ | Check_field _ | Build _ | Build_step _ | Message_step _ | Decide _ | Region_block _ | Fn _ | Call_value _
-            | Call_with_environment _ ->
+            | Call_with_environment _
+            | Load_window { counted = In_bytes; _ } ->
                 None)
           step.bindings
       in

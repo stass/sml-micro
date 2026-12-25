@@ -1624,7 +1624,9 @@ each test's comment names its seed).
   header"), `Known_lengths` (before ranges: a `Length` read once, moved before its loop, or constant; not out of a loop whose call may come back, nor in a function w/ a build open across blocks; trap: a closure's captures are defined in no block; off switch `Read_each_time` = `Driver.options.lengths`; tests `test_known_lengths`, counting test `known_lengths_hold`), `Known_ranges` (after folding, same verdict-in/verdict-out;
   `Ignore_ranges` = `Driver.options.ranges`; the one place that knows what an
   integer can be: `Interval` = interval of an operation's exact results,
-  comparisons decided + operands refined on a branch's edge; `Known_ranges` =
+  comparisons decided + operands refined on a branch's edge; `Counters` = a loop parameter's range from what each edge passes +
+  the bounds it never passes (an equality with one -> an ordering, so `Emit.block_order` writes the test last; trap: the bound must be
+  defined above the header; off switch `ranges = Ranges_without_counters`; programs: `Loop_programs.counted`); `Known_ranges` =
   one walk in reverse postorder (`instruction`), a result that is always one number ->
   that constant (`constants`; not a conversion's: costs a wide load), i64 -> int where every reader
   can (`Narrowing`), unread harmless code dropped (`live`). So
@@ -1969,7 +1971,8 @@ each test's comment names its seed).
   array + index in own slots (`Select.Element_at`: ref at B, index in the slot
   that the byte after the trailing unit names; a constant = scratch word; off switch
   `elements = Copy_operands`, form `Element_copied`); one word -> LDEW/STEW, two -> LDED/STED, packed byte ->
-  LDEB/STEB (`Select.element_rows`; no table read; a row's form = spec/isa `states_element`,
+  LDEB/STEB, two packed bytes -> LDEH (LDEHS where signed, no SEXT)/STEH, whose index is a slot + a signed byte (`addend`;
+  folded by `Known_ranges.addressed`, off switch `addresses = Constants_apart`), a byte of `bytes` at a known byte index -> LDBY (`Select.element_rows`; no table read; a row's form = spec/isa `states_element`,
   C `smlm_stated_element`); STE's element of one leaf is read from its value's own slots, the leaves of
   any other copied after the index; `Select.step` operands are
   `second` values: `Result_word n` (result's word n) or `Scratch n`

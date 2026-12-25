@@ -57,6 +57,8 @@ module Region_set = Set.Make (struct
   let compare = Core_name.compare_region
 end)
 
+let signed_byte number = number >= -128 && number <= 127
+
 type invariant =
   | One_definition
   | Scope
@@ -745,7 +747,14 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                 | Nearest_float -> " to the nearest float"
                 | Rounded rounding ->
                     " by " ^ Float_rounding.name rounding)))
-  | Load_window { width; displacement; owner = _; offset = _ } ->
+  | Load_window { counted = In_bytes; width; displacement; owner = _; offset = _ } ->
+      if width = 8 && signed_byte displacement then
+        Some (Ok ([ Owner; Integer I32 ], [ Integer (Core_ir.window_integer width) ]))
+      else
+        Some
+          (Error
+             (Printf.sprintf "a window of %d bits, %d bytes past its offset" width displacement))
+  | Load_window { counted = In_bits; width; displacement; owner = _; offset = _ } ->
       (* The instruction's window holds these and no other: a wider
          window, or one farther from its base, has no encoding. *)
       if width < 1 || width > Isa.window_bits_max then
@@ -1055,7 +1064,7 @@ and check_computation cx scope span ~result_types
       | Option_then _ ->
           if not (defines (declaration cx span) defined result_types) then
             fail Operand_type span "the message step gives no option of what it finds")
-  | Load_window { owner; offset; width = _; displacement = _ } ->
+  | Load_window { owner; offset; counted = _; width = _; displacement = _ } ->
       check_scalar cx scope span ~result_types computation [ owner; offset ]
   (* It never gives its leaves, so they may be of any declared type. *)
   | Fault _ -> List.iter (check_leaf cx span) result_types
@@ -1158,11 +1167,13 @@ and check_computation cx scope span ~result_types
   | Freeze array ->
       let element = operand_elements cx scope span ~writable:true array in
       check_gives span ~result_types [ Vector element ]
-  | Read_element { indexed; index } ->
+  | Read_element { indexed; index; addend } ->
+      if addend <> 0 then fail Exact_leaves span "a constant in the index of an element";
       let element = operand_elements cx scope span ~writable:false indexed in
       check_operands cx scope span ~what:"the index" [ index_type ] [ index ];
       check_gives span ~result_types element
-  | Write_element { array; index; value } ->
+  | Write_element { array; index; addend; value } ->
+      if addend <> 0 then fail Exact_leaves span "a constant in the index of an element";
       let element = operand_elements cx scope span ~writable:true array in
       check_operands cx scope span ~what:"the index" [ index_type ] [ index ];
       check_operands cx scope span ~what:"the written element" element value;

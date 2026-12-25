@@ -1681,7 +1681,7 @@ let bit_data () =
       blocks =
         [ { parameters = [ o; p ];
             instructions =
-              [ instruction x (Load_window { owner = Var o; offset = Var p; width; displacement });
+              [ instruction x (Load_window { owner = Var o; offset = Var p; counted = In_bits; width; displacement });
                 instruction y (Reverse_bytes { at = integer; count; operand = Var x }) ];
             terminator = Return [ Var y ]; place } ];
     }
@@ -1998,7 +1998,7 @@ let well_formed ~functions (func : Code_sections.func) =
               Some (Printf.sprintf "pc %d names no function" pc)
           | Trailing_s | Trailing_fn | Trailing_k | Trailing_shape
           | Trailing_descriptor | Trailing_field | Trailing_field_addend | Trailing_indexed
-          | Trailing_window
+          | Trailing_window | Trailing_indexed_addend | Trailing_byte_at
           | Trailing_operation | Trailing_none ->
               None
       in

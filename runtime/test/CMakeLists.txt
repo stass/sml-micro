@@ -1058,14 +1058,16 @@ target_compile_definitions(differential_runner_seeded_start_only PRIVATE
 # whole-byte case exposes; over one that gives the bytes of a 16-bit
 # window in the other order; over two whose short way for whole bytes
 # lets them end one past a byte string, or takes a bit string, whose count is
-# of bits, for one; and over one whose place wraps onto the first byte.  Each passes only if the case it names fails.
+# of bits, for one; over one whose place wraps onto the first byte;
+# and over one that takes a byte before the first for one of the string.  Each passes only if the case it names fails.
 foreach(seed_case IN ITEMS "resolve_twice|test_window_every_start_and_width"
     "start_only|test_window_owner_end"
     "range_byte_short|test_window_whole_byte_widths"
     "bytes_exchanged|test_window_whole_byte_widths"
     "bytes_one_past|test_window_whole_byte_widths"
     "bytes_of_any|test_window_owner_end"
-    "bytes_wrap|test_window_offset_wraps")
+    "bytes_wrap|test_window_offset_wraps"
+    "byte_index_wraps|test_window_byte_at")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)
@@ -1864,6 +1866,8 @@ foreach(seed_case IN ITEMS
     "object|signed_element|test_object|test_step_element_forms"
     "object|element_any_shape|test_object|test_step_element_faults"
     "steps|vector_own_form|test_object|test_step_element_forms"
+    "steps|half_unsigned|test_object|test_step_moved_index"
+    "steps|addend_unsigned|test_object|test_step_moved_index"
     ${sanitizer_seeds})
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)

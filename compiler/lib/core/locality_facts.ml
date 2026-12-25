@@ -682,9 +682,9 @@ and computation st place ~tail ({ defined; computation = c; span } : Core_ir.bin
       native Reply_send [ [ target; serial ]; value ]
   | Message_step Own_address -> native Process_self [ [] ]
   | Message_step (Service_address service) -> native Service_whereis [ [ service ] ]
-  | Read_element { indexed; index } ->
+  | Read_element { indexed; index; addend = _ } ->
       native (on_object indexed ~array:Array_sub ~vector:Vector_sub) [ [ indexed ]; [ index ] ]
-  | Write_element { array; index; value } -> native Array_update [ [ array ]; [ index ]; value ]
+  | Write_element { array; index; addend = _; value } -> native Array_update [ [ array ]; [ index ]; value ]
   | Length operand ->
       native (on_object operand ~array:Array_length ~vector:Vector_length) [ [ operand ] ]
   | Match { subjects; rules } ->

@@ -43,8 +43,14 @@ smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
 		got.imm = (int32_t)smlm_trailing_unit(&o);
 	if (got.trailing.bytes > SMLM_ISA_TRAILING_UNIT_BYTES)
 		got.field = smlm_trailing_byte(&o);
-	if (got.opcode.trailing == SMLM_ISA_TRAILING_FIELD_ADDEND)
+	if (got.opcode.trailing == SMLM_ISA_TRAILING_FIELD_ADDEND ||
+	    got.opcode.trailing == SMLM_ISA_TRAILING_INDEXED_ADDEND)
 		got.addend = smlm_trailing_addend(&o);
+	/* The slot of a byte's index and its constant are the unit's bytes. */
+	if (got.opcode.trailing == SMLM_ISA_TRAILING_BYTE_AT) {
+		got.field = smlm_byte_slot(&o);
+		got.addend = smlm_byte_addend(&o);
+	}
 	if (got.opcode.trailing == SMLM_ISA_TRAILING_S) {
 		got.imm = smlm_signed_unit((uint32_t)got.imm);
 		got.target = smlm_branch_target(pc, (uint32_t)got.imm);

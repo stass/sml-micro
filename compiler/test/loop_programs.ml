@@ -117,4 +117,122 @@ let above_a_constant =
        fun main () = f (2, 1) + f (5, 0)\n";
   ]
 
-let programs = ordered @ above_a_constant
+(* Loops that end where a counter equals its bound, which the ranges show to
+   be a test of their order, beside loops that count otherwise, where it is
+   none: there the counter passes the bound and goes on. *)
+let counted =
+  [
+    value "a counter that ends at the length of an array, and one behind it"
+      ("fun sum (a : int array, i, s) = if i = Array.length a then s * 10 + i \
+        else sum (a, i + 1, s * 3 mod 65521 + Array.sub (a, i))\n\
+        fun f (n : int) = sum (Array.tabulate (n, fn i => i + 1), 0, 1)\n" ^ over 5 "f n");
+    value "a counter down to a constant, and one that begins there"
+      ("fun f (n : int) = let fun go (i : int, a : int) = if i = 2 then a * 10 + i else \
+        go (i - 1, a * 3 mod 65521 + i) in go (9, n) + go (2, n) end\n" ^ over 3 "f n");
+    value "two counters, the inner begun again by the outer"
+      ("fun f (n : int) = let fun go (y : int, x : int, a : int) = if y = 4 then a \
+        else if x = 6 then go (y + 1, 1, a * 2 mod 65521) \
+        else go (y, x + 1, (a * 3 + y * 10 + x) mod 65521) in go (1, 1, n) end\n" ^ over 3 "f n");
+    value "a bound on either side of its test, and a test for unequal"
+      ("fun f (n : int) = let fun go (i : int, a : int) = if n <> i then go (i + 1, a * 3 mod 65521 + i) \
+        else a in go (0, 1) + (let fun up (i : int, a : int) = if 5 = i then a else up (1 + i, a + i) in \
+        up (0, n) end) end\n" ^ over 6 "f n");
+    value "a step of two, which passes its bound"
+      ("fun f (n : int) = let fun go (i : int, a : int) = if i = 7 orelse i > 20 then a * 100 + i \
+        else go (i + 2, a + 1) in go (n, 0) end\n" ^ over 3 "f n");
+    value "a counter begun above its bound"
+      ("fun f (n : int) = let fun go (i : int, a : int) = if i = n then a * 100 + i \
+        else if a > 5 then ~i else go (i + 1, a + 1) in go (3, 0) end\n" ^ over 6 "f n");
+    value "a bound made anew each pass, below the counter"
+      ("fun f (n : int) = let fun go (i : int, a : int) = let val b = 6 - a mod 7 in \
+        if i = b then a * 100 + i else if a > 9 then ~a else go (i + 1, a + 1 + n) end in go (0, 0) end\n"
+      ^ over 4 "f n");
+    value "a counter raised where it is equal"
+      ("fun f (n : int) = let fun go (i : int, a : int) = if a > 12 then a * 100 + i else \
+        if i = 3 then go (i + 1, a + 5) else go (i + 1, a + n + 1) in go (0, 0) end\n" ^ over 4 "f n");
+    value "a counter that is set in the loop, at its bound and past it"
+      ("fun f (n : int) = let fun go (i : int, a : int) = if a > 9 then a * 100 + i else \
+        if i = 4 then go (n, a + 1) else go (i + 1, a + 1) in go (0, 0) end\n" ^ over 7 "f n");
+    value "a square and what is divided by it"
+      ("fun f (n : int) = let val x = n * 3 - 7 in 262144 div (x * x + 5) + (x * x) mod 8 \
+        + (if x * x < 0 then 1 else 2) end\n" ^ over 9 "f n");
+    fault "a counter that misses its bound and overflows"
+      "fun f (i : int, a : int) = if i = 5 then a else f (i + 1, a)\n\
+       fun main () = f (2147483640, 1)\n";
+    fault "a counter down that misses its bound and overflows"
+      "fun f (i : int, a : int) = if i = 5 then a else f (i - 1, a)\n\
+       fun main () = f (~2147483640, 1)\n";
+    fault "an element past the counter's last"
+      "fun f (a : int array, i, s) = if i = Array.length a then s \
+       else f (a, i + 1, s + Array.sub (a, i + 1))\n\
+       fun main () = f (Array.fromList [1, 2, 3], 0, 0)\n";
+  ]
+
+(* A byte whose place is computed at another type than int. *)
+let placed ty =
+  let name = String.uppercase_ascii ty in
+  value ("a byte of a byte string at a product of type " ^ ty)
+    (Printf.sprintf
+       "val table = Bytes.fromList [0w3, 0w1, 0w4, 0w1, 0w5, 0w9, 0w2, 0w6]\n\
+        fun first (b : bits) = case b of <<c:u8, _:bits>> => U8.toInt c | _ => 0\n\
+        val whole : bits = case table of <<b:bits>> => b\n\
+        fun go (b : bits, i : %s, s : int) = if i = %s then s else \
+        go (b, i + %s, s * 3 mod 65521 + first (Bits.slice (b, %s.toInt (i * %s), 8)))\n\
+        fun main () = go (whole, %s, 1)\n" ty
+       (if ty = "i64" then "7" else "0w7") (if ty = "i64" then "1" else "0w1") name
+       (if ty = "i64" then "8" else "0w8") (if ty = "i64" then "0" else "0w0"))
+
+(* Elements of two bytes and bytes of a byte string, at an index and a
+   constant: the ends of each type and of the array, and an index on either
+   side of them. *)
+let moved =
+  let halves ty least greatest =
+    value ("neighbors in an array of " ^ ty ^ ", at the ends of the type")
+      (Printf.sprintf
+         "fun f (n : int) = let val a : %s array = Array.tabulate (9, fn i => if i mod 3 = n mod 3 then %s \
+          else if i mod 3 = 1 then %s else %s.fromInt i)\n\
+          val v = Vector.tabulate (9, fn i => Array.sub (a, i))\n\
+          fun near (i, d) = %s.toInt (Array.sub (a, i + d))\n\
+          fun go (i, s) = if i = 8 then s else (Array.update (a, i - 1, Array.sub (a, i + 1)); \
+          go (i + 1, (s * 3 + near (i, ~1) - near (i, 1) + %s.toInt (Vector.sub (v, i - 1))) mod 65521))\n\
+          in go (1, n) end\n" ty least greatest (String.uppercase_ascii ty) (String.uppercase_ascii ty)
+         (String.uppercase_ascii ty)
+      ^ over 4 "f n")
+  in
+  let past what ty array text =
+    fault ("an index and a constant " ^ what ^ " of " ^ ty)
+      (Printf.sprintf
+         "fun f (a : %s, i : int, s : int) = if i = 4 then s else f (a, i + 1, s + %s)\n\
+          fun main () = f (%s, 0, 0)\n" ty text array)
+  in
+  (* The table is read by its name, so where it begins is known. *)
+  let leaving what index =
+    fault ("an index and a constant " ^ what)
+      (Printf.sprintf
+         "val table = Bytes.fromList [0w97, 0w98, 0w99, 0w100]\n\
+          fun f (i : int, s : int) = if i = 4 then s \
+          else f (i + 1, s + U8.toInt (Bytes.sub (table, %s)))\n\
+          fun main () = f (0, 0)\n" index)
+  in
+  let array = "Array.fromList [1, 2, 3, 4]" in
+  [
+    halves "i16" "~32768" "32767";
+    halves "u16" "0w0" "0w65535";
+    past "past the last element" "i16 array" array "I16.toInt (Array.sub (a, i + 1))";
+    past "before the first element" "i16 array" array "I16.toInt (Array.sub (a, i - 1))";
+    past "a far way past the last element" "i16 array" array "I16.toInt (Array.sub (a, i + 127))";
+    past "a write past the last element" "i16 array" array "(Array.update (a, i + 1, 7); 1)";
+    past "past the last byte" "bytes" "Bytes.fromList [0w97, 0w98, 0w99, 0w100]" "U8.toInt (Bytes.sub (a, i + 1))";
+    past "before the first byte" "bytes" "Bytes.fromList [0w97, 0w98, 0w99, 0w100]" "U8.toInt (Bytes.sub (a, i - 1))";
+    leaving "past the last byte of a table" "i + 1";
+    leaving "before the first byte of a table" "i - 3";
+    value "bytes of a constant table by an index and a constant, and of a slice"
+      ("val table = Bytes.fromList [0w0, 0w127, 0w128, 0w255, 0w97, 0w98, 0w99]\n\
+        fun f (n : int) = let fun go (i : int, s : int) = if i = 6 then s else \
+        go (i + 1, (s * 5 + U8.toInt (Bytes.sub (table, i - 1)) * 3 + U8.toInt (Bytes.sub (table, i + 1))) mod 65521) \
+        in go (1, n) end\n\
+        fun g (n : int) = let val t = Bytes.slice (table, n, 4) fun go (i : int, s : int) = if i = 4 then s \
+        else go (i + 1, s * 5 mod 65521 + U8.toInt (Bytes.sub (t, i))) in go (0, n) end\n" ^ over 3 "f n + g n");
+  ]
+
+let programs = ordered @ above_a_constant @ counted @ moved @ List.map placed [ "i64"; "u8"; "u32" ]

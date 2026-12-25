@@ -23,11 +23,11 @@ module IsaSearch
       spans = [[a, instruction.a], [b, instruction.b]].map do |role, first|
         Array.new(role.counted == 1 ? instruction.b : [role.reads, role.writes].max) { first + _1 }
       end
-      spans.last << instruction.field if trailing.name == :indexed
+      spans.last << instruction.field if %i[indexed indexed_addend byte_at].include?(trailing.name)
       spans
     end
 
-    def immediate? = [a, b].any? { _1.immediate == 1 } || %i[k field_addend].include?(trailing.name)
+    def immediate? = [a, b].any? { _1.immediate == 1 } || %i[k field_addend indexed_addend byte_at].include?(trailing.name)
     def branch? = trailing.name == :s
 
     # The PC that a branch goes to.

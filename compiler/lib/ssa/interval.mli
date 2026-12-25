@@ -28,6 +28,9 @@ val never_negative : t -> bool
 (** The values of both, where there are any. *)
 val meet : t -> t -> t option
 
+(** The values of the interval that are not negative, or [0] alone. *)
+val not_negative : t -> t
+
 (** The least interval that holds both. *)
 val join : t -> t -> t
 

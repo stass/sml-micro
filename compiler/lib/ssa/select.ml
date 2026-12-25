@@ -14,7 +14,7 @@ type second =
   | Immediate of int
   | Value_and_constant of { var : Core_name.var; constant : int }
   | Bit_window of { base : int; width : int; displacement : int }
-  | Element_at of { indexed : second; index : second }
+  | Element_at of { indexed : second; index : second; addend : int }
 
 type step = { opcode : Isa.opcode; a : second; second : second }
 type part = { operand : Core_ir.operand; words : int }
@@ -96,7 +96,7 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_send | Opcode_sends | Opcode_recv | Opcode_recvr | Opcode_self
   | Opcode_whereis | Opcode_recvby | Opcode_due | Opcode_timer | Opcode_cancel | Opcode_expect
   | Opcode_reply | Opcode_device
-  | Opcode_buildw | Opcode_truncw ->
+  | Opcode_buildw | Opcode_truncw | Opcode_ldeh | Opcode_ldehs | Opcode_steh | Opcode_ldby ->
       false
 
 (* The integer types *)
@@ -174,12 +174,12 @@ let from_slot (scratch : scratch) (operand : Core_ir.operand) =
 (* Where an element's array or vector and its index are read from: each
    from its own slot, a constant from a scratch word; [copied], both from
    scratch words. *)
-let element_at ~copied scratch indexed index =
+let element_at ~copied scratch indexed index addend =
   let read operand =
     if copied then Scratch (load scratch operand) else from_slot scratch operand 0
   in
   let indexed = read indexed in
-  Element_at { indexed; index = read index }
+  Element_at { indexed; index = read index; addend }
 
 (* B of [opcode] for [operand], as a function of the operand's word, by
    the opcode's B role: the slots it is read from, or an immediate. *)
@@ -735,6 +735,21 @@ let element_leaves (indexed : Core_ir.operand) =
 
 let element_words layout indexed = Layout.count layout (element_leaves indexed)
 
+let signed_leaf (leaf : Core_type.leaf) =
+  match leaf with
+  | Integer integer -> signed integer
+  | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer | Function _ ->
+      false
+
+let indexes opcode = (Isa.opcode_info opcode).trailing = Trailing_indexed
+
+(* Whether the row adds a constant to the index that it reads. *)
+let adds_to_index opcode = (Isa.opcode_info opcode).trailing = Trailing_indexed_addend
+
+(* [row] of an access whose operands are copied: the row that reads the form
+   from the shape, but where [row] may add a constant to the index. *)
+let copied_row ~copied row ~by_shape = if copied && not (adds_to_index row) then by_shape else row
+
 (* The load and the store of an element: those whose row states its form,
    where there are such rows, or else those that read it from the shape. *)
 let element_rows layout indexed : Isa_types.opcode * Isa_types.opcode =
@@ -742,7 +757,9 @@ let element_rows layout indexed : Isa_types.opcode * Isa_types.opcode =
   | Run [ _ ] -> (Opcode_ldew, Opcode_stew)
   | Run [ _; _ ] -> (Opcode_lded, Opcode_sted)
   | Packed One_byte -> (Opcode_ldeb, Opcode_steb)
-  | Run _ | Packed Two_bytes -> (Opcode_lde, Opcode_ste)
+  | Packed Two_bytes ->
+      ((if List.exists signed_leaf (element_leaves indexed) then Opcode_ldehs else Opcode_ldeh), Opcode_steh)
+  | Run _ -> (Opcode_lde, Opcode_ste)
 
 (* A packed load gives the element's bytes zero-extended to the word; a
    signed element is then sign-extended from its width, the canonical
@@ -1106,9 +1123,11 @@ let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
                 second = Immediate 0 } ];
           shape = Some (Named (Object (Vector (element_leaves array))));
         }
-  | Read_element { indexed; index } ->
-      let at = element_at ~copied scratch indexed index in
-      let load : Isa_types.opcode = if copied then Opcode_lde else fst (element_rows layout indexed) in
+  | Read_element { indexed; index; addend } ->
+      let at = element_at ~copied scratch indexed index addend in
+      let load =
+        copied_row ~copied (fst (element_rows layout indexed)) ~by_shape:Isa_types.Opcode_lde
+      in
       (* An element of no word is written nowhere, and admission wants
          the A that LDE then does not use to be 0. *)
       let a = if element_words layout indexed = 0 then Immediate 0 else Result_word 0 in
@@ -1116,14 +1135,16 @@ let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
         {
           nothing with
           scratch = loaded scratch;
-          steps = { opcode = load; a; second = at } :: packed_extension layout indexed;
+          steps = { opcode = load; a; second = at } :: (if load = Opcode_ldehs then [] else packed_extension layout indexed);
           shape = Some (Named (Object (operand_leaf indexed)));
         }
-  | Write_element { array; index; value } ->
+  | Write_element { array; index; addend; value } ->
       (* An element of one leaf is read from its value's own slots; the
          leaves of any other are loaded side by side. *)
-      let at = element_at ~copied scratch array index in
-      let store : Isa_types.opcode = if copied then Opcode_ste else snd (element_rows layout array) in
+      let at = element_at ~copied scratch array index addend in
+      let store =
+        copied_row ~copied (snd (element_rows layout array)) ~by_shape:Isa_types.Opcode_ste
+      in
       let element =
         match value with
         | [ leaf ] -> from_slot scratch leaf 0
@@ -1153,7 +1174,16 @@ let leaf ~exchanged ~copied layout (computation : Core_ir.computation) =
           steps = [ step ];
           shape = Some (Named (Object (operand_leaf indexed)));
         }
-  | Load_window { owner; offset; width; displacement } ->
+  | Load_window { owner; offset; counted = In_bytes; width = _; displacement } ->
+      (* LDBY reads the owner word and the index from any slots. *)
+      let at = element_at ~copied:false scratch owner offset displacement in
+      Selected
+        {
+          nothing with
+          scratch = loaded scratch;
+          steps = [ { opcode = Opcode_ldby; a = Result_word 0; second = at } ];
+        }
+  | Load_window { owner; offset; counted = In_bits; width; displacement } ->
       (* LDW reads its base from two consecutive slots, the owner word and
          then the bit offset, so both are loaded into the scratch words in
          that order; it writes the window's one or two words at the
@@ -1340,7 +1370,9 @@ let adding_constant operation =
   | None -> Internal_error.unlocated "selection added a constant in an operation that adds none"
 
 let accesses_element t =
-  List.exists (fun step -> (Isa.opcode_info step.opcode).trailing = Trailing_indexed) t.steps
+  List.exists
+    (fun step -> indexes step.opcode || adds_to_index step.opcode)
+    t.steps
 
 let computation ?(form = Slots_ir.Chosen) layout (operation : Ssa_ir.operation) =
   match (form, operation) with
@@ -1476,7 +1508,7 @@ let step_values t =
     | Scratch _ | Result_word _ | Immediate _ | Bit_window _ | Element_at _ -> None
   in
   let read = function
-    | Element_at { indexed; index } -> [ indexed; index ]
+    | Element_at { indexed; index; addend = _ } -> [ indexed; index ]
     | (Value _ | Scratch _ | Result_word _ | Immediate _ | Value_and_constant _ | Bit_window _) as one ->
         [ one ]
   in

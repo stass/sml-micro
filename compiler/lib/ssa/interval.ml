@@ -24,6 +24,10 @@ let holds_zero range = within (point Exact.zero) range
 (* The numbers from [least] to [greatest], where there are any. *)
 let between least greatest = if at_most least greatest then Some { least; greatest } else None
 let meet a b = between (larger a.least b.least) (smaller a.greatest b.greatest)
+let not_negative range =
+  let up number = if Exact.compare number (Exact.of_int 0) < 0 then Exact.of_int 0 else number in
+  { least = up range.least; greatest = up range.greatest }
+
 let join a b = { least = smaller a.least b.least; greatest = larger a.greatest b.greatest }
 let never_negative range = at_most Exact.zero range.least
 

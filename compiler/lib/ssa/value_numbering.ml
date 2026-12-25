@@ -86,7 +86,7 @@ let same_computation (a : Core_ir.computation) (b : Core_ir.computation) =
       && Core_type.compare a.into b.into = 0
       && a.misfit = b.misfit && same a.operand b.operand
   | Read_ref a, Read_ref b -> a.leaf = b.leaf && same a.ref b.ref
-  | Read_element a, Read_element b -> same a.indexed b.indexed && same a.index b.index
+  | Read_element a, Read_element b -> same a.indexed b.indexed && same a.index b.index && a.addend = b.addend
   | ( ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
       | Fn _ | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
       | New_zeroed_array _ | Freeze _ | Read_element _ | Write_element _ | Length _
@@ -141,7 +141,7 @@ let wanted (func : Ssa_ir.func) =
     | Construct { payload = passed; _ }
     | New_ref { contents = passed; _ } ->
         List.fold_left (want Passed) wanted passed
-    | Read_element { indexed; index } | Write_element { array = indexed; index; value = _ } ->
+    | Read_element { indexed; index; addend = _ } | Write_element { array = indexed; index; addend = _; value = _ } ->
         want (Index_into indexed) wanted index
     | Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Read_ref _ | Write_ref _
     | New_array _ | New_zeroed_array _ | Freeze _ | Length _ | Load_window _ | Reverse_bytes _
@@ -266,10 +266,10 @@ let step cx facts (instruction : Ssa_ir.instruction) =
           pure computation [ left; right ]
       | Convert { operand; from = _; into = _; misfit = _ } -> pure computation [ operand ]
       | Read_ref { ref; leaf = _ } -> read computation ref
-      | Read_element { indexed; index = _ } -> read computation indexed
+      | Read_element { indexed; index = _; addend = _ } -> read computation indexed
       | Write_ref { ref; leaf; value } -> stored ref (Read_ref { ref; leaf }) [ value ]
-      | Write_element { array; index; value } ->
-          stored array (Read_element { indexed = array; index }) value
+      | Write_element { array; index; addend; value } ->
+          stored array (Read_element { indexed = array; index; addend }) value
       | New_ref { contents; placement = _ } -> (
           match instruction.defined with
           | [ made ] ->

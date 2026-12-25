@@ -590,6 +590,56 @@ test_window_over_its_base(smlm_unit_t *unit)
 }
 
 /*
+ * LDBY: the byte at a slot's index and a constant, the sum modulo 2^32, over
+ * the byte string in the constants and the one in the heap, under every
+ * strategy: each byte by three ways to say its index, and none before the
+ * first, past the last or far from both, which fault with Bounds and write
+ * nothing.
+ */
+static void
+test_window_byte_at(smlm_unit_t *unit)
+{
+	const uint32_t owners[] = { OWNER, HEAP_OWNER };
+	const uint32_t count = sizeof(owner_bytes);
+	const struct {
+		uint32_t	index;
+		int32_t		addend;
+	} none[] = {
+		{ count, 0 }, { count - 1, 1 }, { 0, -1 }, { 5, -6 },
+		{ UINT32_MAX, 0 }, { UINT32_MAX, -128 }, { INT32_MAX, 1 },
+		{ UINT32_C(1) << 31, -1 }, { UINT32_C(1) << 30, 0 },
+		{ UINT32_C(1) << 29, 0 }, { (UINT32_C(1) << 30) + 1, -1 },
+	};
+	const int32_t addends[] = { 0, 1, -1, 127, -128 };
+	const size_t faults = sizeof(none) / sizeof(none[0]);
+	const size_t ways = sizeof(addends) / sizeof(addends[0]);
+
+	for (size_t s = 0; s < sizeof(strategies) / sizeof(strategies[0]); s++)
+		for (size_t c = 0; c < 2 * (faults + ways * count); c++) {
+			const size_t n = c / 2;
+			const bool faulted = n < faults;
+			const uint32_t at = faulted ? 0 :
+			    (uint32_t)((n - faults) / ways);
+			const int32_t addend = faulted ? none[n].addend :
+			    addends[(n - faults) % ways];
+			const uint32_t index = faulted ? none[n].index :
+			    at - (uint32_t)addend;
+			fixture_t *f = smlm_unit_alloc(sizeof(*f));
+			outcome_t out;
+
+			emit_word32(f, 1, owners[c % 2]);
+			emit_word32(f, 2, index);
+			smlm_op_ldby(&f->program, 1, 1, 2, addend);
+			admit(unit, f, true);
+			out = run(unit, f, f->objects, strategies[s]);
+			SMLM_CHECK(unit, out.slots[1] == (faulted ?
+			    owners[c % 2] : owner_bytes[at]) &&
+			    out.slots[2] == index);
+			release(f);
+		}
+}
+
+/*
  * Owner words that give no bytes fault with Bounds after the resolution
  * and before any range test: null, an interior word of OWNER, a word one
  * byte past its header, the word past the heap's frontier where the next
@@ -666,6 +716,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_window_whole_byte_widths),
 	SMLM_UNIT_CASE(test_window_section_end),
 	SMLM_UNIT_CASE(test_window_offset_wraps),
+	SMLM_UNIT_CASE(test_window_byte_at),
 	SMLM_UNIT_CASE(test_window_owner_refused),
 	SMLM_UNIT_CASE(test_window_over_its_base),
 	SMLM_UNIT_CASE(test_reversal_every_width),

@@ -227,9 +227,9 @@ let read_program t (program : Ssa_ir.program) =
     | Read_ref { ref; leaf } ->
         List.iter (fun var -> holds t ref (Leaf leaf) (Var var)) defined
     | Write_ref { ref; leaf; value } -> holds t ref (Leaf leaf) value
-    | Read_element { indexed; index = _ } ->
+    | Read_element { indexed; index = _; addend = _ } ->
         List.iteri (fun number var -> holds t indexed (leaf number) (Var var)) defined
-    | Write_element { array; index = _; value } ->
+    | Write_element { array; index = _; addend = _; value } ->
         List.iteri (fun number value -> holds t array (leaf number) value) value
     | Freeze array ->
         (* One object under two types. *)

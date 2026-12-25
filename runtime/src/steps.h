@@ -334,6 +334,10 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
 	X(SMLM_ISA_OPCODE_STED, sted)					\
 	X(SMLM_ISA_OPCODE_LDEB, ldeb)					\
 	X(SMLM_ISA_OPCODE_STEB, steb)					\
+	X(SMLM_ISA_OPCODE_LDEH, ldeh)					\
+	X(SMLM_ISA_OPCODE_LDEHS, ldehs)					\
+	X(SMLM_ISA_OPCODE_STEH, steh)					\
+	X(SMLM_ISA_OPCODE_LDBY, ldby)					\
 	X(SMLM_ISA_OPCODE_TAG, tag)					\
 	X(SMLM_ISA_OPCODE_RESERVE, reserve)				\
 	X(SMLM_ISA_OPCODE_ALLOC, alloc)					\
@@ -1056,6 +1060,61 @@ cold_ldw(smlm_hot_t *r, const smlm_operands_t *o,
 }
 
 /*
+ * LDBY A,B,c,k: A becomes the byte at the index that slot c and the constant k
+ * add up to, of the bytes the owner word in slot B gives this process: LDW's
+ * window of the 8 bits there.  Bounds, writing nothing, when they hold no such
+ * byte.  The sum is modulo 2^32 and read unsigned, so one that leaves the
+ * signed range names no byte of any owner.
+ *
+ * This is the short way, a byte string of the near spaces; every other owner,
+ * and an index that names no byte, answer SMLM_STEP_COLD for cold_ldby(),
+ * which is the whole step.  The near leg takes an index below 2^30, so that
+ * its range test does not wrap.
+ */
+[[gnu::always_inline]] static inline uint32_t
+byte_index(const smlm_hot_t *r, const smlm_operands_t *o)
+{
+	return (r->slots[smlm_byte_slot(o)] + (uint32_t)smlm_byte_addend(o));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldby(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+#ifdef SMLM_STEPS_SEED_BYTE_INDEX_WRAPS
+	const uint32_t first = byte_index(r, o) & UINT32_MAX >> 3;
+#else
+	const uint32_t first = byte_index(r, o);
+#endif
+	uint32_t value;
+
+	if (first >> 30 != 0)
+		return (SMLM_STEP_COLD);
+	if (!near_load_bytes(r->call->near, r->slots[o->b], first, 1, &value))
+		return (SMLM_STEP_COLD);
+	count_window_load(r);
+	count_owner_resolution(work_of(r));
+	count_range_test(work_of(r));
+	count_bytes_read(work_of(r), first, first);
+	r->slots[o->a] = value;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ldby(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	uint64_t bits;
+
+	count_window_load(r);
+	if (!window_bits(work_of(r), r->call->objects, r->slots[o->b],
+	    8 * (uint64_t)byte_index(r, o), 8, &bits))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	r->slots[o->a] = (uint32_t)bits;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * The object family.  Each step resolves the
  * reference word in slot B once, through the resolver of the process's
  * object memory, and faults with Bounds, writing nothing, when it gives no
@@ -1307,13 +1366,34 @@ row_element(smlm_isa_opcode_t op)
 	return (smlm_stated_element(&row));
 }
 
+/* The index that an element row reads from a slot. */
+[[gnu::always_inline]] static inline uint32_t
+slot_index(const smlm_hot_t *r, const smlm_operands_t *o)
+{
+	return (r->slots[smlm_trailing_byte(o)]);
+}
+
+/*
+ * The index of a row that adds a constant to the slot, modulo 2^32: a sum past
+ * the signed range is no index of any object, read unsigned as every index is.
+ */
+[[gnu::always_inline]] static inline uint32_t
+moved_index(const smlm_hot_t *r, const smlm_operands_t *o)
+{
+#ifdef SMLM_STEPS_SEED_ADDEND_UNSIGNED
+	return (slot_index(r, o) + (uint8_t)smlm_trailing_addend(o));
+#else
+	return (slot_index(r, o) + (uint32_t)smlm_trailing_addend(o));
+#endif
+}
+
 /* The load of an element of form by the near spaces' leg: every row of it. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-load_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
+load_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form,
+    uint32_t index)
 {
 	switch (near_load_element(r->call->near, r->slots[o->b],
-	    named_shape(o), form, r->slots[smlm_trailing_byte(o)],
-	    &r->slots[o->a])) {
+	    named_shape(o), form, index, &r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
 	case NEAR_REFUSED:
@@ -1338,7 +1418,7 @@ load_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
 meaning_lde(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (load_near(r, o, o->element));
+	return (load_near(r, o, o->element, slot_index(r, o)));
 }
 
 /*
@@ -1350,21 +1430,70 @@ meaning_lde(smlm_hot_t *r, const smlm_operands_t *o,
 meaning_ldew(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDEW)));
+	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDEW),
+	    slot_index(r, o)));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_lded(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDED)));
+	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDED),
+	    slot_index(r, o)));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ldeb(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDEB)));
+	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDEB),
+	    slot_index(r, o)));
+}
+
+/*
+ * LDEH and LDEHS A,B,s,c,k: LDE of an element packed in two bytes, at the index
+ * that slot c and the constant k add up to; LDEHS extends the element's sign
+ * into the slot.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldeh(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_near(r, o, row_element(SMLM_ISA_OPCODE_LDEH),
+	    moved_index(r, o)));
+}
+
+/* What a load gave, with the sign of the element in slot A extended. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+sign_extended(smlm_hot_t *r, const smlm_operands_t *o, smlm_step_next_t loaded)
+{
+	if (loaded == SMLM_STEP_GO_ON)
+#ifdef SMLM_STEPS_SEED_HALF_UNSIGNED
+		r->slots[o->a] = (uint16_t)r->slots[o->a];
+#else
+		r->slots[o->a] = (uint32_t)(int16_t)r->slots[o->a];
+#endif
+	return (loaded);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldehs(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (sign_extended(r, o, load_near(r, o,
+	    row_element(SMLM_ISA_OPCODE_LDEHS), moved_index(r, o))));
+}
+
+/* The load of an element at index by the resolver, for any word. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+load_far(smlm_hot_t *r, const smlm_operands_t *o, uint32_t index)
+{
+	const smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL || !smlm_object_element_load(objects,
+	    r->slots[o->b], named_shape(o), index, &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
 }
 
 /* The cold leg of LDE, as cold_ldf() is of LDF, for any word. */
@@ -1372,13 +1501,21 @@ meaning_ldeb(smlm_hot_t *r, const smlm_operands_t *o,
 cold_lde(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	const smlm_objects_t *objects = r->call->objects;
+	return (load_far(r, o, slot_index(r, o)));
+}
 
-	if (objects == NULL || !smlm_object_element_load(objects,
-	    r->slots[o->b], named_shape(o), r->slots[smlm_trailing_byte(o)],
-	    &r->slots[o->a]))
-		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	return (SMLM_STEP_GO_ON);
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ldeh(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (load_far(r, o, moved_index(r, o)));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_ldehs(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (sign_extended(r, o, load_far(r, o, moved_index(r, o))));
 }
 
 /* The cold legs of the rows that state their form, for any word. */
@@ -1405,11 +1542,11 @@ cold_ldeb(smlm_hot_t *r, const smlm_operands_t *o,
 
 /* The store of an element of form by the near spaces' leg: every row of it. */
 [[gnu::always_inline]] static inline smlm_step_next_t
-store_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
+store_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form,
+    uint32_t index)
 {
 	switch (heap_store_element(r->call->near, r->slots[o->b],
-	    named_shape(o), form, r->slots[smlm_trailing_byte(o)],
-	    &r->slots[o->a])) {
+	    named_shape(o), form, index, &r->slots[o->a])) {
 	case NEAR_DONE:
 		return (SMLM_STEP_GO_ON);
 	case NEAR_REFUSED:
@@ -1430,7 +1567,7 @@ store_near(smlm_hot_t *r, const smlm_operands_t *o, smlm_element_form_t form)
 meaning_ste(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (store_near(r, o, o->element));
+	return (store_near(r, o, o->element, slot_index(r, o)));
 }
 
 /* STEW, STED and STEB A,B,s,c: STE for the elements of LDEW, LDED and LDEB. */
@@ -1438,21 +1575,45 @@ meaning_ste(smlm_hot_t *r, const smlm_operands_t *o,
 meaning_stew(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STEW)));
+	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STEW),
+	    slot_index(r, o)));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_sted(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STED)));
+	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STED),
+	    slot_index(r, o)));
 }
 
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_steb(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STEB)));
+	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STEB),
+	    slot_index(r, o)));
+}
+
+/* STEH A,B,s,c,k: STE of an element packed in two bytes, at LDEH's index. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_steh(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (store_near(r, o, row_element(SMLM_ISA_OPCODE_STEH),
+	    moved_index(r, o)));
+}
+
+/* The store of an element at index by the resolver, for any word. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+store_far(smlm_hot_t *r, const smlm_operands_t *o, uint32_t index)
+{
+	smlm_objects_t *objects = r->call->objects;
+
+	if (objects == NULL || !smlm_object_element_store(objects,
+	    r->slots[o->b], named_shape(o), index, &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
 }
 
 /* The cold leg of STE, as cold_lde() is of LDE. */
@@ -1460,13 +1621,14 @@ meaning_steb(smlm_hot_t *r, const smlm_operands_t *o,
 cold_ste(smlm_hot_t *r, const smlm_operands_t *o,
     const uint8_t *end SMLM_UNUSED)
 {
-	smlm_objects_t *objects = r->call->objects;
+	return (store_far(r, o, slot_index(r, o)));
+}
 
-	if (objects == NULL || !smlm_object_element_store(objects,
-	    r->slots[o->b], named_shape(o), r->slots[smlm_trailing_byte(o)],
-	    &r->slots[o->a]))
-		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
-	return (SMLM_STEP_GO_ON);
+[[gnu::always_inline]] static inline smlm_step_next_t
+cold_steh(smlm_hot_t *r, const smlm_operands_t *o,
+    const uint8_t *end SMLM_UNUSED)
+{
+	return (store_far(r, o, moved_index(r, o)));
 }
 
 /* The cold legs of the rows that state their form, for any word. */

@@ -1716,6 +1716,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	case SMLM_ISA_TRAILING_FIELD:
 	case SMLM_ISA_TRAILING_FIELD_ADDEND:
 	case SMLM_ISA_TRAILING_INDEXED:
+	case SMLM_ISA_TRAILING_INDEXED_ADDEND:
 	case SMLM_ISA_TRAILING_OPERATION:
 		decoded->after = smlm_trailing_byte(&decoded->o);
 		[[fallthrough]];
@@ -1724,6 +1725,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	case SMLM_ISA_TRAILING_SHAPE:
 	case SMLM_ISA_TRAILING_WINDOW:
 	case SMLM_ISA_TRAILING_DESCRIPTOR:
+	case SMLM_ISA_TRAILING_BYTE_AT:
 	case SMLM_ISA_TRAILING_S:
 		decoded->unit = smlm_trailing_unit(&decoded->o);
 		break;
@@ -1853,11 +1855,17 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 	uint32_t inputs, element;
 	bool accepted;
 
+	/* The index's slot is judged whatever the shape is, and with none. */
+#ifndef SMLM_ADMISSION_SEED_NO_INDEX_RULE
+	if (decoded->row.trailing == SMLM_ISA_TRAILING_BYTE_AT &&
+	    smlm_byte_slot(&decoded->o) > last_slot)
+		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+#endif
 	if (decoded->row.accepts == 0)
 		return;
-	/* The index's slot is judged whatever the shape is. */
 #ifndef SMLM_ADMISSION_SEED_NO_INDEX_RULE
-	if (decoded->row.trailing == SMLM_ISA_TRAILING_INDEXED &&
+	if ((decoded->row.trailing == SMLM_ISA_TRAILING_INDEXED ||
+	    decoded->row.trailing == SMLM_ISA_TRAILING_INDEXED_ADDEND) &&
 	    decoded->after > last_slot)
 		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 #endif

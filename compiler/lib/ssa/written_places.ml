@@ -75,7 +75,7 @@ let holds { objects; by_func = _ } places (read : Core_ir.computation) =
   let reads reference leaf = holds_place places (lazy (place objects reference leaf)) in
   match read with
   | Read_ref { ref; leaf } -> reads ref leaf
-  | Read_element { indexed; index = _ } -> reads indexed 0
+  | Read_element { indexed; index = _; addend = _ } -> reads indexed 0
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Call_with_environment _
   | Fn _ | Call_value _ | Construct _ | New_ref _ | Write_ref _ | New_array _
   | New_zeroed_array _ | Freeze _ | Write_element _ | Length _ | Load_window _
@@ -98,7 +98,7 @@ let written objects called (operation : Ssa_ir.operation) =
   | Compute computation -> (
       match computation with
       | Write_ref { ref; leaf; value = _ } -> Places (Place_set.singleton (place objects ref leaf))
-      | Write_element { array; index = _; value = _ } ->
+      | Write_element { array; index = _; addend = _; value = _ } ->
           Places (Place_set.singleton (place objects array 0))
       | Call { callee; _ } | Call_with_environment { callee; _ } -> called callee
       | Call_value _ | Match _ | Decide _ | Region_block _ -> Everything

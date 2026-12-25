@@ -83,12 +83,14 @@ forbid record_slot_does_not_fit if
 # bytes, the low byte first, at any address: :k (zero-extended u16, which ADDOI
 # reads signed in its sum), :s (read signed, a branch delta in bytes from the
 # first byte of its own instruction), :fn (a function ID, which must name a
-# function of the program), :shape (a shape ID), :window (window_field below)
-# or :descriptor (the number of a message descriptor of the program's own
-# image). Four kinds hold more: :field a shape ID, then, in one byte, the word
+# function of the program), :shape (a shape ID), :window (window_field below),
+# :descriptor (the number of a message descriptor of the program's own
+# image) or :byte_at (in the low byte the slot of a byte's index, in the high
+# one a constant read signed). Five kinds hold more: :field a shape ID, then, in one byte, the word
 # index of the field's first word in that shape's payload; :field_addend these
 # two and, in one byte more, a constant read signed; :indexed a shape ID, then
-# the slot of an element's index; and :operation the number of a need of the
+# the slot of an element's index, and :indexed_addend, in one byte more, a
+# constant read signed; and :operation the number of a need of the
 # program's own image, then the number of an operation among those of the
 # need's kind. `bytes` is the count of all of them, the kind's and never
 # an operand's.
@@ -180,7 +182,8 @@ trailing(name: :none, bytes: 0). trailing(name: :k, bytes: 2). trailing(name: :s
 trailing(name: :fn, bytes: 2). trailing(name: :shape, bytes: 2). trailing(name: :field, bytes: 3).
 trailing(name: :window, bytes: 2). trailing(name: :indexed, bytes: 3).
 trailing(name: :descriptor, bytes: 2). trailing(name: :operation, bytes: 3).
-trailing(name: :field_addend, bytes: 4).
+trailing(name: :field_addend, bytes: 4). trailing(name: :indexed_addend, bytes: 4).
+trailing(name: :byte_at, bytes: 2).
 # A kind holds nothing, a trailing unit, or a unit and one byte or two. The decoder
 # reads a whole unit of every kind that holds a byte, so of a shorter one it
 # would read on into the next instruction.
@@ -454,6 +457,20 @@ opcode(number: 0xE0, mnemonic: "LDED", trailing: :indexed, a: :write_pair, b: :r
 opcode(number: 0xE1, mnemonic: "STED", trailing: :indexed, a: :read_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xE2, mnemonic: "LDEB", trailing: :indexed, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0xE3, mnemonic: "STEB", trailing: :indexed, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+# LDEH, LDEHS and STEH A,B,s,c,k are the same for an element packed in two
+# bytes, and their index is the sum of slot c and k, their last byte read
+# signed. LDEH zero-extends the element and LDEHS extends its sign. The sum is
+# modulo 2^32 and read unsigned, so one that leaves the signed range is past
+# every count: it faults with Bounds, never with Overflow.
+opcode(number: 0xE8, mnemonic: "LDEH", trailing: :indexed_addend, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xE9, mnemonic: "LDEHS", trailing: :indexed_addend, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0xEA, mnemonic: "STEH", trailing: :indexed_addend, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 3, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
+# LDBY A,B,c,k writes to slot A the byte at the index slot c and k give, by the
+# same sum, of the bytes that the owner word in slot B gives the executing
+# process: the window load of the 8 bits at 8 times that index, in one step. It
+# faults with Bounds, writing nothing, where the owner gives no bytes or the
+# index is not below their count.
+opcode(number: 0xEB, mnemonic: "LDBY", trailing: :byte_at, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, collection_point: 0, resumes: 0, test_only: 0).
 # LDF2 and LDF3 A,B,s,i are LDF of words i, i + 1 and, for LDF3, i + 2, into
 # the slots from A, and STF2 and STF3 are STF of the slots from A into those
 # words: the object is tested once, before the first word is moved, and a step
@@ -511,11 +528,17 @@ accepts(mnemonic: "LDED", kind: :array). accepts(mnemonic: "LDED", kind: :vector
 accepts(mnemonic: "STED", kind: :array).
 accepts(mnemonic: "LDEB", kind: :array). accepts(mnemonic: "LDEB", kind: :vector).
 accepts(mnemonic: "STEB", kind: :array).
+accepts(mnemonic: "LDEH", kind: :array). accepts(mnemonic: "LDEH", kind: :vector).
+accepts(mnemonic: "LDEHS", kind: :array). accepts(mnemonic: "LDEHS", kind: :vector).
+accepts(mnemonic: "STEH", kind: :array).
 accepts(mnemonic: "FREEZE", kind: :vector).
 
 relation names_shape(trailing: trailing).
-names_shape(trailing: :shape). names_shape(trailing: :indexed).
+names_shape(trailing: :shape). names_shape(trailing: t) if names_index(trailing: t).
 names_shape(trailing: t) if names_field(trailing: t).
+# The kinds that name the slot of an element's index: the byte after the unit.
+relation names_index(trailing: trailing).
+names_index(trailing: :indexed). names_index(trailing: :indexed_addend).
 # The kinds that name a field of the shape: the byte after the unit is its word
 # index.
 relation names_field(trailing: trailing).
@@ -534,7 +557,7 @@ forbid field_of_unsized_kind if
 # 6: no store accepts a kind that is not writable.
 relation stores(mnemonic: opcode).
 stores(mnemonic: "STF"). stores(mnemonic: "STE"). stores(mnemonic: "STEW").
-stores(mnemonic: "STED"). stores(mnemonic: "STEB").
+stores(mnemonic: "STED"). stores(mnemonic: "STEB"). stores(mnemonic: "STEH").
 stores(mnemonic: "STF2"). stores(mnemonic: "STF3"). stores(mnemonic: "ADDOF").
 forbid store_accepts_unwritable if
   stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
@@ -584,6 +607,7 @@ element_form(name: :unstated, width: 0, words: 0).
 element_form(name: :word, width: 0, words: 1).
 element_form(name: :pair, width: 0, words: 2).
 element_form(name: :byte, width: 1, words: 0).
+element_form(name: :half, width: 2, words: 0).
 # A row that states a form takes only a shape of that element, so its step
 # reads no shape table. The form is a column of each opcode's row in the
 # generated tables, which admission and the step read.
@@ -591,16 +615,18 @@ relation states_element(mnemonic: opcode, form: element_form) lone per mnemonic.
 states_element(mnemonic: "LDEW", form: :word). states_element(mnemonic: "STEW", form: :word).
 states_element(mnemonic: "LDED", form: :pair). states_element(mnemonic: "STED", form: :pair).
 states_element(mnemonic: "LDEB", form: :byte). states_element(mnemonic: "STEB", form: :byte).
+states_element(mnemonic: "LDEH", form: :half). states_element(mnemonic: "LDEHS", form: :half).
+states_element(mnemonic: "STEH", form: :half).
 relation stated_element(mnemonic: opcode, form: element_form) one per mnemonic.
 stated_element(mnemonic: m, form: f) if states_element(mnemonic: m, form: f).
 stated_element(mnemonic: m, form: :unstated) if
   opcode(mnemonic: m), not states_element(mnemonic: m).
 # An indexed row takes its element's form from the shape or states it.
 forbid element_without_form if
-  opcode(mnemonic: m, trailing: :indexed), not element_row(mnemonic: m),
+  opcode(mnemonic: m, trailing: t), names_index(trailing: t), not element_row(mnemonic: m),
   not states_element(mnemonic: m).
 forbid stated_element_without_index if
-  states_element(mnemonic: m), opcode(mnemonic: m, trailing: t), t != :indexed.
+  states_element(mnemonic: m), opcode(mnemonic: m, trailing: t), not names_index(trailing: t).
 # Its value fills the slots of its element, a packed one's one slot, and its
 # price is that of the row that reads the form from the shape: 2 and the slots.
 forbid stated_element_of_other_span if
@@ -613,7 +639,7 @@ forbid stated_element_of_unsized_kind if
   states_element(mnemonic: m), accepts(mnemonic: m, kind: k), k != :array, k != :vector.
 # Every element row names the slot of an index.
 forbid element_without_index if
-  element_row(mnemonic: m), opcode(mnemonic: m, trailing: t), t != :indexed.
+  element_row(mnemonic: m), opcode(mnemonic: m, trailing: t), not names_index(trailing: t).
 
 # What each instruction does to the balance of reserved words, the verifier's
 # at build. RESERVE sets it to its count; an allocation of static size in the
@@ -1039,10 +1065,12 @@ loop_step(mnemonic: "LDF"). loop_step(mnemonic: "STF").
 loop_step(mnemonic: "LDF2"). loop_step(mnemonic: "STF2").
 loop_step(mnemonic: "LDF3"). loop_step(mnemonic: "STF3").
 loop_step(mnemonic: "ADDOF").
-loop_step(mnemonic: "LDE"). loop_step(mnemonic: "STE").
+loop_step(mnemonic: "LDE").
 loop_step(mnemonic: "LDEW"). loop_step(mnemonic: "STEW").
 loop_step(mnemonic: "LDED"). loop_step(mnemonic: "STED").
 loop_step(mnemonic: "LDEB"). loop_step(mnemonic: "STEB").
+loop_step(mnemonic: "LDEH"). loop_step(mnemonic: "LDEHS").
+loop_step(mnemonic: "STEH"). loop_step(mnemonic: "LDBY").
 loop_step(mnemonic: "LEN"). loop_step(mnemonic: "TAG").
 loop_step(mnemonic: "RESERVE"). loop_step(mnemonic: "ALLOC").
 loop_step(mnemonic: "LDW"). loop_step(mnemonic: "PUT").
@@ -1443,7 +1471,7 @@ family_range(family: :poll_profile, lo: 0x70, hi: 0x7F).
 family_range(family: :floats, lo: 0x80, hi: 0xAF).
 family_range(family: :compare_branch, lo: 0xB0, hi: 0xBF).
 family_range(family: :integers, lo: 0xC0, hi: 0xDF).
-family_range(family: :memory, lo: 0xE0, hi: 0xE7).
+family_range(family: :memory, lo: 0xE0, hi: 0xEB).
 
 # Two ranges overlap when the one that starts later starts inside the other.
 forbid families_overlap if
@@ -1724,15 +1752,20 @@ instr(prog: p, fn: f, pc: pc, mnemonic: m, a: a, b: b, imm: k, bytes: n) if
 # and the number of an operation.
 relation index_slot(prog: program, fn: integer, pc: integer, slot: integer).
 index_slot(prog: p, fn: f, pc: pc, slot: c) if
-  byte_after_unit(prog: p, fn: f, pc: pc, kind: :indexed, value: c).
+  byte_after_unit(prog: p, fn: f, pc: pc, kind: t, value: c), names_index(trailing: t).
+index_slot(prog: p, fn: f, pc: pc, slot: band(k, 0xFF)) if
+  trailing_value(prog: p, fn: f, pc: pc, kind: :byte_at, value: k).
 relation field_index(prog: program, fn: integer, pc: integer, index: integer).
 field_index(prog: p, fn: f, pc: pc, index: i) if
   byte_after_unit(prog: p, fn: f, pc: pc, kind: t, value: i), names_field(trailing: t).
-# The constant of a :field_addend, the last byte of its instruction, in two's
+# The constant of a :field_addend, an :indexed_addend or a :byte_at, the last byte of its instruction, in two's
 # complement.
+relation adds_constant(trailing: trailing).
+adds_constant(trailing: :field_addend). adds_constant(trailing: :indexed_addend).
+adds_constant(trailing: :byte_at).
 relation addend(prog: program, fn: integer, pc: integer, value: integer).
 addend(prog: p, fn: f, pc: pc, value: v - shl(shr(v, 7), 8)) if
-  trailing_at(prog: p, fn: f, pc: pc, kind: :field_addend, at: q, bytes: k),
+  trailing_at(prog: p, fn: f, pc: pc, kind: t, at: q, bytes: k), adds_constant(trailing: t),
   r = q + k - 1, code_byte(prog: p, pc: r, value: v).
 relation operation_number(prog: program, fn: integer, pc: integer, number: integer).
 operation_number(prog: p, fn: f, pc: pc, number: k) if

@@ -34,9 +34,15 @@
     computation that can fault for some value of its operands' ranges keeps
     its fault: none is dropped, and none moves past another effect.
 
+    - a test that a loop's counter equals the bound it counts to is one of
+      their order, whose branch the loop can take as it goes on
+      (Emit.block_order).
+
     A range is a fact of a value at a place: that of a block's parameter
-    joins those of its arguments, or is its type's where an edge comes from
-    later in the walk, a loop's, so one pass over the function in reverse
+    joins those of its arguments.  Where an edge comes from later in the
+    walk, a loop's, the parameter keeps the side that no jump back moves it
+    past, and never passes a bound that it counts to (Counters); else it
+    has its type's range.  So one pass over the function in reverse
     postorder is enough.
 
     The input is a checker verdict and the output is checked again.  The
@@ -47,11 +53,22 @@
     the runtime checks every image and every access by itself.  The off
     switch [Ignore_ranges] returns the verdict it is given. *)
 
-type switch = Use_ranges | Ignore_ranges
+type switch =
+  | Use_ranges
+  | Ranges_without_counters  (** nothing is known of what a jump back passes *)
+  | Ignore_ranges
 
-(** [program switch names checked]: the program [checked] holds with its
+(** Whether the constant in the index of an element of two bytes, and in that
+    of a byte of a byte string, is added by the step that loads or stores it,
+    which then costs no step ([Constants_in_steps]), or before it
+    ([Constants_apart], the off switch).  Only a sum that cannot overflow is
+    taken in: the step has no such fault.  The
+    bit position of a byte becomes its index too. *)
+type addresses = Constants_in_steps | Constants_apart
+
+(** [program switch addresses names checked]: the program [checked] holds with its
     functions rewritten as above, checked again, or the first invariant
     the result breaks (a compiler error).  [names] numbers the program's
     values. *)
 val program :
-  switch -> Core_name.supply -> Ssa_check.t -> (Ssa_check.t, Ssa_check.failure) result
+  switch -> addresses -> Core_name.supply -> Ssa_check.t -> (Ssa_check.t, Ssa_check.failure) result

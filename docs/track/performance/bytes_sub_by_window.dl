@@ -1,9 +1,11 @@
-item(id: :bytes_sub_by_window, title: "A byte of a bytes value takes a shift, a move and a window load, where an array of u8 takes one step", severity: :low) {
+item(id: :bytes_sub_by_window, title: "A byte of a bytes value whose start is not known takes a shift, a sum, a move and a window load", severity: :low) {
   body(text: """
+    Where the string's first byte is not known, as in a function given any bytes,
     Bytes.sub (b, i) compiles to SHL by 3, ADDOI or MOV and LDW, the load of a window of bits, while
     Vector.sub of a u8 vector is one LDEB. A program that reads a color table that way pays for it at
     every light: on the KB2040 the lava effect takes 8.34 ms a picture of 256 lights with the table as
     bytes and 7.06 ms with it as a u8 vector.
     """).
-  idea(name: :byte_load_of_bytes, claim: "A Bytes.sub that is known to lie at a whole byte compiled to one step, as LDEB is, brings the lava effect on the KB2040 from 8.34 ms to at most 7.3 ms a picture", verdict: :untested, evidence: "7.06 ms with a u8 vector (records:measurements/2026-12-24-beside-micropython.md@247dd5a).").
+  idea(name: :byte_load_of_bytes, claim: "A Bytes.sub that is known to lie at a whole byte compiled to one step, as LDEB is, brings the lava effect on the KB2040 from 8.34 ms to at most 7.3 ms a picture", verdict: :implemented, evidence: "LDBY, where the string begins at a known byte: lava 7.81 to 6.14 ms, flames 6.98 to 5.29 ms on the KB2040 (records:measurements/2026-12-24-elements-of-two-bytes-and-counters.md@e5b7e78).").
+  idea(name: :start_as_bytes, claim: "The start of such a string divided by 8 once, before its loop, lets LDBY serve String.sub and Bytes.sub of any value and removes at least 5% of the steps of fasta", verdict: :untested, evidence: "").
 }

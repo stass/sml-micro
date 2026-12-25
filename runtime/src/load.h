@@ -279,13 +279,30 @@ smlm_trailing_byte(const smlm_operands_t *o)
 }
 
 /*
- * The constant that a step adds to a field, the last byte of its instruction,
- * read as two's complement.
+ * The constant that a step adds to a field or to the slot of an index, a shape
+ * named before both, the last byte of its instruction, read as two's
+ * complement.
  */
 static inline int32_t
 smlm_trailing_addend(const smlm_operands_t *o)
 {
 	return ((int8_t)o->trailing[SMLM_ISA_TRAILING_UNIT_BYTES + 1]);
+}
+
+/*
+ * The slot of a byte's index and the constant added to it, the two bytes of a
+ * trailing unit, the second read as two's complement.
+ */
+static inline uint32_t
+smlm_byte_slot(const smlm_operands_t *o)
+{
+	return (o->trailing[0]);
+}
+
+static inline int32_t
+smlm_byte_addend(const smlm_operands_t *o)
+{
+	return ((int8_t)o->trailing[1]);
 }
 
 /*

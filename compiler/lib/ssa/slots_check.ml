@@ -127,8 +127,8 @@ let operands ~parameters (operation : Ssa_ir.operation) =
   | New_array { length; initial; placement = _ } -> length :: initial
   | New_zeroed_array { length; _ } -> [ length ]
   | Freeze array -> [ array ]
-  | Read_element { indexed; index } -> [ indexed; index ]
-  | Write_element { array; index; value } -> array :: index :: value
+  | Read_element { indexed; index; addend = _ } -> [ indexed; index ]
+  | Write_element { array; index; addend = _; value } -> array :: index :: value
   | Length indexed -> [ indexed ]
   | Fault _ | Match _ | Decide _ | Region_block _ -> [])
 

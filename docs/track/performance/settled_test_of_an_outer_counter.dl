@@ -1,0 +1,8 @@
+item(id: :settled_test_of_an_outer_counter, title: "A loop over two counters in one function tests the outer one on every pass of the inner", severity: :low) {
+  body(text: """
+    fun go (y, x) = if y = h then .. else if x = w then go (y + 1, 0) else .. go (y, x + 1) is one
+    loop: the jump back that keeps y runs the test of y again, whose outcome it had. ripples runs
+    two such tests a light of 36 steps, and the inner loop's own jump stays a JMP.
+    """).
+  idea(name: :jump_past_a_settled_test, claim: "A jump back that keeps the counter of a header goes past that header's test, which makes the inner loop one of its own, and takes at least 4% off the steps of ripples and 2% off those of flames", verdict: :untested, evidence: "").
+}

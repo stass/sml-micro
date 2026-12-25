@@ -240,8 +240,12 @@ commit(const smlm_shadow_run_t *run, instruction_t at, bool committed,
 		if (!read_span(run, at, first, count, report))
 			return (false);
 	}
-	if (info.trailing == SMLM_ISA_TRAILING_INDEXED &&
+	if ((info.trailing == SMLM_ISA_TRAILING_INDEXED ||
+	    info.trailing == SMLM_ISA_TRAILING_INDEXED_ADDEND) &&
 	    !read_span(run, at, smlm_trailing_byte(&o), 1, report))
+		return (false);
+	if (info.trailing == SMLM_ISA_TRAILING_BYTE_AT &&
+	    !read_span(run, at, smlm_byte_slot(&o), 1, report))
 		return (false);
 	if (!committed)
 		return (true);

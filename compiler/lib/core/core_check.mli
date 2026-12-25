@@ -185,6 +185,10 @@ val build_fault : type_of:(Core_ir.operand -> Core_type.leaf) -> Core_ir.build -
     checker and Ssa_check both judge by. *)
 val held_leaf : Core_type.leaf -> int -> (Core_type.leaf, string) result
 
+(** Whether a signed byte holds the number, as the constant that a step adds
+    to an index is held. *)
+val signed_byte : int -> bool
+
 (** The type of an array's index and length, and of a vector's: [int]. *)
 val index_type : Core_type.leaf
 

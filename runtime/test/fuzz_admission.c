@@ -416,12 +416,24 @@ stated_form(uint32_t number, uint32_t *bits, uint32_t *slots)
 	case SMLM_ISA_OPCODE_LDEB:
 	case SMLM_ISA_OPCODE_STEB:
 		return (*bits = 8, *slots = 0, true);
+	case SMLM_ISA_OPCODE_LDEH:
+	case SMLM_ISA_OPCODE_LDEHS:
+	case SMLM_ISA_OPCODE_STEH:
+		return (*bits = 16, *slots = 0, true);
 	case SMLM_ISA_OPCODE_LDE:
 	case SMLM_ISA_OPCODE_STE:
 		return (false);
 	default:
 		abort();
 	}
+}
+
+/* Whether a trailing kind names a shape and the slot of an element's index. */
+static bool
+names_index(smlm_isa_trailing_t trailing)
+{
+	return (trailing == SMLM_ISA_TRAILING_INDEXED ||
+	    trailing == SMLM_ISA_TRAILING_INDEXED_ADDEND);
 }
 
 /* Every instruction of the function, marking its start in starts. */
@@ -461,7 +473,8 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		    shape.slots)))
 			return (false);
 		/* The slot of an element's index lies in the frame. */
-		if (instr.opcode.trailing == SMLM_ISA_TRAILING_INDEXED &&
+		if ((names_index(instr.opcode.trailing) ||
+		    instr.opcode.trailing == SMLM_ISA_TRAILING_BYTE_AT) &&
 		    instr.field > last)
 			return (false);
 		/* A call on a device names an operation of the target's needs. */
@@ -469,7 +482,7 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		    !operation_fits(&instr, last))
 			return (false);
 		/* A row of one form takes no element of another. */
-		if (instr.opcode.trailing == SMLM_ISA_TRAILING_INDEXED &&
+		if (names_index(instr.opcode.trailing) &&
 		    stated_form(instr.opcode.number, &bits, &slots) &&
 		    (!smlm_code_describe(code, smlm_shape_id((uint32_t)instr.imm),
 		    &described) || described.element_bits != bits ||

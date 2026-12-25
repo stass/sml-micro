@@ -31,10 +31,11 @@ type second =
           and the trailing unit holds the window, [width] bits at
           [displacement] bits past the offset *)
 
-  | Element_at of { indexed : second; index : second }
-      (** for [LDE] and [STE]: B reads the slot of the array or the vector,
-          and the trailing slot is the index's; each is a [Value] or a
-          [Scratch] *)
+  | Element_at of { indexed : second; index : second; addend : int }
+      (** for the element rows and [LDBY]: B reads the slot of the array, the
+          vector or the owner, the trailing slot is the index's, and [addend]
+          is added to it, 0 where the row adds none; each of the two is a
+          [Value] or a [Scratch] *)
 
 (** One step: [a] is where its A field points, the result's place at a
     word ([Result_word]), the scratch words ([Scratch]) or the slots of a

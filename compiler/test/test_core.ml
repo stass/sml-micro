@@ -1933,7 +1933,7 @@ let reversed = var "v" u32 32
 let window_name = Core_name.func names "window" (at 30)
 
 let window_load : Core_ir.computation =
-  Load_window { owner = Var window_owner; offset = Var window_offset; width = 16; displacement = 8 }
+  Load_window { owner = Var window_owner; offset = Var window_offset; counted = In_bits; width = 16; displacement = 8 }
 
 let window_program ?(load = window_load)
     ?(reverse = Core_ir.Reverse_bytes { at = U32; count = 2; operand = Var loaded }) () :
@@ -1965,7 +1965,7 @@ let window_accepted () =
   | Error failure -> Alcotest.fail failure.what
 
 let window_load_with ~width ~displacement : Core_ir.computation =
-  Load_window { owner = Var window_owner; offset = Var window_offset; width; displacement }
+  Load_window { owner = Var window_owner; offset = Var window_offset; counted = In_bits; width; displacement }
 
 (* The edges of the window: 32 bits is one slot's u32, 33 bits a u64,
    and the largest displacement is accepted. *)
@@ -2002,7 +2002,7 @@ let window_refusals =
       (Operand_type, 31, "a defined leaf: a leaf of type u32 where u64 is expected");
     refused "a window loaded from an int"
       (window_program
-         ~load:(Load_window { owner = Var window_offset; offset = Var window_offset; width = 16;
+         ~load:(Load_window { owner = Var window_offset; counted = In_bits; offset = Var window_offset; width = 16;
                               displacement = 8 })
          ())
       (Operand_type, 31, "the operands: a leaf of type int where owner is expected");

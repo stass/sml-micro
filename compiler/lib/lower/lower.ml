@@ -1000,7 +1000,7 @@ let read_window ~name cx builder span result (view : Core_ir.view_type) ~owner ~
   let last = last_index cx builder span size ~count in
   within ~name cx builder span result index ~last (fun builder ->
       let offset = bit_position cx builder span view ~offset index in
-      body builder (Core_ir.Load_window { owner; offset; width; displacement = 0 }))
+      body builder (Core_ir.Load_window { owner; offset; counted = In_bits; width; displacement = 0 }))
 
 (* The application [exp] taken apart: its head and, in application order, each
    argument with the application node that applies it. *)
@@ -1833,9 +1833,9 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
           ~placement:(Core_ir.checked cx.state.authority (innermost cx exp.span))
           ~length ~initial)
   | Element_read, [ indexed; index ] ->
-      define cx builder name exp.span result (Read_element { indexed; index })
+      define cx builder name exp.span result (Read_element { indexed; index; addend = 0 })
   | Element_write, array :: index :: value ->
-      ignore (define cx builder name exp.span [] (Write_element { array; index; value }));
+      ignore (define cx builder name exp.span [] (Write_element { array; index; addend = 0; value }));
       []
   | Object_length, [ indexed ] -> define cx builder name exp.span result (Length indexed)
   | New_zeroed_array, [ length ] -> zeroed_array cx builder ~name exp result (Core_ir.heap cx.state.authority) length

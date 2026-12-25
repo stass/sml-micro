@@ -1,0 +1,22 @@
+# Element loads and stores of two packed bytes and the byte of a byte string,
+# whose index is a slot and a constant. Function 0 loads through the array and
+# its vector, by each row, and stores; its constants are 0, 1, -1 and the ends
+# of a signed byte. The arrays of a byte and of a word are what the refused
+# samples name.
+program(id: :indexed_addends, role: :test) {
+  shape(id: 4, kind: :array, words: 1).
+  shape(id: 5, kind: :vector, words: 1).
+  shape(id: 6, kind: :array, words: 1).
+  shape(id: 7, kind: :array, words: 1).
+  packed(shape: 4, width: 2).
+  packed(shape: 5, width: 2).
+  packed(shape: 6, width: 1).
+  function(id: 0, last_slot: 5) {
+    code(at: 0,  size: 7, value: 0xE8050004000300).  # LDEH r5,r0,4,r3,0
+    code(at: 7,  size: 7, value: 0xE90101050005FF).  # LDEHS r1,r1,5,r5,-1
+    code(at: 14, size: 7, value: 0xEA04000400037F).  # STEH r4,r0,4,r3,127
+    code(at: 21, size: 5, value: 0xEB05020580).      # LDBY r5,r2,r5,-128
+    code(at: 26, size: 5, value: 0xEB03020301).      # LDBY r3,r2,r3,1
+    code(at: 31, size: 2, value: 0x0700).            # HALT r0
+  }
+}

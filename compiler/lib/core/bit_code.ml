@@ -269,7 +269,7 @@ let load_window cx builder span ~owner ~offset ~width start =
   let at = Core_ir.window_integer width in
   let value =
     computed cx builder span (Integer at)
-      (Load_window { owner; offset = base; width; displacement })
+      (Load_window { owner; offset = base; counted = In_bits; width; displacement })
   in
   { value; at; window_width = width }
 

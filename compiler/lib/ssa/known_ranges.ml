@@ -12,7 +12,8 @@
 
 open Number_work
 
-type switch = Use_ranges | Ignore_ranges
+type addresses = Constants_in_steps | Constants_apart
+type switch = Use_ranges | Ranges_without_counters | Ignore_ranges
 
 type comparison = {
   test : Infix.operation;
@@ -35,7 +36,9 @@ type exact = {
    - [same]: the value that this one is another type's name of, itself no
      such name;
    - [comparisons]: those that can give either answer;
-   - [exact]: the calculations that cannot overflow.
+   - [exact]: the calculations that cannot overflow;
+   - [bounded]: the parameters that never pass a bound, each with the bounds
+     and the sides it comes from.
 
    The others serve the steps after it:
 
@@ -47,7 +50,10 @@ type exact = {
    - [harmless]: what an instruction gives that cannot fault and has no
      effect but its result. *)
 type facts = {
+  addresses : addresses;
   read_once : Core_name.var -> bool;
+  counters : Counters.t option;
+  mutable bounded : (Core_ir.operand * Counters.side) list Var_map.t;
   mutable same : Core_ir.operand Var_map.t;
   mutable comparisons : comparison Var_map.t;
   mutable constants : Core_ir.constant Var_map.t;
@@ -88,6 +94,8 @@ let with_range facts ranges operand range =
   | Var var -> Var_map.add var range ranges
 
 (* One instruction *)
+
+let bits integer = (Types.integer_form integer).bits
 
 (* The exponent of a power of two above 1. *)
 let exponent value =
@@ -227,7 +235,14 @@ let cheaper facts ranges operation at left right =
     | Checked Floor_modulo -> by_constant (remainder at left)
     | Bitwise Quotient when rounds_down -> by_constant (quotient facts ranges at left)
     | Bitwise Remainder when rounds_down -> by_constant (remainder at left)
-    | Checked Add -> by_constant (sum facts at left)
+    | Checked Add ->
+        let zero operand =
+          Option.fold ~none:false ~some:(Exact.equal (Exact.of_int 0))
+            (known_number facts ranges at operand)
+        in
+        if zero right then Some (Operand left)
+        else if zero left then Some (Operand right)
+        else by_constant (sum facts at left)
     | Checked (Subtract | Float_divide)
     | Bitwise
         ( Quotient | Remainder | And | Or | Xor | Shift_left | Shift_right_logical
@@ -235,6 +250,11 @@ let cheaper facts ranges operation at left right =
         None
   in
   Option.value found ~default:(Operation (operation, left, right))
+
+let is_square facts left right =
+  match (origin facts left, origin facts right) with
+  | Var left, Var right -> Core_name.compare_var left right = 0
+  | (Constant _ | Var _), (Constant _ | Var _) -> false
 
 (* [ranges] after [result] is computed.  A checked result outside its type
    is a fault, a modular one any value of the type. *)
@@ -244,7 +264,11 @@ let calculated facts ranges result operation at left right =
   and right_range = range facts ranges (if counts operation then U32 else at) right in
   let exact =
     match operation with
-    | Checked arithmetic -> Interval.arithmetic arithmetic left_range right_range
+    | Checked arithmetic ->
+        let exact = Interval.arithmetic arithmetic left_range right_range in
+        if arithmetic = Multiply && is_square facts left right then
+          Option.map Interval.not_negative exact
+        else exact
     | Bitwise operation ->
         Interval.bitwise operation (Types.integer_form at) left_range right_range
   in
@@ -282,6 +306,36 @@ let calculated facts ranges result operation at left right =
     facts.exact <- Var_map.add result { operation; at; left; right } facts.exact;
   with_range facts ranges (Var result) given
 
+(* [operation] of [left] and [right], a test for equality as one of their
+   order where one of them counts to the other and never passes it. *)
+let ordered facts (operation : Infix.operation) left right : Infix.operation =
+  let known operand =
+    Option.fold ~none:operand ~some:(fun counters -> Counters.known counters operand) facts.counters
+  in
+  let side (counter : Core_ir.operand) bound =
+    match counter with
+    | Constant _ -> None
+    | Var var ->
+        Option.bind (Var_map.find_opt var facts.bounded) (fun bounds ->
+            Option.map snd
+              (List.find_opt (fun (of_test, _) -> Counters.same_operand of_test (known bound)) bounds))
+  in
+  let left_side =
+    match (side left right, side right left) with
+    | (Some _ as found), _ -> found
+    | None, Some Counters.Up_to -> Some Counters.Down_to
+    | None, Some Down_to -> Some Up_to
+    | None, None -> None
+  in
+  match operation with
+  | Ordering _ | Arithmetic _ -> operation
+  | Equality equality -> (
+      let equal = equality = Equal_to in
+      match left_side with
+      | Some Up_to -> Ordering (if equal then Greater_or_equal else Less_than)
+      | Some Down_to -> Ordering (if equal then Less_or_equal else Greater_than)
+      | None -> operation)
+
 let compared facts ranges var (operation : Infix.operation) integer left right =
   let left_range = range facts ranges integer left
   and right_range = range facts ranges integer right in
@@ -317,8 +371,6 @@ let converted facts ranges var ~source ~target (misfit : Core_ir.misfit) operand
       else whole
     in
     (with_range facts ranges (Var var) result, misfit)
-
-let bits integer = (Types.integer_form integer).bits
 
 (* What a conversion from the type [from] reads, at its type: the value that
    [operand] was widened from, where it is one of a narrower integer type, and
@@ -376,9 +428,90 @@ let high_word facts ranges (source, target) operand =
       Some left
   | Some _ | None -> None
 
+(* [index] and the constant [addend] as one that a signed byte holds and what
+   it is added to, where the sum they are cannot overflow.  Another reader
+   keeps the sum, which then costs what it did. *)
+let displaced facts ranges index addend =
+  let split base at (number : Exact.t) =
+    match Exact.to_small_int number with
+    | Some number when at = Types.I32 && Core_check.signed_byte (addend + number) ->
+        Some (base, addend + number)
+    | Some _ | None -> None
+  in
+  let calculated =
+    match origin facts index with
+    | Var var -> Var_map.find_opt var facts.exact
+    | Constant _ -> None
+  in
+  let found =
+    match calculated with
+    | None -> None
+    | Some { operation; at; left; right } -> (
+        match operation with
+        | Checked Add -> (
+            match (known_number facts ranges at left, known_number facts ranges at right) with
+            | _, Some number -> split left at number
+            | Some number, None -> split right at number
+            | None, None -> None)
+        | Checked Subtract ->
+            Option.bind (known_number facts ranges at right) (fun number ->
+                split left at (Exact.subtract (Exact.of_int 0) number))
+        | Checked (Multiply | Floor_divide | Floor_modulo | Float_divide) | Bitwise _ -> None)
+  in
+  Option.value found ~default:(index, addend)
+
+(* Whether the elements of [indexed] are integers of two bytes, whose loads
+   and stores add a constant to the index. *)
+let of_halves (indexed : Core_ir.operand) =
+  match Select.operand_leaf indexed with
+  | Array [ Integer integer ] | Vector [ Integer integer ] -> bits integer = 16
+  | Array _ | Vector _ | Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Owner | Writer
+  | Function _ ->
+      false
+
+(* A computation that reads or writes memory, with the constant in its index
+   in its step and a byte of a byte string by the byte's index. *)
+let addressed facts ranges (computation : Core_ir.computation) : Core_ir.computation =
+  match computation with
+  | Read_element { indexed; index; addend } when of_halves indexed ->
+      let index, addend = displaced facts ranges index addend in
+      Read_element { indexed; index; addend }
+  | Write_element { array; index; addend; value } when of_halves array ->
+      let index, addend = displaced facts ranges index addend in
+      Write_element { array; index; addend; value }
+  | Load_window { owner; offset; counted; width; displacement } -> (
+      let position = origin facts offset in
+      (* The product may be one of a wider or a narrower type, converted. *)
+      let product_of_ints =
+        Option.fold ~none:false
+          ~some:(fun ({ at; _ } : exact) -> at = Types.I32)
+          (read_here facts position)
+      in
+      match multiple facts ranges position with
+      | Some (byte, factor)
+        when product_of_ints && counted = In_bits && width = 8 && displacement = 0
+             && Exact.equal factor (Exact.of_int 8) ->
+          let offset, displacement = displaced facts ranges byte 0 in
+          Load_window { owner; offset; counted = In_bytes; width = 8; displacement }
+      | Some _ | None -> computation)
+  | Read_element _ | Write_element _ | Operation _ | Integer_operation _ | Convert _
+  | Reverse_bytes _ | Length _ | Check_field _ | Fault _ | Call _ | Call_with_environment _ | Fn _
+  | Call_value _ | Construct _ | New_ref _ | Read_ref _ | Write_ref _ | New_array _
+  | New_zeroed_array _ | Freeze _ | Build _ | Build_step _ | Message_step _ | Match _ | Decide _
+  | Region_block _ ->
+      computation
+
 (* [ranges] after [instruction], and the instruction from now on: none
    where it is a check that always passes. *)
 let instruction facts ranges (instruction : Ssa_ir.instruction) =
+  let instruction =
+    match (facts.addresses, instruction.operation) with
+    | Constants_in_steps, Compute computation ->
+        { instruction with operation = Compute (addressed facts ranges computation) }
+    | Constants_in_steps, (Load_field _ | Read_flat _ | Write_flat _ | Enter_region _ | Leave_region _)
+    | Constants_apart, _ ->
+        instruction
+  in
   let compute computation : Ssa_ir.instruction option =
     Some { instruction with operation = Compute computation }
   in
@@ -460,8 +593,11 @@ let instruction facts ranges (instruction : Ssa_ir.instruction) =
   | Calculation { result; operation; at; left; right } ->
       calculate result operation at left right
   | Comparison { result; operation; at; left; right } ->
-      compared facts ranges result operation at left right;
-      (ranges, Some instruction)
+      let test = ordered facts operation left right in
+      compared facts ranges result test at left right;
+      ( ranges,
+        if test = operation then Some instruction
+        else compute (Operation { operation = test; at = Integer at; left; right }) )
   | Conversion { result; from; into; misfit; operand } ->
       conversion result from into misfit operand
   | Bits { result; count } ->
@@ -523,34 +659,81 @@ let on_edge facts ranges (terminator : Ssa_ir.terminator) target =
   | Tail_call_value _ | Fault _ ->
       ranges
 
-(* [ranges] with that of each parameter of a block that [edges] enter: what
-   they pass, where each leaves a block whose ranges are [at_end]. *)
-let entered facts at_end ranges (block : Ssa_ir.block) edges =
-  let integers = List.map (fun var -> integer_of (Core_name.var_type var)) block.parameters in
-  (* The range of what an edge passes for each parameter, where it is
-     known. *)
-  let passed { from; passed } =
-    match (at_end.(from), passed) with
-    | Some ranges, Some arguments ->
-        List.map2
-          (fun integer argument ->
-            Option.map (fun integer -> range facts ranges integer argument) integer)
-          integers arguments
-    | (Some _ | None), (Some _ | None) -> List.map (fun _ -> None) integers
+(* What [edge], whose block's ranges are [at_end], passes for the parameter
+   numbered [index]: with the ranges where they are known, else what it does
+   to the parameter. *)
+let passed_for facts at_end parameter index { from; passed } =
+  match (Option.map (fun passed -> List.nth passed index) passed, at_end.(from), facts.counters) with
+  | None, _, _ -> Error Counters.Unknown
+  | Some operand, Some ranges, _ -> Ok (ranges, operand)
+  | Some operand, None, Some counters -> Error (Counters.passed counters parameter operand)
+  | Some _, None, None -> Error Unknown
+
+(* The range of a parameter of the block [label], a number of the type
+   [integer], from what [edges] pass, and the bounds it never passes noted.  A bound is
+   compared where the edge leaves; in [ranges], above the block, it has the
+   same range. *)
+let parameter_range facts at_end ranges integer label parameter index edges =
+  let passed = List.map (passed_for facts at_end parameter index) edges in
+  let given ranges operand = range facts ranges integer operand in
+  let walked, back =
+    List.partition_map
+      (function Ok (ranges, operand) -> Left (given ranges operand) | Error back -> Right back)
+      passed
   in
-  let both a b =
-    match (a, b) with
-    | Some a, Some b -> Some (Interval.join a b)
-    | (Some _ | None), (Some _ | None) -> None
-  in
-  let add ranges var given =
-    Option.fold ~none:ranges ~some:(with_range facts ranges (Core_ir.Var var)) given
-  in
-  match List.map passed edges with
-  | [] -> ranges
+  let whole = of_type integer in
+  match walked with
+  | [] -> whole
   | first :: rest ->
-      List.fold_left2 add ranges block.parameters
-        (List.fold_left (List.map2 both) first rest)
+      let entry = List.fold_left Interval.join first rest in
+      if back = [] then entry
+      else
+        let on_side (side : Counters.side) (number : Interval.t) bound =
+          let bound = given ranges bound in
+          match side with
+          | Up_to -> Exact.compare number.greatest bound.least <= 0
+          | Down_to -> Exact.compare number.least bound.greatest >= 0
+        in
+        let edge { from; passed = _ } : _ -> _ * Counters.edge = function
+          | Ok (at_edge, operand) ->
+              ( from,
+                Walked
+                  (fun side bound ->
+                    Counters.same_operand operand bound
+                    || on_side side (given at_edge operand) bound) )
+          | Error back -> (from, Back back)
+        in
+        let bounds =
+          match facts.counters with
+          | None -> []
+          | Some counters ->
+              Counters.bounds counters parameter ~block:label
+                ~within:(fun side number -> on_side side (Interval.point number))
+                (List.map2 edge edges passed)
+        in
+        if bounds <> [] then facts.bounded <- Var_map.add parameter bounds facts.bounded;
+        let within_bound range (bound, (side : Counters.side)) =
+          let { Interval.least; greatest } = given ranges bound in
+          let limit =
+            match side with
+            | Up_to -> Interval.join (Interval.point whole.least) (Interval.point greatest)
+            | Down_to -> Interval.join (Interval.point least) (Interval.point whole.greatest)
+          in
+          Option.value (Interval.meet range limit) ~default:range
+        in
+        List.fold_left within_bound (Counters.range ~whole ~entry back) bounds
+
+(* [ranges] with that of each parameter of a block that [edges] enter. *)
+let entered facts at_end ranges label (block : Ssa_ir.block) edges =
+  let add (ranges, index) parameter =
+    ( (match integer_of (Core_name.var_type parameter) with
+      | Some integer ->
+          with_range facts ranges (Core_ir.Var parameter)
+            (parameter_range facts at_end ranges integer label parameter index edges)
+      | None -> ranges),
+      index + 1 )
+  in
+  fst (List.fold_left add (ranges, 0) block.parameters)
 
 (* The switch [terminator] a jump where its subject is known. *)
 let settled facts (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
@@ -569,10 +752,7 @@ let settled facts (terminator : Ssa_ir.terminator) : Ssa_ir.terminator =
 
 (* The blocks the entry reaches, rewritten one instruction at a time, the
    others as they are. *)
-let walk facts (blocks : Ssa_ir.block array) =
-  let successors (block : Ssa_ir.block) = Switch_folding.successors block.terminator in
-  let { Dominators.order; idom } = Dominators.of_successors (Array.map successors blocks) in
-  let into = edges blocks in
+let walk facts { Dominators.order; idom } into (blocks : Ssa_ir.block array) =
   let at_end = Array.make (Array.length blocks) None in
   let above label =
     if label = 0 then Var_map.empty
@@ -588,7 +768,7 @@ let walk facts (blocks : Ssa_ir.block array) =
       | _ when label = 0 -> Var_map.empty
       | [ { from; passed = None } ] ->
           on_edge facts (above label) blocks.(from).terminator label
-      | edges -> entered facts at_end (above label) block edges
+      | edges -> entered facts at_end (above label) label block edges
     in
     let ranges, instructions = List.fold_left_map (instruction facts) ranges block.instructions in
     at_end.(label) <- Some ranges;
@@ -661,10 +841,25 @@ let live harmless (blocks : Ssa_ir.block list) =
       { block with instructions = List.filter kept block.instructions })
     blocks
 
-let func names (func : Ssa_ir.func) =
+let func switch addresses names (func : Ssa_ir.func) =
+  let blocks = Array.of_list func.blocks in
+  let successors (block : Ssa_ir.block) = Switch_folding.successors block.terminator in
+  let dominators = Dominators.of_successors (Array.map successors blocks) in
+  let into = edges blocks in
+  let counters =
+    match switch with
+    | Use_ranges ->
+        Some
+          (Counters.of_blocks blocks dominators
+             (Array.map (List.map (fun { from; passed = _ } -> from)) into))
+    | Ranges_without_counters | Ignore_ranges -> None
+  in
   let facts =
     {
+      addresses;
       read_once = Switch_folding.read_once func;
+      counters;
+      bounded = Var_map.empty;
       same = Var_map.empty;
       comparisons = Var_map.empty;
       constants = Var_map.empty;
@@ -677,7 +872,7 @@ let func names (func : Ssa_ir.func) =
   in
   let walked =
     Switch_folding.reachable_only
-      { func with blocks = Array.to_list (walk facts (Array.of_list func.blocks)) }
+      { func with blocks = Array.to_list (walk facts dominators into blocks) }
   in
   let constant value = Core_ir.Constant value in
   let known =
@@ -701,10 +896,10 @@ let func names (func : Ssa_ir.func) =
   let blocks = live harmless (renamed same (Array.to_list blocks)) in
   Switch_folding.tidied { walked with blocks }
 
-let program switch names checked =
+let program switch addresses names checked =
   match switch with
   | Ignore_ranges -> Ok checked
-  | Use_ranges ->
+  | Use_ranges | Ranges_without_counters ->
       let program = Ssa_check.program checked in
       Ssa_check.check (Ssa_check.captures_held checked)
-        { program with functions = List.map (func names) program.functions }
+        { program with functions = List.map (func switch addresses names) program.functions }

@@ -856,6 +856,10 @@ emit_element(smlm_asm_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t b,
 		smlm_op_ldeb(p, a, b, shape, slot);
 	else if (op == SMLM_ISA_OPCODE_STEB)
 		smlm_op_steb(p, a, b, shape, slot);
+	else if (op == SMLM_ISA_OPCODE_LDEH)
+		smlm_op_ldeh(p, a, b, shape, slot, 0);
+	else if (op == SMLM_ISA_OPCODE_STEH)
+		smlm_op_steh(p, a, b, shape, slot, 0);
 	else
 		abort();
 }
@@ -3013,6 +3017,8 @@ test_step_element_forms(smlm_unit_t *unit)
 		{ BYTES, TEXT, 1, 0xFF, SMLM_ISA_OPCODE_LDEB,
 		    SMLM_ISA_OPCODE_STEB },
 		{ HALVES, UNITS_16, 1, 0xFFFF, BY_SHAPE },
+		{ HALVES, UNITS_16, 1, 0xFFFF, SMLM_ISA_OPCODE_LDEH,
+		    SMLM_ISA_OPCODE_STEH },
 		{ UNITS, 0, 0, 0, BY_SHAPE },
 	};
 
@@ -3118,6 +3124,62 @@ test_step_element_faults(smlm_unit_t *unit)
 		SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77 &&
 		    stack[2] == cases[i].index &&
 		    memcmp(before, &f->block[HEAP_AT], sizeof(before)) == 0);
+		release(f);
+	}
+}
+
+/*
+ * STEH, LDEH and LDEHS at the sum, modulo 2^32, of a slot and a constant, over
+ * an array of four elements of two bytes: the store takes the low half of its
+ * slot, the loads give it zero-extended and with its sign.  A sum that names no
+ * element faults with Bounds and writes nothing.
+ */
+static void
+test_step_moved_index(smlm_unit_t *unit)
+{
+	static const struct {
+		uint32_t	index;
+		int32_t		addend;
+		bool		there;
+	} cases[] = {
+		{ 0, 0, true }, { 3, 0, true }, { 2, 1, true }, { 4, -1, true },
+		{ 130, -128, true }, { UINT32_MAX, 1, true },
+		{ UINT32_MAX - 125, 127, true }, { 4, 0, false },
+		{ 3, 1, false }, { 0, -1, false }, { INT32_MAX, 1, false },
+		{ UINT32_C(1) << 31, -1, false }, { UINT32_C(1) << 31, 0, false },
+	};
+	uint32_t stack[STEP_SLOTS];
+	smlm_call_t call;
+	smlm_object_t halves;
+	fixture_t *f;
+
+	for (size_t c = 0; c < 3 * sizeof(cases) / sizeof(cases[0]); c++) {
+		const uint32_t index = cases[c / 3].index;
+		const int32_t addend = cases[c / 3].addend;
+		smlm_asm_t p = { .size = 0 };
+
+		smlm_op_li(&p, 0, 0xFF80);
+		smlm_op_li(&p, 1, FIRST_REF);
+		smlm_op_li(&p, 2, index & 0xFFFF);
+		smlm_op_lih(&p, 2, index >> 16);
+		/* The case's row first, so that it is the one that faults. */
+		if (c % 3 == 1)
+			smlm_op_ldeh(&p, 3, 1, HALVES, 2, addend);
+		if (c % 3 == 2)
+			smlm_op_ldehs(&p, 3, 1, HALVES, 2, addend);
+		smlm_op_steh(&p, 0, 1, HALVES, 2, addend);
+		smlm_op_ldeh(&p, 3, 1, HALVES, 2, addend);
+		smlm_op_ldehs(&p, 0, 1, HALVES, 2, addend);
+		f = step_fixture(unit, &p);
+		SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, HALVES, 4, NULL, 0,
+		    &halves) > 0 && smlm_object_word(&halves) == FIRST_REF);
+		call = run_steps(unit, f, f->objects, stack);
+		if (cases[c / 3].there)
+			SMLM_CHECK(unit, stack[3] == 0xFF80 &&
+			    stack[0] == UINT32_C(0xFFFFFF80));
+		else
+			SMLM_CHECK(unit, faulted_bounds(call) &&
+			    stack[0] == 0xFF80 && stack[2] == index);
 		release(f);
 	}
 }
@@ -5804,6 +5866,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_element_packed),
 	SMLM_UNIT_CASE(test_step_element_forms),
 	SMLM_UNIT_CASE(test_step_element_faults),
+	SMLM_UNIT_CASE(test_step_moved_index),
 	SMLM_UNIT_CASE(test_step_alloc_price),
 	SMLM_UNIT_CASE(test_step_alloc_other_owner),
 	SMLM_UNIT_CASE(test_step_allocn_run),

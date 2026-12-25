@@ -1242,8 +1242,8 @@ calls(uint32_t op)
 
 /*
  * Whether op ends most random runs that reach it: it ends the process, or
- * it faults in most states a random program is in, LDW on a base of
- * random words, LEAVE with no region open, a write or a seal with no build
+ * it faults in most states a random program is in, LDW and LDBY on a base
+ * of random words, LEAVE with no region open, a write or a seal with no build
  * open, a reserve of a build of a random count, EXPECT with no mailbox and
  * TAG, which reaches a constructor object only if a random word names one.
  * Such an opcode is drawn a quarter as often as the others, so that runs last.
@@ -1256,7 +1256,8 @@ mostly_ends(uint32_t op)
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &opcode);
 	return (opcode.flow == SMLM_ISA_FLOW_END ||
 	    opcode.flow == SMLM_ISA_FLOW_RETURN ||
-	    op == SMLM_ISA_OPCODE_LDW || op == SMLM_ISA_OPCODE_LEAVE ||
+	    op == SMLM_ISA_OPCODE_LDW || op == SMLM_ISA_OPCODE_LDBY ||
+	    op == SMLM_ISA_OPCODE_LEAVE ||
 	    op == SMLM_ISA_OPCODE_BUILD || op == SMLM_ISA_OPCODE_BUILDR ||
 	    op == SMLM_ISA_OPCODE_PUT || op == SMLM_ISA_OPCODE_PUT64 ||
 	    op == SMLM_ISA_OPCODE_PUTV || op == SMLM_ISA_OPCODE_PUTZ ||
@@ -1356,6 +1357,11 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
 		/* Its value lies in the frame: one slot below the last. */
 		if (d.a + window_slots(d.k) - 1 > last_slot)
 			d.a = last_slot - 1;
+	}
+	/* The slot of the index lies in the frame; any byte is a constant. */
+	if (opcode.trailing == SMLM_ISA_TRAILING_BYTE_AT) {
+		d.displacement = d.k % 256 - 128;
+		d.k = draw(r, last_slot + 1);
 	}
 	return (d);
 }

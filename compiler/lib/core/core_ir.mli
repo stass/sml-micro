@@ -366,6 +366,9 @@ type message_step = private
           this number has now, a datatype whose constructors are one of no
           argument and then one of [address_leaves] *)
 
+(** What the offset and the displacement of a window load count. *)
+type counted = In_bits | In_bytes
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -474,13 +477,16 @@ type computation =
       (** the array [operand], from then on a vector of the same element:
           the same object, nothing copied; it defines one leaf, of type
           [Vector] of the array's element *)
-  | Read_element of { indexed : operand; index : operand }
-      (** the element at [index] (from 0) of the array or vector
-          [indexed]: it defines every leaf of the element, and faults with
-          [Bounds] where [index] is not below the length *)
-  | Write_element of { array : operand; index : operand; value : operand list }
-      (** stores the leaves [value] as the element at [index] of [array];
-          it defines no leaf, and faults with [Bounds] where [index] is
+  | Read_element of { indexed : operand; index : operand; addend : int }
+      (** the element at [index] plus [addend] (from 0) of the array or
+          vector [indexed], the sum on 32-bit words and read unsigned: it
+          defines every leaf of the element, and faults with [Bounds] where
+          the sum is not below the length.  Every pass but
+          Known_ranges gives an [addend] of 0, and that one a constant that
+          a signed byte holds, for an element of two bytes alone *)
+  | Write_element of { array : operand; index : operand; addend : int; value : operand list }
+      (** stores the leaves [value] as the element at [index] plus [addend]
+          of [array]; it defines no leaf, and faults with [Bounds] where the sum is
           not below the length *)
   | Length of operand
       (** the count of elements of an array or a vector; it defines one
@@ -488,6 +494,7 @@ type computation =
   | Load_window of {
       owner : operand;
       offset : operand;
+      counted : counted;
       width : int;
       displacement : int;
     }
@@ -501,7 +508,8 @@ type computation =
           one leaf, a [u32] for a width up to 32 and a [u64] above, whose
           bits above the window are zero, and faults with [Bounds] where
           the window is not wholly inside the extent, or [owner] gives
-          none *)
+          none.  [In_bytes], both count bytes, the displacement is one that
+          a signed byte holds, and the window is one byte *)
   | Reverse_bytes of { at : Types.integer; count : int; operand : operand }
       (** the low [count] bytes of [operand], of type [at], in reverse
           order, with zeros above them: [at] is [u32] with a [count] of 2

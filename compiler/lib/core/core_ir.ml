@@ -151,6 +151,8 @@ type message_step =
   | Own_address
   | Service_address of operand
 
+type counted = In_bits | In_bytes
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -182,12 +184,13 @@ type computation =
   | New_array of new_array
   | New_zeroed_array of new_zeroed_array
   | Freeze of operand
-  | Read_element of { indexed : operand; index : operand }
-  | Write_element of { array : operand; index : operand; value : operand list }
+  | Read_element of { indexed : operand; index : operand; addend : int }
+  | Write_element of { array : operand; index : operand; addend : int; value : operand list }
   | Length of operand
   | Load_window of {
       owner : operand;
       offset : operand;
+      counted : counted;
       width : int;
       displacement : int;
     }
@@ -608,12 +611,13 @@ let map_operands f computation =
   | New_zeroed_array { placement; length; element } ->
       New_zeroed_array { placement; length = f length; element }
   | Freeze operand -> Freeze (f operand)
-  | Read_element { indexed; index } -> Read_element { indexed = f indexed; index = f index }
-  | Write_element { array; index; value } ->
-      Write_element { array = f array; index = f index; value = fs value }
+  | Read_element { indexed; index; addend } ->
+      Read_element { indexed = f indexed; index = f index; addend }
+  | Write_element { array; index; addend; value } ->
+      Write_element { array = f array; index = f index; addend; value = fs value }
   | Length operand -> Length (f operand)
-  | Load_window { owner; offset; width; displacement } ->
-      Load_window { owner = f owner; offset = f offset; width; displacement }
+  | Load_window { owner; offset; counted; width; displacement } ->
+      Load_window { owner = f owner; offset = f offset; counted; width; displacement }
   | Reverse_bytes { at; count; operand } ->
       Reverse_bytes { at; count; operand = f operand }
   | Check_field { at; field; operand } -> Check_field { at; field; operand = f operand }

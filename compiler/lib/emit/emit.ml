@@ -251,7 +251,7 @@ let rec second_slot cx ~result ~(scratch : Slots_ir.scratch option) (second : Se
   | Value { var; word }, _ -> first cx var + word
   | (Scratch offset | Bit_window { base = offset; _ }), Some scratch ->
       scratch.first + offset
-  | Element_at { indexed; index = _ }, _ -> second_slot cx ~result ~scratch indexed
+  | Element_at { indexed; index = _; addend = _ }, _ -> second_slot cx ~result ~scratch indexed
   | (Scratch _ | Bit_window _), None ->
       Internal_error.unlocated "emission met a step reading scratch words it has none of"
   | Result_word word, _ -> result () + word
@@ -302,6 +302,13 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
     | Value_and_constant { constant; var = _ } -> constant land 0xFFFF
     | Value _ | Scratch _ | Result_word _ | Immediate _ | Bit_window _ | Element_at _ -> b
   in
+  (match step.second with
+  | Element_at { addend; indexed = _; index = _ }
+    when addend <> 0 && not (List.mem Instruction.Addend (Instruction.operands step.opcode)) ->
+      Internal_error.unlocated "a constant in an index that the instruction does not add"
+  | Element_at _ | Value _ | Scratch _ | Result_word _ | Immediate _ | Value_and_constant _
+  | Bit_window _ ->
+      ());
   add cx ~at
     (made step.opcode (function
       | Slot_a -> a
@@ -310,7 +317,12 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
       | Shape -> shape ()
       | Index_slot as operand -> (
           match step.second with
-          | Element_at { index; indexed = _ } -> second_slot cx ~result ~scratch index
+          | Element_at { index; indexed = _; addend = _ } -> second_slot cx ~result ~scratch index
+          | Value _ | Scratch _ | Result_word _ | Immediate _ | Value_and_constant _ | Bit_window _ ->
+              operand_not_given operand)
+      | Addend as operand -> (
+          match step.second with
+          | Element_at { addend; indexed = _; index = _ } -> addend
           | Value _ | Scratch _ | Result_word _ | Immediate _ | Value_and_constant _ | Bit_window _ ->
               operand_not_given operand)
       | Width as operand -> (
@@ -329,7 +341,7 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option) ~shape
           match operation with
           | Some { need; number } -> if operand = Need then need else number
           | None -> operand_not_given operand)
-      | (Delta | Function | Word_index | Addend) as operand -> operand_not_given operand))
+      | (Delta | Function | Word_index) as operand -> operand_not_given operand))
 
 (* The first slot of the result's place: of the one result, or of the
    run the results of an element read take, found from its first result

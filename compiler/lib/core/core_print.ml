@@ -217,6 +217,8 @@ let region_opening cx region limit =
 
 let with_origin origin = if Option.is_some origin then " with its origin" else ""
 
+let addend_text addend = if addend = 0 then "" else Printf.sprintf " %+d" addend
+
 (* [leaf_text cx computation] is a computation as text: the operation and
    its type, then its operands; a match, a decision or a region block by
    its first line alone. *)
@@ -285,16 +287,20 @@ let leaf_text cx (computation : Core_ir.computation) =
   | New_zeroed_array { placement; length; element = _ } ->
       placed (applied "zeroed array" [ operand_text cx length ]) placement
   | Freeze array -> applied "freeze" [ operand_text cx array ]
-  | Read_element { indexed; index } ->
-      Printf.sprintf "element %s[%s]" (operand_text cx indexed) (operand_text cx index)
-  | Write_element { array; index; value } ->
+  | Read_element { indexed; index; addend } ->
+      Printf.sprintf "element %s[%s%s]" (operand_text cx indexed) (operand_text cx index)
+        (addend_text addend)
+  | Write_element { array; index; addend; value } ->
       applied
-        (Printf.sprintf "write %s[%s]" (operand_text cx array) (operand_text cx index))
+        (Printf.sprintf "write %s[%s%s]" (operand_text cx array) (operand_text cx index)
+           (addend_text addend))
         (List.map (operand_text cx) value)
   | Length indexed -> Printf.sprintf "length %s" (operand_text cx indexed)
-  | Load_window { owner; offset; width; displacement } ->
-      Printf.sprintf "window %s %s at %d width %d" (operand_text cx owner)
-        (operand_text cx offset) displacement width
+  | Load_window { owner; offset; counted; width; displacement } ->
+      Printf.sprintf "window %s %s%s at %d width %d" (operand_text cx owner)
+        (operand_text cx offset)
+        (match counted with In_bits -> "" | In_bytes -> " bytes")
+        displacement width
   | Reverse_bytes { at; count; operand } ->
       Printf.sprintf "reverse@%s %d %s" (Types.integer_name at) count
         (operand_text cx operand)

@@ -20,7 +20,7 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    add_constant added_field allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults field_runs fields freeze golden
+    add_constant added_field allocation alu branch_operands build calls checked classes closure_calls compare_branch division division_edges edges elements enter_first faults field_runs fields freeze golden indexed_addends
     jump_forward_after_jmp jump_own_length leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret reversal shifts two wide_frame
     stated_elements widths window word_elements yield zero_view
@@ -331,6 +331,16 @@ module IsaSamples
     field_runs_store_triple_past_frame: ["field_runs", :field_runs, [[:recode, 18, "E7 04 00 05 00 00"]]],
     field_runs_store_pair_constructor: ["field_runs", :field_runs, [[:recode, 12, "E5 04 00 04 00 00"]]],
     field_runs_store_triple_closure: ["field_runs", :field_runs, [[:recode, 18, "E7 03 00 06 00 00"]]],
+    # An index and a constant: a shape of another element or of a kind that no
+    # store takes, slots past the frame, and the code's end before the constant.
+    indexed_addends_of_bytes: ["indexed_addends", :indexed_addends, [[:recode, 0, "E8 05 00 06 00 03 00"]]],
+    indexed_addends_signed_of_words: ["indexed_addends", :indexed_addends, [[:recode, 7, "E9 01 01 07 00 05 FF"]]],
+    indexed_addends_store_vector: ["indexed_addends", :indexed_addends, [[:recode, 14, "EA 04 00 05 00 03 7F"]]],
+    indexed_addends_index_past_frame: ["indexed_addends", :indexed_addends, [[:recode, 0, "E8 05 00 04 00 06 00"]]],
+    indexed_addends_result_past_frame: ["indexed_addends", :indexed_addends, [[:recode, 7, "E9 06 01 05 00 05 FF"]]],
+    indexed_addends_byte_index_past_frame: ["indexed_addends", :indexed_addends, [[:recode, 21, "EB 05 02 06 80"]]],
+    indexed_addends_byte_owner_past_frame: ["indexed_addends", :indexed_addends, [[:recode, 21, "EB 05 06 05 80"]]],
+    indexed_addends_cut_before_constant: ["indexed_addends", :indexed_addends, [[:cut, 20]]],
     # The constant added to a field: a word past its shape's payload, a slot past
     # the frame, a shape of a kind that no store takes, and the code's end before
     # the constant.

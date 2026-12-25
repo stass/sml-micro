@@ -633,6 +633,21 @@ let constructed (operation : Ssa_ir.operation) =
       | Message_step _ | Match _ | Decide _ | Region_block _ ->
           None)
 
+(* A constant in the index of an element: none, or one that a signed byte
+   holds and an element of two bytes, whose steps add it. *)
+let check_addend span (element : Core_type.leaf list) addend =
+  let of_two_bytes =
+    match element with
+    | [ Integer (I16 | U16) ] -> true
+    | [ ( Integer (I8 | I32 | I64 | U8 | U32 | U64)
+        | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _ | Owner | Writer
+        | Function _ ) ]
+    | [] | _ :: _ :: _ ->
+        false
+  in
+  if addend <> 0 && not (of_two_bytes && Core_check.signed_byte addend) then
+    fail Declared span (Printf.sprintf "%d added to the index of an element" addend)
+
 (* [check_instruction cx ~base ~parameters scope instruction]:
    [instruction] is checked where [scope] is seen, and the scope after it
    is returned; [base] is the function's region parameter and
@@ -763,12 +778,14 @@ let check_instruction cx ~base ~parameters scope (instruction : Ssa_ir.instructi
   | Freeze array ->
       let element = elements cx scope span ~writable:true array in
       check_gives span ~defined:instruction.defined [ Vector element ]
-  | Read_element { indexed; index } ->
+  | Read_element { indexed; index; addend } ->
       let element = elements cx scope span ~writable:false indexed in
+      check_addend span element addend;
       leaves cx scope span ~what:"the index" [ Core_check.index_type ] [ index ];
       check_gives span ~defined:instruction.defined element
-  | Write_element { array; index; value } ->
+  | Write_element { array; index; addend; value } ->
       let element = elements cx scope span ~writable:true array in
+      check_addend span element addend;
       leaves cx scope span ~what:"the index" [ Core_check.index_type ] [ index ];
       leaves cx scope span ~what:"the written element" element value;
       check_gives span ~defined:instruction.defined []

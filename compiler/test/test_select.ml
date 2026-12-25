@@ -98,7 +98,8 @@ let step_text ({ opcode; a; second } : Select.step) =
   in
   let rec read (second : Select.second) =
     match second with
-    | Element_at { indexed; index } -> read indexed ^ "[" ^ read index ^ "]"
+    | Element_at { indexed; index; addend } ->
+        read indexed ^ "[" ^ read index ^ (if addend = 0 then "" else Printf.sprintf "%+d" addend) ^ "]"
     | Value { var; word } -> Printf.sprintf "%s.%d" (base_name (Core_name.var_text var)) word
     | Scratch offset -> Printf.sprintf "s%d" offset
     | Result_word offset -> Printf.sprintf "r%d" offset
@@ -285,18 +286,23 @@ let object_accesses () =
   let bytes = var "b" (Vector [ Integer U8 ]) in
   let signed_bytes = var "c" (Vector [ Integer I8 ]) in
   let halves = var "h" (Vector [ Integer U16 ]) in
+  let signed_halves = var "i" (Vector [ Integer I16 ]) in
   let triples = var "t" (Vector [ Integer I32; Integer I32; Integer I32 ]) in
   check_rows "object accesses"
     [
       (Core_ir.Length table, " / object:1 / LEN s0");
       (Length held, " /  / LEN v.0");
-      (Read_element { indexed = table; index = integer I32 2 }, " / object:1 2:1 / LDEW s0[s1]");
-      (Read_element { indexed = held; index = integer I32 2 }, " / 2:1 / LDEW v.0[s0]");
-      (Read_element { indexed = reals; index = integer I32 2 }, " / 2:1 / LDED r.0[s0]");
-      (Read_element { indexed = bytes; index = integer I32 2 }, " / 2:1 / LDEB b.0[s0]");
-      (Read_element { indexed = signed_bytes; index = integer I32 2 }, " / 2:1 / LDEB c.0[s0], SEXT 8");
-      (Read_element { indexed = halves; index = integer I32 2 }, " / 2:1 / LDE h.0[s0]");
-      (Read_element { indexed = triples; index = integer I32 2 }, " / 2:1 / LDE t.0[s0]");
+      (Read_element { indexed = table; index = integer I32 2; addend = 0 }, " / object:1 2:1 / LDEW s0[s1]");
+      (Read_element { indexed = held; index = integer I32 2; addend = 0 }, " / 2:1 / LDEW v.0[s0]");
+      (Read_element { indexed = reals; index = integer I32 2; addend = 0 }, " / 2:1 / LDED r.0[s0]");
+      (Read_element { indexed = bytes; index = integer I32 2; addend = 0 }, " / 2:1 / LDEB b.0[s0]");
+      (Read_element { indexed = signed_bytes; index = integer I32 2; addend = 0 }, " / 2:1 / LDEB c.0[s0], SEXT 8");
+      (Read_element { indexed = halves; index = integer I32 2; addend = 0 }, " / 2:1 / LDEH h.0[s0]");
+      (Read_element { indexed = halves; index = integer I32 2; addend = -1 }, " / 2:1 / LDEH h.0[s0-1]");
+      (Read_element { indexed = signed_halves; index = integer I32 2; addend = 127 }, " / 2:1 / LDEHS i.0[s0+127]");
+      ( Write_element { array = halves; index = integer I32 2; addend = 1; value = [ var "a" (Integer U16) ] },
+        " / 2:1 / STEH@a.0 h.0[s0+1]" );
+      (Read_element { indexed = triples; index = integer I32 2; addend = 0 }, " / 2:1 / LDE t.0[s0]");
     ]
 
 (* A window load copies its base, the owner and then the offset, into two
@@ -307,13 +313,15 @@ let bit_data () =
   let owner = var "o" Owner and offset = var "p" (Integer I32) in
   let image_owner : Core_ir.operand = Constant (Object { object_id = 0; object_type = Owner }) in
   let window ~owner ~offset width displacement : Core_ir.computation =
-    Load_window { owner; offset; width; displacement }
+    Load_window { owner; offset; counted = In_bits; width; displacement }
   in
   let reverse at count operand : Core_ir.computation = Reverse_bytes { at; count; operand } in
   check_rows "bit data"
     [
       (window ~owner ~offset 1 0, " / o:1 p:1 / LDW s0 w1+0");
       (window ~owner ~offset 16 8, " / o:1 p:1 / LDW s0 w16+8");
+      ( Load_window { owner; offset; counted = In_bytes; width = 8; displacement = -3 },
+        " /  / LDBY o.0[p.0-3]" );
       (window ~owner ~offset 33 7, " / o:1 p:1 / LDW s0 w33+7");
       (window ~owner:image_owner ~offset:(integer I32 0) 64 1023, " / object:1 0:1 / LDW s0 w64+1023");
       (reverse U32 2 (var "x" (Integer U32)), "x:1 /  / REV 2");
