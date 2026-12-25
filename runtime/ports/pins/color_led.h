@@ -49,8 +49,8 @@ typedef struct smlm_color_led_port smlm_color_led_port_t;
 /*
  * A generator, of which a board states the port alone.  The driver keeps the rest
  * for the strip that is configured, whose state is so the generator's.  A handler
- * and the engine's thread share the two atomic words, and the others do not change
- * after the configuration.
+ * and the engine's thread share the atomic words, and the others do not change
+ * after the configuration.  ready is the flag of the strip that is configured.
  */
 typedef struct smlm_color_led_generator {
 	const smlm_color_led_port_t	*port;
@@ -60,6 +60,8 @@ typedef struct smlm_color_led_generator {
 	uint32_t			 end;		/* an end policy */
 	_Atomic(uint32_t)		 frame;		/* whose it is */
 	_Atomic(uint32_t)		 ending;	/* 1 while a reset is due */
+	_Atomic(uint32_t)		 refused;	/* 1 while it owes a signal */
+	smlm_ready_t			 ready;
 } smlm_color_led_generator_t;
 
 /* A strip's place: the pad, and the generator that serves it. */
@@ -69,7 +71,7 @@ typedef struct smlm_color_led_strip {
 } smlm_color_led_strip_t;
 
 /*
- * The port's side.  None of the three waits, and none is called while a frame of
+ * The port's side.  None of the four waits, and none is called while a frame of
  * the generator is out.
  *
  * smlm_color_led_store keeps the pixel at place, from 0: its bytes are those of
@@ -88,6 +90,9 @@ typedef struct smlm_color_led_strip {
  * handler has done with its interrupt by then; where it starts none, the generator
  * is quiet from its return.
  *
+ * smlm_color_led_ring rings the port's doorbell, from the handler or the engine's
+ * thread.
+ *
  * A configuration comes with no frame out: a host that gives an engine up waits
  * until its generators are quiet before it starts another.
  */
@@ -96,6 +101,7 @@ void		smlm_color_led_store(const smlm_color_led_port_t *port,
 void		smlm_color_led_off(const smlm_color_led_port_t *port);
 void		smlm_color_led_start(smlm_color_led_generator_t *generator,
 		    uint32_t pin, uint32_t pixels, uint32_t bytes);
+void		smlm_color_led_ring(void);
 void		smlm_color_led_ended(smlm_color_led_generator_t *generator);
 
 /* The driver, whose state for a device is a smlm_color_led_strip_t. */
@@ -128,7 +134,8 @@ extern const uint8_t	smlm_color_led_every_end[SMLM_KINDS_ENDS_ColorLed_strip];
 	    .calls = smlm_color_led_calls, .reset = smlm_color_led_reset, \
 	    .state = &(smlm_color_led_strip_t){				\
 		.generator = &(by), .pin = (pad) },			\
-	    .configure = smlm_color_led_configure, .name = (printed),	\
+	    .configure = smlm_color_led_configure,			\
+	    .ready = &(by).ready, .name = (printed),			\
 	    .admits = (const smlm_range_t[]){				\
 		[SMLM_KINDS_PARAMETER_ColorLed_strip_order] = {		\
 		    (least_order), (greatest_order) },			\

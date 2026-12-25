@@ -65,6 +65,33 @@ send(smlm_color_led_generator_t *g, uint32_t frame)
 }
 
 /*
+ * Says that the frame is the program's again, if it was refused meanwhile.  No
+ * frame is out, so no handler comes between.
+ */
+static void
+tell(smlm_color_led_generator_t *g)
+{
+	if (atomic_load(&g->refused) == 0)
+		return;
+	atomic_store(&g->refused, 0);
+	smlm_device_ready(&g->ready);
+	smlm_color_led_ring();
+}
+
+/*
+ * Notes a refusal, for the signal at the end of the frame.  The frame may have
+ * ended since it was found out, before the note: then the signal is due now.
+ */
+static uint64_t
+refuse(smlm_color_led_generator_t *g, uint32_t status)
+{
+	atomic_store(&g->refused, 1);
+	if (atomic_load(&g->frame) == PROGRAMS)
+		tell(g);
+	return (status);
+}
+
+/*
  * Carries out a reset that is due, with no frame out: the next holder finds the
  * frame off under either policy, and under off the strip is dark first.
  */
@@ -81,11 +108,11 @@ settle(smlm_color_led_generator_t *g)
 static uint64_t
 strip_set(void *state, uint32_t index, uint32_t color, uint32_t third)
 {
-	const smlm_color_led_generator_t *const g = generator_of(state);
+	smlm_color_led_generator_t *const g = generator_of(state);
 
 	(void)third;
 	if (atomic_load(&g->frame) != PROGRAMS)
-		return (SMLM_KINDS_ERROR_ColorLed_strip_set_Busy);
+		return (refuse(g, SMLM_KINDS_ERROR_ColorLed_strip_set_Busy));
 	if (index >= g->pixels)		/* one below 0 among them */
 		return (SMLM_KINDS_ERROR_ColorLed_strip_set_Range);
 	smlm_color_led_store(g->port, index, wire_of(color, g->order));
@@ -101,7 +128,7 @@ strip_show(void *state, uint32_t first, uint32_t second, uint32_t third)
 	(void)second;
 	(void)third;
 	if (atomic_load(&g->frame) != PROGRAMS)
-		return (SMLM_KINDS_ERROR_ColorLed_strip_show_Busy);
+		return (refuse(g, SMLM_KINDS_ERROR_ColorLed_strip_show_Busy));
 	send(g, SHOWN);
 	return (0);
 }
@@ -156,6 +183,8 @@ smlm_color_led_ended(smlm_color_led_generator_t *g)
 	atomic_store(&g->frame, PROGRAMS);
 	if (atomic_load(&g->ending) != 0)
 		settle(g);
+	if (atomic_load(&g->frame) == PROGRAMS)
+		tell(g);
 }
 
 smlm_kinds_calls_ColorLed_strip_t smlm_color_led_calls = {

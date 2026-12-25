@@ -56,6 +56,12 @@ smlm_color_led_start(smlm_color_led_generator_t *generator, uint32_t pin,
 	smlm_pin_drive(pin, false);
 }
 
+void
+smlm_color_led_ring(void)
+{
+	smlm_color_led_script.rings++;
+}
+
 bool
 smlm_color_led_script_end(void)
 {

@@ -204,6 +204,12 @@ frame_ended(uint32_t machine)
 }
 
 void
+smlm_color_led_ring(void)
+{
+	smlm_rp2040_doorbell_ring();
+}
+
+void
 smlm_rp2040_generator_0(void)
 {
 	frame_ended(0);

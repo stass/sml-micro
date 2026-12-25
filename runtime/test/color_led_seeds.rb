@@ -7,9 +7,9 @@
 
 SEEDS = {
   # A store of a pixel while the frame is on the wire.
-  "set_through" => { "return (SMLM_KINDS_ERROR_ColorLed_strip_set_Busy);" => "(void)0;" },
+  "set_through" => { "return (refuse(g, SMLM_KINDS_ERROR_ColorLed_strip_set_Busy));" => "(void)0;" },
   # A second frame while one is.
-  "show_through" => { "return (SMLM_KINDS_ERROR_ColorLed_strip_show_Busy);" => "(void)0;" },
+  "show_through" => { "return (refuse(g, SMLM_KINDS_ERROR_ColorLed_strip_show_Busy));" => "(void)0;" },
   # Two bytes of the order exchanged.
   "exchanged" => { "red << 24 | green << 16" => "green << 24 | red << 16" },
   # An index held to the kind's greatest length.
@@ -27,6 +27,18 @@ SEEDS = {
     "atomic_store(&g->ending, 1);" =>
       "const uint32_t frame = atomic_load(&g->frame);\n\n\tatomic_store(&g->ending, 1);",
     "if (atomic_load(&g->frame) == PROGRAMS &&" => "if (frame == PROGRAMS &&"
+  },
+  # A signal only after a refused show.
+  "set_untold" => {
+    "return (refuse(g, SMLM_KINDS_ERROR_ColorLed_strip_set_Busy));" =>
+      "return (SMLM_KINDS_ERROR_ColorLed_strip_set_Busy);"
+  },
+  # A signal after every frame.
+  "always_told" => { "if (atomic_load(&g->refused) == 0)" => "if (false)" },
+  # A refusal that does not look whether the frame ended before its note.
+  "looks_once" => {
+    "atomic_store(&g->refused, 1);\n\tif (atomic_load(&g->frame) == PROGRAMS)" =>
+      "atomic_store(&g->refused, 1);\n\tif (false)"
   }
 }.freeze
 

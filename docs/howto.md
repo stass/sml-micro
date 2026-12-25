@@ -3916,9 +3916,10 @@ Run from repo root.
   share one state; a direct
   `device->reset` in a firmware is one more indirect call for the bound.
 * **Color LEDs** (`ColorLed.strip`, `basis/kinds/color_led.toml`): the one driver
-  `ports/pins/color_led.{h,c}` over three functions of the port,
-  `smlm_color_led_{store,off,start}`, and one report from its handler,
-  `smlm_color_led_ended`; `color_led.h` has the contract, the timing constants and
+  `ports/pins/color_led.{h,c}` over four functions of the port,
+  `smlm_color_led_{store,off,start,ring}`, and one report from its handler,
+  `smlm_color_led_ended`; signals its watch (`refused` -> `tell`) once the frame is the
+  program's, only after a refused set or show; `color_led.h` has the contract, the timing constants and
   the board's rows (`SMLM_COLOR_LED_UNIT`, `SMLM_COLOR_LED_ENTRY`: a unit = pad +
   the generator's own pin number). Tests: `runtime/test/test_color_led.c` compiles
   the driver in with its atomic words instrumented, so that a frame ends before any

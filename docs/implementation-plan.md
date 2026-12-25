@@ -890,7 +890,7 @@ The three kinds of design §29, decided for 0.1 on 24 December 2026 (design §20
 | D1.8 | After D1.5 and D1.6, on the nRF54L15's board: its converter and its PWM units behind the two kinds, design §24 extended first with the entries, the reference and the three counters; the same board checks. | runtime | M |
 | D1.9 | After D1.4, on the nRF54L15's board: its generator for color LEDs, the block chosen in design §24 first (a PWM unit's sequence or SPI), a pixel expanded at its store; the waveform check on the board. | runtime | M |
 | D1.10 | After A1 and D1.4 to D1.6: the Alif's converter, timers and generator behind the three kinds, design §25 extended first. | runtime | M |
-| D1.11 | After M9a.6 and D1.1: a strip's signal when its frame is the program's again, with the conformance cases of the watch's rule for the kind: a `set` refused during a frame and during a reset is followed by a signal. Seeded: a signal only after a refused `show`. | runtime | S |
+| D1.11 | After M9a.6 and D1.1: a strip's signal when its frame is the program's again, with the conformance cases of the watch's rule for the kind: a `set` refused during a frame and during a reset is followed by a signal. Seeded: a signal only after a refused `show`; one after every frame; a refusal whose frame ends before it is noted. On the board a program that draws at events alone, and is refused its last color, shows it. | runtime | S |
 
 ### M10 · Release
 

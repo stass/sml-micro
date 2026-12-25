@@ -33,6 +33,7 @@ typedef struct smlm_color_led_script {
 	uint32_t			 starts;
 	/* Calls that came while a frame was out, or past the frame. */
 	uint32_t			 forbidden;
+	uint32_t			 rings;
 } smlm_color_led_script_t;
 
 extern smlm_color_led_script_t	smlm_color_led_script;

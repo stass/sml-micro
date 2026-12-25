@@ -1438,11 +1438,12 @@ add_library(smlm_blink_images OBJECT
 target_include_directories(smlm_blink_images PUBLIC
     ${PROJECT_SOURCE_DIR}/ports/arm-m)
 # A board whose table has a color LED needs the driver and a port of it, here the
-# scripted one, on which no frame ends.
+# scripted one, on which no frame ends, and what sets the flag of a signal.
 function(smlm_color_leds_on_host name table)
 	if(table STREQUAL "rp2040/board_kb2040")
 		target_sources(${name} PRIVATE color_led_script.c
-		    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
+		    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c
+		    ${PROJECT_SOURCE_DIR}/src/watches.c)
 	endif()
 endfunction()
 function(smlm_board_program name table pin test images)
@@ -1891,7 +1892,8 @@ set(driver ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
 smlm_color_led_test(test_color_led ${driver})
 foreach(seed_case IN ITEMS "set_through|test_frame" "show_through|test_frame"
     "exchanged|test_orders" "greatest_length|test_range" "frame_kept|test_end"
-    "end_skipped|test_end" "looks_first|test_reset_during_frame")
+    "end_skipped|test_end" "looks_first|test_reset_during_frame"
+    "set_untold|test_signal" "always_told|test_signal" "looks_once|test_signal_race")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)

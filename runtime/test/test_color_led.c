@@ -282,6 +282,86 @@ test_reset_during_frame(smlm_unit_t *unit)
 	}
 }
 
+/* Whether the strip has signaled, and rung the bell, since the last look. */
+static bool
+signaled(void)
+{
+	const bool ready = generator.ready.signaled != 0;
+	const bool rung = port->rings != 0;
+
+	generator.ready.signaled = 0;
+	port->rings = 0;
+	return (ready && rung);
+}
+
+/*
+ * The frame of a show, of the configuration and of a reset is followed by a signal
+ * where a set or a show was refused during it, not before its end, and by none
+ * where nothing was.
+ */
+static void
+test_signal(smlm_unit_t *unit)
+{
+	enum { NOTHING, A_SET, A_SHOW, CASES };
+
+	for (uint32_t during = 0; during < 3; during++)
+	for (uint32_t refused = NOTHING; refused < CASES; refused++) {
+		configure(GRB, OFF);
+		if (during > 0) {
+			SMLM_CHECK(unit, smlm_color_led_script_end());
+			SMLM_CHECK_EQ(unit, show(), OK);
+		}
+		if (during > 1) {
+			SMLM_CHECK(unit, smlm_color_led_script_end());
+			smlm_color_led_reset(&strip);
+		}
+		if (refused == A_SET)
+			SMLM_CHECK_EQ(unit, set(0, 1), SET_BUSY);
+		if (refused == A_SHOW)
+			SMLM_CHECK_EQ(unit, show(), SHOW_BUSY);
+		SMLM_CHECK(unit, !signaled());
+		SMLM_CHECK(unit, smlm_color_led_script_end());
+		SMLM_CHECK_EQ(unit, signaled(), refused != NOTHING);
+		SMLM_CHECK_EQ(unit, set(0, 1), OK);
+		SMLM_CHECK(unit, !signaled());
+	}
+	/* One of an index that is none asks for nothing. */
+	SMLM_CHECK_EQ(unit, set(PIXELS, 1), SET_RANGE);
+	SMLM_CHECK_EQ(unit, show(), OK);
+	SMLM_CHECK(unit, smlm_color_led_script_end());
+	SMLM_CHECK(unit, !signaled());
+	/* A refusal during a frame that a reset follows is told behind the reset. */
+	SMLM_CHECK_EQ(unit, show(), OK);
+	smlm_color_led_reset(&strip);
+	SMLM_CHECK_EQ(unit, set(0, 1), SET_BUSY);
+	SMLM_CHECK(unit, smlm_color_led_script_end());
+	SMLM_CHECK(unit, !signaled());
+	SMLM_CHECK(unit, smlm_color_led_script_end());
+	SMLM_CHECK(unit, signaled());
+}
+
+/*
+ * The frame ends at every point of a set and of a show: one that is refused is
+ * told, now or when the frame has ended.
+ */
+static void
+test_signal_race(smlm_unit_t *unit)
+{
+	enum { POINTS = 6 };
+	uint32_t refused;
+
+	for (uint32_t shows = 0; shows <= 1; shows++)
+	for (uint32_t at = 0; at <= POINTS; at++) {
+		arm(0, 0);
+		configure(GRB, OFF);
+		arm(at, 0);
+		refused = shows != 0 ? show() : set(0, 1);
+		arm(0, 0);
+		(void)smlm_color_led_script_end();
+		SMLM_CHECK_EQ(unit, signaled(), refused != OK);
+	}
+}
+
 /* A frame that ends as soon as it starts leaves the driver ready for the next. */
 static void
 test_short_frame(smlm_unit_t *unit)
@@ -349,6 +429,8 @@ main(int argc, char *argv[])
 		SMLM_UNIT_CASE(test_end),
 		SMLM_UNIT_CASE(test_reset_during_frame),
 		SMLM_UNIT_CASE(test_reset_during_reset),
+		SMLM_UNIT_CASE(test_signal),
+		SMLM_UNIT_CASE(test_signal_race),
 		SMLM_UNIT_CASE(test_short_frame),
 		SMLM_UNIT_CASE(test_holders),
 	};
