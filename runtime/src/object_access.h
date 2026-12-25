@@ -293,6 +293,11 @@ struct smlm_objects {
 	uint32_t		 mark_stack_entries;
 	bool			 collect_always;
 	smlm_collections_t	 collections;
+#ifdef SMLM_STRESS_COLLECT
+	/* The lowest place of the heap, and the words it may lie above it. */
+	uint32_t		 heap_lowest;
+	uint32_t		 heap_shift;
+#endif
 };
 
 /*

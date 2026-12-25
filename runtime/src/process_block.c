@@ -62,10 +62,15 @@ smlm_process_block(const smlm_class_t *c, uint32_t message_limit,
 	    (c->mailbox != 0 ? sizeof(smlm_inbox_t) : 0);
 	const uint32_t ring = c->mailbox != 0 ?
 	    c->mailbox_bytes / SMLM_IMAGE_WORD_BYTES : 0;
+#ifdef SMLM_STRESS_COLLECT
+	const uint32_t shift = heap > 0 ? SMLM_SHIFT_ROOM(heap) : 0;
+#else
+	const uint32_t shift = 0;
+#endif
 	uint64_t memory, ring_at, registrations_at, bytes;
 
 	/* No term passes 2^34, so no sum here nears the end of 64 bits. */
-	memory = (uint64_t)1 + heap + scratch + (uint64_t)3 * heap_map +
+	memory = (uint64_t)1 + heap + shift + scratch + (uint64_t)3 * heap_map +
 	    scratch_map + 2 * SMLM_MARK_STACK_ENTRIES;
 	ring_at = stack_at + ((uint64_t)stack + memory) * SMLM_IMAGE_WORD_BYTES;
 	bytes = registrations_at = ring_at +
@@ -97,9 +102,12 @@ smlm_process_block(const smlm_class_t *c, uint32_t message_limit,
 			.heap_words = heap,
 			.scratch_words = scratch,
 			.mark_stack_entries = SMLM_MARK_STACK_ENTRIES,
+#ifdef SMLM_STRESS_COLLECT
+			.heap_shift = shift,
+#endif
 		},
 	};
-	out->memory.scratch_at = out->memory.heap_at + heap;
+	out->memory.scratch_at = out->memory.heap_at + heap + shift;
 	out->memory.heap_map_at = out->memory.scratch_at + scratch;
 	out->memory.scratch_map_at = out->memory.heap_map_at + heap_map;
 	out->memory.mark_at = out->memory.scratch_map_at + scratch_map;
@@ -125,7 +133,12 @@ smlm_process_block_start(const smlm_process_block_t *block, void *base,
 	    &block->memory, code, &objects))
 		__builtin_trap();
 #ifdef SMLM_STRESS_COLLECT
-	/* A test archive's processes collect at every collection point. */
+	/*
+	 * A test archive's processes collect at every collection point, and
+	 * none of them with a heap that stays.
+	 */
+	if (block->memory.heap_words > 0 && block->memory.heap_shift == 0)
+		__builtin_trap();
 	smlm_objects_collect_always(objects);
 #endif
 	if (c->mailbox != 0) {

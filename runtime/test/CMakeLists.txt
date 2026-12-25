@@ -972,11 +972,20 @@ endif()
 # test build, never installed or staged beside the tools.  Its seeded build
 # makes one strategy spend one more fuel, so the harness sees the runner
 # catch strategies that disagree.
+#
+# Its archive is one that stresses the collector, so the object memory has
+# another layout than the test libraries' archive: it compiles the test
+# support itself.
+smlm_runtime_archive(smlmicro_differential ${SMLM_DISPATCH_DEFINITION}
+    SMLM_EVERY_DISPATCH SMLM_STRESS_COLLECT)
+target_compile_definitions(smlmicro_differential INTERFACE
+    SMLM_STRESS_COLLECT)
 foreach(runner IN ITEMS differential_runner differential_runner_seeded)
-	add_executable(${runner} differential_runner.c runner_start.c shadow.c)
+	add_executable(${runner} differential_runner.c runner_start.c shadow.c
+	    support.c strategies.c unit.c instr.c memory.c assembly.c)
 	target_include_directories(${runner} PRIVATE ${PROJECT_SOURCE_DIR}/src)
-	target_link_libraries(${runner} PRIVATE smlm_section_file smlm_support
-	    smlm_test_base smlmicro_counting smlm_tables)
+	target_link_libraries(${runner} PRIVATE smlm_section_file
+	    smlmicro_differential smlm_tables)
 	target_compile_definitions(${runner} PRIVATE SMLM_EVERY_DISPATCH)
 endforeach()
 target_compile_definitions(differential_runner_seeded PRIVATE
@@ -1183,6 +1192,36 @@ endforeach()
 # collection at every collection point.
 smlm_runtime_archive(smlmicro_collects SMLM_DISPATCH_IS_SWITCH
     SMLM_STRESS_COLLECT)
+target_compile_definitions(smlmicro_collects INTERFACE SMLM_STRESS_COLLECT)
+# The heap that moves at every collection (test_collect_moves), and a seed for
+# each place in which a collection could leave a reference as it was: a slot
+# of a frame, a field of a heap object, a field of a scratch object.
+foreach(seed IN ITEMS "" slot_kept field_kept scratch_kept)
+	set(name test_object_moves)
+	set(archive smlmicro_collects)
+	if(seed)
+		set(name test_object_moves_${seed})
+		set(archive smlmicro_collects_${seed})
+		string(TOUPPER ${seed} seed_macro)
+		smlm_runtime_archive(${archive} SMLM_DISPATCH_IS_SWITCH
+		    SMLM_STRESS_COLLECT SMLM_OBJECT_SEED_${seed_macro})
+		target_compile_definitions(${archive} INTERFACE
+		    SMLM_STRESS_COLLECT)
+	endif()
+	add_executable(${name} test_object.c shadow.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables smlm_vectors
+	    smlm_trace_readers ${archive})
+	add_test(NAME ${name} COMMAND ${name} test_collect_moves)
+	if(seed)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL test_collect_moves: .*test_object\\.c:[0-9]+")
+	endif()
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
 add_executable(engine_runner engine_runner.c engine_start.c runner_devices.c)
 target_link_libraries(engine_runner PRIVATE smlmicro)
 add_executable(engine_runner_collects engine_runner.c engine_start.c runner_devices.c)
@@ -1284,7 +1323,7 @@ foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
 	    SMLM_DISPATCH_IS_${strategy_upper})
 endforeach()
 smlm_app_runner(app_runner_collects smlmicro_collects
-    SMLM_DISPATCH_IS_SWITCH SMLM_STRESS_COLLECT)
+    SMLM_DISPATCH_IS_SWITCH)
 foreach(seed IN ITEMS PEERS_SEED_OUTCOMES_EXCHANGED PEERS_SEED_NO_WAKE
     PEERS_SEED_ORIGIN_OVER_MESSAGE PEERS_SEED_ORIGIN_PARTS_EXCHANGED
     CODEC_SEED_FIELDS_EXCHANGED

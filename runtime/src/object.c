@@ -209,6 +209,10 @@ static void	push(collector_t *c, uint32_t at);
 static uint32_t	destination(const collector_t *c, uint32_t word);
 static writable_t collected(const collector_t *c, uint32_t at);
 static void	update_field(collector_t *c, uint32_t at, uint32_t index);
+#ifdef SMLM_STRESS_COLLECT
+static uint32_t	next_place(const smlm_objects_t *objects);
+static void	shift_heap(collector_t *c);
+#endif
 static void	use_code(smlm_objects_t *objects, const smlm_code_t *code);
 
 bool
@@ -400,6 +404,11 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 	l = *layout;
 	at[0] = l.heap_at;
 	words[0] = l.heap_words;
+#ifdef SMLM_STRESS_COLLECT
+	if (l.heap_shift != 0 && (l.heap_shift != SMLM_SHIFT_ROOM(l.heap_words) ||
+	    ckd_add(&words[0], l.heap_words, l.heap_shift)))
+		return (false);
+#endif
 	at[1] = l.heap_map_at;
 	words[1] = smlm_start_map_words(l.heap_words);
 	at[2] = l.scratch_at;
@@ -435,6 +444,10 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 		.blocks_at = l.blocks_at,
 		.mark_stack_at = l.mark_stack_at,
 		.mark_stack_entries = l.mark_stack_entries,
+#ifdef SMLM_STRESS_COLLECT
+		.heap_lowest = l.heap_at,
+		.heap_shift = l.heap_shift,
+#endif
 	};
 	smlm_objects_reset(o, code);
 	*objects = o;
@@ -444,8 +457,12 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 void
 smlm_objects_reset(smlm_objects_t *objects, const smlm_code_t *code)
 {
-	const smlm_objects_t was = *objects;
+	smlm_objects_t was = *objects;
 
+#ifdef SMLM_STRESS_COLLECT
+	/* Every process begins with its heap in the same place. */
+	was.heap.at = was.heap_lowest;
+#endif
 	*objects = (smlm_objects_t){
 		.near[NEAR_HEAP] = { .words = was.block + was.heap.at,
 		    .map = was.block + was.heap.map_at, .first = was.heap.at },
@@ -460,6 +477,10 @@ smlm_objects_reset(smlm_objects_t *objects, const smlm_code_t *code)
 		.mark_stack_at = was.mark_stack_at,
 		.mark_stack_entries = was.mark_stack_entries,
 		.collect_always = was.collect_always,
+#ifdef SMLM_STRESS_COLLECT
+		.heap_lowest = was.heap_lowest,
+		.heap_shift = was.heap_shift,
+#endif
 	};
 	use_code(objects, code);
 }
@@ -1682,6 +1703,10 @@ smlm_collection_step(smlm_objects_t *objects, smlm_owner_t owner,
 	case UNIT_MORE:
 		return (false);
 	case UNIT_THERE:
+#ifdef SMLM_STRESS_COLLECT
+		if (objects->heap_shift != 0)
+			shift_heap(&c);
+#endif
 		*ended = SMLM_ROOM_THERE;
 		break;
 	case UNIT_HEAP_LIMIT:
@@ -2070,7 +2095,9 @@ top_frame(collector_t *c)
  * once.  No listed slot is a record, so the update leaves the records as
  * marking read them.  Past the bottom frame come the scratch's roots.
  * Bounds for a record whose slot reaches below the stack.  The seeded
- * fault SMLM_OBJECT_SEED_TOP_FRAME_ONLY visits the top frame alone.
+ * fault SMLM_OBJECT_SEED_TOP_FRAME_ONLY visits the top frame alone, and
+ * SMLM_OBJECT_SEED_SLOT_KEPT marks from the last slot of a word of a map but
+ * leaves it as it is in the update.
  */
 static unit_outcome_t
 frame_unit(collector_t *c)
@@ -2085,6 +2112,10 @@ frame_unit(collector_t *c)
 		word = c->frames->stack + s->base + slot;
 		if (!updating(s))
 			return (mark(c, *word, NONE) ? UNIT_MORE : UNIT_BOUNDS);
+#ifdef SMLM_OBJECT_SEED_SLOT_KEPT
+		if (s->slots == 0)
+			return (UNIT_MORE);
+#endif
 		*word = destination(c, *word);
 		return (UNIT_MORE);
 	}
@@ -2521,15 +2552,86 @@ collected(const collector_t *c, uint32_t at)
  * Replaces reference field index of the object whose header is at block
  * word at, as collected() takes it, by its destination, through the writing
  * funnel.  The field's word is one that marking resolved, and nothing here
- * can refuse it.
+ * can refuse it.  The seeded fault SMLM_OBJECT_SEED_FIELD_KEPT leaves the
+ * fields of the heap as they are, and SMLM_OBJECT_SEED_SCRATCH_KEPT those of
+ * the scratch.
  */
 static void
 update_field(collector_t *c, uint32_t at, uint32_t index)
 {
 	writable_t object = collected(c, at);
 
+#ifdef SMLM_OBJECT_SEED_FIELD_KEPT
+	if (object.object.space == SMLM_SPACE_HEAP)
+		return;
+#endif
+#ifdef SMLM_OBJECT_SEED_SCRATCH_KEPT
+	if (object.object.space == SMLM_SPACE_SCRATCH)
+		return;
+#endif
 	put_word(object, 1 + index, destination(c, object.words[1 + index]));
 }
+
+#ifdef SMLM_STRESS_COLLECT
+/*
+ * Where the next move takes the heap: a changing number of words down, or
+ * from too near its lowest place to its highest (SMLM_SHIFT_ROOM()).
+ */
+static uint32_t
+next_place(const smlm_objects_t *objects)
+{
+	uint32_t down = 1 + (uint32_t)(objects->collections.count %
+	    SMLM_SHIFT_MOST);
+
+	if (objects->heap.at - objects->heap_lowest < down)
+		return (objects->heap_lowest + objects->heap_shift);
+	return (objects->heap.at - down);
+}
+
+/*
+ * Moves the whole heap, just collected, to its next place, so that no
+ * address from before the collection names the object it named, whether the
+ * collection moved the object or not, and poisons the words left.  The start
+ * map, whose bits are of words of the heap, stays as it is.
+ *
+ * The reference words are the collection's own, and its update rewrites
+ * them: over a bitmap in which every word is marked, and a block table whose
+ * counts are too high by the distance, destination() gives each word of the
+ * heap the word that far on.  A root that the collection misses, this misses
+ * too, and leaves an address that is wrong.  The units are no step's: the
+ * process pays nothing for them, and nothing counts them.
+ */
+static void
+shift_heap(collector_t *c)
+{
+	smlm_objects_t *objects = c->objects;
+	collection_t *s = c->s;
+	uint32_t from = objects->heap.at, to = next_place(objects);
+	uint32_t used = objects->near[NEAR_HEAP].used, h;
+
+	for (h = 0; h < smlm_start_map_words(used); h++) {
+		c->bits[h] = UINT32_MAX;
+		c->blocks[h] = to - from + h * 32;
+	}
+	h = s->original;
+	s->original = used;
+	s->prefix = used;
+	s->stage = STAGE_UPDATE_TOP;
+	/* Marking took these frames, so no unit refuses one. */
+	while (s->stage != STAGE_SLIDE)
+		if (collect_unit(c) != UNIT_MORE)
+			__builtin_trap();
+	__builtin_memmove(objects->block + to, objects->block + from,
+	    (size_t)used * SMLM_IMAGE_WORD_BYTES);
+	for (uint32_t w = from; w < from + h; w++)
+		if (w < to || w - to >= used)
+			objects->block[w] = SMLM_SHIFT_POISON;
+	objects->heap.at = to;
+	objects->near[NEAR_HEAP].first = to;
+	objects->near[NEAR_HEAP].words = objects->block + to;
+	objects->heap_words = objects->block + to;
+}
+#endif
 
 /*
  * Whether the object found is one the access accepts, for an access that

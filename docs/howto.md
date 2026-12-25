@@ -5078,7 +5078,13 @@ Run from repo root.
   process returned (exit 4 + the reason once a run spends nothing); `bench/images.rb`
   + `bench/run.rb` build w/o a project file, so on the default sizes, and `bench_runner_*`
   runs `main` on its own memory, not the class's; `engine_runner_collects` = archive w/
-  `SMLM_STRESS_COLLECT`, a collection at every point. Test:
+  `SMLM_STRESS_COLLECT`, a collection at every point, each ending by moving the
+  whole heap (`shift_heap()` in `object.c`; room beside the heap =
+  `SMLM_SHIFT_ROOM`, layout field `heap_shift`), so a stale address never names
+  its object; fuel + results as w/o it. The macro changes the layout structs:
+  archives built w/ it define it for their users too (`INTERFACE`), and such a
+  test compiles the test support itself (`differential_runner`), never links
+  `smlm_support`; a mix fails to link (`smlm_objects_init` has another name). Test `test_object_moves` + seeds `*_kept`. Test:
   `compiler/test/end_to_end/apps.rb` (`make check-end-to-end`); QEMU +
   both boards: `arm-m/test_app.c`. Trap: a sanitizer-built `smlm-verify` beside `smlmc`
   fails every build (it writes to stderr).

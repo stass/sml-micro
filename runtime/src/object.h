@@ -135,6 +135,15 @@ typedef enum smlm_space_kind {
  * words; and the mark stack of mark_stack_entries entries of two words, at
  * least one entry where the heap has words.  The seven lie inside the
  * block, apart, and none holds word 0, whose offset is null.
+ *
+ * In a build that stresses the collector (SMLM_STRESS_COLLECT) the
+ * heap_shift words past the heap are also its own: SMLM_SHIFT_ROOM() of
+ * them, and each collection that makes its room ends by moving the whole
+ * heap, its first word included, to another place among them; or 0, and the
+ * heap stays where it is.  No object of a heap that moves comes back to an
+ * address that it had after any of the SMLM_SHIFT_APART collections before
+ * that made their room.  A process begins with its heap in the lowest place,
+ * so an address kept from the process before it may name an object again.
  */
 typedef struct smlm_block_layout smlm_block_layout_t;
 
@@ -149,7 +158,34 @@ struct smlm_block_layout {
 	uint32_t	blocks_at;
 	uint32_t	mark_stack_at;
 	uint32_t	mark_stack_entries;
+#ifdef SMLM_STRESS_COLLECT
+	uint32_t	heap_shift;
+#endif
 };
+
+#ifdef SMLM_STRESS_COLLECT
+/*
+ * Each move takes the heap 1 to SMLM_SHIFT_MOST words down, and from the
+ * lowest place to the highest.  An object only ever moves down within its
+ * heap, so on the way down its address falls at every collection.  The way
+ * down takes more than SMLM_SHIFT_APART moves, whatever the heap.  Two
+ * collections at most SMLM_SHIFT_APART apart, with one return to the top
+ * between them, leave places that differ by the room less twice what as many
+ * moves take, which is the whole heap: farther than an object can have
+ * moved down within it.
+ */
+#define	SMLM_SHIFT_MOST		UINT32_C(7)
+#define	SMLM_SHIFT_APART	UINT32_C(64)
+#define	SMLM_SHIFT_ROOM(heap)	\
+	((heap) + 2 * SMLM_SHIFT_MOST * SMLM_SHIFT_APART)
+/*
+ * The layouts differ from those of a build without the macro, so the function
+ * that takes both has a name of its own: a mix of the two does not link.
+ */
+#define	smlm_objects_init	smlm_objects_init_moving
+/* What the words that such a move leaves hold until they are written. */
+#define	SMLM_SHIFT_POISON	UINT32_C(0xDEADF00D)
+#endif
 
 /* The words of the start map of a space of words words. */
 static inline uint32_t
@@ -278,7 +314,11 @@ typedef struct smlm_objects smlm_objects_t;
 typedef struct smlm_objects_storage smlm_objects_storage_t;
 
 struct smlm_objects_storage {
+#ifdef SMLM_STRESS_COLLECT
+	_Alignas(uint64_t) unsigned char	objects_only[432];
+#else
 	_Alignas(uint64_t) unsigned char	objects_only[424];
+#endif
 };
 
 /*

@@ -5915,6 +5915,180 @@ test_step_collect_in_turns(smlm_unit_t *unit)
 	release(f);
 }
 
+#ifdef SMLM_STRESS_COLLECT
+#define	MOVES_HEAP	128
+#define	MOVES_SLOTS	6
+#define	MOVES_LAG	SMLM_SHIFT_APART
+
+typedef struct moving moving_t;
+
+/* An object memory whose heap moves or stays, and the slots that hold it. */
+struct moving {
+	smlm_objects_storage_t	 storage;
+	smlm_regions_storage_t	 regions;
+	smlm_objects_t		*objects;
+	uint32_t		 stack[STEP_SLOTS];
+	uint32_t		 block[OBJECT_BLOCK_WORDS(MOVES_HEAP, 32)];
+};
+
+static void
+moving_open(smlm_unit_t *unit, moving_t *m, const smlm_code_t *code,
+    uint32_t shift)
+{
+	smlm_block_layout_t layout = object_block_layout(MOVES_HEAP, 32);
+
+	memset(m, 0, sizeof(*m));
+	layout.heap_shift = shift;
+	SMLM_CHECK(unit, smlm_objects_init(&m->storage, m->block,
+	    OBJECT_BLOCK_WORDS(MOVES_HEAP, 32), &layout, code, &m->objects));
+	smlm_objects_bind(m->objects, code, smlm_regions_init(&m->regions,
+	    32 * 4));
+}
+
+/* A PAIR in space of m of scalar and the object that slot to names. */
+static uint32_t
+pair_in(smlm_unit_t *unit, moving_t *m, smlm_space_kind_t space,
+    uint32_t scalar, uint32_t to)
+{
+	const uint32_t payload[2] = { scalar, m->stack[to] };
+	smlm_object_t o;
+
+	if (smlm_create_begin(m->objects, TEST_OWNER, space,
+	    smlm_shape_id(PAIR), 0, 2) != SMLM_CREATE_STARTED ||
+	    smlm_create_step(m->objects, TEST_OWNER, payload, &o) !=
+	    SMLM_CREATE_DONE)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "pair_in"), exit(1);
+	return (smlm_object_word(&o));
+}
+
+/* Puts in slot such a PAIR of the heap. */
+static void
+moving_pair(smlm_unit_t *unit, moving_t *m, uint32_t slot, uint32_t scalar,
+    uint32_t to)
+{
+	m->stack[slot] = pair_in(unit, m, SMLM_SPACE_HEAP, scalar, to);
+}
+
+/* Collects m, and gives the units that its steps took. */
+static void
+moving_collect(smlm_unit_t *unit, moving_t *m, uint32_t pc, uint32_t *units)
+{
+	const smlm_frames_t frames = { .stack = m->stack, .words = STEP_SLOTS,
+	    .base = 0, .pc = pc };
+	smlm_room_outcome_t ended;
+	uint32_t used;
+
+	SMLM_CHECK(unit, smlm_collection_begin(m->objects, TEST_COLLECTOR,
+	    &frames, 1, &ended));
+	*units = 0;
+	while (!smlm_collection_step(m->objects, TEST_COLLECTOR, UINT32_MAX,
+	    &used, &ended))
+		*units += used;
+	*units += used;
+	SMLM_CHECK(unit, ended == SMLM_ROOM_THERE);
+}
+
+/*
+ * A heap that moves at every collection beside one that stays, of the same
+ * objects: PAIRs named by listed slots, one of them replaced before each
+ * collection, and one that a scratch object alone names.  Both hold the same
+ * scalars and take the same units; no pair of the heap that moves is where it
+ * was after any of the MOVES_LAG collections before, and the words that the
+ * move left hold the poison.
+ * The collections go round the places of the heap more than twice.
+ */
+static void
+test_collect_moves(smlm_unit_t *unit)
+{
+	static moving_t moves, stays;
+	static uint32_t had[MOVES_SLOTS][MOVES_LAG];
+	const smlm_access_t load = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(PAIR) };
+	uint32_t scalars[MOVES_SLOTS], names[MOVES_SLOTS];
+	uint32_t age[MOVES_SLOTS] = { 0 };
+	uint32_t random = 1, slot, live, end, was_end, was_at, at, v, pc,
+	    units, held;
+	smlm_asm_t p = { .size = 0 };
+	maps_t m = { .count = 0 };
+	smlm_label_t collects, callee;
+	fixture_t *f;
+
+	collects = smlm_asm_here(&p);
+	map_here(&m, &p, (1u << MOVES_SLOTS) - 1);
+	smlm_op_reserve(&p, 1);
+	smlm_op_halt(&p, 0);
+	callee = smlm_asm_here(&p);
+	smlm_op_halt(&p, 0);
+	f = two_function_fixture(unit, &p, callee, 1, &m);
+	pc = smlm_asm_pc(&p, collects);
+	moving_open(unit, &moves, f->code, SMLM_SHIFT_ROOM(MOVES_HEAP));
+	moving_open(unit, &stays, f->code, 0);
+	smlm_objects_collect_always(moves.objects);
+	smlm_objects_collect_always(stays.objects);
+	/* The first names itself through the last, which holds null still. */
+	for (slot = 0; slot < MOVES_SLOTS; slot++) {
+		scalars[slot] = slot;
+		names[slot] = slot == 0 ? 0 : slot - 1;
+		moving_pair(unit, &moves, slot, slot, names[slot]);
+		moving_pair(unit, &stays, slot, slot, names[slot]);
+	}
+	/* A scratch object names a pair that its slot will not name for long. */
+	held = pair_in(unit, &moves, SMLM_SPACE_SCRATCH, 0, MOVES_SLOTS - 1);
+	(void)pair_in(unit, &stays, SMLM_SPACE_SCRATCH, 0, MOVES_SLOTS - 1);
+	was_at = 1;
+	for (uint32_t round = 0; round < 700; round++) {
+		random = random * 1664525 + 1013904223;
+		slot = (random >> 16) % MOVES_SLOTS;
+		/* Mostly the youngest, so that a few live for long. */
+		if ((random >> 24) % 8 != 0)
+			slot = MOVES_SLOTS - 1;
+		names[slot] = scalars[MOVES_SLOTS - 2];
+		scalars[slot] = 100 + round;
+		age[slot] = 0;
+		moving_pair(unit, &moves, slot, scalars[slot], MOVES_SLOTS - 2);
+		moving_pair(unit, &stays, slot, scalars[slot], MOVES_SLOTS - 2);
+
+		was_end = smlm_frontier(moves.objects, SMLM_SPACE_HEAP);
+		live = (uint32_t)smlm_objects_collections(
+		    moves.objects).live_words;
+		moving_collect(unit, &moves, pc, &units);
+		moving_collect(unit, &stays, pc, &v);
+		SMLM_CHECK(unit, units == v);
+		end = smlm_frontier(moves.objects, SMLM_SPACE_HEAP);
+		live = (uint32_t)smlm_objects_collections(
+		    moves.objects).live_words - live;
+		at = end - live;
+		SMLM_CHECK(unit, at != was_at);
+		for (uint32_t w = was_at; w < was_end; w++)
+			SMLM_CHECK(unit, (w >= at && w < end) ||
+			    moves.block[w] == SMLM_SHIFT_POISON);
+		was_at = at;
+		SMLM_CHECK(unit, smlm_object_load(moves.objects, held, &load,
+		    1, &v) && smlm_object_load(moves.objects, v, &load, 0, &v) &&
+		    v == MOVES_SLOTS - 1);
+
+		for (slot = 0; slot < MOVES_SLOTS; slot++) {
+			SMLM_CHECK(unit, smlm_object_load(moves.objects,
+			    moves.stack[slot], &load, 0, &v) &&
+			    v == scalars[slot]);
+			SMLM_CHECK(unit, smlm_object_load(stays.objects,
+			    stays.stack[slot], &load, 0, &v) &&
+			    v == scalars[slot]);
+			SMLM_CHECK(unit, smlm_object_load(moves.objects,
+			    moves.stack[slot], &load, 1, &v));
+			SMLM_CHECK(unit, v == 0 ? slot == 0 :
+			    smlm_object_load(moves.objects, v, &load, 0, &v) &&
+			    v == names[slot]);
+			for (uint32_t i = 0; i < age[slot] && i < MOVES_LAG; i++)
+				SMLM_CHECK(unit, had[slot][i] !=
+				    moves.stack[slot]);
+			had[slot][age[slot]++ % MOVES_LAG] = moves.stack[slot];
+		}
+	}
+	release(f);
+}
+#endif
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_collect_in_turns),
 	SMLM_UNIT_CASE(test_collection_refuses_changes),
@@ -5928,6 +6102,9 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_collect_no_heap),
 	SMLM_UNIT_CASE(test_collection_contract),
 	SMLM_UNIT_CASE(test_collect_survivors),
+#ifdef SMLM_STRESS_COLLECT
+	SMLM_UNIT_CASE(test_collect_moves),
+#endif
 	SMLM_UNIT_CASE(test_collect_walk),
 	SMLM_UNIT_CASE(test_collect_refusals),
 	SMLM_UNIT_CASE(test_collect_always),
