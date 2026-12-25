@@ -1,0 +1,12 @@
+item(id: :rp2350_boards, title: "The RP2350 boards, the Pico 2 first, have no port", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    The RP2350 follows the RP2040: 520 KB of SRAM, Cortex-M33 cores at 150 MHz with single-precision
+    floating point, the same way of loading over USB, state machines for a color LED's signal, and
+    pico-sdk and TinyUSB as on the RP2040. New to a port are the start, the clocks and the memory
+    protection. It is the chip of the Pico 2. On 24 December 2026 the owner asked about the
+    Pimoroni Pico LiPo 2 XL W and held it not very useful now; it waits until the demonstrations
+    run. That board's own LED and its radio hang on a wireless module that needs a driver and the
+    maker's firmware.
+    """).
+}
