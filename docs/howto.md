@@ -4435,8 +4435,8 @@ Run from repo root.
   exchange}_4`; a test needing another atomic: write it as load + store).
   Library `smlm_rp2040_engine`, seeds `passed_unseen`, `lap_unseen`,
   `sleep_unbounded` (ends in BOOTSEL w/o a result), `exchange_unmasked`. Link: images +
-  schedules (`.images`, app_images.c) and the code of admission.c,
-  container.c, loader.c, verifier.c stay in flash; arena = SRAM left after
+  schedules (`.images`, app_images.c) and the code that no engine run and no
+  interrupt reaches (list derived by the build) stay in flash; arena = SRAM left after
   `.bss`, floor `SMLM_ARENA_BYTES` (128 KiB; ready-made 163; scripted 32: the mode holds 64
   KB of records). Trap: the boot ROM leaves IRQs 6, 15, 16 pending, so
   "quiet" reads enabled lines + the alarms', never all of ISPR. Firmware:

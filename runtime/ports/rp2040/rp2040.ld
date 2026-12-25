@@ -68,8 +68,9 @@ SECTIONS {
 
 	/*
 	 * What no engine and no interrupt reaches: the code that runs at the
-	 * start, once an image, or between two runs of the engine.  The build derives the list from
-	 * the call graph; it is empty in the link that it derives it from.
+	 * start, once an image, or between two runs of the engine.  The build
+	 * derives the list from the call graph; it is empty in the link that it
+	 * derives it from.
 	 */
 	.load : ALIGN(4) {
 		INCLUDE once_code.ld

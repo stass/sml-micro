@@ -1,5 +1,4 @@
 item(id: :rp2040_hot_code_alone_in_ram, title: "27 KB more for programs on the RP2040 against stops that take longer", severity: :medium) {
-  asks(question: "Should the RP2040 keep in SRAM only the functions that a profile finds hot, which gives programs 198 to 204 KB instead of 175 at the same speed, and lets a stop asked for while messages pass take up to 0.6 ms instead of 0.16?").
   idea(name: :hot_by_the_profile, claim: "Leaving in SRAM the functions that the compiler calls hot by the profile, the interrupt handlers and the run-time library, and the rest in flash, gives programs 200 KB and costs no program 3% against the runtime without a profile",
        verdict: :confirmed, evidence: "KB2040, 35 tuning programs: 197,688 bytes at -5.4% (worst -1.4%) with a cutoff of 99.9%, 203,584 at -4.8% (worst +0.5%) with 99%; the longest stop seen 589 us with the cache emptied, against 158 before (records:measurements/2026-12-24-code-in-ram-on-the-rp2040.md@4c6c9f0)").
   body(text: """
@@ -7,6 +6,6 @@ item(id: :rp2040_hot_code_alone_in_ram, title: "27 KB more for programs on the R
     for programs, so no miss in flash delays a stop and the stated bound of 691 us holds. Placing
     by heat leaves the code of messages, timers and replies in flash. Options: (a) keep it;
     (b) take the hot set and state a longer bound, which has to be derived first: a step's
-    cold lines are not in R. Recommendation: (a), until a program lacks the memory.
+    cold lines are not in R. Decided: (a), until a program lacks the memory; then (b) is worth its derivation.
     """).
 }
