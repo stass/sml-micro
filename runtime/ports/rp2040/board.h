@@ -16,6 +16,7 @@
 
 #include "analog.h"
 #include "generator.h"
+#include "input.h"
 #include "pins.h"
 #include "pwm.h"
 

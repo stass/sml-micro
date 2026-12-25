@@ -7,8 +7,9 @@
 /*
  * The devices of the runners: one for each need of the image, bound to it, so
  * an app runs with as many as it asks for.  Their driver keeps little and has no
- * clock: a strip's frame is on the wire until a call is refused for it, and an
- * operation without a result or an argument asks a probe for its signal.  It prints
+ * clock: a strip's frame is on the wire until a call is refused for it, a button is
+ * pressed or let go behind each of its first five reads, and an operation without a
+ * result or an argument asks a probe for its signal.  It prints
  * each call,
  *
  *	S G called DEVICE OPERATION ARGUMENTS = ANSWERS
@@ -33,7 +34,7 @@ enum { RUNNER_DEVICES = 64 };
 typedef struct {
 	uint32_t	slot;		/* of the holder */
 	uint32_t	place;		/* among the holder's devices */
-	uint32_t	serial;		/* the conversions so far */
+	uint32_t	serial;		/* the conversions or reads so far */
 	bool		out;		/* a strip's frame is on the wire */
 	smlm_ready_t	*ready;
 } runner_device_state_t;

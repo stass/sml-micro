@@ -450,9 +450,9 @@ check-cbmc:
 # the images of the blink test (test_blink.c), which then runs here with them on
 # a pin of the host's.
 APP_IMAGES = $(abspath $(BUILD))/app-images/app_images.c
-# The programs that the ready-made firmware of a board is tested with; the last
-# four state no size, for the test of the default memory too.
-READY_PROGRAMS = lamp spin fault crowd rainbow racing numbers words nine event
+# The programs that the ready-made firmware of a board is tested with; numbers, words,
+# nine and event state no size, for the test of the default memory too.
+READY_PROGRAMS = lamp spin fault crowd rainbow racing numbers words nine event button
 READY_APPS = runtime/test/device_apps/ready
 
 app-images: image-tools

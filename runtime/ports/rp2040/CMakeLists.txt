@@ -223,13 +223,16 @@ smlm_need_kinds("the tables of the RP2040's boards")
 foreach(variant IN ITEMS engine passed_unseen lap_unseen sleep_unbounded
     engine_hang exchange_probed exchange_unmasked fast_pulses short_latch)
 	add_library(smlm_rp2040_${variant} STATIC clock.c idle.c shared_words.c
-	    pin.c pwm.c analog.c color_led.c board_kb2040.c
+	    pin.c input.c pwm.c analog.c color_led.c board_kb2040.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
 	target_include_directories(smlm_rp2040_${variant} PUBLIC
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins)
+	# The drivers keep some bytes for each pin: the GPIOs and no more.
+	target_compile_definitions(smlm_rp2040_${variant} PUBLIC SMLM_PINS=30)
 	target_compile_options(smlm_rp2040_${variant} PRIVATE
 	    ${SMLM_FREESTANDING})
 	target_link_libraries(smlm_rp2040_${variant} PUBLIC
@@ -249,7 +252,8 @@ endforeach()
 # for the runner.  Its stack is 4 KB unless its SMLM_STACK_BYTES property
 # says otherwise.  Its link leaves the engine's arena at least 128 KiB, or
 # what its SMLM_ARENA_BYTES property says.  What runs once stays in flash, as the
-# port's list names it, unless its SMLM_ALL_IN_RAM property is set.  Its link
+# port's list names it, unless its SMLM_ALL_IN_RAM property is set; the board's table
+# does in every link.  Its link
 # check runs as a test; its stack bound is smlm_rp2040_bound's.
 set(smlm_rp2040_once ${CMAKE_CURRENT_BINARY_DIR}/once)
 set(smlm_rp2040_once_none ${CMAKE_CURRENT_BINARY_DIR}/once_none)
@@ -480,6 +484,25 @@ if(SMLM_APP_IMAGES)
 	set_property(SOURCE ${PROJECT_SOURCE_DIR}/ports/arm-m/test_default_memory.c
 	    APPEND PROPERTY OBJECT_DEPENDS
 	    "${images}/numbers.img;${images}/nine.img")
+endif()
+
+# The input pins, whose pads the test drives itself, with a program that follows one
+# of them; and its seed, a handler that rings no doorbell, whose loop sleeps on.
+if(SMLM_APP_IMAGES)
+	foreach(test IN ITEMS "input|" "seed_input_unrung|SMLM_RP2040_SEED_INPUT_UNRUNG")
+		string(REPLACE "|" ";" test "${test}")
+		list(GET test 0 name)
+		list(GET test 1 seed)
+		smlm_rp2040_port_test(${name} "test_input.c;input.c;test_pin.c"
+		    engine ${seed})
+		target_compile_options(rp2040_${name} PRIVATE
+		    --embed-dir=${images})
+		target_link_libraries(rp2040_${name} PRIVATE smlm_readymade)
+		set_target_properties(rp2040_${name} PROPERTIES
+		    SMLM_ARENA_BYTES 98304)
+	endforeach()
+	set_property(SOURCE test_input.c APPEND PROPERTY OBJECT_DEPENDS
+	    ${images}/button.img)
 endif()
 
 # The signal of the board's color LED, read back from its pad, with the program

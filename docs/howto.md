@@ -3866,7 +3866,16 @@ Run from repo root.
   a firmware links one. The one driver of `Pin.output` = `ports/pins/pin_driver.c`
   over two functions of the port, `smlm_pin_release` + `smlm_pin_drive`
   (`<port>/pin.c`, which says how it numbers pins); its state for a pin = the
-  pin's place in `smlm_pin_ends`.
+  pin's place in `smlm_pin_ends`. `SMLM_PINS` (pins.h) sizes the drivers' tables;
+  a port short of RAM sets it (RP2040: 30, in its CMakeLists.txt).
+  `Pin.input`: `ports/pins/input_driver.c` over `smlm_input_claim`,
+  `smlm_input_level`, `smlm_input_ask` + `smlm_input_forget` (contract in
+  `input.h`): a read asks the port for the other level; the port's handler takes
+  the asking back, calls `smlm_input_changed`, rings the doorbell. Host test
+  `runtime/test/input_pin.c` (the pin changes at any point of the driver's calls);
+  RP2040: `rp2040/input.c` (level interrupts of the bank, IRQ 13), board test
+  `rp2040_input` (`test_input.c`: the pad drives itself through its own output).
+  A table of a host build takes its inputs from `posix/pin.c`.
   `Pwm.output` alike: `ports/pins/pwm_driver.c` over `smlm_pwm_release`,
   `smlm_pwm_level` + `smlm_pwm_wave` (contract in `pwm.h`; host tests script the
   three: `runtime/test/pad_kinds.c`, or `unused_pads.c`). Unit of an entry = pad
@@ -3953,8 +3962,8 @@ Run from repo root.
 * Examples for a reader who does not know the language: `examples/NAME/NAME.{sml,toml}`,
   a project each (`smlm run` in its directory); `examples_built` in
   `compiler/test/end_to_end/apps.rb` builds every one.
-* **Needs bound at load** (`runtime/src/bound.c` = the record of rows, one for
-  each place of the table, + the judgment; `loader.c` `bind_needs` asks need by
+* **Needs bound at load** (`runtime/src/bound.c` = the record of rows, room for
+  what can be bound at one time: `smlm_bound_room`, + the judgment; `loader.c` `bind_needs` asks need by
   need; `smlm_bound_drop` takes a refused app's back): policy's binding, else
   the image's request where `smlm_policy_t.entries` lets it (`SMLM_EVERY_ENTRY`
   = the ready-made firmware's). Refusal = `smlm_health`'s `refusal`; its line =
@@ -4575,7 +4584,8 @@ Run from repo root.
   `ports/rp2040/once/once_{code,constants}.ld` in the build dir, which `rp2040.ld`
   includes in `.load`, `.load_constants`: the functions of our archives that neither
   `smlm_run`, the idle nor a handler reaches (but `smlm_trace_*`: `SPARED`), and the
-  constants no running code holds the address of. New running code needs nothing.
+  constants no running code holds the address of. A board's table (`board_*.c`) lies in flash by
+  name in `rp2040.ld` (`devices`, `units`, their literals): keep those names in a new one. New running code needs nothing.
   `running_from_flash` of the stack bound (w/ the call path) = a firmware runs
   what the ready-made one does not: add that function to
   `smlm_rp2040_running` (roots of the list; must be linked in the ready-made

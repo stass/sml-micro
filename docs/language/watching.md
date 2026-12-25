@@ -28,8 +28,10 @@ another attempt. So the last color that arrived is always shown in the end, and 
 is, nothing more comes. The rule is short: **who draws at a tick needs no watch; who
 draws at an event watches the device.**
 
-* It works for a device of any kind. One that never refuses anything, such as a pin that
-  is only an output, sends the first message and no other.
+* It works for a device of any kind. For a [button](buttons.md) the message says that
+  the pin has changed since the program last read it. A device that never refuses or
+  changes anything, such as a pin that is only an output, sends the first message and
+  no other.
 * The message says only "try again". What there is, the operation tells.
 * Messages of one watch that wait in the mailbox are one.
 * A device has one watch. A second `Process.watch` of it takes the place of the first.

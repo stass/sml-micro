@@ -125,9 +125,9 @@ typedef void (*vector_t)(void);
  * every exception or interrupt nothing enabled.  PendSV is the firmware's,
  * for tests that run code in a handler; the timer's first and third alarms are
  * the engine's and a test device's, the PWM block's interrupt the PWM outputs',
- * the USB controller's the console's, and the first programmable I/O block's two
- * the ends of the color LEDs' frames (all weak below).  The second alarm ends the
- * idle's sleep, where its handler never runs.
+ * the USB controller's the console's, the first programmable I/O block's two the
+ * ends of the color LEDs' frames, and the GPIO bank's the input pins' (all weak
+ * below).  The second alarm ends the idle's sleep, where its handler never runs.
  */
 #define FAULT	smlm_rp2040_force_reset
 [[gnu::section(".vectors"), gnu::used]]
@@ -141,14 +141,16 @@ static const vector_t smlm_rp2040_vectors[16 + 32] = {
 	FAULT, smlm_rp2040_pwm_irq, smlm_rp2040_usb,		/* 3 to 5 */
 	FAULT, smlm_rp2040_generator_0,				/* 6, 7 */
 	smlm_rp2040_generator_1,				/* 8 */
-	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 9 to 15 */
+	FAULT, FAULT, FAULT, FAULT,				/* 9 to 12 */
+	smlm_rp2040_input_irq, FAULT, FAULT,			/* 13 to 15 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 16 to 23 */
 	FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT, FAULT,	/* 24 to 31 */
 };
 #undef FAULT
 static_assert(TIMER_IRQ_0 + SMLM_RP2040_ALARM_ENGINE == 0 &&
     TIMER_IRQ_0 + SMLM_RP2040_ALARM_DEVICE == 2 && PWM_IRQ_WRAP == 4 &&
-    USBCTRL_IRQ == 5 && PIO0_IRQ_0 == 7 && PIO0_IRQ_1 == 8,
+    USBCTRL_IRQ == 5 && PIO0_IRQ_0 == 7 && PIO0_IRQ_1 == 8 &&
+    IO_IRQ_BANK0 == 13,
     "the handlers' places in the table");
 
 /*
@@ -283,6 +285,13 @@ smlm_rp2040_usb(void)
 /* The wrap of a PWM slice in a firmware with no PWM output. */
 [[gnu::weak]] void
 smlm_rp2040_pwm_irq(void)
+{
+	smlm_rp2040_force_reset();
+}
+
+/* A level that an input pin was asked for, in a firmware with no input. */
+[[gnu::weak]] void
+smlm_rp2040_input_irq(void)
 {
 	smlm_rp2040_force_reset();
 }
@@ -424,6 +433,7 @@ phase_three(uint32_t reason)
 	smlm_rp2040_set_priority(PWM_IRQ_WRAP, SMLM_RP2040_PWM_PRIORITY);
 	smlm_rp2040_set_priority(PIO0_IRQ_0, SMLM_RP2040_LOWEST_PRIORITY);
 	smlm_rp2040_set_priority(PIO0_IRQ_1, SMLM_RP2040_LOWEST_PRIORITY);
+	smlm_rp2040_set_priority(IO_IRQ_BANK0, SMLM_RP2040_LOWEST_PRIORITY);
 	start_guard();
 	witness_start(reason, early_left);
 

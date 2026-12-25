@@ -49,30 +49,42 @@ let spelled_key field =
   if String.for_all is_bare field then field
   else "\"" ^ String.concat "\\\\" (String.split_on_char '\\' field) ^ "\""
 
-(* A value that a parameter admits. *)
-let example : Device_kind.values -> string = function
+(* What a line shows for a parameter: a number that it admits, or the
+   parameter's own name in capitals, in whose place one of its words goes. *)
+let shown_value ({ parameter; values; _ } : Device_kind.parameter) =
+  match values with
   | Flag -> "false"
   | Integers { least; _ } -> string_of_int least
-  | Words words -> Printf.sprintf "\"%s\"" (List.hd words)
+  | Words _ -> Printf.sprintf "\"%s\"" (String.uppercase_ascii parameter)
+
+let choice ({ parameter; values; _ } : Device_kind.parameter) =
+  match values with
+  | Flag | Integers _ -> ""
+  | Words words ->
+    Printf.sprintf ", and %s is one of the words %s"
+      (String.uppercase_ascii parameter)
+      (listed words)
 
 let is_required ({ default; _ } : Device_kind.parameter) = default = None
 
 (* The line of a device, with each parameter that has no default. *)
 let line { field; kind; _ } =
-  let stated ({ parameter; values; _ } : Device_kind.parameter) =
-    Printf.sprintf ", %s = %s" parameter (example values)
+  let required = List.filter is_required kind.parameters in
+  let stated (parameter : Device_kind.parameter) =
+    Printf.sprintf ", %s = %s" parameter.parameter (shown_value parameter)
   in
   let device =
-    match List.filter is_required kind.parameters with
+    match required with
     | [] -> "\"NAME\""
-    | required ->
+    | _ :: _ ->
       Printf.sprintf "{ %s = \"NAME\"%s }" Kind.name_key
         (String.concat "" (List.map stated required))
   in
   Printf.sprintf
     "%s = %s, where NAME is the name that the board prints beside it, such as \
-     D7 or I2C0"
+     D7 or I2C0%s"
     (spelled_key field) device
+    (String.concat "" (List.map choice required))
 
 (* {1 One line} *)
 

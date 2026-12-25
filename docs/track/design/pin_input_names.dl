@@ -1,0 +1,11 @@
+item(id: :pin_input_names, title: "The name that reads an input pin, and a pull that every line states", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  asks(question: "Do you accept Pin.read (button), which answers true while the pin is high, beside Pin.set, and a pull that every line of an input has to state? Names: (1) Pin.read, as Analog.read; (2) Pin.get, as the pair of set. Pull: (1) no default, so button = 'D5' is refused at the build and the message shows pull and its three words; (2) the default none, as Zephyr, CircuitPython and MicroPython have it, where a button without a pull reads as anything and nothing says why; (3) the default up, which fits a button to ground and works against a part that drives its line through a resistor. Recommended: (1) and (1); a default can be added later and breaks no project file.").
+  body(text: """
+    Design 13, An input pin, states both, and basis/kinds/pin.toml declares them; the design had the
+    kind and its pull and no name for the operation. Another name is an edit of the declaration, the
+    driver's table, the examples and the notes, and changes the kind's identification, so images are
+    built again.
+    """).
+}

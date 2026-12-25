@@ -6,6 +6,8 @@ item(id: :device_conformance_cases, title: "No case runs against a kind's fake a
     state the same facts of the driver alone, and the fake answers from a script, so nothing shows
     that a script a test writes is one a driver could answer. The second and third kinds of plan
     rows D1.5 and D1.6 would each write their own; settle the form of a case with the watches of
-    plan row M9a.6, whose rule is the case that matters most.
+    plan row M9a.6, whose rule is the case that matters most. The pins are owed them as well: the
+    driver of Pin.input keeps the watch's rule over a scripted pin (runtime/test/input_pin.c) and on
+    the KB2040, and its fake answers from a script.
     """).
 }

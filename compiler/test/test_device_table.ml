@@ -24,6 +24,7 @@ let kinds =
 let device kind field : Process_entry.device = { field; kind }
 let pin = device "Pin.output"
 let bus = device "Bus.device"
+let button = device "Pin.input" "button"
 
 let process name =
   Printf.sprintf
@@ -144,6 +145,12 @@ let refusals =
       "2:1: [devices] x states no address, a parameter without a default of Bus.device: write " ^ bus_line );
     ( "a name alone for a kind that needs a parameter", Some one_bus, table "x = \"I2C0\"",
       "2:1: [devices] x states no address, a parameter without a default of Bus.device: write " ^ bus_line );
+    ( "a button without its pull", Some [ ("a", [ button ]) ], table "button = \"D5\"",
+      "2:1: [devices] button states no pull, a parameter without a default of Pin.input: write button = { at = \
+       \"NAME\", pull = \"PULL\" }, " ^ where ^ ", and PULL is one of the words down, none and up" );
+    ( "a pull that is no word of the three", Some [ ("a", [ button ]) ],
+      table "button = { at = \"D5\", pull = \"high\" }",
+      "2:23: [devices] button pull: high is none of the words down, none, up" );
     ( "a number out of range", Some one_bus, table "x = { at = \"I2C0\", address = 0x78 }",
       "2:20: [devices] x address is not from 8 to 119" );
     ( "a text for a number", Some one_bus, table "x = { at = \"I2C0\", address = \"8\" }",

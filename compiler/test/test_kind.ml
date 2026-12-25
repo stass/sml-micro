@@ -155,7 +155,8 @@ let release () =
   let stated (kind : Kind.t) = (kind.name, hex kind.identification) in
   Alcotest.(check (list (pair string string)))
     "the kinds, each with its identification"
-    [ ("Analog.input", "22766d49608026a1"); ("ColorLed.strip", "bdc7ae4932278fd1"); ("Pin.output", "0eff753db215f522");
+    [ ("Analog.input", "22766d49608026a1"); ("ColorLed.strip", "bdc7ae4932278fd1"); ("Pin.input", "94e37cae533467db");
+      ("Pin.output", "0eff753db215f522");
       ("Pwm.output", "4c63ee040962afcc") ]
     (List.concat_map
        (fun (declared : Kind.structure) -> List.map stated declared.kinds)

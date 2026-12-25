@@ -6,5 +6,7 @@ item(id: :zephyr_plain_pins, title: "The Zephyr port's board table has LED1 and 
     Under Zephyr a program that names one of them is refused at its load. They need a driver over
     Zephyr's GPIO interface, two functions of runtime/ports/pins/pins.h, and rows in
     runtime/ports/zephyr/nrf54l15/board.c, whose pads of PWM channels stay as they are.
+    The same pins and the four buttons as Pin.input need the four functions of
+    runtime/ports/pins/input.h over the same interface.
     """).
 }

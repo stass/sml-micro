@@ -20,8 +20,10 @@
 #include "smlm_kinds.h"
 #include "smlmicro.h"
 
-/* More than any port numbers. */
+/* More than any port numbers, unless a port's build says how many it does. */
+#ifndef SMLM_PINS
 #define	SMLM_PINS	128
+#endif
 
 /*
  * The port's side.  smlm_pin_release leaves the pin as the board's own reset

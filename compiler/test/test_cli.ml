@@ -410,7 +410,7 @@ let kinds_written () =
   let shared = [ "out/smlm_kinds.h"; "out/smlm_kinds.c"; "out/smlm_kinds_fake.h"; "out/smlm_kinds_fake.c";
       "out/smlm_kinds.table" ] in
   let released =
-    [ "out/smlm_kind_Analog_input.h"; "out/smlm_kind_ColorLed_strip.h"; "out/smlm_kind_Pin_output.h";
+    [ "out/smlm_kind_Analog_input.h"; "out/smlm_kind_ColorLed_strip.h"; "out/smlm_kind_Pin_input.h"; "out/smlm_kind_Pin_output.h";
       "out/smlm_kind_Pwm_output.h" ]
   in
   let paths = Alcotest.(pair (list string) (list string)) in

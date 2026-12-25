@@ -16,11 +16,13 @@
 #define	ANALOG_INPUT_ID	{ 0x22, 0x76, 0x6d, 0x49, 0x60, 0x80, 0x26, 0xa1 }
 #define	COLOR_LED_STRIP_ID						\
 	{ 0xbd, 0xc7, 0xae, 0x49, 0x32, 0x27, 0x8f, 0xd1 }
+#define	PIN_INPUT_ID	{ 0x94, 0xe3, 0x7c, 0xae, 0x53, 0x34, 0x67, 0xdb }
 #define	PIN_OUTPUT_ID	{ 0x0e, 0xff, 0x75, 0x3d, 0xb2, 0x15, 0xf5, 0x22 }
 #define	PWM_OUTPUT_ID	{ 0x4c, 0x63, 0xee, 0x04, 0x09, 0x62, 0xaf, 0xcc }
 #define	PROBE_ID	{ 0x71, 0xcb, 0x84, 0x6b, 0x72, 0xfb, 0x54, 0x9f }
 
-enum { ANALOG_INPUT, COLOR_LED_STRIP, PIN_OUTPUT, PWM_OUTPUT, PROBE, RUNNER_KINDS };
+enum { ANALOG_INPUT, COLOR_LED_STRIP, PIN_INPUT, PIN_OUTPUT, PWM_OUTPUT, PROBE,
+	RUNNER_KINDS };
 
 /* Each table is in the order of the operations' names. */
 static const smlm_operation_t analog_operations[] = {
@@ -30,6 +32,8 @@ static const smlm_operation_t strip_operations[] = {
 	{ .results = 1, .units = 1 },				/* length */
 	{ .arguments = 2, .results = 1, .units = 1 },		/* set */
 	{ .results = 1, .units = 1 } };				/* show */
+static const smlm_operation_t input_operations[] = {
+	{ .results = 1, .units = 1 } };
 static const smlm_operation_t pin_operations[] = {
 	{ .arguments = 1, .units = 1 } };
 static const smlm_operation_t pwm_operations[] = {
@@ -50,6 +54,11 @@ enum { STRIP_PARAMETERS = 2 };
 static const smlm_parameter_t strip_parameters[STRIP_PARAMETERS] = {
 	{ .least = 0, .greatest = 3 }, { .least = 1, .greatest = 65535 } };
 
+/* The pull, a word of three. */
+enum { INPUT_PARAMETERS = 1 };
+static const smlm_parameter_t input_parameters[INPUT_PARAMETERS] = {
+	{ .least = 0, .greatest = 2 } };
+
 static const smlm_kind_t runner_kinds[RUNNER_KINDS] = {
 	[ANALOG_INPUT] = { .operations = analog_operations,
 	    .operation_count = 2, .end_count = 1,
@@ -58,6 +67,10 @@ static const smlm_kind_t runner_kinds[RUNNER_KINDS] = {
 	    .operation_count = 3, .parameters = strip_parameters,
 	    .parameter_count = STRIP_PARAMETERS, .end_count = 2,
 	    .identification = COLOR_LED_STRIP_ID },
+	[PIN_INPUT] = { .operations = input_operations, .operation_count = 1,
+	    .parameters = input_parameters,
+	    .parameter_count = INPUT_PARAMETERS, .end_count = 1,
+	    .identification = PIN_INPUT_ID },
 	[PIN_OUTPUT] = { .operations = pin_operations, .operation_count = 1,
 	    .end_count = 4, .identification = PIN_OUTPUT_ID },
 	[PWM_OUTPUT] = { .operations = pwm_operations, .operation_count = 1,
@@ -145,6 +158,28 @@ pin_set(void *state, uint32_t on, uint32_t b, uint32_t c)
 	print_call(state, 0);
 	printf(" %" PRIu32 " =\n", on);
 	return (0);
+}
+
+/*
+ * A button that joins its pin to ground, pulled up: pressed behind the first read,
+ * let go behind the second, and so on for five changes, each of which signals.
+ */
+static uint64_t
+input_read(void *state, uint32_t a, uint32_t b, uint32_t c)
+{
+	runner_device_state_t *device = state;
+	const uint32_t high = device->serial % 2 == 0;
+
+	(void)a;
+	(void)b;
+	(void)c;
+	print_call(state, 0);
+	printf(" = %" PRIu32 "\n", high);
+	if (device->serial < 5) {
+		device->serial++;
+		smlm_device_ready(device->ready);
+	}
+	return (high);
 }
 
 /*
@@ -294,17 +329,32 @@ static const int64_t strip_values[STRIP_PARAMETERS] = { 0, 1 };
 static const smlm_range_t strip_admits[STRIP_PARAMETERS] = { { 0, 0 },
 	{ 1, 1 } };
 
+/* A button here: pulled up. */
+static const int64_t input_values[INPUT_PARAMETERS] = { 2 };
+static const smlm_range_t input_admits[INPUT_PARAMETERS] = { { 2, 2 } };
+
+/* What the binding of a kind states, and what an entry of it admits. */
+static const struct {
+	const int64_t		*values;
+	const smlm_range_t	*admits;
+} runner_parameters[RUNNER_KINDS] = {
+	[COLOR_LED_STRIP] = { strip_values, strip_admits },
+	[PIN_INPUT] = { input_values, input_admits },
+};
+
 static smlm_device_call_t *const analog_calls[] = { analog_microvolts,
     analog_read };
 static smlm_device_call_t *const strip_calls[] = { strip_length, strip_set,
 	strip_show };
+static smlm_device_call_t *const input_calls[] = { input_read };
 static smlm_device_call_t *const pin_calls[] = { pin_set };
 static smlm_device_call_t *const pwm_calls[] = { pwm_set };
 static smlm_device_call_t *const probe_calls[] = { probe_drop, never,
 	probe_read, probe_ready, never, probe_named, never, probe_wide };
 static smlm_device_call_t *const *const runner_calls[RUNNER_KINDS] = {
 	[ANALOG_INPUT] = analog_calls, [COLOR_LED_STRIP] = strip_calls,
-	[PIN_OUTPUT] = pin_calls, [PWM_OUTPUT] = pwm_calls,
+	[PIN_INPUT] = input_calls, [PIN_OUTPUT] = pin_calls,
+	[PWM_OUTPUT] = pwm_calls,
 	[PROBE] = probe_calls };
 
 static uint32_t
@@ -343,31 +393,30 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 			    smlm_need_at(sections, &app, at);
 			const smlm_kind_t *kind = smlm_kind_identified(
 			    runner_kinds, RUNNER_KINDS, need.kind);
-
-			const bool strip =
-			    kind == &runner_kinds[COLOR_LED_STRIP];
+			uint32_t of;
 
 			if (kind == NULL ||
 			    need.name_bytes >= sizeof(d->fields[at]))
 				return (false);
+			of = (uint32_t)(kind - runner_kinds);
 			memset(d->fields[at], 0, sizeof(d->fields[at]));
 			memcpy(d->fields[at], need.name, need.name_bytes);
 			d->ready[at] = (smlm_ready_t){ 0 };
 			d->states[at] = (runner_device_state_t){ .slot = slot,
 			    .place = place, .ready = &d->ready[at] };
 			d->devices[at] = (smlm_device_t){ .kind = kind,
-			    .calls = runner_calls[kind - runner_kinds],
+			    .calls = runner_calls[of],
 			    .reset = reset, .configure = configure,
 			    .state = &d->states[at], .ready = &d->ready[at],
 			    .name = d->names[at],
-			    .admits = strip ? strip_admits : NULL,
+			    .admits = runner_parameters[of].admits,
 			    .ends = first_end, .end_count = 1, .places = 1 };
 			(void)snprintf(d->names[at], sizeof(d->names[at]),
 			    "D%" PRIu32, at);
 			d->bindings[at] = (smlm_binding_t){
 			    .field = d->fields[at], .class_index = c,
-			    .parameters = strip ? strip_values : NULL,
-			    .parameter_count = strip ? STRIP_PARAMETERS : 0,
+			    .parameters = runner_parameters[of].values,
+			    .parameter_count = kind->parameter_count,
 			    .device = at, .end = 1 };
 		}
 		if (smlm_class_at(sections, c).start > 0)

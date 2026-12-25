@@ -1,0 +1,85 @@
+# Reading a button
+
+A pin can tell your program whether something holds it high (at the supply) or low
+(at ground). The simplest thing to connect is a button.
+
+Put the button between a pin and ground: one leg on `D5`, the other on `GND`. No
+resistor is needed. Then name the pin in the project file:
+
+```toml
+[devices]
+button = { at = "D5", pull = "up" }
+led = "D7"
+```
+
+`pull = "up"` switches on a weak resistor inside the chip that holds the pin high
+while the button is open. Pressed, the button joins the pin to ground, and the pin is
+low. So **a pressed button reads `false`**:
+
+```sml
+datatype message = Changed
+
+fun run (button, led, inbox) =
+  ( case Process.receive inbox of Changed => ()
+  ; Pin.set (led, not (Pin.read button))
+  ; run (button, led, inbox) )
+
+fun main ({button : Pin.input, led : Pin.output}, inbox) : unit =
+  ( Process.watch (button, inbox, Changed)
+  ; run (button, led, inbox) )
+```
+
+The LED is lit while you hold the button. The program uses no time while nothing
+happens: `Process.watch` puts `Changed` into its mailbox once at the start, and then
+each time the pin has changed.
+
+* `Pin.read button` answers `true` while the pin is high and `false` while it is low.
+* Read the pin at each message. The next message comes only when the pin differs from
+  what you read last, so a program that does not read hears nothing more.
+* The message says that the pin changed, not what it is now, and not how often it
+  changed.
+
+## Which pull
+
+| `pull` | Use it for |
+|---|---|
+| `"up"` | a button or switch between the pin and ground |
+| `"down"` | a button or switch between the pin and the supply  |
+| `"none"` | a part that drives the pin both high and low, as a motion sensor does |
+
+The line has to say which. With `"none"` and a button, nothing holds the pin while the
+button is open, and it reads as anything.
+
+Never put more on a pin than the board's own supply gives, 3.3 V on most boards.
+
+## One press, several changes
+
+The metal of a button bounces: for some milliseconds after a press it closes and opens
+again. SMLMicro shows your program what the pin does and hides nothing. An LED that
+follows the button is not bothered. A program that **counts** presses would count too
+many, so it waits until the button has come to rest: at `Changed` it asks for a message
+to itself 20 ms later, and reads the pin then.
+[`examples/button`](../../examples/button/button.sml) does that in a few lines.
+
+A press that is over within those 20 ms is then missed, which takes a very quick finger.
+
+## Which boards
+
+The boards with an RP2040 have input pins: the KB2040 on each pad of its edge, and the
+Raspberry Pi Pico. The other boards do not have them yet.
+
+## A button without wiring
+
+The KB2040's own button, printed `BOOT`, is one that your program can read, with
+`button = { at = "BOOT", pull = "up" }`; the board allows it no other pull. If you hold it
+down while the board starts, the board waits for new firmware instead of running
+your program. [`examples/button`](../../examples/button/button.sml) is written for this
+board: each press lights its own color LED or puts it out.
+
+## When the board says no
+
+* `button states no pull` when you build: add `pull = "up"` to the line, or one of the
+  other two words.
+* `button has D5 already, on line 2. Give each its own.` when you load: one pin is named
+  twice, as an output and as an input. A pin has one use at a time.
+* `this board has no input pin D77`: the message lists the names that the board has.

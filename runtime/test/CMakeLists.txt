@@ -1438,12 +1438,11 @@ add_library(smlm_blink_images OBJECT
 target_include_directories(smlm_blink_images PUBLIC
     ${PROJECT_SOURCE_DIR}/ports/arm-m)
 # A board whose table has a color LED needs the driver and a port of it, here the
-# scripted one, on which no frame ends, and what sets the flag of a signal.
+# scripted one, on which no frame ends.
 function(smlm_color_leds_on_host name table)
 	if(table STREQUAL "rp2040/board_kb2040")
 		target_sources(${name} PRIVATE color_led_script.c
-		    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c
-		    ${PROJECT_SOURCE_DIR}/src/watches.c)
+		    ${PROJECT_SOURCE_DIR}/ports/pins/color_led.c)
 	endif()
 endfunction()
 function(smlm_board_program name table pin test images)
@@ -1451,6 +1450,7 @@ function(smlm_board_program name table pin test images)
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m/${test}.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/posix/pin.c unused_pads.c
@@ -1494,32 +1494,59 @@ smlm_board_test(test_pins_seed_wrong_pin posix/board_desk D7 test_pins
     SMLM_PINS_SEED_WRONG_PIN)
 set_tests_properties(test_pins_seed_wrong_pin PROPERTIES
     PASS_REGULAR_EXPRESSION "board_pins: with one high")
+# The driver of input pins over a pin that changes at any point of its calls.  The
+# seeds: a change behind the look that nothing is asked about, and an end that
+# leaves its asking.
+foreach(seed IN ITEMS "" CHANGE_UNTOLD RESET_KEEPS)
+	string(TOLOWER "test_input_pin_seed_${seed}" name)
+	if(NOT seed)
+		set(name test_input_pin)
+	endif()
+	add_executable(${name} input_pin.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
+	    ${PROJECT_SOURCE_DIR}/src/watches.c)
+	target_include_directories(${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_kinds smlm_tables)
+	add_test(NAME ${name} COMMAND ${name})
+	if(seed)
+		target_compile_definitions(${name} PRIVATE
+		    SMLM_INPUT_SEED_${seed})
+	endif()
+endforeach()
+set_tests_properties(test_input_pin_seed_change_untold PROPERTIES
+    PASS_REGULAR_EXPRESSION "FAIL test_last_level_arrives")
+set_tests_properties(test_input_pin_seed_reset_keeps PROPERTIES
+    PASS_REGULAR_EXPRESSION "FAIL test_reset_forgets")
+
 # The drivers of a pad's other kinds, over a port that the test scripts, and what
 # the tables of the RP2040's boards admit of them.  The seeds: the counter left out
 # of a PWM output's unit, whose second pad is admitted then; the converter's own
 # count handed out; and the microvolts of another reference.
-function(smlm_pad_kinds_test name table first second other)
+function(smlm_pad_kinds_test name table inputs button first second other)
 	add_executable(${name} pad_kinds.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/rp2040/${table}.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
 	    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/ports/rp2040)
 	target_compile_definitions(${name} PRIVATE FIRST="${first}"
-	    SECOND="${second}" OTHER="${other}" ${ARGN})
+	    SECOND="${second}" OTHER="${other}" INPUTS=${inputs} BUTTON_PIN=${button}
+	    ${ARGN})
 	target_link_libraries(${name} PRIVATE smlm_container_samples
 	    smlm_test_base smlmicro smlm_tables smlm_kinds)
 	smlm_color_leds_on_host(${name} rp2040/${table})
 	add_test(NAME ${name} COMMAND ${name})
 endfunction()
-smlm_pad_kinds_test(test_pad_kinds_kb2040 board_kb2040 D4 D5 D6)
-smlm_pad_kinds_test(test_pad_kinds_pico board_pico GP4 GP5 GP6)
-smlm_pad_kinds_test(test_pad_kinds_seed_slice_left_out board_kb2040 D4 D5 D6
+smlm_pad_kinds_test(test_pad_kinds_kb2040 board_kb2040 36 11 D4 D5 D6)
+smlm_pad_kinds_test(test_pad_kinds_pico board_pico 29 30 GP4 GP5 GP6)
+smlm_pad_kinds_test(test_pad_kinds_seed_slice_left_out board_kb2040 36 11 D4 D5 D6
     SMLM_RP2040_SEED_SLICE_LEFT_OUT)
-smlm_pad_kinds_test(test_pad_kinds_seed_count board_kb2040 D4 D5 D6
+smlm_pad_kinds_test(test_pad_kinds_seed_count board_kb2040 36 11 D4 D5 D6
     SMLM_ANALOG_SEED_COUNT)
-smlm_pad_kinds_test(test_pad_kinds_seed_reference board_kb2040 D4 D5 D6
+smlm_pad_kinds_test(test_pad_kinds_seed_reference board_kb2040 36 11 D4 D5 D6
     SMLM_ANALOG_SEED_REFERENCE)
 set_tests_properties(test_pad_kinds_seed_slice_left_out PROPERTIES
     PASS_REGULAR_EXPRESSION "test_two_at_once")
@@ -1937,7 +1964,9 @@ function(smlm_ready_test name test)
 	else()
 		target_sources(${name} PRIVATE
 		    ${PROJECT_SOURCE_DIR}/ports/readymade/report.c
+		    ${PROJECT_SOURCE_DIR}/src/watches.c
 		    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+		    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
 		    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
 		    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c
 		    unused_pads.c

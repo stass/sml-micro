@@ -9,7 +9,8 @@
  * takes to a contact at the board's edge, under the name that the board prints
  * there, and the LED, lit while GPIO 25 is high.  A contact printed with two
  * names at once, as GP26_A0, is listed under each of the two.  Each is listed as
- * an output pin and as a PWM output.
+ * an output pin and as a PWM output, and each but the LED's as an input pin.  The
+ * BOOTSEL button is on the flash's chip select and on no GPIO.
  *
  * Left out: GPIO 23, the mode of the voltage regulator; and GPIO 24 and 29,
  * which sense the supplies.  None of the three reaches the board's edge.
@@ -17,7 +18,7 @@
 
 #include "board.h"
 
-#define	OUTPUTS(ROW)	\
+#define	CONTACTS(ROW)	\
 	ROW(GP0, "GP0", 0)	\
 	ROW(GP1, "GP1", 1)	\
 	ROW(GP2, "GP2", 2)	\
@@ -46,11 +47,14 @@
 	ROW(GP27, "GP27", 27)	\
 	ROW(A1, "A1", 27)	\
 	ROW(GP28, "GP28", 28)	\
-	ROW(A2, "A2", 28)	\
+	ROW(A2, "A2", 28)
+
+#define	PADS(ROW)	\
+	CONTACTS(ROW)	\
 	ROW(LED, "LED", 25)
 
 /* The analog inputs, by the converter's number of each. */
-#define	INPUTS(ROW)	\
+#define	ANALOG(ROW)	\
 	ROW(GP26, "GP26", 0)	\
 	ROW(GP27, "GP27", 1)	\
 	ROW(GP28, "GP28", 2)	\
@@ -66,21 +70,24 @@ const uint32_t smlm_analog_full_scale = 3300000;
 #endif
 
 enum {
-	OUTPUTS(SMLM_PIN_NUMBER)
-	OUTPUTS(SMLM_PWM_NUMBER)
-	INPUTS(SMLM_ANALOG_NUMBER)
+	PADS(SMLM_PIN_NUMBER)
+	CONTACTS(SMLM_INPUT_NUMBER)
+	PADS(SMLM_PWM_NUMBER)
+	ANALOG(SMLM_ANALOG_NUMBER)
 };
 
 static const smlm_unit_t units[] = {
-	OUTPUTS(SMLM_PIN_UNIT)
-	OUTPUTS(SMLM_RP2040_PWM_UNIT)
-	INPUTS(SMLM_RP2040_ANALOG_UNIT)
+	PADS(SMLM_PIN_UNIT)
+	CONTACTS(SMLM_INPUT_UNIT)
+	PADS(SMLM_RP2040_PWM_UNIT)
+	ANALOG(SMLM_RP2040_ANALOG_UNIT)
 };
 
 static const smlm_device_t devices[] = {
-	OUTPUTS(SMLM_PIN_ENTRY)
-	OUTPUTS(SMLM_PWM_ENTRY)
-	INPUTS(SMLM_ANALOG_ENTRY)
+	PADS(SMLM_PIN_ENTRY)
+	CONTACTS(SMLM_INPUT_ENTRY)
+	PADS(SMLM_PWM_ENTRY)
+	ANALOG(SMLM_ANALOG_ENTRY)
 };
 
 const smlm_board_t smlm_board = {

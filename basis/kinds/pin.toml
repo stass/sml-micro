@@ -2,6 +2,20 @@
 
 structure = "Pin"
 
+# A pin whose level the program reads: read answers true while the pin is high.
+# pull is the weak resistor of the pad that holds the pin while nothing else does,
+# and a line states it, since a pin that nothing holds reads as anything.  A watch
+# tells of a level that the last read did not answer.
+[kind.input]
+ends = ["release"]
+default_end = "release"
+
+[kind.input.parameters]
+pull = { words = ["up", "down", "none"] }
+
+[kind.input.operations]
+read = { form = "call", results = ["bool"], price = 1 }
+
 # A pin that the program drives.  Released, it is not driven, as after the
 # board's own reset.
 [kind.output]

@@ -242,6 +242,7 @@ The program stays on the board and starts again whenever the board has power.
 - [docs/language/](docs/language): notes for programmers: how to write a process
   that [waits in several steps](docs/language/waiting.md),
   [regions and locality](docs/language/locality.md),
+  [reading a button](docs/language/buttons.md),
   [reading a voltage](docs/language/analog.md),
   [being told by a device](docs/language/watching.md), and
   [what a pin does when the app ends](docs/language/devices.md).

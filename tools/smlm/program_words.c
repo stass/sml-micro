@@ -158,6 +158,8 @@ say_kind(FILE *to, const project_need_t *need)
 {
 	if (strcmp(need->kind_untrusted, "Pin.output") == 0) {
 		fputs("output pin", to);
+	} else if (strcmp(need->kind_untrusted, "Pin.input") == 0) {
+		fputs("input pin", to);
 	} else {
 		fputs("device of the kind ", to);
 		put(to, need->kind_untrusted);

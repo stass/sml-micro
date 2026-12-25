@@ -1,0 +1,12 @@
+item(id: :refused_parameter_unnamed, title: "A board's refusal of a parameter's value names neither the parameter nor what the board admits", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    button = { at = "BOOT", pull = "down" } builds, and the KB2040 refuses it, since its entry admits
+    up alone. The console says "the value of parameter 1 is not one that BOOT admits" and smlm run
+    "the board does not admit what the line asks for (requested_value_refused)". Neither says pull,
+    nor up. The firmware's table of kinds holds numbers and no names, on purpose; smlm run has the
+    project file and could carry the names of the release's kinds, and the report of the slot could
+    carry the parameter's number and the entry's range. A strip with more pixels than its generator
+    has room for meets the same line.
+    """).
+}

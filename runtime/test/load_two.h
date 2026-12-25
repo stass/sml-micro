@@ -15,6 +15,7 @@
 #include "assembly.h"
 #include "container_samples.h"
 #include "defs.h"
+#include "input.h"
 #include "pins.h"
 #include "refusal_text.h"
 #include "unit.h"
@@ -57,6 +58,8 @@ smlm_load_two(smlm_unit_t *unit, uint32_t kind, const char *first, uint32_t othe
 		    .end = (uint8_t)smlm_kinds_table[kind].end_count },
 		{ .field = "blue", .asked = second,
 		    .end = (uint8_t)smlm_kinds_table[other].end_count } };
+	/* The parameter of an input, the one kind of these that has any. */
+	static const int64_t pull = SMLM_KINDS_WORD_Pin_input_pull_up;
 	uint8_t image[SMLM_SAMPLE_MAX];
 	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
 	smlm_asm_t code = { .size = 0 };
@@ -66,6 +69,11 @@ smlm_load_two(smlm_unit_t *unit, uint32_t kind, const char *first, uint32_t othe
 	smlm_err err;
 
 	line[0] = 0;
+	for (uint32_t i = 0; i < sizeof(needs) / sizeof(needs[0]); i++) {
+		needs[i].values = &pull;
+		needs[i].value_count = smlm_kinds_table[i == 0 ? kind :
+		    other].parameter_count;
+	}
 	memcpy(needs[0].kind, smlm_kinds_table[kind].identification,
 	    sizeof(needs[0].kind));
 	memcpy(needs[1].kind, smlm_kinds_table[other].identification,

@@ -76,6 +76,27 @@ smlm_pwm_wave(uint32_t pad, uint32_t period, uint32_t high)
 	return (port.makes);
 }
 
+void
+smlm_input_claim(uint32_t pin SMLM_UNUSED, uint32_t pull SMLM_UNUSED)
+{
+}
+
+bool
+smlm_input_level(uint32_t pin SMLM_UNUSED)
+{
+	return (false);
+}
+
+void
+smlm_input_ask(uint32_t pin SMLM_UNUSED, bool high SMLM_UNUSED)
+{
+}
+
+void
+smlm_input_forget(uint32_t pin SMLM_UNUSED)
+{
+}
+
 const uint32_t smlm_analog_greatest = 4095;
 
 void
@@ -110,6 +131,41 @@ static const smlm_unit_t *
 unit_of(uint32_t entry)
 {
 	return (&smlm_board.units[smlm_board.devices[entry].unit]);
+}
+
+/*
+ * An output pin at the board's edge is an input too, on a unit of its own, which
+ * signals and takes every pull.  The KB2040's button is an input alone, pulled up.
+ */
+static void
+test_input_entries(smlm_unit_t *unit)
+{
+	const int64_t up = SMLM_KINDS_WORD_Pin_input_pull_up;
+	uint32_t inputs = 0;
+
+	for (uint32_t i = 0; i < smlm_board.device_count; i++) {
+		const smlm_device_t *input = &smlm_board.devices[i];
+		uint32_t output, pin;
+
+		if (input->kind != &smlm_kinds_table[SMLM_KINDS_KIND_Pin_input])
+			continue;
+		inputs++;
+		pin = unit_of(i)->pins[0];
+		SMLM_CHECK_EQ(unit, unit_of(i)->pin_count, 1);
+		SMLM_CHECK(unit, input->state == &smlm_input_ready[pin]);
+		SMLM_CHECK(unit, input->ready == &smlm_input_ready[pin]);
+		SMLM_CHECK_EQ(unit, input->admits[0].greatest, up);
+		output = entry_of(SMLM_KINDS_KIND_Pin_output, input->name);
+		if (pin == BUTTON_PIN) {
+			SMLM_CHECK_EQ(unit, output, smlm_board.device_count);
+			SMLM_CHECK_EQ(unit, input->admits[0].least, up);
+			continue;
+		}
+		SMLM_CHECK_EQ(unit, unit_of(output)->pins[0], pin);
+		SMLM_CHECK(unit, unit_of(output) != unit_of(i));
+		SMLM_CHECK_EQ(unit, input->admits[0].least, 0);
+	}
+	SMLM_CHECK_EQ(unit, inputs, INPUTS);
 }
 
 /* The slice of each GPIO, as the datasheet's table has them. */
@@ -272,6 +328,7 @@ test_two_at_once(smlm_unit_t *unit)
 	const uint32_t pwm = SMLM_KINDS_KIND_Pwm_output;
 	const uint32_t pin = SMLM_KINDS_KIND_Pin_output;
 	const uint32_t analog = SMLM_KINDS_KIND_Analog_input;
+	const uint32_t input = SMLM_KINDS_KIND_Pin_input;
 	char line[256];
 
 	SMLM_CHECK_EQ(unit, smlm_load_two(unit, pwm, FIRST, pwm, SECOND, line,
@@ -288,6 +345,13 @@ test_two_at_once(smlm_unit_t *unit)
 	    sizeof(line)), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_load_two(unit, pwm, FIRST, pin, SECOND, line,
 	    sizeof(line)), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_load_two(unit, input, FIRST, pin, FIRST, line,
+	    sizeof(line)), SMLM_ERR_CATALOG);
+	SMLM_CHECK(unit, strcmp(line, "lamp: blue = \"" FIRST "\": " FIRST
+	    " is the same pin as " FIRST ", which this app itself uses (red)") ==
+	    0);
+	SMLM_CHECK_EQ(unit, smlm_load_two(unit, input, FIRST, input, SECOND, line,
+	    sizeof(line)), SMLM_OK);
 	/* A pad is an input or an output; two inputs share no more than a call. */
 	SMLM_CHECK_EQ(unit, smlm_load_two(unit, analog, "A0", pin, "A0", line,
 	    sizeof(line)), SMLM_ERR_CATALOG);
@@ -296,6 +360,7 @@ test_two_at_once(smlm_unit_t *unit)
 }
 
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_input_entries),
 	SMLM_UNIT_CASE(test_pwm_entries),
 	SMLM_UNIT_CASE(test_pwm_set),
 	SMLM_UNIT_CASE(test_pwm_ends),
