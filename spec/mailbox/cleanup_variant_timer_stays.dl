@@ -1,0 +1,9 @@
+# Broken variant: a cleanup that clears a registration slot and leaves the timer's due time
+# armed, so that it fires in the next process of the slot.
+#
+# Loaded after cleanup.dl. It replaces `timer`.
+#
+# Expected: registration_survives alone.
+
+replaced(rule: :timer).
+leaves(part: :timer, was: k, is: k) if owner(k:).

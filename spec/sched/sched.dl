@@ -1093,12 +1093,21 @@ constant(name: :timer_tranche, value: 4).
 # @section reset_figures
 constant(name: :reset_tranche, value: 4).
 # @end reset_figures
+
+# The cleanup of an ended process is units of its slot at one price: one clears
+# a registration slot, one takes up to cleanup_records records out of the ring,
+# and the last resets the object memory.
+# @section cleanup_figures
+constant(name: :cleanup_step, value: 4).
+constant(name: :cleanup_records, value: 8).
+# @end cleanup_figures
 # @end figures
 
 # A unit costs 1 to MAXSTEP, and a collector step is a unit of its slot.
 forbid config_collector_step if collector_step(fuel: f), maxstep(fuel: m), f > m.
 forbid config_timer_tranche if constant(name: :timer_tranche, value: f), maxstep(fuel: m), f > m.
 forbid config_reset_tranche if constant(name: :reset_tranche, value: f), maxstep(fuel: m), f > m.
+forbid config_cleanup_step if constant(name: :cleanup_step, value: f), maxstep(fuel: m), f > m.
 
 # ---------------------------------------------------------------------------
 # Worked examples: the values a case expects are reached, and no others.

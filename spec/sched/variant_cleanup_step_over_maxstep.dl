@@ -1,0 +1,5 @@
+# @replaces cleanup_figures
+# A unit of a cleanup priced at 17, more than MAXSTEP: an ended slot whose app
+# has a whole turn left would never be emptied.
+constant(name: :cleanup_step, value: 17).
+constant(name: :cleanup_records, value: 8).

@@ -1,0 +1,8 @@
+# Broken variant: an end that leaves the generation as it was, so that the
+# address of the ended process names the next one.
+#
+# Loaded after cleanup.dl. It replaces `named`.
+#
+# Expected: message_reaches_the_next alone.
+
+named(g: 2).

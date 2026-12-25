@@ -697,3 +697,56 @@ class TestWalk < Minitest::Test
     assert_equal labels.uniq.sort, expected.values.flatten.uniq.sort
   end
 end
+
+# The cleanup of an ended process in its steps (cleanup.dl).
+class TestCleanup < Minitest::Test
+  DIR = __dir__
+  EXPECTED = {
+    begins_early: %i[heap_survives message_reaches_the_next registration_survives],
+    ending_takes_answers: %i[discard_miscounted reached_after_end],
+    ending_takes_messages: %i[cleanup_stuck discard_miscounted message_reaches_the_next reached_after_end],
+    generation_kept: %i[message_reaches_the_next],
+    heap_kept: %i[heap_survives],
+    target_stays: %i[registration_survives],
+    timer_stays: %i[registration_survives],
+    uncounted: %i[discard_miscounted],
+    waits_for_the_timer: %i[cleanup_stuck],
+  }.freeze
+
+  def program(*variant) = Strata.program(files: [File.join(DIR, "cleanup.dl"), *variant])
+  def model = @@model ||= program.database.check!
+
+  # The state that steps of these kinds lead to from the start.
+  def walk(*kinds)
+    kinds.reduce("start") { |state, kind| model.fetch(:step, from: state, kind:).to }
+  end
+
+  def test_exploration_covers_the_steps
+    assert_equal model.rows(:kind).map(&:name).sort, model.rows(:step).map(&:kind).uniq.sort
+  end
+
+  # Two messages, a firing and an answer are left behind: five units count four
+  # things, whatever comes for the process in between, and the next one begins
+  # with nothing and is told nothing by the first one's address.
+  def test_what_is_left_is_cleared_and_counted
+    left = %i[sent sent fired answered end]
+    empty = walk(*left, :clear, :send_closed, :clear, :answer_closed, :clear, :clear, :clear)
+    assert_equal "010-0000-000-44", empty
+    assert_equal "120-0000-000-44", walk(*left, *[:clear] * 5, :begin, :send_closed, :answer_closed)
+  end
+
+  # A due time that comes during the cleanup fires nothing and is not counted.
+  def test_a_timer_of_an_ended_process_is_taken_out
+    assert_equal walk(:end, :clear, :clear), walk(:end, :clear, :taken_out, :clear)
+  end
+
+  def test_each_variant_fires_its_constraints_alone
+    variants = Dir[File.join(DIR, "cleanup_variant_*.dl")].to_h { [File.basename(_1, ".dl").delete_prefix("cleanup_variant_").to_sym, _1] }
+    assert_equal EXPECTED.keys, variants.keys.sort
+    EXPECTED.each do |variant, labels|
+      assert_equal labels, program(variants.fetch(variant)).database.check.findings.map(&:label).uniq.sort, variant
+    end
+    forbidden = File.read(File.join(DIR, "cleanup.dl")).scan(/^forbid (\w+)/).flatten.map(&:to_sym)
+    assert_equal forbidden.uniq.sort, EXPECTED.values.flatten.uniq.sort
+  end
+end

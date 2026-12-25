@@ -1,0 +1,8 @@
+# Broken variant: a cleanup that empties the ring and the registrations without counting them.
+#
+# Loaded after cleanup.dl. It replaces `counts`.
+#
+# Expected: discard_miscounted alone.
+
+replaced(rule: :counts).
+counts(k: 1, n: 0).

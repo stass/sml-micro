@@ -1,0 +1,11 @@
+# Broken variant: a send by an address that finds the slot and does not test
+# whether its process still lives.
+#
+# Loaded after cleanup.dl. It replaces `reaches`.
+#
+# Expected: reached_after_end, discard_miscounted, message_reaches_the_next (one
+# that comes once the ring is empty) and cleanup_stuck (a ring that is fed).
+
+replaced(rule: :address_reaches).
+reaches(path: :address, u: 0).
+reaches(path: :address, u: 1).

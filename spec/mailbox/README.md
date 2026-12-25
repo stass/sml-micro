@@ -15,6 +15,8 @@ ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
 | `timer.dl` | The tables of a registration's time and tokens, loaded alone: the ticks of a duration, a timer served late, a receive with a deadline, the words that name a registration; thirteen constraints. |
 | `walk.dl` | Two sends and a receive of two steps each, to a process that ends and restarts, loaded alone; seven constraints. |
 | `walk_variant_*.dl` | The five variants of `walk.dl`. |
+| `cleanup.dl` | The cleanup of an ended process in its units, beside the peers and the timers that still name it, and the process that begins in the slot after it, loaded alone; six constraints. |
+| `cleanup_variant_*.dl` | The nine variants of `cleanup.dl`. |
 | `timer_cases.dl`, `timer_variant_*.dl` | The cases and small runs of `timer.dl`, and its twelve variants. |
 | `variant_*.dl` | Thirty variants, each with one broken rule. Each is loaded after both files and replaces or adds the rules it names. |
 | `cases/bounds.dl` | The bounds. Every test loads it; alone it is the exhaustive exploration. |
@@ -95,6 +97,19 @@ The decisions a variant replaces are small relations of their own, each guarded 
 | `sent_not_in_ring` | A send that succeeds has its record in the ring. | `published_first`: it was taken before the send ended. |
 | `full_with_room` | `Full` means that the records in the ring leave no room. | `room_reserved`: a send under way holds room. |
 | `record_given_up` | The record that a receive unpacks stays at the head until the receive's last step. | `removed_first`: the record leaves with the first step. |
+
+## The cleanup of an ended process
+
+`mailbox.dl` makes the cleanup one step. The engine's takes a unit for each registration slot, one for a bounded number of the ring's records and one for the heap (design section 12, "Failure and supervision"), and between any two of them another process sends, a holder of a reply address answers and a due time comes. `cleanup.dl` holds what that may not change.
+
+| Constraint | Rule | Broken variants |
+|---|---|---|
+| `registration_survives` | A process begins with no timer, firing, reply target or answer of an earlier one in its slot. | `timer_stays`: the due time of a cleared timer stays armed; `target_stays`: a target still waits; `begins_early`: a process begins before the cleanup is done. |
+| `heap_survives` | It begins with an empty heap. | `heap_kept`; `begins_early` |
+| `message_reaches_the_next` | A message is in the ring of the incarnation it was sent to and of no other. | `generation_kept`: the address of the ended process names the next one; `begins_early`; `ending_takes_messages` |
+| `reached_after_end` | From the end on no send, answer or firing reaches the slot, its cleanup under way or done. | `ending_takes_messages`, `ending_takes_answers`: a path that does not test whether the process lives. |
+| `discard_miscounted` | An empty slot has counted exactly the messages, firings and answers that its process left. | `uncounted`; `ending_takes_messages`; `ending_takes_answers` |
+| `cleanup_stuck` | The cleanup always has a next unit until the slot is empty: it waits for nobody. | `waits_for_the_timer`: a cleanup that leaves a timer to its due time; `ending_takes_messages` |
 
 ## The outcomes of an ordinary send
 

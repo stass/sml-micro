@@ -1,0 +1,10 @@
+# Broken variant: a reply that finds the target of an ended process before the
+# cleanup has cleared it.
+#
+# Loaded after cleanup.dl. It replaces `reaches`.
+#
+# Expected: reached_after_end and discard_miscounted.
+
+replaced(rule: :target_reaches).
+reaches(path: :target, u: 0).
+reaches(path: :target, u: 1).

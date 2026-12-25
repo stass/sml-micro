@@ -17,7 +17,7 @@ The test takes about three and a half minutes.
 | `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `period_overshoot_q.dl`, `yield_112.dl`, `review_cap17.dl`, `books_in_flight.dl`, `collect_phase_price.dl`, `remainder_two_procs.dl`, `remainder_three_procs.dl`, `halt_20_slots.dl` | Worked examples with the design's constants, and the cases of the external reviews. |
 | `cases/uncapped_*.dl` | The books of an engine whose images state no weight and no cap, on the prices of a counting loop: the replay of processes that the interpreter runs (`runtime/test/test_processes.c`) reads their states. |
 | `cases/cap_sweep.dl` | The base of the sweep over caps 16 to 32. |
-| `variant_*.dl` | Twenty deliberately broken rule sets. |
+| `variant_*.dl` | Twenty-three deliberately broken rule sets. |
 | `test_sched.rb` | For every case: no finding, the exact number of states, the standings reached. For every variant: the constraints that fire. |
 
 ## State encoding
@@ -146,6 +146,7 @@ All of section 11, "Engine loop" and "Scheduling across apps".
 | "A halt is one bounded change": the halt batch and the price of a halt tranche by the slots it visits | `halt_batch`, `halt_price` (section `halt_figures`), `halt_tranche`, `config_halt_tranche`, `config_halting` |
 | "A due entry is passed by nothing that was not due before it": the one price of the timers' tranche | `constant` row `timer_tranche` (section `timer_figures`), `config_timer_tranche` |
 | "starting the reset of each device of an ended process, one bounded call for each": the one price of the tranche, a hypothesis like every tranche price until gate G7b settles it on a board (tracker `device_call_cost`); that nothing else of an end is mandatory, and that an unpaid start is kept, is the scheduler model's | `constant` row `reset_tranche` (section `reset_figures`), `config_reset_tranche` |
+| "collection, the clearing of a frame stack and the cleanup of an ended process are charged per bounded step of the slot": the one price of a unit of a cleanup and the records of a ring that one unit takes, a hypothesis until a board measures it | `constant` rows `cleanup_step`, `cleanup_records` (section `cleanup_figures`), `config_cleanup_step` |
 | Section 6, "A step pays for advancing its cursor", "The price of the next step comes from its phase": the units of each phase, one price per step covering its ending, the move chunk and the payload stretch | `collector_phase`, `collector_step`, `constant` rows `move_chunk` and `payload_stretch` (section `collector_figures` inside section `collector`), `config_collector_step` |
 | The table of "The turn is judged when it is next": out of fuel, yielded, waiting, ended | The `:run` rules: unit, end (section `loop`), yield (section `yield`), the two waiting rules; section `kill` |
 | "Polls"; "Single-step mode" | `runs`, `ends`, `run_mode`, `poll_distance`, `unpolled_window`, `turn_ends_early`, `negative_credit` |
@@ -183,6 +184,7 @@ A variant file begins with `# @replaces name`. The test builds its program from 
 | `variant_halt_batch_over_maxstep` | A halt batch of 16, whose full tranche costs 17 | `config_halt_tranche` (`review_cap17`) |
 | `variant_collector_step_over_maxstep` | A slide step priced at 17 | `config_collector_step` (`review_cap17`) |
 | `variant_timer_tranche_over_maxstep` | A tranche of the source of timers priced at 17 | `config_timer_tranche` (`review_cap17`) |
+| `variant_cleanup_step_over_maxstep` | A unit of a cleanup priced at 17 | `config_cleanup_step` (`review_cap17`) |
 | `variant_reset_tranche_over_maxstep` | The start of a reset priced at 17 | `config_reset_tranche` (`review_cap17`) |
 
 Every constraint of `sched.dl` fires in some variant or configuration test. A constraint that follows from others is not stated: an app's spending in a round is bounded by `round_conservation` with `negative_deficit` and `negative_credit`, and a period's by `period_conservation` with `negative_allowance` and `negative_credit`.

@@ -1,0 +1,194 @@
+# SMLMicro mailbox: the cleanup of an ended process in its steps, explored
+# exhaustively beside everything that can still reach for the process. Loaded
+# alone: it shares nothing with mailbox.dl, whose cleanup is one step, the last
+# of these.
+#
+# One process has a timer in registration slot 1, a reply target in slot 2, a
+# ring of two records and a heap. It ends once, its cleanup takes a unit at a
+# time, and one process begins in the slot after it. Its peers hold what the
+# first one gave them: its address, the address of its target; and they know the
+# service. A record or a registration keeps the incarnation that it was for.
+
+# The decisions a variant replaces.
+relation replaced(rule: symbol).
+
+# What a step is and who takes it: peer 1 of a peer or of the timers' source, 0
+# of the slot itself. arrives is 1 where the peer was told that it reached the
+# process.
+relation kind(name: symbol, peer: 0..1, arrives: 0..1) lone per name.
+kind(name: :sent,        peer: 1, arrives: 1).
+kind(name: :send_closed, peer: 1, arrives: 0).
+kind(name: :told,        peer: 1, arrives: 1).
+kind(name: :answered,    peer: 1, arrives: 1).
+kind(name: :answer_closed, peer: 1, arrives: 0).
+kind(name: :fired,       peer: 1, arrives: 1).
+kind(name: :taken_out,   peer: 1, arrives: 0).
+kind(name: :end,         peer: 0, arrives: 0).
+kind(name: :clear,       peer: 0, arrives: 0).
+kind(name: :begin,       peer: 0, arrives: 0).
+
+# A reachable state. The id writes out the columns in order:
+#
+#   u g     the process: u 1 live, 0 ended; g the incarnation in the slot, or
+#           the last one
+#   c       the units its cleanup still owes, 0 when the slot is empty or lives:
+#           4 clears slot 2, 3 slot 1, 2 a record of the ring, 1 the heap
+#   a       whose timer is armed in slot 1, 0 for none
+#   f       whose timer has fired and waits, 0 for none
+#   t       whose target waits in slot 2, 0 for none
+#   y       whose target has an answer that waits, 0 for none
+#   x z     whom the messages of the ring were sent to, oldest first, 0 for none
+#   h       whose objects are in the heap, 0 for none
+#   w d     what the first process held at its end, and what the cleanup has
+#           counted: messages, firings and answers that nobody received
+relation st(id: string, u: 0..1, g: 1..2, c: 0..4, a: 0..2, f: 0..2, t: 0..2, y: 0..2,
+            x: 0..2, z: 0..2, h: 0..2, w: 0..4, d: 0..4) lone per id.
+relation next(from: string, kind: kind, u: 0..1, g: 1..2, c: 0..4, a: 0..2, f: 0..2, t: 0..2,
+              y: 0..2, x: 0..2, z: 0..2, h: 0..2, w: 0..4, d: 0..4).
+relation step(from: string, kind: kind, to: string).
+
+st(id: "start", u: 1, g: 1, c: 0, a: 1, f: 0, t: 1, y: 0, x: 0, z: 0, h: 1, w: 0, d: 0).
+st(id: cat(hex(u, 1), hex(g, 1), hex(c, 1), "-", hex(a, 1), hex(f, 1), hex(t, 1), hex(y, 1), "-",
+           hex(x, 1), hex(z, 1), hex(h, 1), "-", hex(w, 1), hex(d, 1)),
+   u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:) if
+  next(u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:).
+step(from:, kind:, to: s) if
+  next(from:, kind:, u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:),
+  st(id: s, u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:).
+
+# --- the decisions a variant may replace -----------------------------------
+
+# Where a path into the process goes on: to a live process alone.
+relation reaches(path: symbol, u: 0..1).
+reaches(path: :address, u: 1) if not replaced(rule: :address_reaches).
+reaches(path: :service, u: 1) if not replaced(rule: :service_reaches).
+reaches(path: :target,  u: 1) if not replaced(rule: :target_reaches).
+
+# The incarnations that the first one's address names.
+relation named(g: 1..2).
+named(g: 1).
+
+# The units owed from which a process begins in the slot.
+relation begins(c: 0..4).
+begins(c: 0) if not replaced(rule: :begins).
+
+# What the unit that clears a slot leaves of it, and what the last leaves of the
+# heap: nothing.
+relation leaves(part: symbol, was: 0..2, is: 0..2).
+leaves(part: p, was: k, is: 0) if part(name: p), owner(k:), not replaced(rule: p).
+relation part(name: symbol).
+part(name: :timer).
+part(name: :target).
+part(name: :heap).
+relation owner(k: 0..2).
+owner(k: 0).
+owner(k: 1).
+owner(k: 2).
+
+# What the timer of slot 1 may be when the unit that clears it runs: anything.
+relation clears_with(a: 0..2).
+clears_with(a: k) if owner(k:), not replaced(rule: :clears_with).
+
+# What a unit counts of the one thing that it discards.
+relation counts(k: 0..2, n: 0..1).
+counts(k: 0, n: 0).
+counts(k: 1, n: 1) if not replaced(rule: :counts).
+counts(k: 2, n: 1).
+
+relation held(k: 0..2, n: 0..1).
+held(k: 0, n: 0).
+held(k: 1, n: 1).
+held(k: 2, n: 1).
+
+# --- the peers and the timers' source ---------------------------------------
+
+# A message by the first incarnation's address, and one by the service, which
+# means whichever process is there.
+relation into(id: string, path: symbol, for: 1..2).
+into(id:, path: :address, for: 1) if st(id:, u:, g:), reaches(path: :address, u:), named(g:).
+into(id:, path: :service, for: g) if st(id:, u:, g:), reaches(path: :service, u:).
+# Where the first one's address names nothing: no process lives, or another does.
+relation closed(u: 0..1, g: 1..2).
+closed(u:, g:) if bit(u:), incarnation(g:), not reaches(path: :address, u:).
+closed(u:, g:) if bit(u:), incarnation(g:), not named(g:).
+relation bit(u: 0..1).
+bit(u: 0).
+bit(u: 1).
+relation incarnation(g: 1..2).
+incarnation(g: 1).
+incarnation(g: 2).
+
+next(from: s, kind: v, u:, g:, c:, a:, f:, t:, y:, x: k, z: 0, h:, w:, d:) if
+  st(id: s, u:, g:, c:, a:, f:, t:, y:, x: 0, h:, w:, d:), into(id: s, path: p, for: k), says(path: p, kind: v).
+next(from: s, kind: v, u:, g:, c:, a:, f:, t:, y:, x:, z: k, h:, w:, d:) if
+  st(id: s, u:, g:, c:, a:, f:, t:, y:, x:, z: 0, h:, w:, d:), x > 0, into(id: s, path: p, for: k),
+  says(path: p, kind: v).
+relation says(path: symbol, kind: kind).
+says(path: :address, kind: :sent).
+says(path: :service, kind: :told).
+next(from: s, kind: :send_closed, u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:) if
+  st(id: s, u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:), closed(u:, g:).
+
+# The answer to the first incarnation's target, whose serial names it for ever.
+next(from: s, kind: :answered, u:, g:, c:, a:, f:, t: 0, y: 1, x:, z:, h:, w:, d:) if
+  st(id: s, u:, g:, c:, a:, f:, t: 1, y: 0, x:, z:, h:, w:, d:), reaches(path: :target, u:).
+next(from: s, kind: :answer_closed, u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:) if
+  st(id: s, u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:), not reaches(path: :target, u:).
+next(from: s, kind: :answer_closed, u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:) if
+  st(id: s, u:, g:, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:), t != 1.
+
+# The due time of the timer in slot 1: it fires in a live process, and is taken
+# out where the process has ended.
+next(from: s, kind: :fired, u: 1, g:, c:, a: 0, f: k, t:, y:, x:, z:, h:, w:, d:) if
+  st(id: s, u: 1, g:, c:, a: k, f: 0, t:, y:, x:, z:, h:, w:, d:), k > 0.
+next(from: s, kind: :taken_out, u: 0, g:, c:, a: 0, f:, t:, y:, x:, z:, h:, w:, d:) if
+  st(id: s, u: 0, g:, c:, a: k, f:, t:, y:, x:, z:, h:, w:, d:), k > 0.
+
+# --- the slot ---------------------------------------------------------------
+
+next(from: s, kind: :end, u: 0, g: 1, c: 4, a:, f:, t:, y:, x:, z:, h:, w: i + j + k + l, d: 0) if
+  st(id: s, u: 1, g: 1, a:, f:, t:, y:, x:, z:, h:),
+  held(k: f, n: i), held(k: y, n: j), held(k: x, n: k), held(k: z, n: l).
+
+next(from: s, kind: :clear, u: 0, g:, c: 3, a:, f:, t: r, y: 0, x:, z:, h:, w:, d: d + n) if
+  st(id: s, u: 0, g:, c: 4, a:, f:, t:, y:, x:, z:, h:, w:, d:),
+  leaves(part: :target, was: t, is: r), counts(k: y, n:), d + n <= 4.
+next(from: s, kind: :clear, u: 0, g:, c: 2, a: r, f: 0, t:, y:, x:, z:, h:, w:, d: d + n) if
+  st(id: s, u: 0, g:, c: 3, a:, f:, t:, y:, x:, z:, h:, w:, d:),
+  clears_with(a:), leaves(part: :timer, was: a, is: r), counts(k: f, n:), d + n <= 4.
+# A unit takes one record; the ring is empty when it finds none left behind it.
+next(from: s, kind: :clear, u: 0, g:, c: 2, a:, f:, t:, y:, x: z, z: 0, h:, w:, d: d + n) if
+  st(id: s, u: 0, g:, c: 2, a:, f:, t:, y:, x:, z:, h:, w:, d:), z > 0, counts(k: x, n:), d + n <= 4.
+next(from: s, kind: :clear, u: 0, g:, c: 1, a:, f:, t:, y:, x: 0, z: 0, h:, w:, d: d + n) if
+  st(id: s, u: 0, g:, c: 2, a:, f:, t:, y:, x:, z: 0, h:, w:, d:), counts(k: x, n:), d + n <= 4.
+next(from: s, kind: :clear, u: 0, g:, c: 0, a:, f:, t:, y:, x:, z:, h: r, w:, d:) if
+  st(id: s, u: 0, g:, c: 1, a:, f:, t:, y:, x:, z:, h:, w:, d:), leaves(part: :heap, was: h, is: r).
+
+next(from: s, kind: :begin, u: 1, g: 2, c: 0, a:, f:, t:, y:, x:, z:, h:, w:, d:) if
+  st(id: s, u: 0, g: 1, c:, a:, f:, t:, y:, x:, z:, h:, w:, d:), begins(c:).
+
+# --- the constraints --------------------------------------------------------
+
+# Nothing of an earlier incarnation is in the slot of a live process.
+forbid registration_survives if st(id:, u: 1, g:, a: k), k > 0, k != g.
+forbid registration_survives if st(id:, u: 1, g:, f: k), k > 0, k != g.
+forbid registration_survives if st(id:, u: 1, g:, t: k), k > 0, k != g.
+forbid registration_survives if st(id:, u: 1, g:, y: k), k > 0, k != g.
+forbid heap_survives if st(id:, u: 1, g:, h: k), k > 0, k != g.
+
+# A message is in the ring of the incarnation that it was sent to.
+forbid message_reaches_the_next if st(id:, u: 1, g:, x: k), k > 0, k != g.
+forbid message_reaches_the_next if st(id:, u: 1, g:, z: k), k > 0, k != g.
+
+# From the end on nothing is told that it reached the process.
+forbid reached_after_end if step(from: s, kind: v), kind(name: v, peer: 1, arrives: 1), st(id: s, u: 0).
+
+# A slot that is empty has counted exactly what its process left.
+forbid discard_miscounted if st(id:, u: 0, c: 0, w:, d:), w != d.
+
+# The cleanup never waits for anybody and nobody gives it more to do, so its
+# units end. The counts stop at four: one that is fed goes on past every bound
+# and has no unit here.
+relation goes_on(id: string).
+goes_on(id: s) if step(from: s, kind: :clear).
+forbid cleanup_stuck if st(id: s, u: 0, c:), c > 0, not goes_on(id: s).

@@ -1,0 +1,9 @@
+# Broken variant: a cleanup that waits for the due time of a timer of the ended
+# process instead of taking it out.
+#
+# Loaded after cleanup.dl. It replaces `clears_with`.
+#
+# Expected: cleanup_stuck alone.
+
+replaced(rule: :clears_with).
+clears_with(a: 0).

@@ -1,0 +1,8 @@
+# Broken variant: a process begins in a slot whose cleanup is still under way.
+#
+# Loaded after cleanup.dl. It replaces `begins`.
+#
+# Expected: heap_survives, message_reaches_the_next, registration_survives.
+
+replaced(rule: :begins).
+begins(c:) if st(c:).
