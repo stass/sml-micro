@@ -169,6 +169,7 @@ module Rp2040Suite
     plain_case("compiled programs, seed: a heap with room enough", "app_seed_room_enough",
                failed_at("heap_limit_beside_return: ended by"), seconds: LONG),
     plain_case("a blinking pin and its end policies", "blink", outcome(:passed)),
+    plain_case("what programs that state no size take", "default_memory", outcome(:passed)),
     plain_case("a blinking pin, seed: a policy that holds the level", "blink_seed_held", failed_at("board_led: changes, not")),
     plain_case("every pin of the board's table", "pins", outcome(:passed)),
     plain_case("every pin, seed: one driven in another's place", "seed_wrong_pin", failed_at("board_pins: with one high")),

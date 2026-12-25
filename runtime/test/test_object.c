@@ -28,7 +28,9 @@
 #include "instr.h"
 #include "load.h"
 #include "object.h"
+#include "object_block.h"
 #include "shadow.h"
+#include "smlm_budget.h"
 #include "smlm_image.h"
 #include "smlm_sched.h"
 #ifdef SMLM_EVERY_DISPATCH
@@ -5013,6 +5015,100 @@ test_collect_in_steps(smlm_unit_t *unit)
 }
 
 /*
+ * The units of each phase, and of its longest step, of a collection in a heap
+ * of heap words that is full of dead objects but for the first, whose one pair
+ * lives; steps are as long as their phase allows.
+ */
+typedef struct full_heap {
+	uint32_t	units[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1];
+	uint32_t	longest[SMLM_SCHED_COLLECTOR_STEP_COUNT + 1];
+} full_heap_t;
+
+static full_heap_t
+collect_full_heap(smlm_unit_t *unit, uint32_t heap)
+{
+	const smlm_block_layout_t layout = object_block_layout(heap, 32);
+	const uint32_t words = OBJECT_BLOCK_WORDS(heap, 32);
+	uint32_t *const block = smlm_unit_alloc(words * sizeof(*block));
+	static smlm_objects_storage_t storage;
+	smlm_asm_t p = { .size = 0 };
+	maps_t m = { .count = 0 };
+	full_heap_t found = { .units = { 0 } };
+	uint32_t stack[STEP_SLOTS], used;
+	smlm_sched_collector_step_t phase;
+	smlm_room_outcome_t ended;
+	smlm_frames_t frames;
+	fixture_t *f = slicing_fixture(unit, &p, &m, stack, &frames);
+	bool done;
+
+	fixture_holds(unit, smlm_objects_init(&storage, block, words, &layout,
+	    f->code, &f->objects));
+	f->region_state = smlm_regions_init(&f->regions, UINT32_MAX);
+	smlm_objects_bind(f->objects, f->code, f->region_state);
+	stack[3] = stack[4] = pair(unit, f, 1, 0);
+	while (smlm_heap_has_room(f->objects, 10))
+		filler(unit, f, 3);
+	fixture_holds(unit, begin_collection(f, &frames) &&
+	    smlm_collection_pending(f->objects));
+	do {
+		fixture_holds(unit, smlm_collection_phase(f->objects, &phase));
+		done = smlm_collection_step(f->objects, TEST_COLLECTOR,
+		    UINT32_MAX, &used, &ended);
+		found.units[phase] += used;
+		if (used > found.longest[phase])
+			found.longest[phase] = used;
+	} while (!done);
+	fixture_holds(unit, ended == SMLM_ROOM_THERE &&
+	    smlm_objects_collections(f->objects).live_words == 3);
+	release(f);
+	free(block);
+	return (found);
+}
+
+/*
+ * A collection of a full heap of one process's share of the default memory takes
+ * no longer step than one of the least heap, and more units by exactly the words
+ * of the bitmap that it has more, once in each phase that passes over the bitmap:
+ * a phase that did several words in a unit, or none, would take other units.
+ */
+static void
+test_collect_shared_heap(smlm_unit_t *unit)
+{
+	const uint32_t least = SMLM_BUDGET_LEAST_HEAP_SPACE_BYTES / 4;
+	const uint32_t share = (SMLM_BUDGET_DEFAULT_MEMORY_BYTES -
+	    SMLM_BUDGET_DEFAULT_STACK_BYTES - SMLM_BUDGET_DEFAULT_SCRATCH_BYTES -
+	    SMLM_BUDGET_DEFAULT_MAILBOX_BYTES) / 4;
+	const uint32_t more = (share - least) / 32;
+	const full_heap_t small = collect_full_heap(unit, least);
+	const full_heap_t large = collect_full_heap(unit, share);
+
+	for (uint32_t phase = 1; phase <= SMLM_SCHED_COLLECTOR_STEP_COUNT;
+	    phase++) {
+		SMLM_CHECK_EQ(unit, large.longest[phase], small.longest[phase]);
+		SMLM_CHECK_EQ(unit, large.units[phase] - small.units[phase],
+		    more);
+	}
+}
+
+/*
+ * What becomes ready for another process has nothing of a heap written: a reset
+ * is the same work under any heap.
+ */
+static void
+test_reset_writes_no_heap(smlm_unit_t *unit)
+{
+	fixture_t *f = fixture(unit);
+	uint32_t before[BLOCK_WORDS];
+
+	(void)pair(unit, f, 1, 0);
+	memcpy(before, f->block, sizeof(before));
+	smlm_objects_reset(f->objects, f->code);
+	SMLM_CHECK(unit, memcmp(before, f->block, sizeof(before)) == 0);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) == HEAP_AT);
+	release(f);
+}
+
+/*
  * The units, each a step of its own, of a collection whose one root, slot 3,
  * names an object of shape and payload words payload, every word null,
  * after a dead filler when moves, so that the slide moves the object: the
@@ -5837,6 +5933,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_collect_always),
 	SMLM_UNIT_CASE(test_collect_region_reference),
 	SMLM_UNIT_CASE(test_collect_older),
+	SMLM_UNIT_CASE(test_collect_shared_heap),
+	SMLM_UNIT_CASE(test_reset_writes_no_heap),
 	SMLM_UNIT_CASE(test_collect_nested_regions),
 	SMLM_UNIT_CASE(test_collect_region_left),
 	SMLM_UNIT_CASE(test_collect_always_regions),

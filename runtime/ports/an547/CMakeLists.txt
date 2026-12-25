@@ -133,6 +133,27 @@ function(smlm_an547_app name)
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_run_lines smlm_tables)
 endfunction()
+# What programs that state no size reserve (arm-m/test_default_memory.c), whose
+# images lie beside the app test's; and its seed, a larger default memory.
+get_filename_component(images ${SMLM_APP_IMAGES} DIRECTORY)
+foreach(seed IN ITEMS "" _seed_raised)
+	set(name an547_default_memory${seed})
+	smlm_an547_firmware(${name} port_test_an547.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/port_test.c
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m/test_default_memory.c
+	    ${PROJECT_SOURCE_DIR}/ports/readymade/start.c)
+	target_compile_options(${name} PRIVATE --embed-dir=${images})
+	target_include_directories(${name} PRIVATE
+	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/ports/readymade)
+	target_link_libraries(${name} PRIVATE smlm_slot smlm_tables)
+endforeach()
+target_compile_definitions(an547_default_memory_seed_raised PRIVATE
+    SMLM_DEFAULT_MEMORY_SEED_RAISED)
+smlm_an547_test(an547_default_memory 0)
+smlm_an547_test(an547_default_memory_seed_raised 1)
+set_tests_properties(qemu_an547_default_memory_seed_raised PROPERTIES
+    PASS_REGULAR_EXPRESSION "nine processes: room")
 function(smlm_an547_app_seed seed line)
 	string(TOUPPER ${seed} definition)
 	smlm_an547_app(an547_app_seed_${seed} SMLM_APP_SEED_${definition})

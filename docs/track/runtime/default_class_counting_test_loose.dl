@@ -8,4 +8,5 @@ item(id: :default_class_counting_test_loose, title: "The counting test of the de
     app built to the default memory to the smallest arena, need the whole demand of a load.
     Found by the consultation on the shared heap.
     """).
+  closed(as: :done, note: "arm-m/test_default_memory.c holds a class at the least heap to 16,032 bytes with a 32-bit core's sizes, and the whole demand of two loads to the smallest arena; the host's test of 18,944 is gone.").
 }

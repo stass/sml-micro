@@ -4538,6 +4538,10 @@ Run from repo root.
   words, `Rp2040Host::FIELDS`) = what a firmware w/o console leaves; clear w/
   `picotool load -o`, read w/ `picotool save -r 0x20040000 0x20040028 F`.
   New case: firmware in the port's CMakeLists.txt + a line in `CASES`.
+  What an app built to the default memory reserves + the time of its load:
+  `rp2040_default_memory.elf` (`arm-m/test_default_memory.c`, also
+  `qemu_an547_default_memory`); it needs the figure in `spec/budget` lowered when a
+  record of the runtime grows past the smallest arena.
   A shared test's loop that works for long calls `smlm_port_test_pass()`
   before each piece: the RP2040 feeds its watchdog there, never inside a run.
   Boot ROM version: `picotool save -r 0x0 0x20 rom.bin`, byte 0x13 (owner's

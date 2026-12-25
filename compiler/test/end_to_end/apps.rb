@@ -273,12 +273,13 @@ module Apps
     # than the least heap holds: each runs from an empty project file, whose heap
     # is a share, and ends with HeapLimit in the least heap.
     def programs_that_need_the_share
+      programs = File.expand_path("../../../runtime/test/device_apps/ready", __dir__)
       { "" => [0, /^0 0 returned$/],
         "[[process]]\nheap_space_bytes = 8192\n" => [0, /^0 0 faulted heap_limit$/] }.each do |text, (status, line)|
         manifest = File.join(@output, "keeps.toml")
         File.write(manifest, text)
         %w[numbers words].each do |name|
-          image = built(manifest, File.join(__dir__, "#{name}.sml"), name) or return
+          image = built(manifest, File.join(programs, "#{name}.sml"), name) or return
           check("#{name}, #{text.empty? ? "a share" : "the least heap"}",
                 Apps.run(tool("test/app_runner_switch"), image, "1000000000", "0"), status, line, "")
         end

@@ -1,11 +1,12 @@
 item(id: :load_clearing_by_default_memory, title: "A load clears about 100 KB for an app built to the default memory, six times what it cleared at the least heap", severity: :medium) {
   tag(name: :hypothesis).
   idea(name: :load_clearing_fits_the_start, claim: "Clearing the blocks of an app built to the default memory of 88 KiB takes a small part of the KB2040's watchdog period and of its time from power to the first step; settled by timing the load of such an app on the board, with the bytes cleared counted on a host",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "KB2040 at 125 MHz: the load of a program of one process takes 7.0 ms built to the default memory (99,720 bytes) and 2.0 ms at the least heap (11,272 bytes), nine processes 7.9 ms (116,104 bytes), of a watchdog period of 8.4 s, as arm-m/test_default_memory.c prints them").
   body(text: """
     Design 14 ("Reservation") clears each block when the funnel hands it out, and design 16
     ("What a larger heap costs") states that the load of an app whose heaps share the default
     memory clears about 100 KB. A restart resets a heap's records and clears nothing. If the
     time matters, clear_at_activation has the idea that moves the clearing. Plan row F1.7e.
     """).
+  closed(as: :done, note: "5 ms more at each start of the board, about 56 ns a byte cleared, a thousandth of the watchdog's period; test_default_memory prints the time on a board and fails past 50 ms. A clear by words would take a quarter; nothing waits for it.").
 }

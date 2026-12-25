@@ -464,6 +464,24 @@ target_include_directories(smlm_readymade PUBLIC
     ${PROJECT_SOURCE_DIR}/ports/readymade)
 target_link_libraries(smlm_readymade PUBLIC smlm_slot smlmicro)
 
+# What programs that state no size reserve, with the board's table, and the time
+# their load takes (arm-m/test_default_memory.c), in the smallest arena.
+if(SMLM_APP_IMAGES)
+	smlm_rp2040_port_test(default_memory
+	    "${PROJECT_SOURCE_DIR}/ports/arm-m/test_default_memory.c;test_pin.c"
+	    engine)
+	target_compile_options(rp2040_default_memory PRIVATE
+	    --embed-dir=${images})
+	target_compile_definitions(rp2040_default_memory PRIVATE
+	    SMLM_DEFAULT_MEMORY_BOARD)
+	target_link_libraries(rp2040_default_memory PRIVATE smlm_readymade)
+	set_target_properties(rp2040_default_memory PROPERTIES
+	    SMLM_ARENA_BYTES 131072)
+	set_property(SOURCE ${PROJECT_SOURCE_DIR}/ports/arm-m/test_default_memory.c
+	    APPEND PROPERTY OBJECT_DEPENDS
+	    "${images}/numbers.img;${images}/nine.img")
+endif()
+
 # The signal of the board's color LED, read back from its pad, with the program
 # that shows without end, which lies beside the app test's; and its seeds: pulses
 # too short, and a frame that is reported while the line still has to rest.  The
