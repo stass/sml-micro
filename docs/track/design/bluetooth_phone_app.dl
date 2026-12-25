@@ -1,7 +1,7 @@
 item(id: :bluetooth_phone_app, title: "Which phone app the lamp is set from", severity: :medium) {
   tag(name: :design).
   tag(name: :question).
-  asks(question: "Which phone app does the lamp's page name? (1) The free generic apps that show any device's values, on both phone systems: the person writes FF8000 into the value called color. (2) A page of ours for a browser, which draws a color picker for a value of format rgb and a number for the others; browsers on one phone system lack the interface it needs. (3) A maker's app with a color picker, which is option C of bluetooth_where_values_are_stated. Recommended: (1) in 0.1, and (2) after it, since derived identifiers and served names let one page serve every program.").
+  asks(question: "Which phone app does the lamp's page name? (1) The free generic apps that show any device's values, on both phone systems: the person writes FF8000 into the value called color. (2) A page of ours for a browser, which draws a color picker for a value of format rgb and a number for the others; browsers on one phone system lack the interface it needs. (3) A maker's app with a color picker, which is option C of bluetooth_where_values_are_stated. Recommended: (1) in 0.1, and (2) after it, since derived identifiers and served descriptions let one page serve every program. What each app shows of a description, and what it remembers of a board after another program is loaded, is recorded with a phone in hand.").
   body(text: """
     No app is ours in 0.1. Whether the generic apps show a value's name and format is a check with a phone in hand (bluetooth_values_unverified).
     """).
