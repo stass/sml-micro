@@ -1,0 +1,13 @@
+item(id: :host_loop_wakes_for_watchdog, title: "A host loop that feeds a watchdog must wake for it when the engine has nothing due", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The host loop of design 14 idles until the engine's wake time, which is SMLM_NEVER when
+    nothing is due: a healthy lamp that waits for a phone's write. A firmware that feeds a
+    watchdog from that loop would then be reset while healthy, and under Zephyr the reset drops
+    the peer. Design 14 says the host owns the watchdog and not that its next decision is a
+    wake source of the loop beside the engine's wake time. Design 30 runs no watchdog in the
+    nRF54L15's Zephyr firmware of 0.1 and names the two consequences; the plan's Z1.2 wires a
+    watchdog under Zephyr on the M55 board and has to settle this first. Also to state there:
+    recovery from an engine starved by load above it is a reset, which ends a connection.
+    """).
+}
