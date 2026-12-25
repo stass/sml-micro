@@ -1,0 +1,9 @@
+item(id: :nrf54l15_beacon, title: "A Bluetooth beacon on the nRF54L15: a driver that only sends", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    A small driver of the chip's own radio that sends one advertisement on the three advertising
+    channels at an interval, accepts no connection and does not listen.
+    Study: records:research/2026-12-24-bluetooth-on-the-nrf54l15.md@2f0f32b.
+    """).
+  closed(as: :superseded, note: "The owner, 24 December 2026: Zephyr and a real Bluetooth app in the language, with phone connections in 0.1 and a lamp as the example (design 20). Plan rows Z1.N1 to Z1.N10 build it, and no radio driver of our own is written.").
+}

@@ -1,14 +1,11 @@
 item(id: :analog_read_in_one_call, title: "An analog read in one call lets a conversion's time pass inside a driver's function", severity: :medium) {
   tag(name: :design).
   tag(name: :question).
-  asks(question: "May Analog.read convert inside its one call? Design 11 says a driver's function never waits or polls for a device. Option A (recommended by the design's author): one call; design 11 gains the sentence that work whose time the chip fixes below a step's price is work of the step (2 us, 250 cycles on the RP2040, against 2,541 that a unit is worth); the first example is Analog.read knob, every input of a converter can be bound at once, and nothing waits for the watches. Option B (recommended by the consult): a start, a watch and a take with a scalar outcome, as design 13's long operation; design 11 stays as it is; the example is three steps and waits for M9a.6, and one input of a converter can be bound at a time unless the transaction unit of M9b.4 orders the conversions.").
   body(text: """
-    Design 29, Analog inputs and Risks. The two reviewers of the question did not converge, so it is
-    the owner's. Plan rows D1.5 and Z1.N8b wait for the answer; no other row does. Under A the driver starts
-    the conversion, lets a counted time pass and reads the result once, with no loop on the device's
-    state; a converter that is not ready then is reported unavailable.
-    Under Zephyr (design 30, Lights and analog inputs) A is a sleep of the engine thread in
-    Zephyr's ADC call until the converter's interrupt, the one wait a driver's function would
-    make there, and B is Zephyr's call that returns at once and signals, with no wait.
+    Design 29, Analog inputs and Risks. The two reviewers of the question did not converge, so it
+    was the owner's: one call, or a start, a watch and a take.
+    Under Zephyr (design 30, Lights and analog inputs) one call is a sleep of the engine thread in
+    Zephyr's ADC call until the converter's interrupt, the one wait a driver's function makes there.
     """).
+  closed(as: :done, note: "The owner, 24 December 2026: one call. Design 11 lets a driver's function hold the processor for a time that the chip fixes, that the driver counts and that the board's section states, within the call's price; it looks once and never polls. Design 20 has the answer, and plan row D1.5 builds it.").
 }

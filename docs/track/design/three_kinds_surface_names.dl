@@ -1,7 +1,6 @@
 item(id: :three_kinds_surface_names, title: "The names a program writes for color LEDs, analog inputs and PWM outputs", severity: :medium) {
   tag(name: :design).
   tag(name: :question).
-  asks(question: "Do you accept the names of design 29? Structures ColorLed, Analog, Pwm; kinds ColorLed.strip, Analog.input, Pwm.output; operations ColorLed.set, ColorLed.show, ColorLed.length, Analog.read, Analog.microvolts, Pwm.set; the error cases Busy and Range; in a project file pixels and order (grb, rgb, grbw, rgbw) and the end policies off and hold; the entry NEOPIXEL, also listed as LED, for a board's own color LED. Recommended: yes to all. The consult would list NEOPIXEL alone, since LED invites the blink example, and would give volts by a function of the Basis that the program hands the full scale (Voltage.microvolts) in place of the operation Analog.microvolts.").
   body(text: """
     Surface names are the owner's (design 20). Color with rgb, rgbw, wheel and dim is accepted
     (24 December 2026). Alternatives weighed: Pixels or Neopixel for the
@@ -10,4 +9,5 @@ item(id: :three_kinds_surface_names, title: "The names a program writes for colo
     board whose LED is a color LED, and lets the refusal of blink there say what the LED is. A
     change is a rename in the declarations of basis/kinds and in design 29, free before the release.
     """).
+  closed(as: :done, note: "The owner, 24 December 2026: yes to all the names of design 29, LED beside NEOPIXEL and the operation Analog.microvolts among them (design 20).").
 }

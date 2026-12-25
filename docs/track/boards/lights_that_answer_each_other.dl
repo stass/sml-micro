@@ -1,0 +1,9 @@
+item(id: :lights_that_answer_each_other, title: "Two boards whose lights answer each other over the air, with no phone", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    After 0.1: two boards with a strip and a motion sensor each answer each other across a room with
+    no phone and no pairing, each advertising its motion and scanning for the other's through
+    Zephyr's Bluetooth (design 30). Bytes from the air are hostile input. It needs a second nRF54L15
+    board. Study: records:research/2026-12-24-bluetooth-on-the-nrf54l15.md@2f0f32b.
+    """).
+}

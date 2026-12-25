@@ -1,0 +1,13 @@
+item(id: :analog_converter_health, title: "A converter that is never ready shows in no health report", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    Design 29, Analog inputs: a conversion that is not done when its time has passed answers 0, as an
+    input at ground does, so a program cannot tell a broken converter from 0 V. That is a published
+    limitation of 0.1, settled by one consult on 24 December 2026 with no error case added: only a
+    broken chip does it, and every program would have to write a case that never runs. The
+    alternative weighed is Err Analog.Read.Unavailable, for programs that act on a voltage.
+    The health report is where such a chip is to show. No driver can mark its device unavailable
+    yet: the engine reads no health from a driver. To do with the health interface of design 14: the
+    analog driver counts such conversions.
+    """).
+}

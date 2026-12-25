@@ -1,0 +1,7 @@
+item(id: :radio_demo_against_circuitpython, title: "An animation while a phone connects and writes, here and in CircuitPython", severity: :low) {
+  idea(name: :frames_beside_a_connection, claim: "Frames a second of one animation while a phone connects and writes a color: here the rate stays, in CircuitPython it falls while the connection is served. Settled by the same animation in both on one board, with the connection open and closed.",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Beside the lamp example of plan row Z1.N9. Study: records:research/2026-12-24-bluetooth-on-the-nrf54l15.md@2f0f32b.
+    """).
+}

@@ -9,6 +9,7 @@ item(id: :color_led_second_strip, title: "A board serves one strip of color LEDs
     these units": a pin has one unit. Options when a program on hand needs two strips: a second
     generator with half of the pads on each, which is arbitrary and costs a second frame; a pin of
     the table with a count of units it admits, a new rule of the load. One long strip in series
-    serves most cases meanwhile.
+    serves most cases meanwhile. The owner accepted one external strip beside the board's own LED
+    for 0.1 on 24 December 2026 (design 20), so this waits for a program that needs two.
     """).
 }
