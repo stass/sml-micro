@@ -8,7 +8,8 @@ pair module and `Window.tla` the window module (see "The scheduler model" below)
 exported traces. `Device.tla` is the ownership model of devices and `Watch.tla`
 its companion for signals; `DeviceRuns.tla` and `WatchRuns.tla` hold their
 executions and `Execution.tla` the vocabulary they share (see "The device
-model"). The ring model will be added here.
+model"). `Loader.tla` is the model of the firmware that is loaded over its serial port
+(see "The loader model"). The ring model will be added here.
 
 ## Running
 
@@ -635,3 +636,101 @@ be started and forgotten. They need the following, which design sections 13 and
 - **One report for each start** (`reports_twice`) and **a look at the deadline by
   the timer's handler** (`expiry_trusted`) are obligations of a bus driver and
   of the unit. Without them, quiet does not replace identities.
+
+## The loader model
+
+`Loader.tla` checks what design section 28 promises of a board that is loaded
+over its serial port: a firmware that starts in one of two modes, a computer
+that gives commands one after another, the lines between them, and a memory that
+a cut leaves in doubt. The lines, states and marks are those of
+`spec/slot/loader.dl`.
+
+**Shape.** A place in memory is the set of the values that a read may give: one
+after an operation that completed, several after a cut. Two programs of one
+block and of two stand for an image, and may bring the firmware down; the header's unit reads as either
+program's header, erased, or foreign. The wire is two queues in order. A command
+loads a program or stops, may be given at any step, and replaces the one before.
+
+| Actions | Who |
+|---|---|
+| `Start`, `Leave`, `Read`, `Completes` | The board: a start, the reset behind a mark, one line read, one operation of the memory done |
+| `Silence`, `Deadline`, `Reports`, `FirmwareFails` | The load mode's time and end; the report at its interval; a program that brings the firmware down each time |
+| `Give`, `Hears`, `TimesOut` | The computer: a new command, a line, no answer coming |
+| `PowerLost`, `ResetByHand`, `Hangs`, `MemoryFails`, `LineLost`, `Early`, `Late` | The faults, each at any step: a loss of power with the mark kept or lost, the reset button, the watchdog, an operation that fails, a line lost or damaged, a deadline amid a load, an answer that comes after the computer gave up on it |
+| `ProgramPrints`, `PeerSends` | A program whose lines look like the firmware's; someone else at the port |
+
+| Property | Says | Broken by |
+|---|---|---|
+| `NoWriteBesideEngine` | No write while an engine lives | `normal_writes`: the normal mode serves begin |
+| `Whole` | What runs is one whole program, and each byte of it reads the same for good | `header_first`: the header written before the image; `end_uncounted`: an end served before the last byte, beside a peer |
+| `StaysStopped` | A program whose stop was reported runs only once a load of it has come to write its header | `stop_unsigned`: a stop's success taken from a report without its number; `memory`: a cut leaves anything |
+| `ResetIsNormal` | A start after a loss of power or a reset by hand is no load mode | `mark_any_reset`: a mark taken whatever reset the chip |
+| `Loaded` | A load whose result was reported had written its header | No seed: checked beside the others |
+| `OwnAnswers` | The computer acts on no line that another command caused, and on none of a loader that a program printed | `answer_unsigned`: a loader's line taken without its number compared |
+| `EveryCommandEnds` | A command that no later one replaces ends in its result, whatever was before it and whatever fails amid it | `starts_at_begin`: the computer starts over with begin; `result_unheard`: a result taken only while it is waited for; `report_behind_prints`: a report that waits until a program prints nothing |
+| `LoadModeEnds` | A load mode that was asked for ends, whoever sends | `deadline_renewed`: a refused frame renews the deadline |
+
+Each fault of the first six rows fails its property alone: with that property left
+out, its configuration passes. Two exceptions list fewer properties: `memory` breaks
+`Whole` as well, and beside a peer, who has the authority to load, `StaysStopped` and
+`Loaded` are not claimed.
+
+**The memory.** The one assumption is design 28's "What a cut can leave", in
+`AfterCut`: an operation that completed reads the same for good; one that was cut
+leaves each bit it was changing as it was or as the target has it, readable either
+way from then on; a bit that already has its target's value is not disturbed. RRAM
+that behaved worse would break the model at these points:
+
+- *An erase of an erased unit that is cut leaves other bytes than erased ones.*
+  A stopped program comes back: stop A, then stop again or begin B, a reset in the
+  erase of the header that is erased already, and the unit reads as A's header over
+  A's image, which no data has touched yet (`Loader_broken_memory`).
+- *A completed write or erase that later reads otherwise.* `Whole` and
+  `StaysStopped` both rest on it, and nothing in the protocol could repair it.
+- *A write that disturbs bytes outside its blocks*, such as the header's unit while
+  the image is written. The model changes nothing outside the operation's target.
+
+**What it leaves out.** The bytes of a header and an image: a mixture of two is
+foreign, or a block that no digest passes. A foreign unit that something else
+wrote, whose cut erase happens to read as a header, is therefore not modeled; the
+digest judges it. The erase of the image's units, which this memory does not need.
+The port neither repeats nor reorders. That a
+reported load stays in the slot is not claimed: when several answers came late and the
+firmware then fails, frames of the same command that are still on the wire can load its
+program once more, and a cut amid that leaves none. The number of tries is unbounded here and
+stated by the computer's program. Without a peer, time is not counted, and `Early`
+is the deadline at any step; beside one every line takes its time. The peer knows
+the present command's number and sends its frames; one that sends requests of its own
+gives commands, and can keep the board in load modes for good, as whoever holds the
+cable can. The check of a line, the step from the list of ports to a board, and a
+line without an end are host tests.
+
+**Progress assumes** that the board and the computer go on, and that a due report goes
+out before a program's lines (strong fairness of `Reports`). A program that brings the
+firmware down may do so before its report is read; its command then ends with the
+header that its load wrote; the computer of the model goes on trying, where design 28
+has it stop at the watchdog's opening line.
+
+| Configuration | Distinct states | Time, 8 workers, two checks at a time |
+|---|---|---|
+| `Loader` (three commands, three faults, a program that prints and one that fails) | 2,354,190 | 23 s |
+| `Loader_peer` (one command, one fault, a peer) | 791,573 | 6 s |
+| `Loader_progress` (two commands, two faults, a program that fails) | 100,855 | 17 s |
+| `Loader_progress_prints` (one command, one fault, a program that prints) | 5,452 | 3 s |
+| `Loader_ends` (one command, a peer) | 18,623 | 3 s |
+| `Loader_deep` (four commands, four faults) | 20,741,197 | 111 s |
+| `Loader_progress_deep` (three commands, two faults) | 426,523 | 73 s |
+### Findings of the loader model
+
+Each was answered in design 28 first.
+
+- **A command could not go on** (`starts_at_begin`). The load mode's deadline, the
+  watchdog or an end that was carried out leaves no loader of the command's number;
+  the computer started over with begin, which only such a loader answers. A late
+  answer did the same harm: each later one answered an earlier try. The computer
+  starts over with the request, which every start answers.
+- **A result went unheard** (`result_unheard`). The end is carried out and the board
+  reports, while the computer gave up and waits for another line. The report with the
+  number ends the command whatever the computer waits for.
+- **The deadline is compared before each line is read**: beside a peer that never
+  stops, a deadline looked at only when nothing arrives never comes.

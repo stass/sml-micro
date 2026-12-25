@@ -398,6 +398,24 @@ Watch                 Watch_broken_owes_what_remains.cfg   LIVENESS:ComesToRest 
 Watch                 Watch_broken_told_after_busy_only.cfg VIOLATION:Told                             plain  always
 WatchRuns             WatchRuns_merged_then_loss.cfg       VIOLATION:Unfinished                       scenario always
 WatchRuns             WatchRuns_room_grows.cfg             VIOLATION:Unfinished                       scenario always
+Loader                Loader.cfg                           PASS                                       plain    always
+Loader                Loader_deep.cfg                      PASS                                       plain    deep
+Loader                Loader_progress.cfg                  PASS                                       plain    always
+Loader                Loader_progress_deep.cfg             PASS                                       plain    deep
+Loader                Loader_progress_prints.cfg           PASS                                       plain    always
+Loader                Loader_ends.cfg                      PASS                                       plain    always
+Loader                Loader_peer.cfg                      PASS                                       plain    always
+Loader                Loader_broken_normal_writes.cfg      VIOLATION:NoWriteBesideEngine              plain    always
+Loader                Loader_broken_header_first.cfg       VIOLATION:Whole                            plain    always
+Loader                Loader_broken_stop_unsigned.cfg      VIOLATION:StaysStopped                     plain    always
+Loader                Loader_broken_memory.cfg             VIOLATION:StaysStopped                     plain    always
+Loader                Loader_broken_mark_any_reset.cfg     VIOLATION:ResetIsNormal                    plain    always
+Loader                Loader_broken_answer_unsigned.cfg    VIOLATION:OwnAnswers                       plain    always
+Loader                Loader_broken_end_uncounted.cfg      VIOLATION:Whole                            plain    always
+Loader                Loader_broken_starts_at_begin.cfg    LIVENESS:EveryCommandEnds                  plain    always
+Loader                Loader_broken_report_behind_prints.cfg LIVENESS:EveryCommandEnds                  plain    always
+Loader                Loader_broken_result_unheard.cfg     LIVENESS:EveryCommandEnds                  plain    always
+Loader                Loader_broken_deadline_renewed.cfg   LIVENESS:LoadModeEnds                      plain    always
 EOF
 )
 
