@@ -1,0 +1,27 @@
+# The floating-point helpers that the runtime archive references as
+# toolchain.cmake builds it for the Cortex-M4, whose FPU computes f32 alone:
+# the compiler-rt of Arm Toolchain for Embedded 23.1.0, multilib
+# armv7m_hard_fpv4_sp_d16_unaligned_size, computes every real step through
+# them.  The link check admits these, each only while it is marked
+# qualified, and no other.  One helper per line, then its qualification:
+# "qualified" with the run that passed the float vectors through the helper
+# as linked on an Armv7E-M core with that FPU, as "COUNT vectors,
+# TEST", the count the vectors' generator gives the helper and checks; or
+# "unqualified" while no such run passes, which fails the link check.  TEST
+# is the CTest test of that run, the firmware on QEMU's mps2-an386 machine.
+# A helper's domain is the operands the runtime's step passes it: a
+# conversion to an i32 tests the range first, so no vector that overflows
+# reaches its helper.
+__aeabi_d2f	qualified	23 vectors, qemu_qualify_float_helpers
+__aeabi_d2iz	qualified	10 vectors, qemu_qualify_float_helpers
+__aeabi_dadd	qualified	16 vectors, qemu_qualify_float_helpers
+__aeabi_dcmpeq	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_dcmpge	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_dcmpgt	qualified	11 vectors, qemu_qualify_float_helpers
+__aeabi_dcmple	qualified	9 vectors, qemu_qualify_float_helpers
+__aeabi_dcmplt	qualified	11 vectors, qemu_qualify_float_helpers
+__aeabi_ddiv	qualified	10 vectors, qemu_qualify_float_helpers
+__aeabi_dmul	qualified	10 vectors, qemu_qualify_float_helpers
+__aeabi_dsub	qualified	8 vectors, qemu_qualify_float_helpers
+__aeabi_f2d	qualified	11 vectors, qemu_qualify_float_helpers
+__aeabi_i2d	qualified	4 vectors, qemu_qualify_float_helpers

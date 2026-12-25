@@ -18,7 +18,7 @@ CBMC ?= cbmc
 # Suites that make gate runs: every suite that exists so far.
 GATE = check-comments check-ascii check-region-authority check-jlink-starts spec check-gen check-runner check-bench check-compiler check-runtime check-isa-search check-avoidable-work check-cbmc \
 	check-end-to-end check-differential check-bench-programs check-smlnj check-smlnj-status \
-	check-qemu check-rp2040 check-nrf54l15 check-alif-hp
+	check-qemu check-rp2040 check-nrf54l15 check-cortex-m4f check-alif-hp
 
 # A gate host whose platform has no SML/NJ release at the minimum version sets
 # SMLNJ_NOT_RUN to the reason on make's command line: check-smlnj then compares nothing and
@@ -65,7 +65,7 @@ space = $(empty) $(empty)
 .PHONY: help check kinds-c spec spec-deep check-gen check-runner check-bench check-isa-search check-avoidable-work avoidable-work avoidable-work-tools check-bench-programs stage-smlmc gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc check-qemu check-rp2040 build-rp2040 firmware configure-nrf54l15 check-nrf54l15 check-alif-hp \
+	check-cbmc check-qemu check-rp2040 build-rp2040 firmware configure-nrf54l15 check-nrf54l15 configure-cortex-m4f check-cortex-m4f check-alif-hp \
 	check-comments \
 	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app zephyr-nrf54l15 board-zephyr-nrf54l15 zephyr-nrf54l15-archives $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused zephyr-nrf54l15-unnamed zephyr-nrf54l15-programs \
 	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
@@ -100,6 +100,9 @@ help:
 	@echo '                           Cortex-M0+ and its link check, and the'
 	@echo '                           stage 2, which need ARM_TOOLCHAIN= too'
 	@echo '                           and pico-sdk from make fetch,'
+	@echo '                           cortex-m4f for the runtime built for a'
+	@echo '                           Cortex-M4 with its FPU, as the nRF52840'
+	@echo '                           has (needs what check C=qemu does);'
 	@echo '                           nrf54l15 for the runtime built for the'
 	@echo '                           Cortex-M33 and its link check, and the'
 	@echo '                           port firmware built and link-checked,'
@@ -589,6 +592,26 @@ configure-nrf54l15: kinds-c app-images runtime-profile
 check-nrf54l15: configure-nrf54l15
 	$(CMAKE) --build '$(BUILD)/runtime/nrf54l15'
 	$(CTEST) --test-dir '$(BUILD)/runtime/nrf54l15' --output-on-failure \
+	    --no-tests=error --timeout 120
+
+# The build for a Cortex-M4 with its FPU (runtime/ports/cortex-m4f): the runtime
+# archive under each dispatch strategy with the link check and the steps' code,
+# and the floating-point helpers qualified under QEMU. It takes the same
+# ARM_TOOLCHAIN and QEMU as check-qemu.
+ARM_MULTILIB_CORTEX_M4F = lib/clang-runtimes/arm-none-eabi/armv7m_hard_fpv4_sp_d16_unaligned_size
+
+configure-cortex-m4f: kinds-c app-images runtime-profile
+	@test -f '$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_CORTEX_M4F)/lib/libclang_rt.builtins.a' || { echo 'the Cortex-M4 build: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded 23.1.0, which has the multilib armv7m_hard_fpv4_sp_d16_unaligned_size' >&2; exit 2; }
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/cortex-m4f' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=cortex-m4f \
+	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/cortex-m4f/toolchain.cmake)' \
+	    '-DSMLM_APP_IMAGES=$(APP_IMAGES)' '-DSMLM_PROFILE=$(PROFILE)' \
+	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB_CORTEX_M4F)' \
+	    '-DSMLM_RUBY:STRING=$(RUBY)' '-DSMLM_KINDS=$(KINDS_C)'
+
+check-cortex-m4f: configure-cortex-m4f
+	$(CMAKE) --build '$(BUILD)/runtime/cortex-m4f'
+	$(CTEST) --test-dir '$(BUILD)/runtime/cortex-m4f' --output-on-failure \
 	    --no-tests=error --timeout 120
 
 # The Alif DevKit's HP core build (runtime/ports/alif-hp): the runtime

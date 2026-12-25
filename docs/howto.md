@@ -4415,6 +4415,10 @@ Run from repo root.
   settings; send nothing for 10 ms behind the opening. Probe firmware + host
   scripts (lines, flash, cuts, resets, pads):
   records:measurements/2026-12-25-serial-loader-on-the-nrf54l15/scripts@7bceb90.
+* Cortex-M4 with its FPU (`runtime/ports/cortex-m4f/`, a core's build, no board):
+  `make check C=cortex-m4f` (needs ARM_TOOLCHAIN + QEMU, no fetch): archive,
+  link check, step sizes, float helpers on `mps2-an386`. Its Zephyr archives:
+  `zephyr/archives.cmake`, as the nRF54L15's.
 * Zephyr port (`runtime/ports/zephyr/`): `make zephyr-nrf54l15 BUILD=DIR`
   (needs fetch + fetch-zephyr, ARM_TOOLCHAIN) -> `BUILD/zephyr/zephyr_<case>.elf`
   (`ZEPHYR_CASES`; one: `zephyr-nrf54l15-app`; ~1 min each; a failed build leaves
