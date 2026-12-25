@@ -52,7 +52,7 @@ alignas(8) static const uint8_t program[] = {
 static uint64_t
 us_from(uint64_t tick)
 {
-	return ((smlm_port_test_now() - tick) * 1000 / smlm_port_test_ms);
+	return ((smlm_port_test_now() - tick) * 1000000 / smlm_zephyr_tick_hz);
 }
 
 static void
@@ -547,7 +547,7 @@ follows(smlm_engine_t *engine, bool on)
 static bool
 wakes(smlm_engine_t *engine, bool high, bool asleep, uint32_t *most)
 {
-	const uint64_t half_a_second = 500 * (uint64_t)smlm_port_test_ms;
+	const uint64_t half_a_second = smlm_zephyr_tick_hz / 2;
 	uint64_t changed;
 	uint32_t taken;
 

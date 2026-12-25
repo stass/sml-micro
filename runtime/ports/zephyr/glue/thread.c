@@ -30,6 +30,13 @@ static uint8_t smlm_zephyr_arena_bytes[CONFIG_SMLMICRO_ARENA_BYTES]
 static void
 engine_thread(void *a, void *b, void *c)
 {
+#ifdef CONFIG_MPU_STACK_GUARD
+	/*
+	 * For the bound of this stack (thread_stack.rb): how many of its lowest
+	 * bytes the kernel guards, for a thread that uses the FPU.
+	 */
+	GEN_ABSOLUTE_SYM(smlm_zephyr_stack_guard, MPU_GUARD_ALIGN_AND_SIZE_FLOAT);
+#endif
 	ARG_UNUSED(a);
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);

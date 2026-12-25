@@ -108,7 +108,8 @@ require_relative "stack_elf"
 module StackBound
   # The largest frame a core stacks on exception entry: 8 basic words and the
   # 4-byte alignment pad on Armv6-M; on Armv8-M without a change of security
-  # state also 18 floating-point words and 16 more when FPCCR.TS is set.
+  # state also 18 floating-point words and 16 more when FPCCR.TS is set.  An
+  # Armv7-M core's has no more than the 18, and is given the larger.
   ARMV6M_FRAME_BYTES = 8 * 4 + 4
   ARMV8M_FRAME_BYTES = (8 + 18 + 16) * 4 + 4
   ARMV6M_CORES = %w[cortex-m0 cortex-m0plus].freeze

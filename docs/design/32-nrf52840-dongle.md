@@ -32,7 +32,7 @@ Section 30 rests on two things, and the first does not change: the build compute
 
 The second is the limit that turns an overrun into a fatal error. On an Armv8-M core it is a register that every push is compared with. Here the kernel makes the lowest bytes of the running thread's stack a region that nothing may write, and moves the region at each switch [H53, `arch/arm/core/mpu/arm_core_mpu.c:133`; `arch/arm/core/cortex_m/thread.c`]. It differs in two ways, both of which the build accounts for:
 
-- *It takes stack.* For a thread that uses the FPU part of the guard lies inside the thread's own size, so the computed bound is held to what is left.
+- *It takes stack.* For a thread that uses the FPU part of the guard lies inside the thread's own size, so the computed bound is held to what is left, whose size the firmware's build itself gives.
 - *It catches a write into the guard and not a stack pointer below it.* A function whose frame is larger than the guard could step over it. The engine thread's functions are all in the computed bound, so none reaches the guard at all; of a thread of Zephyr's own nothing more is claimed than Zephyr does.
 
 A build whose resolved configuration has neither the register nor the guard is refused.
@@ -51,7 +51,8 @@ The kernel counts the ticks of the chip's low-power counter, which the board's c
 
 What a program sees of it:
 
-- *A duration is rounded up to whole ticks* (section 14, "The clock"), so on the program's clock no timer is early. A millisecond is 33 ticks, 1.007 ms: a program that counts ticks of a 1 ms timer as time runs 0.7 percent slow, and one that computes instants does not. A quarter of a second is 8,192 ticks, exact.
+- *A duration is rounded up to whole ticks* (section 14, "The clock"), so on the program's clock no timer is early. A millisecond is 33 ticks, 1.007 ms: a program that counts ticks of a 1 ms timer as time runs 0.7 percent slow, and one that computes instants does not. A quarter of a second is 8,192 ticks, exact, and a sleep of it ends one or two ticks after, by the engine's own rounding.
+- *A wake is at least three ticks away.* Zephyr's driver of the counter sets no nearer alarm [H53, `drivers/timer/nrf_rtc_timer.c:271`], so a timer due within the next 92 µs is served then: late, and never early.
 - *An instant is known to a tick.* A duration counts from the engine's clock value, which is the last whole tick at or before its reading. So the time on the wall between a call and its timer can be shorter than the duration by less than one tick, beside the age of the clock value that section 30 names. That is so on every port; here a tick is thirty times that of the nRF54L15's (tracker `timer_early_by_part_of_a_tick`).
 
 Nothing in the engine needs a finer clock. Fuel is counted in units and not in time, a call's price is in those units, and a figure in microseconds of the board is taken with the core's cycle counter, by a test and not by the engine.
@@ -72,19 +73,19 @@ Rejected: a name that says the sense, as `LD1_LOW`, which leaves each program to
 
 The chip's flash begins with Nordic's master boot record and ends with the board's USB loader and its settings; Zephyr's devicetree for the board gives an application what lies between [H53, `boards/nordic/nrf52840dongle/nrf52840dongle_nrf52840.dts`]. Of that the firmware has the lowest part, an app slot the next and Zephyr's storage the last, as section 30 has the three ranges. The build reads the file that is to be loaded and fails if one byte of it lies outside the firmware's range.
 
-**The configuration memory** (UICR) is beside the flash, and holds the reset pin and the regulator's voltage. Zephyr's devicetree for the board asks for the reset pin and for the NFC pads as GPIOs, each a write at the first boot; the firmware's own devicetree takes both back, since the delivered loader made the first and the table leaves the second out. One write remains in Zephyr's code: where the regulator's voltage is still the chip's own 1.8 V, too low for the green and the blue LED, the board's start raises it to 3.0 V and resets once [H53, `boards/nordic/nrf52840dongle/board.c`]. It is a write that Nordic's firmware for the board makes too, and without it those LEDs stay dark.
+**The configuration memory** (UICR) is beside the flash, and holds the reset pin and the regulator's voltage. Zephyr's devicetree for the board asks for the reset pin and for the NFC pads as GPIOs, each a write at the first boot; the firmware's own devicetree takes both back, since RESET calls the loader on the board as delivered [H56, section 5], so its pin is set, and the table leaves the NFC pads out. One write remains in Zephyr's code: where the regulator's voltage is still the chip's own 1.8 V, too low for the green and the blue LED, the board's start raises it to 3.0 V and resets once [H53, `boards/nordic/nrf52840dongle/board.c`]. It is a write that Nordic's firmware for the board makes too, and without it those LEDs stay dark.
 
 ## What a person sees
 
-The program runs as soon as the board has power, and again after the reset button. A failure ends in red flashes of LD2, in groups with a pause between them, until the board is reset:
+The program runs whenever the board gets power. The reset button does not start it again: it calls the delivered loader, which pulses LD2 red without a pause and waits for a file [H56, section 5]; the board then runs its program once it is plugged in anew. A failure ends in red flashes of LD2 too, but in groups with a pause of a second and a half between them, until the board loses power or is reset:
 
 | Flashes | What happened |
 |---|---|
 | 1 | The program was refused at its load |
-| 2 | The program ended, by a fault of its own or by returning |
+| 2 | The program ended: its last process returned, or faulted and is not started again |
 | 3 | The firmware failed: a fatal error of the kernel's or the engine's |
 
-The pattern is made by a loop that needs neither the kernel nor an interrupt, so it works in the kernel's hook for a fatal error. Dark LEDs after a load mean that no code of ours ran, or that the core locked up, which resets the chip.
+The pattern is made by a loop that needs neither the kernel nor an interrupt, so it works in the kernel's hook for a fatal error. The other LEDs are dark meanwhile, whatever the program had lit. A board that stays dark tells less: the program lights nothing, no code of ours ran, a fault came before the GPIO driver was ready, or the core locked up, which resets the chip.
 
 ## Verification
 

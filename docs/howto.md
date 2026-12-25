@@ -4419,6 +4419,21 @@ Run from repo root.
   `make check C=cortex-m4f` (needs ARM_TOOLCHAIN + QEMU, no fetch): archive,
   link check, step sizes, float helpers on `mps2-an386`. Its Zephyr archives:
   `zephyr/archives.cmake`, as the nRF54L15's.
+* nRF52840 Dongle: `make zephyr-dongle BUILD=DIR` (needs fetch-zephyr,
+  ARM_TOOLCHAIN) -> `BUILD/zephyr/dongle_blink.hex`, to load with Nordic's
+  Programmer over the board's USB (press RESET first: LD2 pulses red); range
+  checked before the file is put there by `tools/zephyr/hex_range.rb`. Code `zephyr/app.c` (one program, no
+  console), table `zephyr/nrf52840dongle/`, project `zephyr/firmware/app/`
+  (`flashes.c` = red flashes: 1 refused, 2 ended, 3 firmware failed). Its program:
+  `runtime/test/device_apps/dongle/blink.toml`. A program that states no memory
+  needs an arena over 96 KB, or it is refused: `CONFIG_SMLMICRO_ARENA_BYTES`.
+  Host test `host/test_app.c` (ctest `zephyr_dongle`: table; with the images: in
+  `make app-images`).
+* The Zephyr port's cases on a Cortex-M4 without a board: `make -j5 zephyr-qemu`
+  (`ZEPHYR_QEMU_CASES`; one build: `zephyr-qemu-clock`; suite
+  `tools/board/zephyr_qemu_suite.rb`, logs `BUILD/zephyr-qemu/logs`). Its kernel
+  ticks 32,768 times a second, as the Dongle's: a test must not take
+  a millisecond for whole ticks (`smlm_zephyr_ticks_of`).
 * Zephyr port (`runtime/ports/zephyr/`): `make zephyr-nrf54l15 BUILD=DIR`
   (needs fetch + fetch-zephyr, ARM_TOOLCHAIN) -> `BUILD/zephyr/zephyr_<case>.elf`
   (`ZEPHYR_CASES`; one: `zephyr-nrf54l15-app`; ~1 min each; a failed build leaves

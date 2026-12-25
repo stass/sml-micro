@@ -13,7 +13,8 @@
 
 #include "test_source.h"
 
-const uint32_t smlm_port_test_ms = CONFIG_SYS_CLOCK_TICKS_PER_SEC / 1000;
+const uint32_t smlm_port_test_ms =
+    DIV_ROUND_UP(CONFIG_SYS_CLOCK_TICKS_PER_SEC, 1000);
 
 static K_SEM_DEFINE(asked, 0, 1);
 /* Written while the timer is stopped. */
@@ -65,6 +66,11 @@ smlm_zephyr_source_off(void)
 {
 	k_timer_stop(&source);
 }
+
+/* A core without a Secure state has no bit that stops its count there. */
+#ifndef DWT_CTRL_CYCDISS_Msk
+#define	DWT_CTRL_CYCDISS_Msk	0u
+#endif
 
 /* Moves over the engine's steps, being no multiple of what repeats there. */
 #define	DISTURBED_US	97

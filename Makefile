@@ -67,7 +67,7 @@ space = $(empty) $(empty)
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 build-rp2040 firmware configure-nrf54l15 check-nrf54l15 configure-cortex-m4f check-cortex-m4f check-alif-hp \
 	check-comments \
-	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app zephyr-nrf54l15 board-zephyr-nrf54l15 zephyr-nrf54l15-archives $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused zephyr-nrf54l15-unnamed zephyr-nrf54l15-programs \
+	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app zephyr-nrf54l15 board-zephyr-nrf54l15 zephyr-qemu zephyr-dongle zephyr-m4f-archives $(ZEPHYR_QEMU_CASES:%=zephyr-qemu-%) zephyr-nrf54l15-archives $(ZEPHYR_CASES:%=zephyr-nrf54l15-%) zephyr-nrf54l15-refused zephyr-nrf54l15-unnamed zephyr-nrf54l15-programs \
 	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
 	app-images image-tools runtime-profile alif-hp-programs measure-alif-hp \
 	nrf54l15-programs measure-nrf54l15 rp2040-programs measure-rp2040
@@ -137,6 +137,9 @@ help:
 	@echo '                           (ZEPHYR_APP=, ZEPHYR_BOARD=)'
 	@echo 'make zephyr-nrf54l15       the Zephyr port'"'"'s test firmware for the'
 	@echo '                           nRF54L15 (ARM_TOOLCHAIN= too)'
+	@echo 'make zephyr-qemu           its cases on a Cortex-M4 under QEMU'
+	@echo 'make zephyr-dongle         the nRF52840 Dongle'"'"'s firmware, as a'
+	@echo '                           .hex to load over its USB'
 	@echo 'make board-zephyr-nrf54l15 its cases on the board (NRF54L15_CONFIG=)'
 	@echo 'make board                 the board cases on the boards configured'
 	@echo '                           (NRF54L15_CONFIG=, ALIF_HP_CONFIG=,'
@@ -192,6 +195,7 @@ check-gen:
 check-runner:
 	$(RUBY) tools/board/test_run_format.rb
 	$(RUBY) tools/zephyr/test_build.rb
+	$(RUBY) tools/zephyr/test_hex_range.rb
 	$(RUBY) tools/board/test_measurements.rb
 	$(RUBY) tools/board/test_program_figures.rb
 	$(RUBY) tools/board/test_programs.rb
@@ -480,6 +484,13 @@ app-images: image-tools
 	    runtime/test/device_apps/fade.sml '$(dir $(APP_IMAGES))led1_fade.img'
 	'$(abspath $(BUILD))/bin/smlmc' build runtime/test/device_apps/led1/blink.toml \
 	    runtime/test/device_apps/led1/blink.sml '$(dir $(APP_IMAGES))led1_blink.img'
+	'$(abspath $(BUILD))/bin/smlmc' build runtime/test/device_apps/dongle/blink.toml \
+	    examples/blink/blink.sml '$(dir $(APP_IMAGES))dongle_blink.img'
+	'$(abspath $(BUILD))/bin/smlmc' build runtime/test/device_apps/dongle/nothing.toml \
+	    runtime/test/device_apps/dongle/nothing.sml '$(dir $(APP_IMAGES))dongle_nothing.img'
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target zephyr_dongle
+	'$(BUILD)/runtime/plain/zephyr_dongle' '$(dir $(APP_IMAGES))dongle_blink.img' \
+	    '$(dir $(APP_IMAGES))dongle_nothing.img' '$(DONGLE_ARENA)'
 	set -e; for board in alif-hp nrf54l15; do \
 	    mkdir -p '$(dir $(APP_IMAGES))'"$$board"; \
 	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/$$board/button.toml" \
@@ -729,14 +740,17 @@ zephyr-nrf54l15-radio_seed_settings: \
 # it as zephyr_$(1).elf.stack; one above the stack's size fails.  The archive
 # named is the library whose routines share code.
 ZEPHYR_GCC = $(wildcard $(abspath $(BUILD))/external/arm-gnu-toolchain-*)
-zephyr_stack = $(RUBY) runtime/ports/zephyr/thread_stack.rb \
+zephyr_stack = $(call thread_stack,$(BUILD)/zephyr/zephyr_$(1),cortex-m33,v8-m.main+fp/hard,nrf54l15,--targets runtime/ports/zephyr/stack_targets_uarte.txt)
+# The same of the firmware $(1) for the core $(2), whose libgcc.a is in $(3),
+# with the runtime of the build $(4), and what else the check is given.
+thread_stack = $(RUBY) runtime/ports/zephyr/thread_stack.rb \
 	--objdump '$(dir $(CC))llvm-objdump' --nm '$(dir $(CC))llvm-nm' \
-	--mcpu cortex-m33 --code text,.ramfunc \
-	--archive '$(wildcard $(ZEPHYR_GCC)/lib/gcc/arm-none-eabi/*/thumb/v8-m.main+fp/hard/libgcc.a)' \
+	--mcpu $(2) --code text,.ramfunc \
+	--archive '$(wildcard $(ZEPHYR_GCC)/lib/gcc/arm-none-eabi/*/thumb/$(3)/libgcc.a)' \
 	--targets runtime/ports/arm-m/stack_targets.txt \
-	--targets runtime/ports/zephyr/stack_targets.txt \
-	--report '$(BUILD)/zephyr/zephyr_$(1).elf.stack' '$(BUILD)/zephyr/zephyr_$(1).elf' \
-	$$(find '$(BUILD)/runtime/nrf54l15' -path '*/smlmicro_stack_ir.dir/*' -name '*.o*')
+	--targets runtime/ports/zephyr/stack_targets.txt $(5) \
+	--report '$(1).elf.stack' '$(1).elf' \
+	$$(find '$(BUILD)/runtime/$(4)' -path '*/smlmicro_stack_ir.dir/*' -name '*.o*')
 
 # The cycles of the tuning programs under Zephyr, without the radio and beside
 # it, from the build of nrf54l15-programs: a firmware for the board's runner alone (tools/board/
@@ -849,6 +863,51 @@ board-nrf54l15: check-nrf54l15 board-host-smlm
 	    --firmware '$(BUILD)/runtime/nrf54l15/ports/nrf54l15' \
 	    --logs '$(BOARD_LOGS)' \
 	    --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
+
+# The Zephyr port on a Cortex-M4 with its FPU: the port's cases in firmware for
+# QEMU's mps2-an386, run there, functional results alone; and the firmware of the
+# nRF52840 Dongle with the blink example, as $(BUILD)/zephyr/dongle_blink.hex, whose
+# every byte is checked to lie in the firmware's range of flash before the file is
+# put there.  The check states the range itself, so a devicetree that moved it is
+# refused.
+ZEPHYR_QEMU_CASES = app on_dongle fault stack loop_store data_run clock wake post float \
+	$(ZEPHYR_SCRIPTS:%=script_%) seed_registers seed_helper seed_thread \
+	seed_priority seed_idle seed_window seed_alarm seed_post \
+	seed_unprotected_loop_store seed_unprotected_data_run
+# The arena that the Dongle's configuration states, for the tests of its code.
+DONGLE_ARENA = $(shell sed -n 's/^CONFIG_SMLMICRO_ARENA_BYTES=//p' runtime/ports/zephyr/firmware/app/boards/nrf52840dongle_nrf52840.conf)
+CORTEX_M4F = $(abspath $(BUILD))/runtime/cortex-m4f
+zephyr_m4f = $(RUBY) tools/zephyr/build.rb --external '$(abspath $(BUILD))/external' \
+	--board '$(1)' --app '$(2)' --module runtime/ports/zephyr --out '$(3)' \
+	-- '-DSMLMICRO_ARCHIVES=$(subst $(space),;,$(4:%=$(CORTEX_M4F)/%.a))'
+zephyr_m4f_stack = $(call thread_stack,$(1),cortex-m4,v7e-m+fp/hard,cortex-m4f,$(2))
+
+zephyr-m4f-archives: configure-cortex-m4f
+	$(CMAKE) --build '$(BUILD)/runtime/cortex-m4f' --target smlmicro smlm_run_lines \
+	    smlm_trace_readers smlm_kinds smlm_slot smlmicro_stack_ir \
+	    $(ZEPHYR_QEMU_CASES:%=smlm_zephyr_%)
+
+$(ZEPHYR_QEMU_CASES:%=zephyr-qemu-%): zephyr-qemu-%: zephyr-m4f-archives
+	$(call zephyr_m4f,mps2/an386,runtime/ports/zephyr/firmware,$(abspath $(BUILD))/zephyr-qemu/zephyr_$*,ports/cortex-m4f/libsmlm_zephyr_$* libsmlm_run_lines libsmlm_trace_readers $(if $(filter on_dongle,$*),libsmlm_kinds libsmlm_slot) libsmlmicro) \
+	    $(ZEPHYR_SEED) $(ZEPHYR_ARENA)
+	$(if $(filter app float,$*),$(call zephyr_m4f_stack,$(BUILD)/zephyr-qemu/zephyr_$*,--targets runtime/ports/zephyr/stack_targets_an386.txt))
+zephyr-qemu-seed_unprotected_loop_store zephyr-qemu-seed_unprotected_data_run: \
+    ZEPHYR_SEED = -DSMLM_SEED=unprotected
+zephyr-qemu-app: ZEPHYR_ARENA = -DCONFIG_SMLMICRO_ARENA_BYTES=131072
+zephyr-qemu-on_dongle: ZEPHYR_ARENA = -DCONFIG_SMLMICRO_ARENA_BYTES=$(DONGLE_ARENA)
+
+zephyr-qemu: $(ZEPHYR_QEMU_CASES:%=zephyr-qemu-%) board-host-smlm
+	$(RUBY) tools/board/zephyr_qemu_suite.rb --firmware '$(BUILD)/zephyr-qemu' \
+	    --logs '$(BUILD)/zephyr-qemu/logs' --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
+
+zephyr-dongle: configure-cortex-m4f
+	rm -f '$(BUILD)/zephyr/dongle_blink.hex'
+	$(CMAKE) --build '$(BUILD)/runtime/cortex-m4f' --target smlmicro smlm_kinds smlm_slot \
+	    smlm_zephyr_dongle smlmicro_stack_ir
+	$(call zephyr_m4f,nrf52840dongle/nrf52840,runtime/ports/zephyr/firmware/app,$(abspath $(BUILD))/zephyr/dongle_blink,ports/cortex-m4f/libsmlm_zephyr_dongle libsmlm_kinds libsmlm_slot libsmlmicro)
+	$(call zephyr_m4f_stack,$(BUILD)/zephyr/dongle_blink,--targets runtime/ports/zephyr/stack_targets_app.txt)
+	$(RUBY) tools/zephyr/hex_range.rb 0x1000 0x76000 '$(BUILD)/zephyr/dongle_blink/zephyr/zephyr.hex'
+	cp -f '$(BUILD)/zephyr/dongle_blink/zephyr/zephyr.hex' '$(BUILD)/zephyr/dongle_blink.hex'
 
 # The Zephyr port's cases on the same board, from the firmware that
 # zephyr-nrf54l15 builds.

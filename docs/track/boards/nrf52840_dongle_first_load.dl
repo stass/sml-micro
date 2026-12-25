@@ -1,5 +1,5 @@
 item(id: :nrf52840_dongle_first_load, title: "The nRF52840 Dongle's firmware has not run on the board", severity: :high) {
-  asks(question: "Please load smlmicro-dongle-blink.hex into the nRF52840 Dongle with Nordic's Programmer application. Does the green LED LD1 blink twice a second after the load, again after a press of RESET, and after the board is unplugged and plugged in? If the red LED flashes instead, how many times between its pauses?").
+  asks(question: "Please plug the nRF52840 Dongle in, press its RESET button so that LD2 pulses red, and load smlmicro-dongle-blink.hex with Nordic's Programmer application. Does the green LED LD1 blink twice a second after the load, and again after the board is unplugged and plugged in? If the red LED flashes in groups instead, how many flashes between two pauses?").
   body(text: """
     The firmware is built and its cases pass on QEMU's Cortex-M4, which has none of the chip's own
     parts. What a load shows: that the delivered loader starts the firmware, that the kernel's clock

@@ -24,7 +24,7 @@
 
 /* ---- what the port gives ---- */
 
-/* The clock's ticks in a millisecond. */
+/* The clock's ticks in a millisecond, rounded up. */
 extern const uint32_t	smlm_port_test_ms;
 
 /*

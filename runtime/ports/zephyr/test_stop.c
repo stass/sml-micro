@@ -101,8 +101,7 @@ typedef enum burden { NONE, HANDLER, THREAD } burden_t;
 static uint64_t
 seconds_from_now(uint32_t seconds)
 {
-	return (smlm_port_test_now() + (uint64_t)seconds * 1000 *
-	    smlm_port_test_ms);
+	return (smlm_port_test_now() + (uint64_t)seconds * smlm_zephyr_tick_hz);
 }
 
 /* The time from each request to the return, over so many seconds. */

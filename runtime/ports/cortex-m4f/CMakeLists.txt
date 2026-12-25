@@ -40,3 +40,6 @@ smlm_qualify_float_helpers(MACHINE mps2-an386
 set(SMLM_APP_IMAGES "" CACHE FILEPATH
     "The app test's programs, app_images.c as app_images.rb wrote it")
 include(${PROJECT_SOURCE_DIR}/ports/zephyr/archives.cmake)
+if(SMLM_APP_IMAGES)
+	include(${CMAKE_CURRENT_SOURCE_DIR}/app.cmake)
+endif()

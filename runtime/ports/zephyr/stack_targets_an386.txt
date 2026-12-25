@@ -1,0 +1,5 @@
+# Beside stack_targets.txt, for a console on the UART of QEMU's machine: its
+# driver's polled functions.
+smlm_zephyr_put: uart_cmsdk_apb_poll_out
+smlm_zephyr_get: uart_cmsdk_apb_poll_in
+smlm_zephyr_discard: uart_cmsdk_apb_poll_in

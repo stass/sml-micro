@@ -1,0 +1,4 @@
+# Beside stack_targets.txt, for the firmware that holds one program: the light
+# that shows a failure, on Zephyr's driver of the GPIO ports.
+smlm_zephyr_app_failed: gpio_nrfx_pin_configure
+z_impl_gpio_pin_set.isra.0: gpio_nrfx_port_set_bits_raw gpio_nrfx_port_clear_bits_raw

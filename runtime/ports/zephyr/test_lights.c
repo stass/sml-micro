@@ -57,7 +57,7 @@ static void
 settle(uint32_t us)
 {
 	const uint64_t end = smlm_port_test_now() +
-	    (uint64_t)us * smlm_port_test_ms / 1000;
+	    smlm_zephyr_ticks_of(us);
 
 	while (smlm_port_test_now() <= end)
 		;

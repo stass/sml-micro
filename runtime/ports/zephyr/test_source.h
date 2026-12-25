@@ -17,6 +17,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "smlm_zephyr.h"
+
 /* A thread's name and priority, for the record of the firmware's threads. */
 #define	SMLM_ZEPHYR_TEST_THREAD		"publisher"
 #define	SMLM_ZEPHYR_TEST_PRIORITY	0
@@ -47,14 +49,14 @@ void		smlm_zephyr_unmask(uint32_t key);
 #define	SMLM_ZEPHYR_TEST_LATER_US	0
 #endif
 
-/* The kernel's whole ticks in a millisecond, under port_test.h's name. */
+/* The kernel's ticks in a millisecond, rounded up, under port_test.h's name. */
 extern const uint32_t	smlm_port_test_ms;
 
 /* The least ticks that hold so many microseconds, for a time that a test sets. */
 static inline uint64_t
 smlm_zephyr_ticks_of(uint32_t us)
 {
-	return (((uint64_t)us * smlm_port_test_ms + 999) / 1000);
+	return (((uint64_t)us * smlm_zephyr_tick_hz + 999999) / 1000000);
 }
 
 /* The microseconds since the clock reached a tick, to the microsecond. */

@@ -20,8 +20,10 @@
 # lines for its callers rest on reading them.
 # Beside the deepest path the thread's stack holds the frame of the kernel's
 # function that calls the entry, and one exception frame: handlers run on a
-# stack of their own, and a switch keeps the registers it saves elsewhere.  The
-# board's reset is not followed: the thread makes it before an engine exists, from
+# stack of their own, and a switch keeps the registers it saves elsewhere.
+# On a core without a stack limit register the kernel guards the lowest bytes of
+# the stack, which the thread cannot use; the glue gives their count as a symbol.
+# The board's reset is not followed: the thread makes it before an engine exists, from
 # near the top of its stack, and nothing runs behind it.
 
 require_relative "../arm-m/stack_bound"
@@ -32,6 +34,7 @@ module ThreadStack
   ENTRY = "engine_thread"
   RESET = "smlm_zephyr_reset_now"
   STACK = "_k_thread_stack_smlmicro"
+  GUARD = "smlm_zephyr_stack_guard"
 
   module_function
 
@@ -128,8 +131,8 @@ module ThreadStack
     frames = elf.frames
     recorded = frames.keys.to_set
     flows = flows(options, elf, functions, frames, S.instructions_by_function(S.instructions(text), functions))
-    reset = elf.fetch_symbol(RESET).value & ~1
-    flows[reset] = flows.fetch(reset).with(calls: [], jumps: [])
+    # A firmware without a run format resets nothing, and has no such function.
+    functions.select { _1.name == RESET }.each { flows[_1.start] = flows.fetch(_1.start).with(calls: [], jumps: []) }
     declared = S.merged(options[:targets]) { S.targets(_1) }
     indirect = S::IndirectCalls.new(elf:, functions:, flows:, ir: S.merged(ir_paths) { S.ir_functions(_1) }, declared:)
     entry = elf.fetch_symbol(ENTRY).value & ~1
@@ -145,7 +148,7 @@ module ThreadStack
 
     bound = frames.fetch(elf.fetch_symbol(CALLER).value & ~1) + program.depth(entry) +
             S.exception_frame_bytes(options.fetch(:mcpu))
-    size = elf.fetch_symbol(STACK).size
+    size = elf.fetch_symbol(STACK).size - (elf.symbol(GUARD)&.value || 0)
     findings = []
     findings << S::Finding.new(rule: :stack_below_bound, detail: "the engine thread's stack holds #{size} bytes, below its bound of #{bound}") if bound > size
     [findings, bound, size]

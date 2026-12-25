@@ -1,0 +1,4 @@
+# Beside stack_targets.txt, for a console on Nordic's UARTE: its driver's polled functions.
+smlm_zephyr_put: uarte_nrfx_poll_out
+smlm_zephyr_get: uarte_nrfx_poll_in
+smlm_zephyr_discard: uarte_nrfx_poll_in

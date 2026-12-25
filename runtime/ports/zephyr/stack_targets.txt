@@ -3,11 +3,6 @@
 # (thread_stack.rb), in the form of arm-m/stack_targets.txt.  A caller with no
 # target runs nothing that takes stack, for the reason above its line.
 
-# The UART driver's polled functions.
-smlm_zephyr_put: uarte_nrfx_poll_out
-smlm_zephyr_get: uarte_nrfx_poll_in
-smlm_zephyr_discard: uarte_nrfx_poll_in
-
 # The walk over the firmware's threads, and what the test does with each.
 k_thread_foreach_unlocked: see_thread
 see_thread: see

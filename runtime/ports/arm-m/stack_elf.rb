@@ -89,6 +89,9 @@ module StackBound
       found.first
     end
 
+    # The one symbol of the name, or nil.
+    def symbol(name) = @symbols.any? { _1.name == name } ? fetch_symbol(name) : nil
+
     # The words of a symbol's initialized contents.
     def words(symbol)
       section = @sections.fetch(symbol.section) { raise Error, "symbol #{symbol.name} has no section" }

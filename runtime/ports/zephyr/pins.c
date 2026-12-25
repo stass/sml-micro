@@ -7,13 +7,16 @@
 /*
  * The port's functions of output pins (pins.h) and of inputs (input.h).  A pad of
  * a PWM channel is that channel's for good, which holds its levels too; every other
- * is a plain pin.
+ * is a plain pin.  An output whose one use is an LED that a low pad lights stands for
+ * the light.
  */
 
 #include "board.h"
 #include "input.h"
-#include "pwm.h"
 #include "smlm_zephyr.h"
+
+#ifdef SMLM_ZEPHYR_PWM_COUNTS
+#include "pwm.h"
 
 void
 smlm_pin_release(uint32_t pin)
@@ -32,6 +35,20 @@ smlm_pin_drive(uint32_t pin, bool high)
 	else
 		smlm_zephyr_pin_drive(pin, high);
 }
+#else
+/* A board whose devicetree has no PWM channel. */
+void
+smlm_pin_release(uint32_t pin)
+{
+	smlm_zephyr_pin_release(pin);
+}
+
+void
+smlm_pin_drive(uint32_t pin, bool high)
+{
+	smlm_zephyr_pin_drive(pin, high != smlm_zephyr_lit_low(pin));
+}
+#endif
 
 void
 smlm_input_claim(uint32_t pin, uint32_t pull)

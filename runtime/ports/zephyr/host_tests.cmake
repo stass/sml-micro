@@ -54,6 +54,26 @@ target_include_directories(zephyr_pins PRIVATE ${smlm_zephyr_dir}
     ${PROJECT_SOURCE_DIR}/ports/pins)
 target_link_libraries(zephyr_pins PRIVATE smlmicro smlm_tables smlm_kinds)
 add_test(NAME zephyr_pins COMMAND zephyr_pins)
+# The nRF52840 Dongle's table, and the firmware that holds one program over it,
+# whose images are the compiler's, so make app-images runs that part.  The seed:
+# an LED's entry that stands for its pad.
+foreach(name IN ITEMS zephyr_dongle zephyr_dongle_seed_lit_high)
+	add_executable(${name} ${smlm_zephyr_dir}/host/test_app.c
+	    ${smlm_zephyr_dir}/app.c ${smlm_zephyr_dir}/port.c
+	    ${smlm_zephyr_dir}/pins.c ${smlm_zephyr_dir}/nrf52840dongle/board.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/readymade/start.c)
+	target_include_directories(${name} PRIVATE ${smlm_zephyr_dir}
+	    ${smlm_zephyr_dir}/nrf52840dongle ${PROJECT_SOURCE_DIR}/ports/pins
+	    ${PROJECT_SOURCE_DIR}/ports/readymade)
+	target_link_libraries(${name} PRIVATE smlmicro smlm_kinds smlm_slot)
+	add_test(NAME ${name} COMMAND ${name})
+endforeach()
+target_compile_definitions(zephyr_dongle_seed_lit_high PRIVATE
+    SMLM_ZEPHYR_SEED_LIT_HIGH)
+set_tests_properties(zephyr_dongle_seed_lit_high PROPERTIES
+    PASS_REGULAR_EXPRESSION "pads.pad. == on")
 set(smlm_check ${SMLM_RUBY} ${PROJECT_SOURCE_DIR}/test/chokepoint_check.rb)
 set(smlm_seeds ${PROJECT_SOURCE_DIR}/test/chokepoint_seeds/zephyr)
 add_test(NAME zephyr_chokepoint COMMAND ${smlm_check} zephyr

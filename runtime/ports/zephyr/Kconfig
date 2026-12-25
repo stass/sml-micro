@@ -16,6 +16,14 @@ config SMLMICRO_ARENA_BYTES
 	int "Bytes of RAM for the engine's arenas"
 	default 65536
 
+config SMLMICRO_CONSOLE
+	bool "The console of a run"
+	default y
+	help
+	  The glue of the run format's console, over the UART that the board's
+	  devicetree names its console.  Off in a firmware whose board has no line
+	  to anybody.
+
 config SMLMICRO_PINS
 	bool "Plain pins for programs"
 	select GPIO

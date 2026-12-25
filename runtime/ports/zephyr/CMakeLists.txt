@@ -11,13 +11,19 @@ if(CONFIG_SMLMICRO)
 	# firmware's own configuration changed ends the build here, since
 	# nothing later would show it.
 	foreach(option IN ITEMS MULTITHREADING FPU FPU_SHARING FP_HARDABI ARM_MPU
-	    HW_STACK_PROTECTION BUILTIN_STACK_GUARD EXTRA_EXCEPTION_INFO REBOOT
-	    UART_CONSOLE TIMEOUT_64BIT TICKLESS_KERNEL USE_DT_CODE_PARTITION)
+	    HW_STACK_PROTECTION EXTRA_EXCEPTION_INFO REBOOT TIMEOUT_64BIT TICKLESS_KERNEL USE_DT_CODE_PARTITION)
 		if(NOT CONFIG_${option})
 			message(FATAL_ERROR "SMLMicro needs CONFIG_${option}, "
 			    "which the resolved configuration leaves off")
 		endif()
 	endforeach()
+	# What ends a thread that overruns its stack: the core's limit register, or
+	# on a core without one a guard of the memory protection unit's.
+	if(NOT CONFIG_BUILTIN_STACK_GUARD AND NOT CONFIG_MPU_STACK_GUARD)
+		message(FATAL_ERROR "SMLMicro needs CONFIG_BUILTIN_STACK_GUARD or "
+		    "CONFIG_MPU_STACK_GUARD, and the resolved configuration has "
+		    "neither")
+	endif()
 	# Each breaks what the port rests on: another writer on the console, or
 	# a thread as low as the engine's; a console that cannot be polled; a
 	# handler that runs while the kernel masks interrupts; a walk of the
@@ -36,8 +42,15 @@ if(CONFIG_SMLMICRO)
 	endforeach()
 
 	zephyr_library_named(smlmicro_glue)
-	zephyr_library_sources(glue/clock.c glue/console.c glue/fatal.c glue/flash.c
+	zephyr_library_sources(glue/clock.c glue/fatal.c glue/flash.c
 	    glue/memory.c glue/thread.c)
+	if(CONFIG_SMLMICRO_CONSOLE)
+		if(NOT CONFIG_UART_CONSOLE)
+			message(FATAL_ERROR "SMLMicro needs CONFIG_UART_CONSOLE, "
+			    "which the resolved configuration leaves off")
+		endif()
+		zephyr_library_sources(glue/console.c)
+	endif()
 	if(CONFIG_PWM)
 		# Without it the driver stops a unit for a level that is high, and
 		# the port would not know.
@@ -58,6 +71,10 @@ if(CONFIG_SMLMICRO)
 			    "leaves off")
 		endif()
 		zephyr_library_sources(glue/boards/nrf54l15.c)
+	elseif(CONFIG_SOC_NRF52840)
+		zephyr_library_sources(glue/boards/nrf52840.c)
+	elseif(CONFIG_BOARD_MPS2_AN386)
+		zephyr_library_sources(glue/boards/mps2_an386.c)
 	else()
 		message(FATAL_ERROR "SMLMicro has no board file for "
 		    "${CONFIG_SOC}")
