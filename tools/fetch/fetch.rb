@@ -9,7 +9,7 @@ require "tmpdir"
 require "uri"
 
 # Fetches one pinned external input: the only step of the build that uses
-# the network.  It downloads a gzipped tar archive over HTTPS, checks the
+# the network.  It downloads a tar archive, gzipped or xz, over HTTPS, checks the
 # archive's SHA-256 against the pin before anything reads it, and unpacks
 # it, without its top-level directory, into DIR.
 #
@@ -31,7 +31,8 @@ require "uri"
 module Fetch
   class Error < StandardError; end
 
-  MAX_BYTES = 64 * 1024 * 1024
+  MAX_BYTES = 256 * 1024 * 1024
+  XZ_MAGIC = "\xFD7zXZ\0".b
   MAX_REDIRECTS = 5
   DEADLINE_SECONDS = 600
 
@@ -42,7 +43,7 @@ module Fetch
     parent = File.dirname(into)
     FileUtils.mkdir_p(parent)
     Dir.mktmpdir(".fetch-", parent) do |work|
-      archive = File.join(work, "archive.tar.gz")
+      archive = File.join(work, "archive.tar")
       File.open(archive, "w+b") do |file|
         download(parse(url), to: file)
         install(file, sha256: sha256, into: into, work: work)
@@ -62,12 +63,21 @@ module Fetch
       raise Error, "the archive's SHA-256 is #{actual}, but the pin is #{sha256}"
     end
     file.rewind
+    form = compression(file)
     staging = File.join(work, "unpack")
     Dir.mkdir(staging)
-    unless system("tar", "-xzf", "-", "-C", staging, "--strip-components=1", in: file)
+    unless system("tar", "-x", form, "-f", "-", "-C", staging, "--strip-components=1", in: file)
       raise Error, "tar could not unpack the archive"
     end
     rename(staging, into)
+  end
+
+  # tar's option for the archive's compression, by its first bytes: not every
+  # tar finds it out by itself on a pipe.
+  def self.compression(file)
+    file.read(XZ_MAGIC.bytesize) == XZ_MAGIC ? "-J" : "-z"
+  ensure
+    file.rewind
   end
 
   # The pin is checked before any network access, and DIR must be named
@@ -158,12 +168,13 @@ module Fetch
   end
   private_class_method :timed
 
+  # Gives the staged directory its name; of two runs that fetched the same, the
+  # second keeps the first's.
   def self.rename(staging, into)
     File.rename(staging, into)
   rescue Errno::ENOTEMPTY, Errno::EEXIST
     raise unless File.directory?(into)
   end
-  private_class_method :rename
 
   def self.clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   private_class_method :clock

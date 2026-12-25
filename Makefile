@@ -52,7 +52,7 @@ endif
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
 	check-cbmc check-qemu check-rp2040 build-rp2040 firmware check-nrf54l15 check-alif-hp \
 	check-comments \
-	check-ascii check-region-authority check-jlink-starts fetch \
+	check-ascii check-region-authority check-jlink-starts fetch fetch-zephyr zephyr-app \
 	board-nrf54l15 board-alif-hp board-rp2040 board-host-smlm \
 	app-images image-tools runtime-profile alif-hp-programs measure-alif-hp \
 	nrf54l15-programs measure-nrf54l15 rp2040-programs measure-rp2040
@@ -113,6 +113,10 @@ help:
 	@echo 'make soak                  long random and fuzz runs (CC= a clang'
 	@echo '                           with libFuzzer; SOAK_TIME= seconds,'
 	@echo '                           SOAK_SEEDS= count, SOAK_SEED= seed)'
+	@echo 'make fetch-zephyr          download the pinned inputs of the Zephyr'
+	@echo '                           builds (about 2 GB unpacked), which nothing else needs'
+	@echo 'make zephyr-app            build one Zephyr application from them'
+	@echo '                           (ZEPHYR_APP=, ZEPHYR_BOARD=)'
 	@echo 'make board                 the board cases on the boards configured'
 	@echo '                           (NRF54L15_CONFIG=, ALIF_HP_CONFIG=,'
 	@echo '                           RP2040_CONFIG= their files; ARM_TOOLCHAIN= as check-nrf54l15)'
@@ -166,6 +170,7 @@ check-gen:
 # replay of each reader's fuzz findings, and the board suite's own checks.
 check-runner:
 	$(RUBY) tools/board/test_run_format.rb
+	$(RUBY) tools/zephyr/test_build.rb
 	$(RUBY) tools/board/test_measurements.rb
 	$(RUBY) tools/board/test_program_figures.rb
 	$(RUBY) tools/board/test_programs.rb
@@ -602,6 +607,22 @@ fetch:
 	$(RUBY) tools/fetch/fetch.rb \
 	    'https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v$(CMSIS_VERSION).tar.gz' \
 	    '$(CMSIS_SHA256)' '$(CMSIS)'
+
+# The pinned inputs of the Zephyr builds (tools/zephyr/inputs.rb), beside
+# the others: a step of its own, since no other target needs them.
+fetch-zephyr:
+	$(RUBY) tools/zephyr/inputs.rb '$(abspath $(BUILD))/external'
+
+# One Zephyr application, by default Zephyr's own greeting, built from
+# those inputs into $(BUILD)/zephyr, offline (tools/zephyr/build.rb).
+ZEPHYR_BOARD ?= nrf54l15dk/nrf54l15/cpuapp
+ZEPHYR_APP ?= zephyr:samples/hello_world
+ZEPHYR_BUILD = $(RUBY) tools/zephyr/build.rb --external '$(abspath $(BUILD))/external' \
+	--board '$(ZEPHYR_BOARD)'
+
+zephyr-app:
+	$(ZEPHYR_BUILD) --app '$(ZEPHYR_APP)' \
+	    --out '$(abspath $(BUILD))/zephyr/$(notdir $(ZEPHYR_APP))'
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
 # set to a clang with libFuzzer): each fuzz target under libFuzzer

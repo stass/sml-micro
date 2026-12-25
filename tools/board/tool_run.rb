@@ -54,21 +54,24 @@ module ToolRun
 
   # inherit: open files the tool keeps too, so a lock held on one lasts as
   # long as the tool even when the caller is killed. chdir: the directory
-  # the tool runs in, the caller's when nil.
-  def run(argv, seconds, inherit: [], chdir: nil)
+  # the tool runs in, the caller's when nil. env: the tool's
+  # whole environment, the caller's when nil. copy_to: a file that takes the
+  # whole output, past what is kept too.
+  def run(argv, seconds, inherit: [], chdir: nil, env: nil, copy_to: nil)
     options = inherit.to_h { [_1, _1] }
     options[:chdir] = chdir if chdir
+    options[:unsetenv_others] = true if env
     reader, writer = IO.pipe
     begin
       # [program, argv0] keeps a one-element argv away from the shell.
-      pid = Process.spawn([argv[0], argv[0]], *argv[1..], in: File::NULL, out: writer, err: writer, pgroup: true, **options)
+      pid = Process.spawn(env || {}, [argv[0], argv[0]], *argv[1..], in: File::NULL, out: writer, err: writer, pgroup: true, **options)
     rescue SystemCallError
       return Outcome.new(argv:, status: nil, timed_out: false, missing: true, output: "".b, truncated: false)
     ensure
       writer.close
     end
     deadline = now + seconds
-    output, truncated, ended = collect(reader, deadline)
+    output, truncated, ended = collect(reader, deadline, copy_to)
     status, timed_out = reap(pid, deadline)
     status, timed_out = nil, true unless ended
     pid = nil
@@ -84,7 +87,7 @@ module ToolRun
   # The output until end of file or the deadline, kept up to OUTPUT_BYTES;
   # what comes past the bound is read and dropped, so the tool never blocks
   # on a full pipe. [output, whether some was dropped, whether it ended].
-  def collect(reader, deadline)
+  def collect(reader, deadline, copy_to = nil)
     kept = "".b
     truncated = false
     ended = false
@@ -95,6 +98,7 @@ module ToolRun
       break ended = true if chunk.nil?
       next if chunk == :wait_readable
 
+      copy_to&.write(chunk)
       room = OUTPUT_BYTES - kept.bytesize
       kept << chunk.byteslice(0, room) if room.positive?
       truncated ||= chunk.bytesize > room

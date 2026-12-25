@@ -16,4 +16,5 @@ item(id: :nrf54l15_zephyr_version, title: "Which Zephyr release and board defini
     the board's builds on another host.
     records:measurements/2026-12-24-zephyr-bluetooth-on-the-nrf54l15.md
     """).
+  closed(as: :done, note: "Zephyr v4.5.0 with Arm's GNU toolchain 14.2.Rel1, by Zephyr's own variant for it: stable, with one release for every development host, where the SDKs that v4.5.0 accepts have none for an Intel Mac but a beta. hello_world prints on the PDK and the peripheral sample advertises, 196,624 bytes of flash against 196,124 with the beta SDK; the plan's toolchain table holds the pin").
 }

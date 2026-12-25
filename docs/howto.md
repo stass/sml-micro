@@ -4222,6 +4222,21 @@ Run from repo root.
   before lowering MSPLIM, fault_outside locked up after its first record
   line (reboot loop, reasons `00000080`); cause open (tracker
   `nrf54l15_boot_review_residuals`).
+* Zephyr builds: `make fetch-zephyr BUILD=DIR` once (Zephyr v4.5.0, six
+  modules, Arm GNU toolchain, Python packages into `BUILD/external`; pins =
+  `tools/zephyr/inputs.rb` + `python-packages.txt`), then `make zephyr-app
+  BUILD=DIR [ZEPHYR_APP=zephyr:samples/hello_world|DIR]` = `tools/zephyr/
+  build.rb`: cmake + ninja as subprocesses (900 s each), offline, no west,
+  of the caller's environment only PATH, HOME,
+  TMPDIR, locale; OUT is wiped when board, pins or arguments change -> `BUILD/zephyr/<app>.elf` (+ `.build`) that
+  the nRF54L15 runner takes, log `<app>.log`. Refuses by name w/o inputs.
+  Never in `make gate` (only `tools/zephyr/test_build.rb`, in check-runner).
+  Needs python3.13 or 3.14 on PATH. Traps: this toolchain has no picolibc, so
+  Zephyr takes its minimal C library w/ a heap of 0: crypto needs
+  `CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE`, else pairing setup faults at boot;
+  a debugger that halts the core while the radio runs (probe-rs verify after a
+  load) makes the controller stop w/ a kernel oops, gone after the runner's
+  reset.
 * nRF54L15 runner (`tools/board/nrf54l15.rb`, one run; `--config FILE
   --elf ELF --logs DIR [--deadline S]`, default 20 s from the reset):
   config = three lines `probe VID:PID:SERIAL`, `device <16 hex>` (FICR
@@ -4362,8 +4377,8 @@ Run from repo root.
   nothing: recovery counts only when the next run identifies the
   configured chip and verifies a load.
 * Pinned external inputs: `make fetch BUILD=DIR` = only networked step;
-  `tools/fetch/fetch.rb URL SHA256 DIR` (HTTPS only, <= 5 redirects, 64
-  MiB cap, one 600 s deadline, no retry; tar reads the hashed bytes from
+  `tools/fetch/fetch.rb URL SHA256 DIR` (HTTPS only, <= 5 redirects, 256
+  MiB cap, one 600 s deadline, no retry, gzip or xz; tar reads the hashed bytes from
   the open file; per-run temp dir `.fetch-*` beside DIR; unpacks w/o top
   dir into `BUILD/external/<name>-<sha256>`, refusing a DIR not named
   after the pin; existing dir = done). Pins (version + SHA-256) = Makefile

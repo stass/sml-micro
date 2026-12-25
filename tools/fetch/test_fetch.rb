@@ -12,13 +12,13 @@ require_relative "fetch"
 # not the pin, one redirect too many, a redirect to HTTP, and a body one
 # byte past the cap are each refused.
 class TestFetch < Minitest::Test
-  def with_archive
+  def with_archive(form: "-z")
     Dir.mktmpdir do |root|
       top = File.join(root, "input-1.0")
       Dir.mkdir(top)
       File.write(File.join(top, "file.h"), "#define X 1\n")
       archive = File.join(root, "input.tar.gz")
-      assert system("tar", "-czf", archive, "-C", root, "input-1.0")
+      assert system("tar", "-c", form, "-f", archive, "-C", root, "input-1.0")
       work = File.join(root, "work")
       Dir.mkdir(work)
       File.open(archive, "rb") do |file|
@@ -29,6 +29,16 @@ class TestFetch < Minitest::Test
 
   def test_verified_archive_is_unpacked_without_its_top_directory
     with_archive do |root, file, sha256, work|
+      assert_equal "-z", Fetch.compression(file)
+      dir = File.join(root, "input-#{sha256}")
+      Fetch.install(file, sha256: sha256, into: dir, work: work)
+      assert_equal "#define X 1\n", File.read(File.join(dir, "file.h"))
+    end
+  end
+
+  def test_xz_archive_is_unpacked_too
+    with_archive(form: "-J") do |root, file, sha256, work|
+      assert_equal "-J", Fetch.compression(file)
       dir = File.join(root, "input-#{sha256}")
       Fetch.install(file, sha256: sha256, into: dir, work: work)
       assert_equal "#define X 1\n", File.read(File.join(dir, "file.h"))
