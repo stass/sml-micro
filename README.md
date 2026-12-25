@@ -11,18 +11,41 @@ set of isolated processes that send each other messages, as in Erlang.
 Under construction, with nothing released yet. The language, the image format
 and the interfaces still change without notice.
 
-| | |
+What works today:
+
+- the language, its compiler and a reference evaluator;
+- memory management, and reading and building binary data;
+- applications of several processes that send each other messages and wait for
+  answers, with timers and deadlines;
+- `Process.sleep`, which pauses one process while the others go on;
+- starting a process again after it stopped at a mistake.
+
+| Where | What works there |
 |---|---|
-| Works | the language, its compiler and a reference evaluator; memory management; reading and building binary data; applications of several processes that send each other messages and wait for answers, with timers and deadlines |
-| In progress | access to devices: pins, serial lines, I2C; faster execution |
-| Not started | embedding in C firmware, sleep, restarting failed processes, Zephyr, a release |
+| macOS, Linux, FreeBSD | `smlm` runs programs; a pin is only simulated |
+| QEMU `mps3-an547` | the tests; no devices |
+| Adafruit KB2040 (RP2040, Cortex-M0+) | your own programs, loaded over USB with `smlm run`; output pins, the color LED, PWM, analog inputs |
+| Raspberry Pi Pico (RP2040) | built like the KB2040's firmware, without the color LED; not tried on a Pico |
+| Nordic nRF54L15-PDK (Cortex-M33) | output pins, in test firmware only |
+| the same board under Zephyr | test firmware only; two LEDs, as pins or PWM; the runtime runs beside a Bluetooth radio that advertises |
+| Alif Ensemble DevKit (Cortex-M55) | output pins, in test firmware only |
+
+What is not there yet:
+
+- a release or a download: you build `smlm` and the firmware from this
+  repository;
+- input pins (a program cannot read a button), serial lines, I2C and SPI;
+- printing, files, storage and networks for programs;
+- a command that loads your own program onto the Nordic or the Alif board;
+- Bluetooth for programs: under Zephyr the radio advertises and accepts no
+  connection, and a program has no way to use it;
+- low-power sleep modes;
+- starting a whole application again after a mistake;
+- a ready way to embed the runtime in a C program: the header
+  [`smlmicro.h`](runtime/include/smlmicro.h) exists, but there is no example
+  or package.
 
 To see an LED blink on a board, start at [Blink an LED](docs/first-blink.md).
-
-Programs run on macOS, Linux and FreeBSD, on QEMU's `mps3-an547` machine, and
-on three boards: Alif's Ensemble DevKit (Cortex-M55), Nordic's nRF54L15-PDK
-(Cortex-M33) and Adafruit's KB2040 (RP2040, Cortex-M0+), which is not tuned for
-speed.
 
 ## Features
 
@@ -93,13 +116,23 @@ fun visitor ((), inbox : int Process.mailbox) =
   the message was taken: the other mailbox may be full, for example.
 - **Waiting is free.** A process that waits for a message uses no fuel.
 
-A project file, `app.toml`, names the processes, as
-[this one](runtime/test/apps/ping_pong.toml) does. What it leaves out, the
-memory of a process for example, `smlmc` fills in: an empty file is an
-application of one process, `main`. The option `--listing FILE` writes down every
-figure, ready to copy and change. Then `smlmc build app.toml
-counter.sml counter.img` compiles the application, and `smlm counter.img`
-runs it.
+A project file, `app.toml`, names the processes. For the two above it is:
+
+```toml
+[[process]]
+entry = "counter"
+
+[[process]]
+entry = "visitor"
+```
+
+What the file leaves out, the memory of a process for example, `smlmc` fills in:
+an empty file is an application of one process, `main`. The option
+`--listing FILE` writes down every figure, ready to copy and change. With both
+pieces of the program in `counter.sml`, `smlmc build app.toml counter.sml
+counter.img` compiles the application, and `smlm counter.img` runs it. It prints
+nothing, since a program cannot print yet; a wrong total would stop it with a
+message.
 
 ## Regions
 
@@ -131,59 +164,75 @@ fun different (text : string) : int =
 grow to 2048 bytes. `Array.newIn (scratch, ...)` puts the table there. At the
 `end` the table is gone, and only the count is left.
 
+A process has 1024 bytes for its regions unless the project file says
+otherwise, and this table needs more:
+
+```toml
+[[process]]
+scratch_bytes = 2048
+```
+
 - **Freeing costs next to nothing.** Nothing is searched or collected, however
   much the region holds.
 - **Nothing can be used after it is freed.** A function that returned the table
   itself would not compile:
 
   ```
-  the result of this region block, the value at 3:5, borrows from the block's own
+  the result of this region block, the value at 5:18, borrows from the block's own
   region; copy that value to the heap, or to a region that encloses the block,
   before the block ends
   ```
 
-- **The limit is checked.** Outgrowing it is a fault of that process alone. The
-  project file can say how much memory a process has for its regions.
+- **The limit is checked.** Outgrowing it is a fault of that process alone.
 - **Regions are optional.** What is built without one lives on the process's
   heap, and a garbage collector frees it.
 
 ## Devices
 
-This section shows the accepted design. Devices are not built
-yet, so the program does not compile today.
-
-A process is given its devices when it starts. This one asks a temperature
-sensor on an I2C bus for a reading every second, and sends it to a process
-called `display`:
+A program is handed its devices when it starts. This one blinks an LED:
 
 ```sml
-datatype reading = Celsius of i16 | NoReading
+(* On, wait, off, wait, and again: a loop is a function that calls itself. *)
+fun blink led =
+  (Pin.set (led, true);
+   Process.sleep (Time.fromMilliseconds 250);
+   Pin.set (led, false);
+   Process.sleep (Time.fromMilliseconds 250);
+   blink led)
 
-(* The question is one byte, a zero; the answer is a 16-bit number. *)
-fun question out = Buffer.buildInto (out, <<0:u8>>)
-fun number (answer : bytes) =
-  case answer of <<n:i16be>> => SOME n | _ => NONE
-
-fun measure sensor : unit =
-  (I2c.exchange (sensor, 2, question);                (* ask for two bytes *)
-   Process.sleep (Time.fromSeconds 1);                (* wait *)
-   case I2c.answer (sensor, number) of                (* look at the answer *)
-     Ok (SOME n) => Service.send (Services.display, Celsius n)
-   | _ => Service.send (Services.display, NoReading);
-   measure sensor)                                    (* and again *)
-
-fun thermometer ({sensor : I2c.device}, _ : unit Process.mailbox) = measure sensor
+fun main ({led : Pin.output}, _) = blink led
 ```
 
-- **Talking to a device never blocks.** `exchange` starts the work and returns
-  at once; the answer is there to be looked at later. `sleep` lets a second pass
-  for this process alone; the others go on.
-- **A sensor that is broken or missing** gives `NoReading`, and the program
-  goes on asking.
-- **Bytes have a layout.** `<<n:i16be>>` matches an answer of exactly two bytes
-  and reads them as a signed number, high byte first.
-- **The program names no board.** The board's description says which pins and
-  which bus stand behind `sensor`.
+The program asks for an output pin and calls it `led`. The project file says
+which pin of the board that is:
+
+```toml
+[devices]
+led = "D7"
+```
+
+With SMLMicro's firmware on a KB2040 ([how](docs/first-blink.md)):
+
+```sh
+smlm new blink    # makes a directory blink with this program and project file
+cd blink
+smlm run          # builds the program and puts it on the board over USB
+smlm stop         # takes it off again
+```
+
+The program stays on the board and starts again whenever the board has power.
+
+- **Other devices.** On the KB2040 a project file can also name the color LED
+  (`ColorLed.strip`), a pin that makes a PWM wave (`Pwm.output`) and a pin that
+  measures a voltage ([`Analog.input`](docs/language/analog.md)).
+- **A device can say when it is ready.** With
+  [`Process.watch`](docs/language/watching.md) a program gets a message when an
+  operation that a busy color LED refused is worth another attempt.
+- **A mistake does not end everything.** The project file can ask for a process
+  to be started again: in [examples/restart](examples/restart/restart.sml) an
+  LED keeps blinking while another process fails over and over.
+- **More to try.** [examples/candle](examples/candle/candle.sml) turns the
+  KB2040's color LED into a candle.
 
 ## Documents
 
