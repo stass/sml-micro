@@ -6,4 +6,5 @@ item(id: :region_limit_names_its_ceiling, title: "Whether a RegionLimit fault te
     tells them apart. If it does not, the line names the key as one possible cause; the least
     addition to the record that tells them apart is weighed with plan row F1.7c.
     """).
+  closed(as: :done, note: "the record has one fault for the three causes; smlm says that the scratch or the region's own limit may be what ran out, and the record gains nothing for a word that a doubled scratch settles").
 }

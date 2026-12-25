@@ -4,9 +4,9 @@ item(id: :default_sizes_unmeasured, title: "The default sizes are measured on be
   body(text: """
     Design 16 (The default class) states the defaults and the needs of the 37 benchmark programs
     of the tuning group that build alone and of the 16 classes of the test apps, found by bisection on a host
-    (records:measurements/2026-12-24-default-sizes-needs.md@cc13e73). Left: the examples and the programs of the first hour, which do not exist yet. Plan row F1.7c
-    measures them; a default that one of them fills past half is raised in design 16 first, and
+    (records:measurements/2026-12-24-default-sizes-needs.md@cc13e73). Programs of a first hour are measured too (the idea's evidence). Left: the examples, the first of
+    which plan row F1.8 writes; a default that one of them fills past half is raised in design 16 first, and
     one that every example leaves three quarters empty may be lowered.
     """).
-  idea(name: :defaults_hold_the_examples, claim: "Every example and every program of the first hour runs under the defaults with each high-water mark at most half its size; settled by running each on a host with the marks reported and recording them", verdict: :untested, evidence: "").
+  idea(name: :defaults_hold_the_examples, claim: "Every example and every program of the first hour runs under the defaults with each high-water mark at most half its size; settled by running each on a host with the marks reported and recording them", verdict: :inconclusive, evidence: "five programs of a first hour hold it, at most 32 bytes of stack and 160 of heap: records:measurements/2026-12-24-first-hour-needs.md@eca52d8; no example exists yet").
 }
