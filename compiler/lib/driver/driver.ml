@@ -487,6 +487,8 @@ type t = {
   messages : string;  (* what the listing says of the descriptors *)
   message_limit : int;
   classes : Container.process_class list;
+  depths : Call_depth.depth list;  (* of the calls of each class *)
+  warnings : string list;
   project : string;  (* what the listing says of the project file *)
   services : string list;  (* the classes that have one, by its number *)
   gives_code : bool;  (* it is of the program with functions as code *)
@@ -731,6 +733,14 @@ let choices_of options instances first ~built ~in_guards ~refused : Listing.choi
        else []);
   }
 
+(* A process class as it goes into the image, how deep its calls go, and what the
+   build says of its stated stack. *)
+type sized = {
+  built : Container.process_class;
+  depth : Call_depth.depth;
+  warning : string option;
+}
+
 (* A program as every build of it starts: checked, instantiated and lowered,
    which no option changes.  A build takes further names from [names], which
    only grows, so the builds of one program do not meet. *)
@@ -741,8 +751,8 @@ type prepared = {
   messages : App_messages.t;
   services : string list;
   message_limit : int;
-  classes : App_messages.t -> Emit.program -> int list -> Container.process_class list;
-  project : Container.process_class list -> string;
+  classes : App_messages.t -> Emit.program -> Call_depth.t -> int list -> sized list;
+  project : (Container.process_class * Call_depth.depth) list -> string;
   expansion : Combinator_expansion.t;
   accepted : Locality_check.accepted;
 }
@@ -752,8 +762,8 @@ type prepared = {
    [message_limit], its services those of the classes [services] in the order
    of their numbers.  [project] gives what the listing says of the file of
    the program's process classes.  [classes] gives, of the messages of the program, the
-   process classes of an emitted program from the function ID of each entry,
-   or refuses either as a stage does.  The program as written is lowered and
+   process classes of an emitted program from the function ID of each entry and
+   the depth of its calls, or refuses either as a stage does.  The program as written is lowered and
    put to every check here, whatever the options, so no choice changes a
    verdict on the source. *)
 let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~on_limit ~classes ~project
@@ -766,7 +776,7 @@ let prepare_from ~typed ~class_names ~services ~entries ~message_limit ~on_limit
   let messages = sendable mono in
   (* What the manifest states of the mailboxes is judged here, on the program as
      written; each build then takes its classes from its own messages. *)
-  let (_ : Emit.program -> int list -> Container.process_class list) = classes messages in
+  let (_ : Emit.program -> Call_depth.t -> int list -> sized list) = classes messages in
   let expansion = Combinator_expansion.of_checked elaborated in
   let accepted = lowered authority expansion ~services messages mono in
   { names; mono; sendable; messages; services; message_limit; classes; project; expansion;
@@ -802,9 +812,9 @@ let built options
     let assigned = assigned build names layout built in
     let constants = placed_constants shapes descriptors assigned in
     let emitted = emitted build layout shapes constants assigned in
-    let classes =
-      classes messages emitted (List.map emitted.function_id (Core_check.program core).entries)
-    in
+    let entries = List.map emitted.function_id (Core_check.program core).entries in
+    let depths = Call_depth.of_program emitted (Slots_check.program assigned).functions shapes in
+    let classes = classes messages emitted depths entries in
     {
       assigned;
       emitted;
@@ -815,8 +825,10 @@ let built options
       messages = Message_listing.text ~message_limit shapes descriptors;
       constants = Emit.constant_bytes layout constants;
       message_limit;
-      classes;
-      project = project classes;
+      classes = List.map (fun { built; _ } -> built) classes;
+      depths = List.map (fun { depth; _ } -> depth) classes;
+      warnings = List.filter_map (fun { warning; _ } -> warning) classes;
+      project = project (List.map (fun { built; depth; _ } -> (built, depth)) classes);
       services;
       gives_code = build.closures <> Keep_closures;
       tests_at_calls = build.first_tests <> Test_in_callee;
@@ -857,7 +869,7 @@ let limit_unstated (app : Toml_table.t) (refusal : Sendable.refusal) =
   | _ when Toml_table.states app key -> ""
   | Beyond_limit { smallest; limit } when smallest <= Image.greatest_message_limit ->
       so limit (stating (string_of_int smallest))
-  | Too_many_words { limit; _ } -> 
+  | Too_many_words { limit; _ } ->
       so limit (stating (Printf.sprintf "FIGURE, below %d, where a smaller one admits it" limit))
   | Beyond_limit _ | Holds _ | Too_many_slots _ | Too_many_objects _ -> ""
 
@@ -883,10 +895,9 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
         Option.value stated_registrations
           ~default:(if registers then Budget.default_registrations else 0)
       in
-      let word = (Image.word_info Image_types.Word_function).bytes in
       let largest = min figures.largest message_limit in
       let least =
-        Image.record_framing_bytes + (word * ((largest + word - 1) / word))
+        Image.record_framing_bytes + (Image.word_bytes * ((largest + Image.word_bytes - 1) / Image.word_bytes))
         + (Image.marker_bytes * registrations)
       in
       match stated_bytes with
@@ -909,31 +920,63 @@ let mailbox_of messages ~message_limit entry (stated : Manifest.process_class) :
                   holds at once"
                  least))
 
+let bytes_of (depth : Call_depth.depth) = Image.word_bytes * depth.words
+
+(* The stack of a class: what its table states; or what the calls occupy, where
+   that has a bound; or the default, or the part that is known where it is more. *)
+let stack_of (stated : Manifest.process_class) (depth : Call_depth.depth) =
+  match (stated.stack_bytes, depth.unbounded) with
+  | Some bytes, _ -> bytes
+  | None, None -> bytes_of depth
+  | None, Some _ -> max Budget.default_stack_bytes (bytes_of depth)
+
+(* What to say of a stated stack that the deepest calls do not fit.  It is no
+   refusal: the program may never make those calls. *)
+let short_stack (stated : Manifest.process_class) (depth : Call_depth.depth) =
+  let key = "stack_bytes" and needed = bytes_of depth in
+  match (stated.stack_bytes, depth.unbounded) with
+  | Some bytes, None when bytes < needed -> (
+      match
+        Toml_table.judged (fun () ->
+            Toml_table.refuse_key stated.table key
+              " is %d, and the calls %s need %d: a process that gets that deep stops with \
+               StackLimit; write %s = %d, or remove the line and the build writes it"
+              bytes (Project_listing.chain depth) needed key needed)
+      with
+      | Ok no_warning -> no_warning
+      | Error text -> Some text)
+  | Some _, _ | None, _ -> None
+
 (* The app of the source [text] and of [manifest], prepared to be built. *)
 let prepare ~kinds ~(manifest : Manifest.t) ~path text =
   let need_of requests ({ field; kind } : Process_entry.device) : Container.need =
     { kind = (Device_kind.named kinds kind).identification; name = field;
       request = Some (List.assoc field requests) }
   in
-  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox needs entry =
-    let frame = 4 * ((List.nth emitted.functions entry).code.last_slot + 1) in
-    if stated.stack_bytes < frame then
-      refuse
-        (Printf.sprintf
-           "process class %s: stack_bytes is %d, and the frame of its entry function alone needs %d"
-           stated.name stated.stack_bytes frame);
-    {
-      Container.entry;
-      start = stated.start;
-      slots = stated.slots;
-      memory = stated.memory;
-      mailbox;
-      restart = stated.restart;
-      stack_bytes = stated.stack_bytes;
-      heap_space_bytes = stated.heap_space_bytes;
-      scratch_bytes = stated.scratch_bytes;
-      needs;
-    }
+  let class_of (emitted : Emit.program) (stated : Manifest.process_class) mailbox needs entry depth =
+    let frame = Image.word_bytes * ((List.nth emitted.functions entry).code.last_slot + 1) in
+    (match stated.stack_bytes with
+    | Some bytes when bytes < frame ->
+        refuse
+          (Printf.sprintf
+             "process class %s: stack_bytes is %d, and the frame of its entry function alone needs %d"
+             stated.name bytes frame)
+    | Some _ | None -> ());
+    let built : Container.process_class =
+      {
+        entry;
+        start = stated.start;
+        slots = stated.slots;
+        memory = stated.memory;
+        mailbox;
+        restart = stated.restart;
+        stack_bytes = stack_of stated depth;
+        heap_space_bytes = stated.heap_space_bytes;
+        scratch_bytes = stated.scratch_bytes;
+        needs;
+      }
+    in
+    { built; depth; warning = short_stack stated depth }
   in
   let entries = List.map (fun (stated : Manifest.process_class) -> stated.entry) manifest.classes in
   let message_limit = manifest.max_message_bytes in
@@ -954,8 +997,10 @@ let prepare ~kinds ~(manifest : Manifest.t) ~path text =
       | Error reason -> refuse reason
     in
     let given = List.combine mailboxes (List.map (List.map (need_of requests)) taken) in
-    fun emitted ids ->
-      List.map2 (fun (stated, (mailbox, needs)) id -> class_of emitted stated mailbox needs id)
+    fun emitted depths ids ->
+      List.map2
+        (fun (stated, (mailbox, needs)) id ->
+          class_of emitted stated mailbox needs id (Call_depth.from depths id))
         (List.combine manifest.classes given) ids
   in
   let services =
@@ -976,6 +1021,8 @@ let prepared ~path text =
 let build options prepared = caught (fun () -> built options prepared)
 let program options ~path text = Result.bind (prepared ~path text) (build options)
 
+let depths t = t.depths
+let warnings t = t.warnings
 let gives_code t = t.gives_code
 
 let device_kinds ~kinds ({ classes; _ } : t) =

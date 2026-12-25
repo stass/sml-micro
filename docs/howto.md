@@ -227,6 +227,14 @@ Field runs: `Field_runs.together` (`lib/emit/`), called by `Emit` over each stre
   Before them `Field_additions.together`: LDF, ADDOI, STF of one field in one slot, constant -128 to 127 -> ADDOF; off = `Emit.Add_apart` (`Driver` `field_sums`).
   `bench_counter --starts` lists no addend.
   Traps: `test_emit.ml` listings are built with `Add_apart` and `Fields_apart` unless `~fields`; a seed that counts LDF or STF does the same.
+Depth of calls (`lib/emit/call_depth.ml`): from the emitted code (`flow` call/tail
+  of the opcode table) + the closures of the image by type (`Ssa_check.closure_type`),
+  for each function the most words of stack, its chain, or the call w/o bound.
+  Read by `Driver.stack_of` (stack left out), `short_stack` (warning, `Driver.warnings`),
+  `Project_listing.stack_origin`; exact for each kind of call: `end_to_end/stacks/*.sml`
+  (+ one word less faults, `apps.rb` `derived_stacks`); `differential.exe` runs each program
+  on its derived stack (`differential_runner -s WORDS`). New instruction that makes a frame
+  = its `flow` in `spec/isa`, nothing here.
 Merging equal functions (M5.11): `Emit.program search merging ...` builds each
 function's `form` (emission's items before encoding; a call = `Call_named`,
 callee unnumbered) once; key = text of layout (closure first, param + result

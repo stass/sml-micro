@@ -47,13 +47,15 @@
 
 /*
  * The admitted code and the memory its process runs in: the stack and the
- * block of its object memory, lent once by runner_admit; each start clears
+ * block of its object memory, lent once by runner_admit; a process may be given
+ * fewer words of the stack; each start clears
  * the stack and makes a fresh, empty object memory in the block.
  */
 typedef struct runner_lent {
 	smlm_code_storage_t	 code_storage;
 	const smlm_code_t	*code;
 	uint32_t		*stack;
+	uint32_t		 stack_words;
 	uint32_t		*block;
 	uint32_t		 block_words;
 } runner_lent_t;

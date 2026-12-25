@@ -39,7 +39,43 @@ let ends table : Container.restart option -> string list = function
         word table "on_exit" (on_exit Exit_policy_stop);
         unused "restart_limit, restart_window_ms" "the class never restarts" ]
 
-let class_table (stated : Manifest.process_class) (built : Container.process_class) =
+(* The most functions of a chain that a line names at each of its ends. *)
+let shown_at_ends = 4
+
+let chain (depth : Call_depth.depth) =
+  let names = List.map Core_name.func_text depth.frames in
+  let count = List.length names in
+  let left_out = count - (2 * shown_at_ends) in
+  let shown =
+    if left_out <= 1 then names
+    else
+      List.filteri (fun at _ -> at < shown_at_ends) names
+      @ [ Printf.sprintf "(%d more)" left_out ]
+      @ List.filteri (fun at _ -> at >= count - shown_at_ends) names
+  in
+  String.concat " > " shown
+
+(* Why a stack that the file does not state has its size. *)
+let stack_origin ({ unbounded; _ } as depth : Call_depth.depth) bytes =
+  match unbounded with
+  | None -> "derived: " ^ chain depth
+  | Some { caller; place; through_value } ->
+      let at = Span.describe (Place.span place) and caller = Core_name.func_text caller in
+      Printf.sprintf "%s, since nothing bounds the calls: %s"
+        (if bytes = Budget.default_stack_bytes then "default"
+         else "more than the default, for " ^ chain depth)
+        (if through_value then
+           Printf.sprintf
+             "the function value that %s calls at %s may run a function again that has not returned"
+             caller at
+         else Printf.sprintf "the call at %s runs %s again before it returns" at caller)
+
+let stack table depth bytes =
+  let key = "stack_bytes" in
+  if Toml_table.states table key then number table key bytes
+  else Printf.sprintf "%-32s # %s\n" (Printf.sprintf "%s = %d" key bytes) (stack_origin depth bytes)
+
+let class_table (stated : Manifest.process_class) ((built : Container.process_class), depth) =
   let table = stated.table in
   String.concat ""
     ([ "\n[[process]]\n";
@@ -48,7 +84,7 @@ let class_table (stated : Manifest.process_class) (built : Container.process_cla
        number table "start" built.start;
        number table "slots" built.slots;
        word table "memory" (memory built.memory);
-       number table "stack_bytes" built.stack_bytes;
+       stack table depth built.stack_bytes;
        number table "heap_space_bytes" built.heap_space_bytes;
        number table "scratch_bytes" built.scratch_bytes ]
     @ mailbox table built.mailbox @ ends table built.restart)

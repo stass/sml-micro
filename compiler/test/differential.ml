@@ -583,9 +583,9 @@ type runner = { path : string; work_dir : string }
    fault can change them, and the work of the run, which a run without a
    verdict does not report. Given [counts], the runner writes there the
    instructions the run started at each PC.  The run starts at the function
-   [entry]; given [room], it takes a writer over a block of that many bytes,
+   [entry], on a stack of [stack_words] where they are given; given [room], it takes a writer over a block of that many bytes,
    and the work holds the block. *)
-let run_working ?counts ?room ?(entry = 0) runner ~function_table ~code ~shapes ~constants ~root_maps =
+let run_working ?counts ?stack_words ?room ?(entry = 0) runner ~function_table ~code ~shapes ~constants ~root_maps =
   let written name bytes =
     let path = Filename.concat runner.work_dir name in
     Out_channel.with_open_bin path (fun out -> Out_channel.output_string out bytes);
@@ -599,7 +599,8 @@ let run_working ?counts ?room ?(entry = 0) runner ~function_table ~code ~shapes 
   match
     Spawn.run ~program:runner.path
       ~arguments:
-        ((match room with None -> [] | Some bytes -> [ "-w"; string_of_int bytes ])
+        ((match stack_words with None -> [] | Some words -> [ "-s"; string_of_int words ])
+        @ (match room with None -> [] | Some bytes -> [ "-w"; string_of_int bytes ])
         @ [ functions; code; shapes; constants; root_maps; string_of_int entry ]
         @ Option.to_list counts)
       ~environment:[] ~output_limit:65_536 ~seconds:120.
@@ -637,6 +638,7 @@ type runner_input = {
   shapes : string;
   constants : string;
   root_maps : string;
+  stack_words : int option;  (* where the build bounds the program's calls *)
 }
 
 let runner_input compiled =
@@ -647,20 +649,33 @@ let runner_input compiled =
     shapes = (Driver.shapes compiled :> string);
     constants = Driver.constants compiled;
     root_maps = sections.root_map_table;
+    stack_words =
+      (match Driver.depths compiled with
+      | [ { unbounded = None; words; _ } ] -> Some words
+      | _ -> None);
   }
 
 (* The pattern names every field, so a field added to the input fails to
    compile here until the comparison reads it too. *)
-let same_runner_input { function_table; code; shapes; constants; root_maps }
+let same_runner_input { function_table; code; shapes; constants; root_maps; stack_words }
     (other : runner_input) =
   String.equal function_table other.function_table
   && String.equal code other.code && String.equal shapes other.shapes
   && String.equal constants other.constants
   && String.equal root_maps other.root_maps
+  && Option.equal Int.equal stack_words other.stack_words
 
-(* [run_input runner input]: run_working of what a build hands the runner. *)
-let run_input ?counts runner { function_table; code; shapes; constants; root_maps } =
-  run_working ?counts runner ~function_table ~code ~shapes ~constants ~root_maps
+(* [run_input runner input]: run_working of what a build hands the runner, on the
+   stack that it derives, which no run may exceed. *)
+let run_input ?counts runner { function_table; code; shapes; constants; root_maps; stack_words } =
+  let vm, work =
+    run_working ?counts ?stack_words runner ~function_table ~code ~shapes ~constants ~root_maps
+  in
+  (match (vm, stack_words) with
+  | Faulted fault, Some words when fault = Stack_limit ->
+      fail "the program needs more than the %d words of stack that the build derives" words
+  | (Faulted _ | Returned _ | Vm_no_verdict _), _ -> ());
+  (vm, work)
 
 (* [run_vm_working runner compiled]: run_working of a compiled program. *)
 let run_vm_working ?counts runner compiled = run_input ?counts runner (runner_input compiled)
@@ -860,7 +875,15 @@ let least_programs_with_code =
     ("make a first test at the call", 0.3);
   ]
 
+(* The generated programs whose stack the build derives, and so runs them on. *)
+let on_derived_stacks = "on the stack that the build derives"
+
+(* The least share of them, in per cent: most programs of the generator recurse
+   by tail calls alone. *)
+let least_on_derived_stacks = 40.
+
 let count_code compiled mono =
+  if (runner_input compiled).stack_words <> None then tally on_derived_stacks;
   List.iter (fun kind -> tally (programs_with_code ^ kind)) (code_kinds compiled mono)
 
 let emit_every = { Driver.chosen with merging = Emit_every }
@@ -7049,6 +7072,9 @@ let print_totals ~count everywhere generated =
       exit 1)
   in
   let of_count per_cent = int_of_float (per_cent *. float_of_int count /. 100.) in
+  Printf.printf "%d ran %s\n" (found on_derived_stacks) on_derived_stacks;
+  require ("programs " ^ on_derived_stacks) (found on_derived_stacks)
+    (of_count least_on_derived_stacks);
   require "stops in a fn given as code" (found stops_in_code) (of_count 1.);
   List.iter
     (fun (kind, least) ->

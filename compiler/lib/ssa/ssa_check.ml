@@ -1365,4 +1365,5 @@ let check captures program =
   | exception Violation failure -> Error failure
 
 let program validated = validated.checked
+let closure_type (func : Ssa_ir.func) = closure_type (Core_name.func_span func.name) func
 let captures_held validated = validated.held

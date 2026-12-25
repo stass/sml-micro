@@ -1,0 +1,20 @@
+item(id: :stated_stack_below_bound, title: "A stated stack that the deepest calls do not fit is a warning, not a refusal", severity: :low) {
+  tag(name: :question).
+  body(text: """
+    smlmc build bounds the depth of a class's calls where nothing recurses. Where stack_bytes is
+    stated below that bound, the build writes the image and prints a warning with the calls and
+    the figure to write. The chain may never run: the bound takes every call as made and every
+    closure of a type as the one called. A refusal would therefore refuse programs that run
+    today, and widening a refusal is the owner's.
+    Options: (1) the warning, as built. (2) A refusal: a program under a figure that is too small
+    can then never fault with StackLimit, and a program whose deep chain never runs states more
+    than it uses or leaves the key out. (3) The warning, and a refusal under an option of the
+    build, which is one more switch.
+    Recommendation: (1). The warning is on standard error of every build, the fault is confined
+    to its process, and the author who wants a guarantee leaves the key out.
+    """).
+  asks(question: "Shall smlmc build refuse a stated stack_bytes that is below what the deepest calls need, or go on warning (recommended)?").
+  idea(name: :shorter_frames_before_the_warning,
+       claim: "Going on to builds with shorter frames where a stated stack is below the bound lets more programs keep their figure than it slows: count, over the bench programs with stack_bytes at the bound of the build without separate objects and forwarding, those that fit a later build, and their steps.",
+       verdict: :untested, evidence: "").
+}

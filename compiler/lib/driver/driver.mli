@@ -201,6 +201,13 @@ val device_kinds : kinds:Device_kind.structure list -> t -> Device_kind.t list
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t
 
+(** How deep the calls of a process of each class go, in the order of the classes. *)
+val depths : t -> Call_depth.depth list
+
+(** What the build says of a program that it does not refuse, a line each: a class
+    whose stated stack the deepest calls of its processes do not fit. *)
+val warnings : t -> string list
+
 (** Whether [t] was compiled from the program with functions as code: false
     where [closures] was [Keep_closures], where no call gives code, and where
     that program was refused. *)

@@ -40,29 +40,29 @@ let ticks =
 let devices = "[devices]\nled = \"D7\"\n"
 
 (* A file that states every key, with the figures that stand for those left out. *)
-let stated ?(name = "main") ?(entry = "main") ?(rest = "") () =
+let stated ?(name = "main") ?(entry = "main") ?(rest = "") ~stack () =
   Printf.sprintf
     "[app]\nmax_message_bytes = 64\n[[process]]\nname = \"%s\"\nentry = \"%s\"\nstart = 1\nslots = 1\n\
-     memory = \"normal\"\nstack_bytes = 4096\nheap_space_bytes = 8192\nscratch_bytes = 1024\n\
+     memory = \"normal\"\nstack_bytes = %d\nheap_space_bytes = 8192\nscratch_bytes = 1024\n\
      on_fault = \"stop\"\non_exit = \"stop\"\n%s"
-    name entry rest
+    name entry stack rest
 
 let same name file other text =
   Alcotest.test_case name `Quick (fun () ->
       Alcotest.(check bool) "one image" true (String.equal (image file text) (image other text)))
 
 let written =
-  let rings bytes registrations =
-    stated ~rest:(Printf.sprintf "mailbox_bytes = %d\nregistrations = %d\n" bytes registrations) ()
+  let rings ~stack bytes registrations =
+    stated ~stack ~rest:(Printf.sprintf "mailbox_bytes = %d\nregistrations = %d\n" bytes registrations) ()
   in
   [
-    same "an empty file" "" (stated ()) unit_main;
-    same "tables without a key" "[app]\n[[process]]\n" (stated ()) unit_main;
-    same "no table of a list of none" "process = []\n" (stated ()) unit_main;
-    same "a mailbox and no registration" "" (rings 512 0) receives;
-    same "a mailbox with a timer" devices (devices ^ rings 512 4) ticks;
+    same "an empty file" "" (stated ~stack:4 ()) unit_main;
+    same "tables without a key" "[app]\n[[process]]\n" (stated ~stack:4 ()) unit_main;
+    same "no table of a list of none" "process = []\n" (stated ~stack:4 ()) unit_main;
+    same "a mailbox and no registration" "" (rings ~stack:16 512 0) receives;
+    same "a mailbox with a timer" devices (devices ^ rings ~stack:16 512 4) ticks;
     same "the name from the entry" "[[process]]\nentry = \"Log.run\"\n"
-      (stated ~name:"run" ~entry:"Log.run" ())
+      (stated ~name:"run" ~entry:"Log.run" ~stack:4 ())
       "structure Log = struct fun run () = () end";
     same "the slots of a class that starts two"
       "[[process]]\nstart = 2\n" "[[process]]\nstart = 2\nslots = 2\n" unit_main;
@@ -121,7 +121,7 @@ let listing =
        start = 1                        # default\n\
        slots = 1                        # default\n\
        memory = \"normal\"                # default\n\
-       stack_bytes = 4096               # default\n\
+       stack_bytes = 4                  # derived: main.0\n\
        heap_space_bytes = 8192          # default\n\
        scratch_bytes = 1024             # default\n\
        # mailbox_bytes: none, since no operation of the program uses a mailbox of the class\n\
@@ -207,6 +207,92 @@ let refusals =
        such as D7 or I2C0";
   ]
 
+(* The stack of a class that states none, as the listing gives it, and what the
+   build says of one that is stated too small. *)
+let stacks =
+  let stack_line text =
+    String.split_on_char '\n' (tables "" text)
+    |> List.find (String.starts_with ~prefix:"stack_bytes")
+  in
+  let shows name text expected =
+    Alcotest.test_case name `Quick (fun () ->
+        Alcotest.(check string) "the stack" expected (stack_line text))
+  in
+  let unbounded call = "stack_bytes = 4096               # default, since nothing bounds the calls: " ^ call in
+  let steps functions = "val steps = Vector.fromList [" ^ functions ^ "]\n" in
+  (* Function [n] of a chain holds [held] elements of an array over its call of the next. *)
+  let link ~held n =
+    let each text = List.init held text in
+    Printf.sprintf "fun f%d (a, n) = let %s val r = f%d (a, n - 1) + f%d (a, n - 2) in r%s end\n" n
+      (String.concat " " (each (fun i -> Printf.sprintf "val x%d = Array.sub (a, %d)" i i)))
+      (n - 1) (n - 1)
+      (String.concat "" (each (Printf.sprintf " + x%d")))
+  in
+  let recursive = "fun f0 (a, n) = if n < 1 then Array.sub (a, 0) else f0 (a, n - 1) + f0 (a, n - 2)\n" in
+  let deep = recursive ^ String.concat "" (List.init 6 (fun n -> link ~held:180 (n + 1))) in
+  (* A function that reads 150 elements before and after a write of another array. *)
+  let loads =
+    let sum = String.concat " + " (List.init 150 (Printf.sprintf "Array.sub (a, %d)")) in
+    "fun f n = if n < 0 then 0 else let val a = Array.array (150, n) val b = Array.array (150, 1) \
+     val x = " ^ sum ^ " in (Array.update (b, n, x); x + " ^ sum ^ " + Array.sub (b, n)) end\n\
+     fun main () = f 1 + f ~1 + f 2"
+  in
+  let warnings name ~stated text expected =
+    Alcotest.test_case name `Quick (fun () ->
+        Alcotest.(check (list string)) "the warnings" expected
+          (Driver.warnings
+             (accepted (Printf.sprintf "[[process]]\nstack_bytes = %d\n" stated) text)))
+  in
+  let chain = "fun f (a, 0) = a | f (a, n) = f (a * 3 mod 7, n - 1)\n\
+               fun g (0, t) = t | g (n, t) = g (n - 1, t + f (n, n) * f (t, 2))\n\
+               fun main () = g (3, 1) + g (4, 2)" in
+  [
+    shows "a loop alone" "fun go 0 = 1 | go n = go (n - 1)\nfun main () = go 4 + go 5"
+      "stack_bytes = 4                  # derived: main.0";
+    shows "recursion of one function" "fun f 0 = 0 | f n = n + f (n - 1)\nfun main () = f 4"
+      (unbounded "the call at p.sml:1:25 runs f.1 again before it returns");
+    shows "recursion of two functions"
+      "fun f 0 = 0 | f n = n + g (n - 1) and g 0 = 1 | g n = n * f (n - 1)\nfun main () = f 4"
+      (unbounded "the call at p.sml:1:5 runs f.16 again before it returns");
+    shows "recursion by way of a tail call"
+      "fun f (0, a) = a | f (n, a) = n + g (n - 1, a) and g (0, a) = 1 | g (n, a) = f (n - 1, a + n)\n\
+       fun main () = f (4, 1) + g (3, 2)"
+      (unbounded "the call at p.sml:1:52 runs f.24 again before it returns");
+    shows "a value that may be its caller"
+      ("fun sum (0, t) = t | sum (n, t) = sum (n - 1, t + n)\n" ^ steps "sum"
+      ^ "fun over (0, t) = t | over (n, t) = t + Vector.sub (steps, 0) (n - 1, t)\n"
+      ^ "datatype holder = Holder of (int * int -> int) vector\n"
+      ^ "fun by (Holder fs, 0) = 0 | by (Holder fs, n) = 1 + Vector.sub (fs, 0) (n, n)\n"
+      ^ "fun main () = let val h = Holder (Vector.fromList [over, sum]) \
+         fun again (n, t) = by (h, n) + t in by (Holder (Vector.fromList [again, over]), 2) end")
+      (unbounded "the function value that over.12 calls at p.sml:3:41 may run a function again that has not \
+         returned");
+    shows "values of other types than the one called"
+      "fun f (n, t) = if n < 1 then t else f (n - 1, t + 1)\n\
+       fun g n = if n < 1 then 0 else 1 + Vector.sub (Vector.fromList [f, f], n mod 2) (n, 1)\n\
+       val gs = Vector.fromList [g, g]\n\
+       fun main () = Vector.sub (gs, 1) 3" "stack_bytes = 20                 # derived: g.9";
+    shows "a long chain, its middle counted"
+      ("fun f0 (a, n) = Array.sub (a, n)\n"
+      ^ String.concat "" (List.init 30 (fun n -> link ~held:12 (n + 1)))
+      ^ "fun main () = f30 (Array.array (200, 1), 90)")
+      "stack_bytes = 1184               # derived: main.0 > f28.3 > f26.5 > f24.7 > (7 more) > f8.23 \
+       > f6.25 > f4.27 > f2.29";
+    shows "more than the default" (deep ^ "fun main () = f6 (Array.array (200, 1), 1)")
+      "stack_bytes = 4488               # more than the default, for main.0 > f5.2 > f4.3 > f3.4 > \
+       f2.5 > f1.6 > f0.2222, since nothing bounds the calls: the call at p.sml:1:17 runs f0.2222 \
+       again before it returns";
+    warnings "a stated stack that is too small" ~stated:36 chain [ "p.toml:2:1: [[process]] stack_bytes is 36, and the calls main.0 > g.1 need 40: a process \
+         that gets that deep stops with StackLimit; write stack_bytes = 40, or remove the line and \
+         the build writes it" ];
+    warnings "a stated stack that holds the calls" ~stated:40 chain [];
+    warnings "a frame that the compiler's choices lengthen" ~stated:400 loads
+      [ "p.toml:2:1: [[process]] stack_bytes is 400, and the calls main.0 > f.1 need 632: a process \
+         that gets that deep stops with StackLimit; write stack_bytes = 632, or remove the line and \
+         the build writes it" ];
+    warnings "a stated stack without a bound" ~stated:36 "fun f 0 = 0 | f n = n + f (n - 1)\nfun main () = f 40" [];
+  ]
+
 (* A build with no project file, against one with an empty file. *)
 let no_file =
   let compiled text = Driver.program Driver.chosen ~path:"p.sml" text in
@@ -243,4 +329,5 @@ let no_file =
   ]
 
 let () =
-  Alcotest.run "left_out" [ ("written", written); ("listing", listing); ("refusals", refusals); ("no project file", no_file) ]
+  Alcotest.run "left_out" [ ("written", written); ("listing", listing); ("refusals", refusals); ("no project file", no_file);
+      ("stacks", stacks) ]

@@ -10,20 +10,20 @@ module Func_map = Map.Make (struct
   let compare = Core_name.compare_func
 end)
 
-type callee = Named of Core_name.func | Any
+type callee = Named of Core_name.func | Value of Core_ir.operand
 
-(* The component of each function's node and of [Any]'s. *)
+(* The component of each function's node and of the one of all values. *)
 type t = { nodes : int Func_map.t; components : int array }
 
 (* A function that is not in the program is as unknown as a value is. *)
 let node nodes = function
-  | Any -> 0
+  | Value _ -> 0
   | Named name -> Option.value (Func_map.find_opt name nodes) ~default:0
 
 let called (instruction : Ssa_ir.instruction) =
   match instruction.operation with
   | Compute (Call { callee; _ } | Call_with_environment { callee; _ }) -> Some (Named callee)
-  | Compute (Call_value _) -> Some Any
+  | Compute (Call_value { callee; _ }) -> Some (Value callee)
   | Compute
       ( Operation _ | Integer_operation _ | Convert _ | Fault _ | Fn _ | Construct _ | New_ref _
       | Read_ref _ | Write_ref _ | New_array _ | New_zeroed_array _ | Freeze _ | Read_element _
@@ -35,8 +35,18 @@ let called (instruction : Ssa_ir.instruction) =
 let tail_called (terminator : Ssa_ir.terminator) =
   match terminator with
   | Tail_call { callee; _ } | Tail_call_with_environment { callee; _ } -> Some (Named callee)
-  | Tail_call_value _ -> Some Any
+  | Tail_call_value { callee; _ } -> Some (Value callee)
   | Jump _ | Exit _ | Switch _ | Compare_branch _ | Return _ | Fault _ -> None
+
+let callees (func : Ssa_ir.func) =
+  List.concat_map
+    (fun (block : Ssa_ir.block) ->
+      Option.to_list (tail_called block.terminator)
+      @ List.filter_map called block.instructions)
+    func.blocks
+
+let called_values func =
+  List.filter_map (function Named _ -> None | Value value -> Some value) (callees func)
 
 let of_functions (functions : Ssa_ir.func list) =
   let nodes =
@@ -45,16 +55,10 @@ let of_functions (functions : Ssa_ir.func list) =
       (Func_map.empty, 1) functions
     |> fst
   in
-  let callees (func : Ssa_ir.func) =
-    List.concat_map
-      (fun (block : Ssa_ir.block) ->
-        Option.to_list (tail_called block.terminator)
-        @ List.filter_map called block.instructions)
-      func.blocks
-    |> List.map (node nodes)
-  in
   let any = List.mapi (fun at _ -> at + 1) functions in
-  let successors = Array.of_list (any :: List.map callees functions) in
+  let successors =
+    Array.of_list (any :: List.map (fun func -> List.map (node nodes) (callees func)) functions)
+  in
   let components = Array.make (Array.length successors) 0 in
   List.iteri
     (fun number held -> List.iter (fun node -> components.(node) <- number) held)

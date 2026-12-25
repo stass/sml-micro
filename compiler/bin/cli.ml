@@ -186,7 +186,10 @@ let kinds_table ~kinds ~image compiled =
 let image ~sources ~kinds ~image ~listing compiled =
   match Driver.image compiled with
   | Ok contents ->
-    { (answer ~status:0 ~stdout:"" ~stderr:"") with
+    let warnings =
+      List.map (Printf.sprintf "smlmc build: warning: %s\n") (Driver.warnings compiled)
+    in
+    { (answer ~status:0 ~stdout:"" ~stderr:(String.concat "" warnings)) with
       output =
         Image { sources; image = { role = Image; path = image; contents };
           kinds = kinds_table ~kinds ~image compiled; listing }

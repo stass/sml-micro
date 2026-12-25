@@ -275,7 +275,7 @@ module Apps
       start = 1
       slots = 1
       memory = "normal"
-      stack_bytes = 4096
+      stack_bytes = 24
       heap_space_bytes = 8192
       scratch_bytes = 1024
       mailbox_bytes = 512
@@ -311,6 +311,34 @@ module Apps
       check("the smallest project file, run", run, 0, /^0 0 returned$/, "")
       pin = run.stdout.scan(/^0 0 called 0 0 (\d) =$/).flatten
       fail("the smallest project file: the pin was #{pin}") unless pin == %w[1 0 1 0 1]
+    end
+
+    # Each program of stacks/ makes a kind of call at its deepest.  On the stack
+    # that the build derives it returns what it does on the private runner's, and
+    # on a stated one of one word less, which the build says is too small, it
+    # stops with StackLimit.
+    def derived_stacks
+      Dir[File.join(__dir__, "stacks", "*.sml")].sort.each do |source|
+        name = File.basename(source, ".sml")
+        image = File.join(@output, "#{name}.img")
+        listing = File.join(@output, "#{name}.txt")
+        FileUtils.rm_f(image)
+        check("#{name}: a build", Apps.run(@smlmc, "build", "--listing", listing, source, image), 0, "", "")
+        bytes = File.read(listing)[/^stack_bytes = (\d+) +# derived: \S+ > /, 1]
+        next fail("#{name}: no stack was derived from a chain of calls") if bytes.nil?
+
+        returns_the_same(image)
+        short_of_stack(name, source, bytes.to_i)
+      end
+    end
+
+    def short_of_stack(name, source, bytes)
+      manifest = File.join(@output, "#{name}.toml")
+      image = File.join(@output, "#{name}_short.img")
+      File.write(manifest, "[[process]]\nstack_bytes = #{bytes - 4}\n")
+      check("#{name}: a build one word short", Apps.run(@smlmc, "build", manifest, source, image), 0, "",
+            /\Asmlmc build: warning: .* stack_bytes is #{bytes - 4}, and the calls .* need #{bytes}: /)
+      check("#{name}: one word short", Apps.run(tool("test/engine_runner"), image, "1000", "0"), 0, "faulted 7\n", "")
     end
 
     # A string that is no UTF-8, which only a changed image holds, ends the
@@ -366,6 +394,7 @@ module Apps
       mailboxes_unused
       device_app_built
       smallest_project_file
+      derived_stacks
       text_sent_unchecked
       several_classes
       table = Apps.class_table_at(bytes)

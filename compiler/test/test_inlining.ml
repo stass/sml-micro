@@ -479,7 +479,7 @@ let stack_of_the_manifest () =
         start = 1;
         slots = 1;
         memory = Normal;
-        stack_bytes = 128;
+        stack_bytes = Some 128;
         heap_space_bytes = 1024;
         scratch_bytes = 0; mailbox_bytes = None; registrations = None; restart = None; table = App_fixture.no_table;
       } ] }

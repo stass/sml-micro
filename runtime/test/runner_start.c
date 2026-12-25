@@ -142,6 +142,7 @@ runner_admit(const char *tool, const smlm_sections_t *sections,
 	scratch_bytes = smlm_admission_scratch_bytes(sections);
 	/* malloc(0) may return NULL; one more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
+	lent->stack_words = RUNNER_STACK_WORDS;
 	lent->stack = calloc(RUNNER_STACK_WORDS, sizeof(*lent->stack));
 	lent->block = calloc(BLOCK_WORDS, sizeof(*lent->block));
 	lent->block_words = BLOCK_WORDS;
@@ -297,7 +298,7 @@ runner_start(const char *tool, const runner_lent_t *lent,
 		.code = lent->code,
 		.stack = lent->stack,
 		.entry = entry,
-		.stack_words = smlm_words(RUNNER_STACK_WORDS),
+		.stack_words = smlm_words(lent->stack_words),
 		.scratch_bytes = RUNNER_SCRATCH_BYTES,
 	};
 	const smlm_block_layout_t layout =

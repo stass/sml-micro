@@ -11,7 +11,7 @@ type process_class = {
   start : int;
   slots : int;
   memory : Image.process_memory;
-  stack_bytes : int;
+  stack_bytes : int option;
   heap_space_bytes : int;
   scratch_bytes : int;
   mailbox_bytes : int option;
@@ -205,7 +205,9 @@ let process table =
     start;
     slots = slots table ~start;
     memory = memory table;
-    stack_bytes = size table "stack_bytes" ~least:word_bytes ~default:Budget.default_stack_bytes;
+    stack_bytes =
+      (if states table "stack_bytes" then Some (stated_size table "stack_bytes" ~least:word_bytes)
+       else None);
     heap_space_bytes =
       size table "heap_space_bytes" ~least:word_bytes ~default:Budget.default_heap_space_bytes;
     scratch_bytes = size table "scratch_bytes" ~least:0 ~default:Budget.default_scratch_bytes;

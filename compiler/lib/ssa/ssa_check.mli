@@ -131,6 +131,11 @@ val check : captures -> Ssa_ir.program -> (t, failure) result
 
 val program : t -> Ssa_ir.program
 
+(** [closure_type func] is the type of a closure of [func], closure code of a
+    program the checker accepted.  A value of a function type is a closure of
+    code whose closure type equals it. *)
+val closure_type : Ssa_ir.func -> Core_type.leaf
+
 (** [captures_held checked]: the captures [checked]'s closures were held
     to, for checking a program a pass makes of it. *)
 val captures_held : t -> captures

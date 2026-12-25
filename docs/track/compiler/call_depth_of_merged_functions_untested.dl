@@ -1,0 +1,9 @@
+item(id: :call_depth_of_merged_functions_untested, title: "No program shows two merged functions that call function values of different types", severity: :low) {
+  body(text: """
+    Call_depth takes for a function that several equal ones were emitted as the types of the
+    function values that any of them calls. No test has such a pair: loops over two datatypes,
+    written as one polymorphic function, were not merged. Find a pair that Emit.merging joins
+    whose called types differ, and hold its derived stack to its need; or show that the merging
+    key keeps such functions apart, and drop the union.
+    """).
+}

@@ -9,3 +9,7 @@ val of_functions : Ssa_ir.func list -> t
 (** [comes_back t caller instruction]: whether [instruction], of [caller],
     makes such a call.  A call through a value may run any function. *)
 val comes_back : t -> Core_name.func -> Ssa_ir.instruction -> bool
+
+(** [called_values func] is the function values that the calls of [func] go
+    through, tail calls among them. *)
+val called_values : Ssa_ir.func -> Core_ir.operand list

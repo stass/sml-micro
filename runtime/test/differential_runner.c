@@ -14,8 +14,8 @@
  * process boundary (output, a second process, mailboxes, timers, grants, the
  * loader, images) until smlm takes its place.
  *
- *	differential_runner [-w BYTES] FUNCTIONS CODE SHAPES CONSTANTS ROOT_MAPS
- *	    ENTRY [COUNTS]
+ *	differential_runner [-s WORDS] [-w BYTES] FUNCTIONS CODE SHAPES CONSTANTS
+ *	    ROOT_MAPS ENTRY [COUNTS]
  *
  * FUNCTIONS, CODE, SHAPES, CONSTANTS and ROOT_MAPS are files holding a
  * function table, a code section, a shape section, a constant section and
@@ -46,6 +46,8 @@
  * sums over its calls.  Given COUNTS, the runner writes there, when the
  * program ends, one line "PC COUNT" in decimal for each PC of the code
  * whose instruction the first run started, in order of PC.
+ * Given -s, each run's process has a stack of WORDS words, and a program that
+ * needs more faults with StackLimit.
  * Given -w, each run's process has a writer open over a block of BYTES bytes,
  * its number in the first two slots of ENTRY's frame, where a function takes
  * the writer that is its argument.  The block is filled with UNWRITTEN before
@@ -260,15 +262,15 @@ static bool		 same_end(const end_t *a, const uint32_t *words_a,
 			    const end_t *b, const uint32_t *words_b);
 static bool		 same_block(const block_t *a, const block_t *b);
 static int		 runner(const program_t *program, uint32_t entry,
-			    const uint32_t *capacity,
+			    uint32_t stack_words, const uint32_t *capacity,
 			    const char *counts_path);
 static void		 usage(void);
 
 static void
 usage(void)
 {
-	fputs("usage: " TOOL " [-w BYTES] FUNCTIONS CODE SHAPES CONSTANTS "
-	    "ROOT_MAPS ENTRY [COUNTS]\n", stderr);
+	fputs("usage: " TOOL " [-s WORDS] [-w BYTES] FUNCTIONS CODE SHAPES "
+	    "CONSTANTS ROOT_MAPS ENTRY [COUNTS]\n", stderr);
 }
 
 /* Whether text is a number in decimal digits that *value holds. */
@@ -580,7 +582,7 @@ checked(const runner_lent_t *lent, block_t *block, smlm_function_id_t entry,
 	got = smlm_shadow_check(&(smlm_shadow_run_t){
 	    .process = process, .objects = objects, .code = lent->code,
 	    .stack = lent->stack, .words = words,
-	    .stack_words = RUNNER_STACK_WORDS,
+	    .stack_words = lent->stack_words,
 	    .fuel_cap = CHECKED_FUEL_CAP, .pc_counts = &pc_counts }, &spent,
 	    &report);
 	if (block != NULL)
@@ -739,12 +741,13 @@ print_end(const char *prefix, const end_t *end, const uint32_t *words)
  * the cap included, the instructions it starts at each PC and what it leaves
  * in the block with the first run's; then the checked run, where the first run
  * ended.  When all agree, writes the first run's counts to counts_path, unless it is NULL.
- * Each run has a writer over a block of *capacity bytes, unless that is NULL.
+ * Each run has a stack of stack_words words and
+ * a writer over a block of *capacity bytes, unless that is NULL.
  * Returns the exit status, its line printed.
  */
 static int
-runner(const program_t *program, uint32_t entry, const uint32_t *capacity,
-    const char *counts_path)
+runner(const program_t *program, uint32_t entry, uint32_t stack_words,
+    const uint32_t *capacity, const char *counts_path)
 {
 	/* The first run writes to first_block and every later one to block. */
 	block_t first_block = { .storage = NULL }, block = { .storage = NULL };
@@ -759,6 +762,7 @@ runner(const program_t *program, uint32_t entry, const uint32_t *capacity,
 
 	if (!admit(program, &lent))
 		return (STATUS_REFUSED);
+	lent.stack_words = stack_words;
 	hash = input_hash(program, entry);
 	units = smlm_code_length(lent.code).raw;
 	first_words = calloc(RUNNER_STACK_WORDS, sizeof(*first_words));
@@ -850,10 +854,21 @@ main(int argc, char *argv[])
 	    .constants = { .bytes = NULL }, .root_maps = { .bytes = NULL },
 	    .starts = NULL };
 	size_t table_cap, code_cap, shapes_cap, constants_cap, maps_cap;
-	uint32_t entry, capacity;
+	uint32_t entry, capacity, stack_words;
 	bool writes;
 	int status;
 
+	stack_words = RUNNER_STACK_WORDS;
+	if (argc > 2 && strcmp(argv[1], "-s") == 0) {
+		if (!decimal(argv[2], &stack_words) ||
+		    stack_words > RUNNER_STACK_WORDS) {
+			fputs(TOOL ": WORDS is no size of a stack\n", stderr);
+			usage();
+			return (STATUS_USAGE);
+		}
+		argc -= 2;
+		argv += 2;
+	}
 	capacity = 0;
 	writes = argc > 2 && strcmp(argv[1], "-w") == 0;
 	if (writes) {
@@ -906,7 +921,7 @@ main(int argc, char *argv[])
 		if (program.starts == NULL)
 			fputs(TOOL ": out of memory\n", stderr);
 		else
-			status = runner(&program, entry,
+			status = runner(&program, entry, stack_words,
 			    writes ? &capacity : NULL, argc == 8 ? argv[7] : NULL);
 	}
 	free(program.table.bytes);

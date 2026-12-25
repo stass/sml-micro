@@ -312,11 +312,11 @@ let manifests_refused () =
       (* lines that a string holds are no keys *)
       ("[app]\nmax_message_bytes = 64\n[[process]]\nentry = \"\"\"\nstart = 1\n\"\"\"\nstart = -1\n",
        "app.toml:7:1: [[process]] start is not from 0 to 65535") ];
-  let with_stack stack_bytes : Manifest.t =
+  let with_stack bytes : Manifest.t =
     let read = Result.get_ok (Manifest.read ~path:"M" manifest) in
     let classes =
       List.map
-        (fun (stated : Manifest.process_class) -> { stated with stack_bytes })
+        (fun (stated : Manifest.process_class) -> { stated with stack_bytes = Some bytes })
         read.classes
     in
     { read with classes }
@@ -479,14 +479,17 @@ let image (outcome : Cli.outcome) =
     image.contents
   | Nothing | File _ | Files _ -> Alcotest.fail "no image to write"
 
-(* The class of a program built with no project file, whose [main] takes a unit. *)
-let default_class : Container.process_class =
+(* The class of a program built with no project file, whose [main] takes a unit and
+   whose calls are as deep as [depth]. *)
+let default_class (depth : Call_depth.depth) : Container.process_class =
   { entry = 0; start = 1; slots = 1; memory = Normal; mailbox = None; restart = None;
-    stack_bytes = Budget.default_stack_bytes; heap_space_bytes = Budget.default_heap_space_bytes;
+    stack_bytes =
+      (if Option.is_none depth.unbounded then 4 * depth.words else Budget.default_stack_bytes);
+    heap_space_bytes = Budget.default_heap_space_bytes;
     scratch_bytes = Budget.default_scratch_bytes; needs = [] }
 
-(* What a listing opens with for such a program. *)
-let default_project =
+(* What a listing opens with for such a program, [stack] its line of the stack. *)
+let default_project stack =
   "project file\n\
    [app]\n\
    max_message_bytes = 64           # default\n\
@@ -497,7 +500,7 @@ let default_project =
    start = 1                        # default\n\
    slots = 1                        # default\n\
    memory = \"normal\"                # default\n\
-   stack_bytes = 4096               # default\n\
+   " ^ stack ^ "\n\
    heap_space_bytes = 8192          # default\n\
    scratch_bytes = 1024             # default\n\
    # mailbox_bytes: none, since no operation of the program uses a mailbox of the class\n\
@@ -523,7 +526,7 @@ let sections text =
     let sections = Driver.sections compiled in
     Alcotest.(check string)
       "the image is the sections in their container"
-      (Container.write sections (Result.get_ok (Shape_section.write [])) ~schemas:Schema_section.empty ~constants:"" ~message_limit:64 ~classes:[ default_class ])
+      (Container.write sections (Result.get_ok (Shape_section.write [])) ~schemas:Schema_section.empty ~constants:"" ~message_limit:64 ~classes:[ default_class (List.hd (Driver.depths compiled)) ])
       (image (build_text text));
     (sections.function_table, sections.code_section)
 
@@ -877,7 +880,10 @@ let build_writes_a_listing () =
       | Image { image; listing = Some listing; _ } ->
         Alcotest.(check string) "image" plain image.contents;
         Alcotest.(check string) "listing path" "p.lst" listing.path;
-        Alcotest.(check string) "listing" (default_project ^ two_sums_listing) listing.contents
+        Alcotest.(check string) "listing" (default_project
+             "stack_bytes = 4096               # default, since nothing bounds the calls: the call at \
+              p.sml:1:52 runs sum.1 again before it returns"
+           ^ two_sums_listing) listing.contents
       | Image { listing = None; _ } | Nothing | File _ | Files _ ->
         Alcotest.fail "no listing to write")
     [ [ "--listing"; "p.lst"; "p.sml"; "p.img" ];
@@ -1106,7 +1112,7 @@ let listing_of_a_switch_stub () =
     { Driver.chosen with calls = Keep_calls; first_tests = Test_in_callee }
   in
   match Result.bind (Driver.program kept ~path:"p.sml" switch_stub) Driver.listing with
-  | Ok listing -> Alcotest.(check string) "listing" (default_project ^ switch_stub_listing) listing
+  | Ok listing -> Alcotest.(check string) "listing" (default_project "stack_bytes = 32                 # derived: main.0 > f.1" ^ switch_stub_listing) listing
   | Error _ -> Alcotest.fail "no listing"
 
 (* The deliberate fault: the image's FAULTs are FAULT 10,

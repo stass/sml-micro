@@ -24,4 +24,5 @@ item(id: :stack_growth_unreported, title: "An optimization can lengthen a deeper
     Counting test: an app whose helper's frame passes the stack only with arrays told apart
     builds with the shorter frame.
     """).
+  closed(as: :done, note: "Call_depth bounds the calls of each class over the emitted functions; a stated stack below a known bound builds with a warning that names the calls and the figure. The program of 150 loads warns under stack_bytes = 400, and needs 632. The build does not go on to choices with shorter frames, as this item proposed: it would compile a program up to some eighty times and slow it for a chain that may never run (idea in stated_stack_below_bound). Of 75 classes of the tuning benchmarks and test programs 51 have a bound, of 4 to 460 bytes, and of the 41 benchmarks 19: 19 classes recurse by name, and 5 through a function value of the type of their caller.").
 }

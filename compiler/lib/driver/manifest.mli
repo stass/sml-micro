@@ -55,7 +55,8 @@ type process_class = {
   start : int;
   slots : int;
   memory : Image.process_memory;
-  stack_bytes : int;
+  stack_bytes : int option;
+      (** where the table states it; one left out follows from the program's calls *)
   heap_space_bytes : int;
   scratch_bytes : int;
   mailbox_bytes : int option;
