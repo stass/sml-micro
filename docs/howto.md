@@ -2430,14 +2430,27 @@ each test's comment names its seed).
   allocations: `Fn`, `New_ref`, arrays, a `Construct` only where
   `Layout.placement` = `Object_built`; kind from placement: `Heap` vs
   region; `Region_block`/`Decide`/`Match` = no effect, their nested
-  bindings walked; a `Call_value` enters every `Core_check.role` =
-  `Closure` code whose `Core_check.closure_type` equals the value's
-  type), then per kind one backward BFS over callers from the functions
-  that allocate themselves: reached = has the kind; recorded call =
-  shortest witness (`witness`). `check layout checked` holds each
-  function's own `Core_ir.func.annotations` to it (summarizes only if one
-  carries any): `@noheap` forbids heap, `@noalloc` heap + region,
-  `@nosuspend` nothing yet (no core computation waits); `describe` = `f is
+  bindings walked). `lib/core/function_values.ml` says what each function
+  value can be (links: `Fn` -> its code; param <- args of its calls;
+  captured param <- captures of the `Fn`s; pattern / match result / region
+  result <- operand; anything else = every closure code of the type, the
+  value of kind `Anything`) + which values a function calls (`called`,
+  `route` = calls to where it is entered, a lazy `Seq`: a chain can double
+  with each function, so nothing may list one whole) + the calls by name
+  (`named_calls`). Then one graph of facts (`Alone` f = whatever it is
+  given; `Closed` c = with its captures; `Given` f = with what the program
+  gives its params; `Held` v), settled per kind by `Shortest_derivation`
+  (Dijkstra, a derivation may use 2 facts): so `List.app` has an effect only
+  in callers whose own argument has it; `witness` = the reasons followed, `most_calls` calls at most, then `...`
+  and the function that runs the operation.
+  `check layout checked` holds each function's own `Core_ir.func.annotations`
+  to `Given` + each code a scoped call can be given (`held`) to `Waiting`
+  (summarizes only if one annotation or scoped call; a new computation that
+  calls a function value must be added to `Function_values.binding`, or the
+  summaries are unsound; one that only defines a value is safe: unknown
+  origin). No annotation or scoped call = no work. Annotations:
+  `@noheap` forbids heap, `@noalloc` heap + region,
+  `@nosuspend` a receive or sleep; `describe` = `f is
   annotated @noheap, but f -> g -> the constructor Node allocates on the
   heap at FILE:L:C`, refused at the annotation. Annotation path: parser
   `Ast.Fun.annotations` -> Infer (`source_annotations`, every function of
@@ -2451,6 +2464,11 @@ each test's comment names its seed).
   over `fun add a = fn b => ...` refused under every switch, `fun add a b`
   accepted). Seed: `effects_held` on `decided` makes test_cli's "effect
   verdict and arity" fail. Tests:
+  `test/fuzz_effects.ml` (random core programs run by a small machine: who
+  waited has a witness, each path hop is possible, nothing waits that the
+  by-type rule accepts; a failure prints the program's number),
+  `test/test_devices.ml` (functions given to functions, in a callback +
+  under `@nosuspend`),
   `test/test_effects.ml` (hand-built core programs; source programs via
   `Ssa_pipeline.accepted`), `test_cli` (verdict under chosen, Keep_arity, Known_names),
   `end_to_end/refused/effect_*.sml` (CLI goldens), differential "effect

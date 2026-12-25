@@ -5,8 +5,10 @@
 ; program names (Leaf_uses), the verdict on the limits of a call and on
 ; elements (Call_limits), the known captures and direct calls through known
 ; closures (Known_closures), the calls of a clone that full applications make
-; (Arity_raising), the effects each function may have with the effect
-; annotations checked against them (Effect_summary), and match
+; (Arity_raising), what each function value can be and which of them a
+; function calls (Function_values), the effects each function may have with
+; the effect annotations checked against them (Effect_summary), both settled
+; by shortest derivations (Shortest_derivation), and match
 ; compilation (Match_compile), the pass that replaces each match by a
 ; decision, after the bit patterns of each rule became code of the rule
 ; (Bit_rule), which loads their fields through windows (Bit_windows); the

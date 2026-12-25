@@ -472,6 +472,14 @@
   qcheck-core
   qcheck-alcotest))
 
+; Random core programs, run by a small machine that notes who waits, against
+; their effect summaries.
+
+(test
+ (name fuzz_effects)
+ (modules fuzz_effects)
+ (libraries core alcotest))
+
 ; The effect summaries: hand-built core programs and small source programs
 ; whose effects and witnesses are worked out by hand, and the annotations
 ; checked against them.

@@ -152,6 +152,25 @@ let refusals =
       "fun pause (_ : local bytes) = (Process.sleep (Time.fromSeconds 1); 1)\n"
       ^ with_probe "ignore (Probe.part (d, pause))",
       waits "part" "pause -> pause -> sleep -> a sleep waits at " );
+    ( "a callback given by the caller of the function that takes",
+      "fun count (d, f) = ignore (Probe.part (d, f))\n"
+      ^ with_probe
+          "(count (d, fn _ => 1); count (d, fn _ => (Process.sleep (Time.fromSeconds 1); 1)))",
+      waits "part" "fn -> sleep -> a sleep waits at " );
+    ( "a callback out of a ref",
+      with_probe
+        "let val kept = ref (fn (_ : local bytes) => (Process.sleep (Time.fromSeconds 1); 1))\n\
+         in ignore (Probe.part (d, !kept)) end",
+      waits "part" "fn -> sleep -> a sleep waits at " );
+    ( "a callback that a function returns",
+      "fun chosen () = fn (_ : local bytes) => (Process.sleep (Time.fromSeconds 1); 1)\n"
+      ^ with_probe "ignore (Probe.part (d, chosen ()))",
+      waits "part" "fn -> sleep -> a sleep waits at " );
+    ( "a function of the callback's type that no operation is given",
+      "fun pause (_ : local bytes) = (Process.sleep (Time.fromSeconds 1); 1)\n\
+       fun run (f : local bytes -> int) = f (Bytes.buildHeap <<1:u8>>)\n"
+      ^ with_probe "(ignore (run pause); ignore (Probe.part (d, fn _ => 1)))",
+      no_scope "part" );
     ( "a wait before the operation and after it",
       with_probe
         "(ignore (Process.receive self); ignore (Probe.take (d, fn _ => 1)); \
@@ -163,6 +182,124 @@ let refusals =
     ( "a kind that no class is handed",
       "fun f (p, on) = Pin.set (p, on)\n" ^ with_probe "List.app (fn p => f (p, true)) []",
       "Pin.output.set can never run: no process class of the app is handed a device" ) ]
+
+(* A function that takes a function, in the ways one can call what it is given,
+   as its declarations and a call of it that gives it [f]. *)
+type way = { way : string; declares : string; gives : string -> string; path : string }
+
+let once = "fun once (f, n : int) : int = f n\n"
+
+(* What each calls is read from the program. *)
+let followed =
+  [ { way = "passed to a loop of the Basis";
+      declares = "";
+      gives = Printf.sprintf "(List.app (fn n => ignore ((%s) n)) [1, 2]; 1)";
+      path = "app -> loop -> fn" };
+    { way = "called"; declares = once; gives = Printf.sprintf "once (%s, 1)"; path = "once" };
+    { way = "passed on";
+      declares = once ^ "fun twice (f, n) = once (f, once (f, n))\n";
+      gives = Printf.sprintf "twice (%s, 1)";
+      path = "twice -> once" };
+    { way = "passed round a recursion";
+      declares =
+        "fun even (f, n) : int = if n = 0 then f 0 else odd (f, n - 1)\n\
+         and odd (f, n) = if n = 0 then 0 else even (f, n - 1)\n";
+      gives = Printf.sprintf "odd (%s, 3)";
+      path = "odd -> even" };
+    { way = "in a record";
+      declares = "fun run {code : int -> int, on} = code on\n";
+      gives = Printf.sprintf "run {code = %s, on = 1}";
+      path = "run" };
+    { way = "in a closure that is passed";
+      declares = once ^ "fun wrapped f = once (fn n => f (n + 1), 1)\n";
+      gives = Printf.sprintf "wrapped (%s)";
+      path = "wrapped -> once -> fn" };
+    { way = "passed on by a closure";
+      declares = once ^ "fun within f = let val g = fn n => once (f, n) in g 1 end\n";
+      gives = Printf.sprintf "within (%s)";
+      path = "within -> g -> once" };
+    { way = "chosen by a case";
+      declares = once ^ "fun chosen (f, n) = once (case n of 0 => (fn n => n) | _ => f, n)\n";
+      gives = Printf.sprintf "chosen (%s, 1)";
+      path = "chosen -> once" };
+    { way = "given to a function value";
+      declares = once ^ "fun through g = g (fn n => n) : int\n";
+      gives = (fun f -> Printf.sprintf "(fn g => once (g, 1)) (%s)" f);
+      path = "fn -> once" };
+    { way = "given to a function of unknown origin";
+      declares = "fun stored f = let val cell = ref (fn g => g 1 : int) in (!cell) f end\n";
+      gives = Printf.sprintf "stored (%s)";
+      path = "stored -> fn" } ]
+
+(* Where one comes from is not followed: any function of its type counts. *)
+let of_unknown_origin =
+  [ { way = "kept in a ref";
+      declares = "fun kept f = let val cell = ref f in (!cell) 1 : int end\n";
+      gives = Printf.sprintf "kept (%s)";
+      path = "kept" };
+    { way = "returned";
+      declares = "fun same (f : int -> int) = f\n";
+      gives = Printf.sprintf "same (%s) 1";
+      path = "" };
+    { way = "in a datatype";
+      declares = "datatype box = Empty | Box of int -> int\n\
+                  fun unboxed (Box f) = f 1 | unboxed Empty = 0\n";
+      gives = Printf.sprintf "unboxed (Box (%s))";
+      path = "unboxed" } ]
+
+let calm = "fn n => n + 1"
+let waiting = "fn n => (Process.sleep (Time.fromSeconds 1); n)"
+
+(* [here] in a callback, or in an annotated function, and [elsewhere] outside. *)
+let as_callback declares here elsewhere =
+  declares ^ with_probe (Printf.sprintf "(ignore (%s); ignore (Probe.take (d, fn _ => %s)))" elsewhere here)
+
+let as_annotated declares here elsewhere =
+  Printf.sprintf "%s@nosuspend fun quiet () = %s\n" declares here
+  ^ with_probe (Printf.sprintf "ignore (%s + quiet ())" elsewhere)
+
+let given_functions =
+  let holds { way; declares; gives; path } =
+    let to_wait = (if path = "" then "" else path ^ " -> ") ^ "fn -> sleep -> a sleep waits" in
+    [ ("a callback whose function that waits is " ^ way,
+       refused (as_callback declares (gives waiting) "1") (waits "take" ("fn -> " ^ to_wait)));
+      ("an annotated function whose function that waits is " ^ way,
+       refused (as_annotated declares (gives waiting) "1")
+         ("quiet is annotated @nosuspend, but quiet -> " ^ to_wait)) ]
+  and accepted way declares here elsewhere =
+    [ ("a callback whose function that does not is " ^ way,
+       refused (as_callback declares here elsewhere) (no_scope "take"));
+      ("an annotated function whose function that does not is " ^ way,
+       admitted (as_annotated declares here elsewhere)) ]
+  in
+  List.concat_map holds (followed @ of_unknown_origin)
+  @ List.concat_map
+      (fun { way; declares; gives; _ } -> accepted way declares (gives calm) (gives waiting))
+      followed
+  @ List.concat_map
+      (fun { way; declares; gives; path } ->
+        ( "a callback beside a function that waits, " ^ way,
+          refused (as_callback declares (gives calm) (gives waiting)) (waits "take" ("fn -> " ^ path)) )
+        :: accepted way declares (gives calm) "1")
+      of_unknown_origin
+
+(* A chain of calls that doubles with each function: the diagnostic is as short
+   as for any other, and no slower. *)
+let doubled =
+  let level i =
+    Printf.sprintf "fun h%d (p : int -> int) : int = h%d (fn _ => h%d p)\n" (i + 1) i i
+  in
+  "fun h0 (p : int -> int) : int = p 1\n" ^ String.concat "" (List.init 70 level)
+
+let doubled_chain body () =
+  match built (doubled ^ body) with
+  | Error (Refused [ text ]) ->
+      Alcotest.(check bool) "the end of the path" true
+        (match Str.search_forward (Str.regexp_string " -> ... -> sleep -> a sleep waits at ") text 0 with
+        | (_ : int) -> true
+        | exception Not_found -> false);
+      Alcotest.(check bool) "a short text" true (String.length text < 1000)
+  | Ok _ | Error (Refused _ | Internal _) -> Alcotest.fail "one refusal"
 
 (* No type of an operation's operands or answer but its callback's holds
    anything that is an address: a scalar, the device, a tuple or a result of
@@ -284,6 +421,8 @@ let () =
           (refused ~start:2 (with_probe "()")
              "so the class states start = 1 and slots = 1")
         :: List.map refusal refusals );
+      ( "functions given to functions",
+        List.map (fun (name, test) -> Alcotest.test_case name `Quick test) given_functions );
       ( "registrations",
         [ Alcotest.test_case "one for each device of a watched kind" `Quick
             (counted (of_two ("(" ^ two_watches ^ ")")) 3);
@@ -296,4 +435,12 @@ let () =
                7);
           Alcotest.test_case "fewer stated than watches" `Quick few ] );
       ("requests", [ Alcotest.test_case "in the image" `Quick requested ]);
+      ( "a chain that doubles",
+        [ Alcotest.test_case "in an annotated function" `Quick
+            (doubled_chain
+               (Printf.sprintf "@nosuspend fun top () = h70 (%s)\n" waiting
+               ^ with_probe "ignore (top ())"));
+          Alcotest.test_case "in a callback" `Quick
+            (doubled_chain
+               (with_probe (Printf.sprintf "ignore (Probe.take (d, fn _ => h70 (%s)))" waiting))) ] );
       ("operations", [ Alcotest.test_case "no form carries an address" `Quick no_address ]) ]

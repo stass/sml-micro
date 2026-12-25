@@ -3,16 +3,16 @@
    chain of calls and the shorter of two, self and mutual recursion with
    and without an allocation, a closure built but not called, on the heap
    and in a region, calls through a function value reaching the closure
-   codes of its type alone, two chains as short taken in the order of the
-   program's calls, arrays, calls passing an environment); a counting test
-   of the edges calls through values make; the
+   codes of its type alone, two chains as short, arrays, calls passing an
+   environment); counting tests of the steps that calls and values take; the
    annotations checked against them, with the text of a violation, and
    one on an absent function refused; and small source programs, for the
    constructors whose values the layout builds as objects and the ones it
    does not, a function called from one place, which SSA construction
    builds into its caller, and a curried function fully applied, whose
    closure its caller is held to whatever arity raising later makes of
-   the call, beside a function no entry reaches, which is not checked. *)
+   the call, beside a function no entry reaches, which is not checked, and an
+   annotated function judged by the functions it is given. *)
 
 let at line =
   { Span.file = Source_text.path "test.sml";
@@ -97,7 +97,7 @@ let summary functions =
 let witness_text summary func kind =
   match Effect_summary.witness summary func kind with
   | None -> "none"
-  | Some { calls; operation; placed_by = _; span } ->
+  | Some { calls; then_in = _; operation; placed_by = _; span } ->
       let entered = List.map (fun (call : Effect_summary.call) -> Core_name.func_name call.callee) calls in
       Printf.sprintf "%s%s at %d"
         (String.concat "" (List.map (fun name -> name ^ " -> ") entered))
@@ -213,11 +213,41 @@ let calls_through_values () =
   (* its own closure comes first: the shortest witness *)
   expect summary builds_and_calls ~heap:"a closure of pure at 92" ~region:"none"
 
-(* Of two chains as short from [top] to [heavy], one through a value (in
-   [through]) and one passing an environment (in [direct]), the walk takes
-   [heavy]'s callers in the order of the program's calls, so [top] is
-   reached through the one the program declares first, in either order. *)
-let ties_in_call_order () =
+(* An entry gets its parameters from outside the program, a captured one as
+   its own, so what it calls can be any code of the type. *)
+let entry_parameters () =
+  let judged ~captured =
+    let heavy = named "heavy" and main = named "main" in
+    let f = fresh "f" value_type in
+    let entry =
+      Core_ir.func authority ~region:None ~name:main ~parameters:[ f ]
+        ~captured:(if captured then [ { variable = "f"; leaves = 1; known = None } ] else [])
+        ~results:[ u32 ]
+        ~marks:(Core_type.unmarked ~parameters:(if captured then [] else [ value_type ]) ~results:[ u32 ])
+        ~annotations:[]
+        ~body:
+          { bindings =
+              [ snd (closure 140 heavy (Core_ir.heap authority)); call_value 141 (Var f) (one 1) ];
+            result = [ one 1 ] }
+    in
+    let program : Core_ir.program =
+      { datatypes = []; functions = [ entry; plain heavy [ region_ref 142 ] ]; entries = [ main ];
+        objects = [] }
+    in
+    match (Core_check.check program, Layout.program []) with
+    | Ok checked, Ok layout ->
+        expect (Effect_summary.program layout checked) main ~heap:"a closure of heavy at 140"
+          ~region:"heavy -> a ref at 142"
+    | Error failure, _ -> Alcotest.failf "refused: %s" failure.what
+    | Ok _, Error _ -> Alcotest.fail "no layout"
+  in
+  judged ~captured:false;
+  judged ~captured:true
+
+(* Of two chains as short from [top] to [heavy], one through a parameter
+   (in [through]) and one passing an environment (in [direct]), the witness is
+   the same whichever function the program declares first. *)
+let ties () =
   let program ~through_first =
     let heavy = named "heavy" in
     let through = named "through" and direct = named "direct" and top = named "top" in
@@ -247,30 +277,57 @@ let ties_in_call_order () =
     ~region:"through -> heavy -> a ref at 120";
   let summary, top = program ~through_first:false in
   expect summary top ~heap:"direct -> a closure of heavy at 121"
-    ~region:"direct -> heavy -> a ref at 120"
+    ~region:"through -> heavy -> a ref at 120"
 
-(* Counting test: [calls] calls through values of one type with [codes]
-   closure codes of it make a graph of [calls + codes] edges, the codes
-   built by one function that calls nothing.  Every code allocates on the
-   heap, so the heap walk reaches each, yet takes each call once: [calls]
-   visits in all, as nothing allocates in a region.  The witness names
-   the code the walk reached first. *)
-let value_call_edges () =
-  let calls = 300 and codes = 200 in
+(* Counting tests: the steps the summaries take grow with the calls plus the
+   codes, never with their product, and with the calls that pass a function
+   value on, never with those times the values. *)
+
+let steps functions = Effect_summary.steps (summary functions)
+
+(* [calls] calls through values of one type with [codes] closure codes of it,
+   which one function builds; every code allocates, so each is reached. *)
+let value_calls ~calls ~codes =
   let code_names = List.init codes (fun i -> named (Printf.sprintf "code%d" i)) in
-  let code _ name = plain name [ new_ref 130 (Core_ir.heap authority) (one 1) ] in
-  let builds = named "builds" and applies = named "applies" in
-  let summary =
-    summary
-      (List.mapi code code_names
-      @ [
-          plain builds (List.map (fun name -> snd (closure 131 name (Core_ir.heap authority))) code_names);
-          func ~parameter:value_type applies (fun f -> List.init calls (fun _ -> call_value 132 (Var f) (one 1)));
-        ])
+  let code name = plain name [ new_ref 130 (Core_ir.heap authority) (one 1) ] in
+  let builds =
+    plain (named "builds")
+      (List.map (fun name -> snd (closure 131 name (Core_ir.heap authority))) code_names)
+  and applies i =
+    func ~parameter:value_type (named (Printf.sprintf "applies%d" i)) (fun f ->
+        [ call_value 132 (Var f) (one 1) ])
   in
-  Alcotest.(check int) "edges" (calls + codes) (Effect_summary.edges summary);
-  Alcotest.(check int) "visits" calls (Effect_summary.visits summary);
-  expect summary applies ~heap:"code0 -> a ref at 130" ~region:"none"
+  List.map code code_names @ (builds :: List.init calls applies)
+
+(* [chain] functions that each pass their parameter to the next, the last of
+   which calls it, and [callers] that each give the first a closure of their
+   own. *)
+let passed_on ~chain ~callers =
+  let names = Array.init chain (fun i -> named (Printf.sprintf "pass%d" i)) in
+  let passes i =
+    func ~parameter:value_type names.(i) (fun f ->
+        if i + 1 < chain then [ call 133 names.(i + 1) (Var f) ] else [ call_value 134 (Var f) (one 1) ])
+  and caller i =
+    let code = named (Printf.sprintf "given%d" i) in
+    let value, build = closure 135 code (Core_ir.heap authority) in
+    [ plain code [ region_ref 136 ];
+      plain (named (Printf.sprintf "caller%d" i)) [ build; call 137 names.(0) (Var value) ] ]
+  in
+  List.init chain passes @ List.concat (List.init callers caller)
+
+let step_counts () =
+  let linear name program =
+    let at first second = steps (program first second) in
+    let base = at 10 10 in
+    let first = at 110 10 - base and second = at 10 110 - base in
+    Alcotest.(check int) (name ^ ": the sum of the two") (base + (3 * first) + (2 * second)) (at 310 210);
+    (first / 100, second / 100)
+  in
+  let figures = Alcotest.(pair int int) in
+  Alcotest.(check figures) "for each call through a value, and each code" (6, 7)
+    (linear "calls and codes" (fun calls codes -> value_calls ~calls ~codes));
+  Alcotest.(check figures) "for each call that passes a value on, and each that gives one" (5, 16)
+    (linear "a chain and its callers" (fun chain callers -> passed_on ~chain ~callers))
 
 (* [functions] with each function [annotated] names carrying its
    annotations, each written at its line. *)
@@ -479,6 +536,31 @@ let curried_application () =
       Alcotest.(check string) "main's closure" prefix (String.sub text 0 (String.length prefix))
   | texts -> Alcotest.failf "violations: %s" (String.concat "; " texts)
 
+(* [each] calls [once], which calls its parameter, at every number: the
+   annotation holds for what the program gives them, whatever another function
+   of the parameter's type does. *)
+let given_functions () =
+  let program given =
+    Printf.sprintf
+      "fun once (f, n : int) : int = f n\n\
+       @noalloc fun each (f, n) = if n = 0 then 0 else once (f, n) + each (f, n - 1)\n\
+       fun next n = n + 1\n\
+       datatype list = Nil | Cons of int * list\n\
+       fun boxed n = case Cons (n, Nil) of Cons (m, _) => m | Nil => 0\n\
+       fun main () = each (%s, 3) + once (boxed, 1)\n"
+      given
+  in
+  let judged given =
+    match Ssa_pipeline.accepted (typed (program given)) with
+    | Error message -> Alcotest.fail message
+    | Ok (layout, accepted) -> checked layout accepted
+  in
+  Alcotest.(check (list string)) "given what allocates nothing" [] (judged "next");
+  Alcotest.(check (list string)) "given what allocates"
+    [ "each is annotated @noalloc, but each -> once -> boxed -> boxed -> the constructor Cons \
+       allocates on the heap at test.sml:5:20" ^ nowhere ]
+    (judged "boxed")
+
 let () =
   Alcotest.run "effects"
     [
@@ -489,8 +571,9 @@ let () =
           Alcotest.test_case "mutual recursion" `Quick mutual_recursion;
           Alcotest.test_case "closures" `Quick closures;
           Alcotest.test_case "calls through values" `Quick calls_through_values;
-          Alcotest.test_case "ties in the order of calls" `Quick ties_in_call_order;
-          Alcotest.test_case "edges of calls through values" `Quick value_call_edges;
+          Alcotest.test_case "the parameters of an entry" `Quick entry_parameters;
+          Alcotest.test_case "chains as short" `Quick ties;
+          Alcotest.test_case "steps of calls and values" `Quick step_counts;
           Alcotest.test_case "arrays and environments" `Quick arrays_and_environments;
         ] );
       ( "annotations",
@@ -502,5 +585,6 @@ let () =
           Alcotest.test_case "constructors" `Quick constructors;
           Alcotest.test_case "a function built in place" `Quick built_in_place;
           Alcotest.test_case "a curried function fully applied" `Quick curried_application;
+          Alcotest.test_case "a function given functions" `Quick given_functions;
         ] );
     ]
