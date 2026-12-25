@@ -73,9 +73,9 @@ led = "D7"
 
 ```
 $ smlm new blink
-blink/blink.toml   which pin is which
-blink/blink.sml    the program
-$ cd blink                           # and set led = "D7" in blink.toml
+Made blink/blink.sml, the program, and blink/blink.toml, which names the LED's pin.
+To put it on your board: cd blink && smlm run
+$ cd blink
 $ smlm run
 Built blink, 256 bytes.
 Found a KB2040 running SMLMicro 0.1.
