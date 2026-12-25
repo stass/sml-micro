@@ -212,7 +212,8 @@ every step by `StepOK` and recorded in the ghost `bad`: `EveryUnitPaid`,
 `MandatoryFirst`, `MandatoryAnswers`, `HaltedNeverRuns`, `ResetsStarted` (every
 reset owed is started before a process or a source runs), `EndOwes` (an end
 owes one start for each device of its slot, stated over the end and not over
-what the engine has noted), `EntryObserves`, `TurnEndCause`, `PollsApart`,
+what the engine has noted), `ResetsInOrder` (the resets of several ended
+processes start in the order of their ends), `EntryObserves`, `TurnEndCause`, `PollsApart`,
 `FragmentBound`, `NeedExact`, `OpportunityCommits`, `ObserveAfterUnit`,
 `WakeAhead`, `Settled`, `StopAnswers` (a `STOP` return answers a request made
 since the previous return, so no return but `STOP` may leave the flag set).
@@ -296,6 +297,7 @@ grants configurations.
 | `Sched_turns_step.cfg` | The same in single-step mode |
 | `Sched_ends.cfg` (deep) | Ends with one device and with two, the mandatory queue, a halting fault and `smlm_stop`, run deadlines, cleanup in the app's turns |
 | `Sched_ends_small.cfg` | `Sched_ends.cfg` without run deadlines, stop requests and `smlm_stop`, with grants of 2 and a period of 1 |
+| `Sched_halt.cfg` | `smlm_stop` between any two runs, of an app whose two processes hold devices, so that two ended processes owe resets at once; beside it an app that goes on; grants of 2 |
 | `Sched_host.cfg` | One app with one process and no source: stop requests, `smlm_stop`, host calls changing the pending unit, run deadlines, grants below and above `MAXSTEP` |
 | `Sched_grants.cfg` | A cap of 16 supplied by grants of 16 while ordinary service takes one fuel of each: the app and the source still progress |
 | `Sched_grants_svccap.cfg` | The same with a service cap of 16 |

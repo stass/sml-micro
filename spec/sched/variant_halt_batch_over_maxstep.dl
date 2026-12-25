@@ -1,5 +1,0 @@
-# @replaces halt_figures
-# A halt batch of 16 slots at 1 plus 1 per slot: a full tranche costs 17,
-# more than MAXSTEP, so a tranche could escape preemption.
-halt_batch(slots: 16).
-halt_price(base: 1, per_slot: 1).

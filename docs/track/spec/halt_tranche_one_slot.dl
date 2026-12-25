@@ -1,4 +1,5 @@
 item(id: :halt_tranche_one_slot, title: "spec/sched and spec/budget still state a halt batch; a halt tranche visits one slot", severity: :medium) {
+  closed(as: :done, note: "spec/sched states one price for a tranche of a halt, 4, that of the other tranches; the batch, the price by slots visited and their case are gone, and spec/budget counts H x S tranches. The board measurement of the price is with the other tranche prices (device_call_cost, stop_interval_fits_target)").
   tag(name: :spec).
   tag(name: :simplify).
   idea(name: :halt_dispatch_overhead, claim: "Dispatching S one-slot halt tranches instead of a batch of eight per tranche costs nothing that matters at the slot counts an MCU app declares; a bench of a 64-slot halt on a board, one slot per tranche against the batch, settles it",

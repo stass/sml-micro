@@ -33,10 +33,7 @@ item(id: :sched_model_refinements, title: "Refine the TLA+ scheduler model where
     Trace rows do not pin TLC's fingerprint and seed (-fp, -seed); check whether TLC
     randomizes them and pin them if so (low). The TraceArg comment and README cite the retired
     G2 note's table, which is not in the tree (low).
-    From G2's fourth revision, which spec/sched states and the model does not check: the halt's
-    traversal visits the halt batch per tranche from a next slot kept in the halted app's state,
-    and a stop of an app that has halted changes nothing (spec/sched halt_20_slots gives the
-    tranches); and the three-worker case of round-3 M1, in which a worker that becomes ready
+    The model does not check the three-worker case of round-3 M1, in which a worker that becomes ready
     between the cursor and a chosen worker that did not run goes first (spec/sched
     remainder_three_procs), for the model's sources as well as processes (medium).
     """).

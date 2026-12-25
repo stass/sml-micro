@@ -12,9 +12,9 @@
 # Lines of the form "# @section name" and "# @end name" delimit the rules a
 # broken variant (variant_*.dl) replaces; a section may lie inside another.
 # See README.md, "Broken variants". The section `figures` holds the
-# prices of the collector's steps, of the timers' tranche and of the start of a
-# device's reset, which the runtime
-# reads, without a configuration.
+# prices of the collector's steps, of the timers' tranche, of the start of a
+# device's reset, of a halt's tranche and of a unit of a cleanup, which the
+# runtime reads, without a configuration.
 
 # ---------------------------------------------------------------------------
 # The names the model uses. Each is a closed domain: a rule, a constraint or
@@ -113,7 +113,6 @@ relation expect_round(app: app, spent: integer, carry: integer).
 relation expect_code(app: app, fuel: integer).
 relation expect_resume(saved: integer, grant: integer, credit: integer).
 relation expect_verdict(app: app, d: integer, al: integer, st: standing).
-relation expect_halt_tranche(slots: integer, index: integer, visits: integer, fuel: integer).
 
 # The model is written for exactly two apps.
 relation peer(app: app, other: app).
@@ -1003,45 +1002,6 @@ forbid running_process_not_ready if
   reach(ph: :run, mx:, px:), not leave(ready: mx, proc: px).
 
 # ---------------------------------------------------------------------------
-# The halt's tranches. Not part of the turn model above: the processes of a
-# halted app are ended by mandatory tranches, which hold no turn and are paid
-# from the grant alone. These are the cost profile's figures, the same in every
-# case.
-# ---------------------------------------------------------------------------
-
-# "Every halt tranche but the last of a halt visits the same number of
-# slots, the halt batch, and the last visits what remains": the batch, and
-# the price of a tranche by the slots it visits, `base` + `per_slot` x
-# visits. "spec/sched holds the halt batch and the price of a halt tranche
-# by the slots it visits."
-relation halt_batch(slots: 1..64) one.
-relation halt_price(base: integer, per_slot: integer) one.
-# @section halt_figures
-halt_batch(slots: 8).
-halt_price(base: 1, per_slot: 1).
-# @end halt_figures
-
-# A case states the slot count of an app that halts. The tranches of its
-# halt, in order: tranche `index` visits `visits` slots, leaves `left` to
-# visit and costs `fuel`. "the tranches and their prices are a function of
-# the app's slot count".
-relation halting(slots: integer).
-relation halt_tranche(slots: integer, index: integer, visits: integer, left: integer,
-                      fuel: integer).
-halt_tranche(slots: s, index: 1, visits: v, left: s - v, fuel: f + g * v) if
-  halting(slots: s), s > 0, halt_batch(slots: b), v = min(b, s),
-  halt_price(base: f, per_slot: g).
-halt_tranche(slots: s, index: i + 1, visits: v, left: r - v, fuel: f + g * v) if
-  halt_tranche(slots: s, index: i, left: r), r > 0, halt_batch(slots: b), v = min(b, r),
-  halt_price(base: f, per_slot: g).
-
-# A tranche costs "1 to MAXSTEP". A full batch is the dearest tranche.
-forbid config_halt_tranche if
-  halt_batch(slots: b), halt_price(base: f, per_slot: g), maxstep(fuel: m), f + g * b > m.
-# An app that halts has a slot.
-forbid config_halting if halting(slots: s), s < 1.
-
-# ---------------------------------------------------------------------------
 # The collector's steps (a step pays for advancing its cursor, not for what it
 # finds; the price of the next step comes from its phase). Not part of the
 # turn model above, where `collecting` stands for the steps of a collection.
@@ -1094,6 +1054,14 @@ constant(name: :timer_tranche, value: 4).
 constant(name: :reset_tranche, value: 4).
 # @end reset_figures
 
+# The processes of a halted app are ended by mandatory tranches in slot order.
+# Each visits one slot at one price, whatever it finds there: it ends a live
+# process, taking the deadline of its receive out of the order, or passes a slot
+# that has none. So the halt of an app of S slots takes S tranches.
+# @section halt_figures
+constant(name: :halt_tranche, value: 4).
+# @end halt_figures
+
 # The cleanup of an ended process is units of its slot at one price: one clears
 # a registration slot, one takes up to cleanup_records records out of the ring,
 # and the last resets the object memory.
@@ -1107,6 +1075,7 @@ constant(name: :cleanup_records, value: 8).
 forbid config_collector_step if collector_step(fuel: f), maxstep(fuel: m), f > m.
 forbid config_timer_tranche if constant(name: :timer_tranche, value: f), maxstep(fuel: m), f > m.
 forbid config_reset_tranche if constant(name: :reset_tranche, value: f), maxstep(fuel: m), f > m.
+forbid config_halt_tranche if constant(name: :halt_tranche, value: f), maxstep(fuel: m), f > m.
 forbid config_cleanup_step if constant(name: :cleanup_step, value: f), maxstep(fuel: m), f > m.
 
 # ---------------------------------------------------------------------------
@@ -1131,9 +1100,3 @@ forbid verdict_not_reached if
   expect_verdict(app: a, d:, al:, st:), not verdict(app: a, d:, al:, st:).
 forbid verdict_not_expected if
   expect_verdict(app: a, d:, al:, st:), verdict(app: a, d:, al:, st: other), other != st.
-forbid halt_tranche_not_reached if
-  expect_halt_tranche(slots: s, index: i, visits: v, fuel: f),
-  not halt_tranche(slots: s, index: i, visits: v, fuel: f).
-forbid halt_tranche_not_expected if
-  halt_tranche(slots: s, index: i, visits: v, fuel: f), expect_halt_tranche(slots: s),
-  not expect_halt_tranche(slots: s, index: i, visits: v, fuel: f).

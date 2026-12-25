@@ -54,14 +54,13 @@ module Gen
       program.database(files: [File.join(CASES_DIR, "#{name}.dl")])
     end
 
-    # Each case's name and its model, the sweep's caps last. A case with
-    # no process (halt_20_slots) has nothing to run.
+    # Each case's name and its model, the sweep's caps last.
     def models(program)
       names = Dir.glob("*.dl", base: CASES_DIR).map { File.basename(_1, ".dl") }
       cases = (names.sort - [SWEEP]).map do |name|
         [name, database(program, name).check!(limits: LIMITS)]
       end
-      cases.select { |_, m| m.rows(:app).any? { _1.procs.positive? } } + sweep(program)
+      cases + sweep(program)
     end
 
     def sweep(program)

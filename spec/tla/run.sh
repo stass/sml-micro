@@ -253,6 +253,7 @@ Sched                 Sched_ends.cfg                       PASS                 
 Sched                 Sched_turns.cfg                      PASS                                       plain  always
 Sched                 Sched_turns_step.cfg                 PASS                                       plain  always
 Sched                 Sched_ends_small.cfg                 PASS                                       plain  always
+Sched                 Sched_halt.cfg                       PASS                                       plain  always
 Sched                 Sched_host.cfg                       PASS                                       plain  always
 Sched                 Sched_grants.cfg                     PASS                                       plain  always
 Sched                 Sched_grants_svccap.cfg              PASS                                       plain  always
@@ -282,6 +283,7 @@ Sched                 Sched_broken_reset_once.cfg          VIOLATION:ResetsStart
 Sched                 Sched_broken_reset_at_return.cfg     VIOLATION:ResetsStarted                    plain  always
 Sched                 Sched_broken_end_unqueued.cfg        VIOLATION:EndOwes                          plain  always
 Sched                 Sched_broken_halt_unqueued.cfg       VIOLATION:EndOwes                          plain  always
+Sched                 Sched_broken_end_in_front.cfg        VIOLATION:ResetsInOrder                    plain  always
 Sched                 Sched_broken_halt_goes_on.cfg        VIOLATION:HandOutStraight                  plain  always
 Sched                 Sched_broken_entry_unobserved.cfg    VIOLATION:EntryObserves                    plain  always
 Sched                 Sched_broken_quantum_poll.cfg        VIOLATION:WindowExact                      plain  always

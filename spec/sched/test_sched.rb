@@ -44,8 +44,7 @@ class TestSched < Minitest::Test
     "yield_112" => { states: 79, standings: %i[eligible retired waiting] },
     "cap_sweep" => { states: 125, standings: %i[asleep eligible retired waiting] },
     "uncapped_two_apps" => { states: 6_703, standings: %i[eligible retired waiting] },
-    "uncapped_remainder" => { states: 9_185, standings: %i[eligible retired waiting] },
-    "halt_20_slots" => { states: 2, standings: %i[waiting] }
+    "uncapped_remainder" => { states: 9_185, standings: %i[eligible retired waiting] }
   }.freeze
 
   @programs = {}
@@ -340,21 +339,6 @@ class TestSched < Minitest::Test
     assert_equal [1], dispatched
   end
 
-  # An app of 20 slots halts in tranches of 8, 8 and 4 slots, 23 fuel in all.
-  # A case that leaves out a tranche it reaches, or expects one it does not,
-  # has exactly that finding.
-  def test_halt_example
-    m = model("halt_20_slots")
-    tranches = m.rows(:halt_tranche, slots: 20).to_a
-    assert_equal [[1, 8, 9], [2, 8, 9], [3, 4, 5]], tranches.map { [_1.index, _1.visits, _1.fuel] }.sort
-    assert_equal 23, tranches.sum(&:fuel)
-    db = database(program, "halt_20_slots")
-    assert_equal %i[halt_tranche_not_expected],
-                 labels(db.without(db.fetch(:expect_halt_tranche, index: 3)))
-    assert_equal %i[halt_tranche_not_reached],
-                 labels(db.with(text: "expect_halt_tranche(slots: 20, index: 4, visits: 0, fuel: 1)."))
-  end
-
   # For every cap from MAXSTEP to MAXSTEP + 16 the rules
   # have no finding, every remaining allowance from 0 to 15 is reached and
   # the app sleeps with no deficit; an earlier rule 1 dispatches the offer
@@ -515,8 +499,8 @@ class TestSched < Minitest::Test
     assert_equal %i[config_reset_tranche], labels(db)
   end
 
-  def test_variant_halt_batch_over_maxstep
-    db = database(variant("variant_halt_batch_over_maxstep"), "review_cap17")
+  def test_variant_halt_tranche_over_maxstep
+    db = database(variant("variant_halt_tranche_over_maxstep"), "review_cap17")
     assert_equal %i[config_halt_tranche], labels(db)
   end
 
@@ -552,7 +536,6 @@ class TestSched < Minitest::Test
     poll = db.fetch(:poll)
     assert_includes labels(db.replace(poll, poll.with(fuel: 15))), :config_poll
     assert_includes labels(db.with(text: "cut_at(credit: 0).")), :config_cut_at
-    assert_includes labels(db.with(text: "halting(slots: 0).")), :config_halting
     collect = "observe(what: :rounds). collecting(app: :b, fuel: 8, cost: %d)."
     assert_includes labels(db.with(text: format(collect, 17))), :config_collect_cost
     assert_includes labels(db.with(text: format(collect, 0))), :config_collect_cost

@@ -27,13 +27,8 @@ item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond 
     creation chunk and the price of a construction step enter with it, not with M5.1d3. Both
     are spec/isa's (design 9 "Prices", the creation kind: row cost plus the object's words up to
     the chunk; design 11's table), tracked in creation_chunk_unstated.
-    From G2's fourth revision (round-3 H1): spec/sched holds the halt batch (every halt tranche but
-    the last visits it) and the price by slots visited; spec/budget's mandatory figure counts as H
-    the halts begun in the period under the restart rule, one carried in from the period before,
-    and states a figure per host stop.
-    The halt batch (8 slots) and the halt tranche's price (1 plus 1 per slot visited) are in
-    spec/sched (README "The halt"); H and the mandatory figure remain spec/budget's. Its check that a
-    full batch fits MAXSTEP reads the MAXSTEP each spec/sched case states, not spec/isa's
+    The price of a halt tranche, which visits one slot, is in spec/sched (README "The halt"); H and the mandatory figure remain spec/budget's. The checks that a
+    tranche fits MAXSTEP read the MAXSTEP each spec/sched case states, not spec/isa's
     constant; when cost profile 1 has one home, check the figures against that MAXSTEP (low).
     """).
 }

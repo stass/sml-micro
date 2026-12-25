@@ -1,0 +1,4 @@
+# @replaces halt_figures
+# A tranche of a halt priced at 17, more than MAXSTEP: a grant that pays any
+# other unit would not end a process of a halted app.
+constant(name: :halt_tranche, value: 17).

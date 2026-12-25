@@ -1,6 +1,6 @@
 # spec/sched: the fuel scheduler
 
-An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its windows in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. It also holds the halt batch and the price of a halt tranche by the slots it visits, and the units and the price of a step of each phase of a collection, figures of the cost profile that sections 6 and 11 give to this specification. Worked examples of the design's guarantees and the cases of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
+An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its windows in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. It also holds the price of a halt tranche, and the units and the price of a step of each phase of a collection, figures of the cost profile that sections 6 and 11 give to this specification. Worked examples of the design's guarantees and the cases of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
 
 ```sh
 ruby -I tools/strata/lib spec/sched/test_sched.rb
@@ -12,9 +12,9 @@ The test takes about three and a half minutes.
 
 | File | Content |
 |---|---|
-| `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), the halt's tranches, the collector's steps, the prices of the timers' tranche and of the start of a reset, and 53 constraints under 46 labels. |
+| `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), the collector's steps, the prices of the timers' tranche, of the start of a reset, of a halt's tranche and of a unit of a cleanup, and 51 constraints under 44 labels. |
 | `cases/explore_*.dl` | Explorations over scaled constants. In every case the facts of one app are a block under its `app` fact. |
-| `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `period_overshoot_q.dl`, `yield_112.dl`, `review_cap17.dl`, `books_in_flight.dl`, `collect_phase_price.dl`, `remainder_two_procs.dl`, `remainder_three_procs.dl`, `halt_20_slots.dl` | Worked examples with the design's constants, and the cases of the external reviews. |
+| `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `period_overshoot_q.dl`, `yield_112.dl`, `review_cap17.dl`, `books_in_flight.dl`, `collect_phase_price.dl`, `remainder_two_procs.dl`, `remainder_three_procs.dl` | Worked examples with the design's constants, and the cases of the external reviews. |
 | `cases/uncapped_*.dl` | The books of an engine whose images state no weight and no cap, on the prices of a counting loop: the replay of processes that the interpreter runs (`runtime/test/test_processes.c`) reads their states. |
 | `cases/cap_sweep.dl` | The base of the sweep over caps 16 to 32. |
 | `variant_*.dl` | Twenty-three deliberately broken rule sets. |
@@ -76,7 +76,7 @@ A turn belongs to the period in which it was dispatched. Its credit was lent fro
 
 ## The halt
 
-The processes of a halted app are ended by mandatory tranches in slot order. Every tranche but the last visits the halt batch, the last what remains, and a tranche costs a base plus a price per slot it visits. `sched.dl` states the batch (8 slots) and the price (1 plus 1 per slot, so a full batch costs 9) as facts, the same in every case, and derives the tranches of a halt (`halt_tranche`) from the slot count a case states (`halting`). The figures come from gate G6 (tracker `g6_messaging`); like every tranche price they are a hypothesis of the cost floor until B1 measures the tranche (`stop_interval_fits_target`). `config_halt_tranche` requires a full batch to fit `MAXSTEP`, read from the case, so it relies on every case stating the design's `MAXSTEP` (tracker `cost_profile_in_specs`); `variant_halt_batch_over_maxstep` (a batch of 16, 17 fuel) fires it alone. `halt_20_slots` is the app of the third external review of G2 (H1): tranches of 8, 8 and 4 slots at 9, 9 and 5 fuel, 23 in all, where a tranche allowed to visit fewer slots could take twenty tranches and 40. Where the traversal stands, the halt of an app that has halted, and how many traversals do work in one period are not stated here: the first two are the scheduler model's, the last `spec/budget`'s (H) with `spec/lifecycle`'s restart allowance.
+The processes of a halted app are ended by mandatory tranches in slot order, each visiting one slot at one price, whatever the visit finds, so the halt of an app of S slots takes S tranches. `sched.dl` states the price (`halt_tranche`, 4) as the price of the start of a reset and of a unit of a cleanup are stated: the dearest visit ends a live process in constant work and takes the deadline of its receive out of the order, as many matches as a unit of a cleanup plays. The last visit of a halt also looks for the next app that has halted, once over the app slots the host configured. Like every tranche price it is a hypothesis of the cost floor until a board measures it (`stop_interval_fits_target`). `config_halt_tranche` requires it to fit `MAXSTEP`, read from the case, so it relies on every case stating the design's `MAXSTEP` (tracker `cost_profile_in_specs`); `variant_halt_tranche_over_maxstep` fires it alone. Where the traversal stands, the halt of an app that has halted, and how many traversals do work in one period are not stated here: the first two are the scheduler model's and `spec/lifecycle`'s, the last `spec/budget`'s (H) with `spec/lifecycle`'s restart allowance.
 
 ## The collector
 
@@ -123,10 +123,9 @@ The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn
 | `remainder_three_procs` | 20,314 | The same with three processes |
 | `uncapped_two_apps` | 6,703 | Three processes beside one of another app, cost 1; processes end |
 | `uncapped_remainder` | 9,185 | Two processes, costs 1 and 2; processes end |
-| `halt_20_slots` | 2 | None (no process; the halt's tranches are derived, not explored) |
 | `cap_sweep`, caps 16 to 32 | 3,077 in 17 runs | Costs 1, 6, 16; cutoffs |
 
-That is 210,824 states under the rules of `sched.dl`, with no finding.
+That is 210,822 states under the rules of `sched.dl`, with no finding.
 
 The test asserts each count. It also checks `cutoff_78` with the host cutting at every step boundary and with no cutoff, `period_144` with no cutoff, and `explore_cut` and `cutoff_88` in the single-step mode.
 
@@ -143,7 +142,7 @@ All of section 11, "Engine loop" and "Scheduling across apps".
 | Rule 3: the books settled when an app's turn has ended, after the observation; no verdict while a turn is in flight | `give_back` (section `return`), `forfeits` (section `settle`), the settling rule of `:end`, `unsettled_books`, `negative_deficit`, `negative_allowance` |
 | Rule 4: a round, Q x w, one position further along; nothing replenished on a wakeup | `refill` (section `replenish`), `round_pair`, the two round rules of `:pick`, the wakeup rules |
 | "Every rotation is a cursor over a fixed order, and only a unit moves it"; "A holder that was chosen and did not run keeps no place" | `step_cursor`, `end_cursor` (section `cursor`), `first_ready`, `cursor_past_last`; `remainder_three_procs` |
-| "A halt is one bounded change": the halt batch and the price of a halt tranche by the slots it visits | `halt_batch`, `halt_price` (section `halt_figures`), `halt_tranche`, `config_halt_tranche`, `config_halting` |
+| "A halt is one bounded change", its processes ended by tranches "each visiting one slot at one price": the price | `halt_tranche` (section `halt_figures`), `config_halt_tranche` |
 | "A due entry is passed by nothing that was not due before it": the one price of the timers' tranche | `constant` row `timer_tranche` (section `timer_figures`), `config_timer_tranche` |
 | "starting the reset of each device of an ended process, one bounded call for each": the one price of the tranche, a hypothesis like every tranche price until gate G7b settles it on a board (tracker `device_call_cost`); that nothing else of an end is mandatory, and that an unpaid start is kept, is the scheduler model's | `constant` row `reset_tranche` (section `reset_figures`), `config_reset_tranche` |
 | "collection, the clearing of a frame stack and the cleanup of an ended process are charged per bounded step of the slot": the one price of a unit of a cleanup and the records of a ring that one unit takes, a hypothesis until a board measures it | `constant` rows `cleanup_step`, `cleanup_records` (section `cleanup_figures`), `config_cleanup_step` |
@@ -181,7 +180,7 @@ A variant file begins with `# @replaces name`. The test builds its program from 
 | `variant_waiting_keeps_deficit` | An app whose last ready process waits keeps its deficit | `unsettled_books`, its waiting half (`explore_procs`) |
 | `variant_kill_unready` | A worker ended from outside stops being ready while its slot holds the saved turn | `saved_process_not_ready`, `running_process_not_ready` (`explore_procs`) |
 | `variant_first_in_line` | A worker chosen for a remainder that did not run is first in line: the end of the turn puts the cursor at it | `cursor_past_last` (`remainder_three_procs`; nothing on `remainder_two_procs`) |
-| `variant_halt_batch_over_maxstep` | A halt batch of 16, whose full tranche costs 17 | `config_halt_tranche` (`review_cap17`) |
+| `variant_halt_tranche_over_maxstep` | A tranche of a halt priced at 17 | `config_halt_tranche` (`review_cap17`) |
 | `variant_collector_step_over_maxstep` | A slide step priced at 17 | `config_collector_step` (`review_cap17`) |
 | `variant_timer_tranche_over_maxstep` | A tranche of the source of timers priced at 17 | `config_timer_tranche` (`review_cap17`) |
 | `variant_cleanup_step_over_maxstep` | A unit of a cleanup priced at 17 | `config_cleanup_step` (`review_cap17`) |
@@ -224,7 +223,7 @@ The findings written against design draft 0.4 and the gate G2 revisions are clos
 | The verdict waited for the cursor's next visit (RV H5) | The books are settled when an app's turn ends; `variant_verdict_at_cursor` | Rule 3 |
 | A remainder handed to a process whose unit does not fit it (RV H3) | It passes only if the unit fits; otherwise the turn ends and the cursor stays where it is | The table of "The turn is judged when it is next" |
 | A worker chosen for a remainder that did not run was promised first place, which a worker becoming ready between the cursor and it takes (RV3 M1) | It keeps no place; `remainder_three_procs`, `variant_first_in_line` | "A holder that was chosen and did not run keeps no place: the cursor stays where it is, so a worker that becomes ready between the cursor and that holder goes first." |
-| A halt tranche visited at most a bound of slots, so the tranches of a halt and their prices were not a function of the slot count (RV3 H1) | Every tranche but the last visits the halt batch; `halt_20_slots` | "Every halt tranche but the last of a halt visits the same number of slots, the halt batch, and the last visits what remains" |
+| A halt tranche visited at most a bound of slots, so the tranches of a halt and their prices were not a function of the slot count (RV3 H1) | Every tranche visits one slot at one price, so a halt of S slots takes S of them | "each visiting one slot at one price" |
 | A cursor moved at the end of a turn starves a holder behind a remainder (RV2 H3) | Only a unit moves a cursor; `variant_cursor_at_turn_end` | "Every rotation is a cursor over a fixed order, and only a unit moves it." |
 | A saved turn whose process has ended | The slot keeps the turn for its cleanup; `variant_kill_unready` | "If the worker of a saved turn is ended meanwhile, its slot keeps the turn for its cleanup." |
 

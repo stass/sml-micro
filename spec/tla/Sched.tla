@@ -90,6 +90,7 @@ Faults == {"none", "keep_fragment", "overdraw", "grant_fits", "turn_first",
            "stop_ends_turn",
            "pcur_stuck", "scur_stuck", "reset_lazy", "reset_once",
            "reset_at_return", "end_unqueued", "halt_unqueued",
+           "end_in_front",
            "halt_goes_on", "entry_unobserved", "keep_stop",
            "poll_once", "credit_by_left",
            "entry_acts", "withdraw_kept",
@@ -597,10 +598,13 @@ SlotUnitBooks(p) ==
     /\ roundSince' = FALSE
 
 \* What an end owes, whatever ended the process: the reset of each of its
-\* devices, with the process at the back of the mandatory queue once.
+\* devices, with the process at the back of the mandatory queue once, so that
+\* the resets of several ended processes start in the order of their ends.
 OweResets(p) ==
     /\ rowed' = [rowed EXCEPT ![p] = Devs[p]]
-    /\ mq' = IF Devs[p] > 0 THEN Append(mq, p) ELSE mq
+    /\ mq' = IF Devs[p] = 0 THEN mq
+             ELSE IF Fault = "end_in_front" THEN <<p>> \o mq
+             ELSE Append(mq, p)
 
 \* A step of a live process.
 StepUnit ==
@@ -1026,6 +1030,15 @@ StepOK(n) ==
         /\ rowed'[p] = Devs[p]
         /\ Cardinality({i \in DOMAIN mq' : mq'[i] = p})
              = (IF Devs[p] > 0 THEN 1 ELSE 0)
+    \* The resets of ended processes start in the order of the ends: an end goes
+    \* behind every process that still owes one, a process leaves the queue only
+    \* from its front, and a reset is of the process at the front.
+ [] n = "ResetsInOrder" ->
+      /\ \/ mq' = mq
+         \/ mq # <<>> /\ mq' = Tail(mq)
+         \/ \E p \in Procs :
+              st[p] # "ended" /\ st'[p] = "ended" /\ mq' = Append(mq, p)
+      /\ \A p \in Procs : rowed'[p] < rowed[p] => mq # <<>> /\ p = Head(mq)
     \* Every entry observes, a turn in flight or not: it reads the clock and
     \* what each queue was published.
  [] n = "EntryObserves" ->
@@ -1092,6 +1105,7 @@ StepOK(n) ==
 
 StepProps == {"EveryUnitPaid", "MandatoryFirst", "MandatoryAnswers",
               "HaltedNeverRuns", "ResetsStarted", "EndOwes",
+              "ResetsInOrder",
               "EntryObserves", "TurnEndCause",
               "PollsApart", "FragmentBound", "NeedExact",
               "OpportunityCommits", "ObserveAfterUnit", "WakeAhead",
@@ -1193,6 +1207,7 @@ MandatoryAnswers       == "MandatoryAnswers" \notin bad
 HaltedNeverRuns        == "HaltedNeverRuns" \notin bad
 ResetsStarted          == "ResetsStarted" \notin bad
 EndOwes                == "EndOwes" \notin bad
+ResetsInOrder          == "ResetsInOrder" \notin bad
 EntryObserves          == "EntryObserves" \notin bad
 TurnEndCause           == "TurnEndCause" \notin bad
 PollsApart             == "PollsApart" \notin bad
@@ -1398,6 +1413,16 @@ ScCosts == <<{1, 2}, {2}>>
 ScEff   == <<{"more", "end"}, {"more", "halt"}>>
 ScDevs  == <<2, 1>>
 ScInit  == <<"live", "live">>
+
+\* Sched_halt.cfg: the halt of an app of two processes, each with devices, and
+\* another app that goes on.  Two ended processes owe resets at once.
+HaOwner == <<1, 1, 2>>
+HaW     == <<1, 1>>
+HaCap   == <<0, 0>>
+HaCosts == <<{2}, {1}, {2}>>
+HaEff   == <<{"more", "end"}, {"more"}, {"more"}>>
+HaDevs  == <<1, 2, 0>>
+HaInit  == <<"live", "wait", "live">>
 
 \* Sched_progress.cfg: a busy app beside one whose process waits, one
 \* source.
