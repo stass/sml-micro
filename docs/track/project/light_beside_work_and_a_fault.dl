@@ -1,0 +1,10 @@
+item(id: :light_beside_work_and_a_fault, title: "No example shows processes that do not disturb each other", severity: :medium) {
+  body(text: """
+    The strongest property of the language on a small board is that work in one process delays
+    no other and a fault ends one process alone, and no example shows it. The owner asked on
+    24 December 2026 for examples that are hard or slow in MicroPython, and approved installing
+    MicroPython on the KB2040 for the comparison; the ready-made firmware goes back afterward.
+    """).
+  idea(name: :light_stays_smooth, claim: "On the KB2040 a color LED that changes every 20 ms is never more than 3 ms late in 6,000 steps beside a process that computes and one that faults and restarts; settled by the program of plan row F1.10", verdict: :untested, evidence: "").
+  idea(name: :micropython_light_waits, claim: "The same program under asyncio in MicroPython is late by the length of the longest computation between two awaits; settled by the same count on the same board, its native emitter and second core measured too", verdict: :untested, evidence: "").
+}
