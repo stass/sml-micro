@@ -89,6 +89,47 @@ function(program_t *p, uint32_t slots, uint32_t descriptor, uint32_t ring)
 	    .mailbox = descriptor + 1, .mailbox_bytes = ring };
 }
 
+/* A function that enters a class with a mailbox of words and registrations. */
+static inline void
+registering(program_t *p, uint32_t slots, uint32_t registrations)
+{
+	function(p, slots, WORD, 64);
+	p->classes[p->class_count - 1].registrations = registrations;
+}
+
+/*
+ * A timer of us microseconds with the word value, by way of slot via: its
+ * request is made in the three slots from a, the first of which becomes the
+ * token.
+ */
+static inline void
+timer(program_t *p, uint32_t a, uint32_t via, uint64_t us, bool repeats,
+    uint32_t value)
+{
+	pair_in(p, a, us);
+	word_in(p, a + 2, repeats);
+	word_in(p, via, value);
+	smlm_op_timer(&p->code, a, via, WORD);
+}
+
+/* The next message and its origin, in the four slots from a. */
+static inline void
+receive(program_t *p, uint32_t a)
+{
+	smlm_op_recv(&p->code, a, WORD);
+}
+
+/* A byte string of bytes zeros in slots 0 to 2, by way of slot 3. */
+static inline void
+zeros_in(program_t *p, uint32_t bytes)
+{
+	word_in(p, 0, bytes * 8);
+	smlm_op_build(&p->code, 0, 0);
+	word_in(p, 3, bytes * 8);
+	smlm_op_putz(&p->code, 3);
+	smlm_op_seal(&p->code, 0);
+}
+
 /* ------------------------------------------------------------ engines */
 
 /* The engine, and the clock its port reads, which gains step at each reading. */
@@ -97,6 +138,8 @@ typedef struct {
 	uint8_t		*normal, *image;
 	uint64_t	 clock;
 	uint64_t	 step;
+	/* A poll of a run that has spent this much finds a stop; 0 for none. */
+	uint32_t	 stop_at;
 } host_t;
 
 static inline uint64_t
@@ -107,6 +150,15 @@ now(void *ctx)
 
 	h->clock += h->step;
 	return (reading);
+}
+
+static inline void
+polled(void *ctx, uint32_t spent)
+{
+	const host_t *h = ctx;
+
+	if (h->stop_at != 0 && spent >= h->stop_at)
+		smlm_request_stop(h->e);
 }
 
 static inline void
@@ -137,7 +189,7 @@ hosts_load(smlm_unit_t *unit, host_t *h, program_t *p, uint32_t apps,
     uint32_t hz, smlm_config_t cfg, bool *loaded)
 {
 	const smlm_port_t port = { .ctx = h, .now = now, .alarm = alarm,
-	    .tick_hz = hz };
+	    .poll = polled, .tick_hz = hz };
 	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
 	smlm_image_t image;
 

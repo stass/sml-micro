@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "assembly.h"
+#include "cleanup_fuel.h"
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
@@ -307,6 +308,27 @@ same_sequence(const play_t *a, const play_t *b)
 	    memcmp(a->decisions, b->decisions, sizeof(a->decisions)) == 0);
 }
 
+/*
+ * The end of the call that holds the unit after fuel where no window ends it:
+ * that of its turn, or, where the turn ends for want of a worker, the end of the
+ * app's one process, whose cleanup is the turn's last unit and a call of its own.
+ */
+static uint32_t
+call_end(const play_t *p, uint32_t fuel)
+{
+	for (uint32_t i = 0; i < p->decision_count; i++) {
+		const decision_t *d = &p->decisions[i];
+		const uint32_t at = (uint32_t)d->fuel;
+
+		if (d->kind != SMLM_TRACE_KIND_TURN_END || at <= fuel)
+			continue;
+		return (d->payload[SMLM_TRACE_TURN_END_CAUSE_OFFSET] ==
+		    SMLM_TRACE_TURN_END_CAUSE_NO_WORKER &&
+		    at - CLEANUP_ALONE > fuel ? at - CLEANUP_ALONE : at);
+	}
+	return (UINT32_MAX);
+}
+
 /* The end of the turn that holds the unit after fuel, UINT32_MAX for none. */
 static uint32_t
 turn_end(const play_t *p, uint32_t fuel)
@@ -321,14 +343,14 @@ turn_end(const play_t *p, uint32_t fuel)
 /*
  * The poll after the one at fuel, by the rule: the units go on while they fit
  * a window begun at fuel, and the poll falls where one does not, or at the end
- * of the turn.  steps is the run in single steps, whose polls are the
+ * of the call.  steps is the run in single steps, whose polls are the
  * boundaries of the units.
  */
 static uint32_t
 next_poll(const play_t *steps, uint32_t fuel)
 {
 	uint32_t limit = fuel + SMLM_ISA_POLL, at = fuel;
-	uint32_t end = turn_end(steps, fuel);
+	uint32_t end = call_end(steps, fuel);
 
 	if (end < limit)
 		limit = end;

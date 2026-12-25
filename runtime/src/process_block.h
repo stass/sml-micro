@@ -88,6 +88,17 @@ smlm_start_outcome_t smlm_process_block_start(const smlm_process_block_t *block,
     const smlm_peers_t *peers, uint32_t slot);
 
 /*
+ * Starts the next process in slot slot, which must be empty
+ * (smlm_process_slot_can_begin): one that smlm_process_block_start() started there
+ * with the same arguments has ended and is cleaned up.  Of the block it writes
+ * the process's storage and its stack alone, and relies on the cleanup for the
+ * object memory, the ring and the registration slots.
+ */
+smlm_start_outcome_t smlm_process_block_begin(const smlm_process_block_t *block,
+    void *base, const smlm_class_t *c, const smlm_code_t *code,
+    const smlm_peers_t *peers, uint32_t slot);
+
+/*
  * Where the processes of an app lie in the blocks its load takes: the record
  * of its processes, the table of their slots, the words that hold a ready bit
  * for each, those that hold the slot of each service, and the due times of the

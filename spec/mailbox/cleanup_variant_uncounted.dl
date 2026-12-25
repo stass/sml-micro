@@ -1,4 +1,5 @@
-# Broken variant: a cleanup that empties the ring and the registrations without counting them.
+# Broken variant: a cleanup that empties the ring and the registrations without
+# counting them.
 #
 # Loaded after cleanup.dl. It replaces `counts`.
 #

@@ -10,6 +10,7 @@
  */
 
 #include <stdbool.h>
+#include <stdckdint.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -24,6 +25,7 @@
 #include "scheduler.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "smlm_sched.h"
 #include "ticks.h"
 #include "walk_units.h"
 
@@ -31,6 +33,17 @@ static_assert(SMLM_ISA_ORIGIN_WORDS == 3, "the origin is three words");
 
 #ifdef SMLM_PEERS_SEED_ROOM_RESERVED
 enum { RESERVED = 4 };	/* words */
+#endif
+
+/* The records of a ring that a unit of a cleanup takes out. */
+#if defined(SMLM_PEERS_SEED_RING_STAYS)
+/* Seeded fault: none, and the messages stay for the next process. */
+#define	RECORDS_OF_A_UNIT	0u
+#elif defined(SMLM_PEERS_SEED_RING_AT_ONCE)
+/* Seeded fault: one unit empties the ring, however long. */
+#define	RECORDS_OF_A_UNIT	UINT32_MAX
+#else
+#define	RECORDS_OF_A_UNIT	((uint32_t)SMLM_SCHED_CLEANUP_RECORDS)
 #endif
 
 static smlm_inbox_t	*inbox_of(const smlm_process_slot_t *s,
@@ -528,6 +541,58 @@ smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot, uint32_t token)
 }
 
 bool
+smlm_peers_clean(const smlm_peers_t *peers, uint32_t slot,
+    const smlm_code_t *code)
+{
+	smlm_process_slot_t *s = &peers->slots[slot];
+	uint32_t registration, discarded = 0;
+
+	switch (s->cleanup) {
+	case 0:
+		__builtin_trap();
+	case SMLM_CLEANUP_MEMORY:
+#ifndef SMLM_PEERS_SEED_HEAP_STAYS
+		/* Seeded fault: without this, the next process has less heap. */
+		smlm_objects_reset(s->objects, code);
+#else
+		(void)code;
+#endif
+		s->cleanup = 0;
+		return (false);
+	case SMLM_CLEANUP_RING:
+		discarded = smlm_mailbox_discard(&s->inbox->mailbox,
+		    RECORDS_OF_A_UNIT);
+#ifndef SMLM_PEERS_SEED_RING_STAYS
+		if (smlm_mailbox_empty(&s->inbox->mailbox))
+#endif
+			s->cleanup = SMLM_CLEANUP_MEMORY;
+		break;
+	default:
+		s->cleanup--;
+		registration = s->cleanup - SMLM_CLEANUP_RING;
+#ifndef SMLM_PEERS_SEED_REGISTRATIONS_STAY
+		/* Seeded fault: without this, a registration outlives it. */
+		discarded = smlm_registrations_clear(&s->inbox->registrations,
+		    registration);
+#endif
+#ifndef SMLM_PEERS_SEED_TIMERS_STAY
+		/* Seeded fault: without this, the next process has its timer. */
+		smlm_peers_set_timer(peers, first_timer(s) + registration,
+		    SMLM_DUE_NEVER);
+#endif
+		break;
+	}
+#ifndef SMLM_PEERS_SEED_DISCARDS_UNCOUNTED
+	/* Seeded fault: without this, nobody learns what was lost. */
+	if (ckd_add(&s->discarded, s->discarded, discarded))
+		s->discarded = UINT32_MAX;
+#else
+	(void)discarded;
+#endif
+	return (true);
+}
+
+bool
 smlm_peers_expect(const smlm_peers_t *peers, uint32_t slot, uint32_t *to)
 {
 	smlm_process_slot_t *s = peers == NULL ? NULL : &peers->slots[slot];
@@ -628,7 +693,11 @@ answer(const smlm_peers_t *peers, const uint32_t *at, const uint8_t *record,
 	const uint32_t slot = owner_of(peers, at[0], &registration);
 	const smlm_process_slot_t *s = &peers->slots[slot];
 
-	/* The end of a process leaves no registration that could answer. */
+#ifndef SMLM_PEERS_SEED_ENDED_ANSWERED
+	/* Seeded fault: without this, a target answers until it is cleared. */
+	if (s->process == NULL)
+		return (false);
+#endif
 	if (!smlm_registrations_answer(&s->inbox->registrations,
 	    &s->inbox->mailbox, registration, at[1] | (uint64_t)at[2] << 32,
 	    record, bytes, *peers->clock))

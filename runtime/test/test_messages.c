@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cleanup_fuel.h"
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
@@ -214,12 +215,10 @@ test_end_of_a_slot(smlm_unit_t *unit)
 	const smlm_peers_t peers = { .slots = slots, .services = services,
 	    .slot_count = 2, .service_count = 1 };
 	const uint8_t record[4] = { 0 };
-	smlm_mailbox_head_t head;
-	uint32_t token;
 
 	smlm_mailbox_init(&inbox.mailbox, ring, COUNT(ring), 2);
 	smlm_registrations_init(&inbox.registrations, registrations, 2, 4);
-	token = enroll(&inbox, 1, 1);
+	(void)enroll(&inbox, 1, 1);
 	SMLM_CHECK(unit, smlm_registrations_fire(&inbox.registrations,
 	    &inbox.mailbox, 0, 1, 0));
 	SMLM_CHECK(unit, smlm_mailbox_append(&inbox.mailbox, record,
@@ -238,19 +237,26 @@ test_end_of_a_slot(smlm_unit_t *unit)
 	SMLM_CHECK(unit, smlm_peer_at(&peers, 1, 0) == NULL);
 	SMLM_CHECK(unit, smlm_peer_at(&peers, 1, 1) == NULL);
 	SMLM_CHECK(unit, smlm_peer_of_service(&peers, 0) == NULL);
-	SMLM_CHECK(unit, smlm_mailbox_head(&inbox.mailbox, &head) ==
-	    SMLM_MAILBOX_EMPTY);
-	SMLM_CHECK(unit, !smlm_registrations_fire(&inbox.registrations,
-	    &inbox.mailbox, 0, 1, 0));
-	SMLM_CHECK_EQ(unit, smlm_registrations_cancel(&inbox.registrations,
-	    token), SMLM_REGISTRATION_NONE);
-	SMLM_CHECK(unit, smlm_registrations_offer(&inbox.registrations, 0) ==
-	    NULL);
+	/* What it held stays for the cleanup: two slots, the ring, the memory. */
+	SMLM_CHECK_EQ(unit, slots[1].cleanup, SMLM_CLEANUP_RING + 2);
+	SMLM_CHECK(unit, !smlm_process_slot_can_begin(&slots[1]));
+	slots[1].cleanup = 0;
+	SMLM_CHECK(unit, smlm_process_slot_can_begin(&slots[1]));
 	SMLM_CHECK_EQ(unit, slots[1].end.result, SMLM_ISA_RESULT_RETURNED);
 
 	slots[1].process = (void *)&second;
 	SMLM_CHECK(unit, smlm_peer_at(&peers, 1, 0) == NULL);
 	SMLM_CHECK(unit, smlm_peer_at(&peers, 1, 1) == &slots[1]);
+
+	/* A slot whose generations are spent begins no process again. */
+	slots[1].generation = SMLM_LAST_GENERATION - 1;
+	smlm_process_slot_end(&slots[1],
+	    (smlm_call_t){ .result = SMLM_ISA_RESULT_RETURNED });
+	slots[1].cleanup = 0;
+	SMLM_CHECK(unit, !smlm_process_slot_can_begin(&slots[1]));
+	slots[1].generation = 0;
+	slots[1].serial = SMLM_LAST_SERIAL;
+	SMLM_CHECK(unit, !smlm_process_slot_can_begin(&slots[1]));
 }
 
 /* ----------------------------------------------------------- messages */
@@ -335,7 +341,8 @@ waits(const host_t *h, uint32_t p)
  * first's ten, and each of the second's but the one that finds the number sent
  * before it began.
  */
-#define	PING_PONG_STEPS	(10 * (7 + 7) + 2 + 1 + 10 + 10)
+#define	PING_PONG_STEPS	(10 * (7 + 7) + 2 + 1 + 10 + 10 +		\
+    CLEANUP_FUEL(0) / SMLM_SCHED_CLEANUP_STEP)
 
 /*
  * Two processes that send a number back and forth: the first sends it to the
@@ -573,15 +580,15 @@ test_registrations_delivered(smlm_unit_t *unit)
 		    1, 1000, 0));
 		if (i == 1) {
 			SMLM_CHECK_EQ(unit, run_out(unit, &h, GRANT),
-			    WAIT_PRICE);
+			    WAIT_PRICE + CLEANUP_FUEL(2));
 			SMLM_CHECK(unit, faulted(&h, 0,
 			    SMLM_ISA_FAULT_BAD_MESSAGE));
 			host_close(&h);
 			continue;
 		}
-		/* The two receives, and the RET of one word. */
+		/* The two receives, the RET of one word, and the cleanup. */
 		SMLM_CHECK_EQ(unit, run_out(unit, &h, GRANT),
-		    2 * TAKE_PRICE + 3 + 1);
+		    2 * TAKE_PRICE + 3 + 1 + CLEANUP_FUEL(2));
 		SMLM_CHECK(unit, returned(&h, 0, (const uint32_t[]){
 		    0x05060708, SMLM_ISA_ORIGIN_KIND_TIMER, 1000, again,
 		    0x01020304, SMLM_ISA_ORIGIN_KIND_TIMER, 0, once }, 8));
@@ -736,7 +743,7 @@ static void
 test_faults(smlm_unit_t *unit)
 {
 	/* What the other process pays, for its YIELD and its RET. */
-#define	OTHER_FUEL	4
+#define	OTHER_FUEL	(4 + CLEANUP_FUEL(0) + CLEANUP_ALONE)
 	static const struct {
 		void		 (*write)(smlm_asm_t *p);
 		smlm_isa_fault_t fault;

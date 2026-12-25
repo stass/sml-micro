@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cleanup_fuel.h"
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
@@ -533,7 +534,8 @@ test_grants_preempt(smlm_unit_t *unit)
 			SMLM_CHECK(unit, r.wake == 0);
 			/* Want of fuel leaves less than MAXSTEP unspent. */
 			SMLM_CHECK(unit, grant - r.spent < SMLM_ISA_MAXSTEP);
-			SMLM_CHECK(unit, !ended(&f, 0));
+			SMLM_CHECK(unit, !ended(&f, 0) ||
+			    r.needed == CLEANUP_ALONE);
 			grant = r.needed;
 		}
 	} while (r.reason == SMLM_RUN_GRANT && runs < 16);

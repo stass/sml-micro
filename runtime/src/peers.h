@@ -26,7 +26,10 @@
  * SMLM_PEERS_SEED_ORIGIN_OVER_MESSAGE, SMLM_PEERS_SEED_ORIGIN_PARTS_EXCHANGED,
  * SMLM_PEERS_SEED_NO_SENDER, SMLM_PEERS_SEED_TAKEN_STAYS_ARMED,
  * SMLM_PEERS_SEED_ARMED_WHEN_PAST, SMLM_PEERS_SEED_OUTCOME_UNWRITTEN,
- * SMLM_PEERS_SEED_REGISTRATIONS_STAY, SMLM_PEERS_SEED_CANCELED_STAYS_ARMED,
+ * SMLM_PEERS_SEED_REGISTRATIONS_STAY, SMLM_PEERS_SEED_TIMERS_STAY,
+ * SMLM_PEERS_SEED_RING_STAYS, SMLM_PEERS_SEED_HEAP_STAYS,
+ * SMLM_PEERS_SEED_DISCARDS_UNCOUNTED, SMLM_PEERS_SEED_ENDED_ANSWERED,
+ * SMLM_PEERS_SEED_RING_AT_ONCE, SMLM_PEERS_SEED_CANCELED_STAYS_ARMED,
  * SMLM_PEERS_SEED_FIRING_WAKES_NOBODY, SMLM_PEERS_SEED_ENDED_REPEATS,
  * SMLM_PEERS_SEED_DEAD_WAITS, SMLM_PEERS_SEED_ANY_DEVICE,
  * SMLM_PEERS_SEED_TIMEOUT_LEAVES_TARGET, SMLM_PEERS_SEED_REPLY_WAKES_NOBODY,
@@ -73,6 +76,12 @@ struct smlm_inbox {
  * serials are spent the slot opens no further target.  timers_end is one
  * past the number of its last timer entry in the app, which with a mailbox is
  * the deadline of its receive; those of its registrations come before it.
+ * objects is the object memory in its block, or NULL before its first process.
+ * cleanup is the units that the cleanup of its last process still owes, 0 once
+ * the slot is empty, and discarded what that cleanup has counted, saturating:
+ * the messages, firings and answers that the process never took.  While units
+ * are owed, nothing but they changes the mailbox, the registrations or the
+ * object memory.
  * held is the devices of whichever process the slot has, the first of their rows
  * in the engine's record, or NULL.  class_index is the class of a slot whose
  * process the load started, and end_pc the place of the instruction by which the
@@ -84,17 +93,31 @@ struct smlm_process_slot {
 	smlm_process_t	*process;
 	const uint32_t	*stack;
 	smlm_inbox_t	*inbox;
+	smlm_objects_t	*objects;
 	const smlm_held_t	*held;
 	uint64_t	 serial;
 	uint32_t	 generation;
 	uint32_t	 timers_end;
 	uint32_t	 class_index;
 	uint32_t	 end_pc;
+	uint32_t	 cleanup;
+	uint32_t	 discarded;
 	smlm_call_t	 end;
 };
 
 /* The serials of a slot are those from 1 to this. */
 #define	SMLM_LAST_SERIAL	UINT64_MAX
+
+/* No process has this generation: a slot that has come to it is retired. */
+#define	SMLM_LAST_GENERATION	UINT32_MAX
+
+/*
+ * What a slot owes of a cleanup, from the last unit down: one for the object
+ * memory, and before it, where there is a mailbox, one or more for its ring, and
+ * before them one for each registration slot, the last slot first.
+ */
+#define	SMLM_CLEANUP_MEMORY	1u
+#define	SMLM_CLEANUP_RING	2u
 
 static_assert(SMLM_IMAGE_FIRST_GENERATION == 0,
     "a cleared slot has the generation of its first process");
@@ -175,9 +198,22 @@ smlm_peer_of_service(const smlm_peers_t *peers, uint32_t service)
 }
 
 /*
- * Ends the process of the slot by the call end, which it keeps: no address
- * names the process from here on, and what its ring still held is gone, as are
- * its registrations.
+ * Whether a process may begin in the slot: it has none, the cleanup of its last
+ * one is done, and it is not retired, its generation or its serials spent.
+ */
+static inline bool
+smlm_process_slot_can_begin(const smlm_process_slot_t *s)
+{
+	return (s->process == NULL && s->cleanup == 0 &&
+	    s->generation != SMLM_LAST_GENERATION &&
+	    s->serial != SMLM_LAST_SERIAL);
+}
+
+/*
+ * Ends the process of the slot by the call end, which it keeps, in constant
+ * work: no address names the process from here on, and nothing that others send,
+ * answer or fire reaches it.  What it held stays until its cleanup, which the
+ * slot owes from now on (smlm_peers_clean).
  */
 static inline void
 smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
@@ -189,14 +225,21 @@ smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
 	/* Seeded fault: without this, an address reaches the next process. */
 	s->generation++;
 #endif
-	if (s->inbox != NULL) {
-		smlm_mailbox_clear(&s->inbox->mailbox);
-#ifndef SMLM_PEERS_SEED_REGISTRATIONS_STAY
-		/* Seeded fault: without this, a registration outlives it. */
-		smlm_registrations_forget(&s->inbox->registrations);
-#endif
-	}
+	s->discarded = 0;
+	s->cleanup = s->inbox == NULL ? SMLM_CLEANUP_MEMORY :
+	    SMLM_CLEANUP_RING + s->inbox->registrations.count;
 }
+
+/*
+ * A unit of the cleanup that slot slot owes, in the memory of an app of code:
+ * it clears one registration slot and takes its due time out, or removes at most
+ * SMLM_SCHED_CLEANUP_RECORDS records of the ring, or resets the object memory.
+ * Returns whether the slot owes more; without, a process can begin in it with
+ * nothing of an earlier one: its generation, its serial and the tokens of its
+ * registration slots go on, and its stack is as the end left it.
+ */
+[[nodiscard]] bool	smlm_peers_clean(const smlm_peers_t *peers,
+    uint32_t slot, const smlm_code_t *code);
 
 /*
  * Writes to the two words at to the address of the process in slot slot, zeros

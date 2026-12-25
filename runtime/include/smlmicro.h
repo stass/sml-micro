@@ -531,7 +531,10 @@ struct smlm_app_health {
  * SMLM_PROCESS_ constant; how often it was started again; and how its last
  * incarnation ended, an SMLM_END_ constant.  Of a fault, its name, a string of
  * the runtime's own, and the place in the image's code section of the
- * instruction that faulted; else null and 0.
+ * instruction that faulted; else null and 0.  discarded counts the
+ * messages, firings and answers that the incarnation left in its mailbox and
+ * nobody will take; it grows while the process is cleaned up, in the turns of
+ * its app after the end, and is final then.
  */
 typedef struct smlm_process_health smlm_process_health_t;
 
@@ -542,7 +545,7 @@ struct smlm_process_health {
 	uint32_t	 restarts;
 	uint32_t	 end;
 	uint32_t	 fault_at;
-	uint32_t	 unused;	/* 0; no padding depends on the target */
+	uint32_t	 discarded;	/* with it, no padding on any target */
 };
 
 /*

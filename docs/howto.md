@@ -25,6 +25,9 @@ M0 in progress (repo + skeletons). Today:
 * Sends + receives that take several steps (two senders, a receiver that
   ends between steps): `spec/mailbox/walk.dl`, loaded alone; tests
   `-n '/TestWalk/'`. `mailbox.dl` has each as its last step.
+* The cleanup of an ended process in units, beside sends, replies and due
+  times that still name it, and the next process: `spec/mailbox/cleanup.dl`,
+  loaded alone; tests `-n '/TestCleanup/'` (a second).
 * Row in spec/isa before its step: `without_step` (isa.dl); C table omits it
   (`EnumSource without_step:`, tools/gen), so a load refuses it as undefined;
   no runtime vector of its cases (leave them out of the lists of
@@ -37,12 +40,19 @@ M0 in progress (repo + skeletons). Today:
 * An app's processes as a step reaches them = `runtime/src/peers.h`
   (`smlm_peers_t`: slots w/ generation + `smlm_inbox_t`, slot of each service;
   `smlm_peer_at`, `smlm_peer_of_service` = the only way from a word to a
-  process; `smlm_process_slot_end` = the only end; `peers.c` = a step of
+  process; `smlm_process_slot_end` = the only end (constant; owes
+  `slot->cleanup` units), `smlm_peers_clean` = one unit of them (a registration
+  slot w/ its due time, `SMLM_SCHED_CLEANUP_RECORDS` records, the object
+  memory), called by engine.c `clean()` = a turn of a slot without a process;
+  a new path into a process must test `slot->process`: an ended one keeps its
+  inbox until the units reach it; what a new thing in a slot must do at an end
+  = a unit here + a seed in `end_seeds` (`test_ends.c`); `peers.c` = a step of
   a send (`smlm_peers_send`: receiver found anew, walk, commit) and of a receive
   (`smlm_peers_receive`: head of the ring read anew, walk; origin + removal in
   the last), `smlm_peers_pending` = what prices a receive). The loader fills it,
-  `smlm_process_block_start` a slot of it; a process started without = alone
-  (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
+  `smlm_process_block_start` a slot of it, `smlm_process_block_begin` the next
+  process, where `smlm_process_slot_can_begin` (relies on the cleanup); a
+  process started without = alone (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
   each dispatch strategy, seeds `test_messages_*_seed_*`); a send or a receive
   paused after each step, w/ what others do in between: `test_long_sends.c`,
   `test_long_receives.c` (its schema + shapes = words made w/ `SchemaTables::Writer`).
@@ -65,7 +75,8 @@ M0 in progress (repo + skeletons). Today:
   `call_device:` in `stack_targets.txt`, its reset on `reset_tranche:`. A
   holder's end: one `reset` per device, a mandatory tranche each
   (`smlm_engine_mandatory` = the app's account); a restart in a test =
-  `smlm_process_block_start` in the slot + `smlm_sched_wake`.
+  `smlm_process_block_begin` in the slot + `smlm_sched_wake`. Fuel of a run in
+  which a process ends: `test/cleanup_fuel.h`.
 * Timers of a process (TIMER, CANCEL) = `smlm_peers_timer` (a step of the
   message's walk, `pack_step` shared w/ the send; the last one takes the slot,
   arms, writes the token), `smlm_peers_cancel`, `smlm_peers_serve_timer` (all a
@@ -77,7 +88,7 @@ M0 in progress (repo + skeletons). Today:
   (`step_code_switch`), though no receive is in that loop, and a branch on it
   there costs the goto form payments (`step_code_goto`). Test: `test_own_timers.c` (tables, grants, dead
   markers, two apps, 20,000 random operations against a list); images + clock
-  shared w/ `test_deadlines.c` = `timed_programs.h` (`host_t.step` moves the
+  shared w/ `test_deadlines.c`, `test_replies.c`, `test_ends.c` = `timed_programs.h` (`host_t.step` moves the
   clock at each reading; `hosts_load` = several apps); both built by
   `smlm_deadline_test` + seeds in runtime/test/CMakeLists.txt.
 * Reply targets (EXPECT, REPLY) = `smlm_peers_expect` (serial from

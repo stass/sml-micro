@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cleanup_fuel.h"
 #include "defs.h"
 #include "engine.h"
 #include "exchange_samples.h"
@@ -358,7 +359,7 @@ test_costs(smlm_unit_t *unit)
 	static const uint32_t before[] = { 5, 0, TOKEN, 0, 0, CANARY };
 	/* Four constants of two instructions each, and the DUE. */
 	const uint32_t made = 2 * 4 + 4;
-	const uint32_t ret = 4;
+	const uint32_t ret = 4 + CLEANUP_FUEL(0);
 	program_t p = { .code.size = 0 };
 	uint32_t spent = 0;
 	host_t h;

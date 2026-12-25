@@ -27,6 +27,7 @@
 
 #include "admission.h"
 #include "assembly.h"
+#include "cleanup_fuel.h"
 #include "defs.h"
 #include "engine.h"
 #include "interp.h"
@@ -725,7 +726,7 @@ test_layout(smlm_unit_t *unit)
 	SMLM_CHECK(unit, memcmp(&l, &before, sizeof(l)) == 0);
 }
 
-/* Whether end, fuel and stack are those spec/isa gives process v. */
+/* Whether end, stack and, but for the cleanup, fuel are spec/isa's of v. */
 static bool
 as_specified(const smlm_process_vector_t *v, const fate_t *f)
 {
@@ -733,7 +734,7 @@ as_specified(const smlm_process_vector_t *v, const fate_t *f)
 	const size_t words = last->word_count < WORDS_MAX ? last->word_count :
 	    WORDS_MAX;
 
-	if (!f->ended || f->spent != last->spent ||
+	if (!f->ended || f->spent != last->spent + CLEANUP_ALONE ||
 	    memcmp(f->stack, last->words, words * sizeof(uint32_t)) != 0)
 		return (false);
 	return (f->end.result == SMLM_ISA_RESULT_FAULTED ?
@@ -1011,22 +1012,24 @@ compare_states(const void *a, const void *b)
 }
 
 /*
- * The books of app: the processes that have not ended are ready, by the
- * engine's own account of the ends, and last is the slot of the app's last
+ * The books of app: a slot is ready until its process has ended and is cleaned
+ * up, by the engine's own account of the ends, and last is the slot of the app's last
  * step.  Without a cap the allowance is the turn.
  */
 static columns_t
 columns_of(const host_t *h, uint32_t app, uint32_t last)
 {
 	const smlm_sched_t *s = smlm_engine_scheduler(h->e);
-	const uint32_t *stack;
+	const smlm_process_slot_t *slots;
 	columns_t c = { .d = s->apps[app].deficit, .a = s->config.quantum,
 	    .k = s->apps[app].slots.cursor, .l = last,
 	    .q = s->config.quantum };
-	smlm_call_t end;
 
+	if (smlm_engine_peers(h->e, app) == NULL)
+		return (c);
+	slots = smlm_engine_peers(h->e, app)->slots;
 	for (uint32_t p = 0; p < smlm_engine_processes(h->e, app); p++)
-		if (!smlm_engine_ended(h->e, app, p, &end, &stack))
+		if (slots[p].process != NULL || slots[p].cleanup != 0)
 			c.m |= 1u << p;
 	return (c);
 }

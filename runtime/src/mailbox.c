@@ -160,12 +160,17 @@ smlm_mailbox_remove(smlm_mailbox_t *m)
 	}
 }
 
-void
-smlm_mailbox_clear(smlm_mailbox_t *m)
+uint32_t
+smlm_mailbox_discard(smlm_mailbox_t *m, uint32_t records)
 {
-	m->head = 0;
-	m->messages = 0;
-	m->markers = 0;
+	uint32_t messages = 0, before;
+
+	for (; records > 0 && !smlm_mailbox_empty(m); records--) {
+		before = m->messages;
+		smlm_mailbox_remove(m);
+		messages += m->messages != before;
+	}
+	return (messages);
 }
 
 /* The words of the record of a message of bytes bytes. */

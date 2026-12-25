@@ -1,0 +1,12 @@
+item(id: :cleanup_unit_cycles, title: "The cycles of a unit of a cleanup are not measured", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :cleanup_unit_fits_four, claim: "Each unit of a cleanup fits the 4 units of fuel that spec/sched states: the clearing of a registration slot with an armed timer and the most matches, 8 records of the ring that continue at its start, and the reset of the object memory; the worst cycles of each on the three boards against 4 x that board's R0 settle it, and by the pricing rule of design 16 the price is the least that fits on one of them",
+       verdict: :untested, evidence: "").
+  body(text: """
+    spec/sched cleanup_step and cleanup_records are hypotheses, as the prices of the tranches were.
+    A unit that clears a slot does the arming of a timer's tranche without its search and the
+    matches of the registration slots beside it. Measure as the timer's steps were
+    (records:measurements/2026-12-24-timers-on-boards.md@703d463). A price that rises changes the
+    fuel of every program in which a process ends, so measure before the prices are fixed.
+  """).
+}

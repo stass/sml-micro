@@ -251,26 +251,26 @@ deliver(process_t *p, const char *step)
 	return (true);
 }
 
-/* After the end nothing names, fires or registers a slot. */
+/* The cleanup, after which nothing names or fires a slot and each is free. */
 static bool
 finish(process_t *p)
 {
-	smlm_mailbox_clear(&p->mailbox);
-	smlm_registrations_forget(&p->set);
+	while (!smlm_mailbox_empty(&p->mailbox))
+		(void)smlm_mailbox_discard(&p->mailbox, 1);
+	for (uint32_t slot = 0; slot < SLOTS; slot++)
+		(void)smlm_registrations_clear(&p->set, slot);
 	for (uint32_t slot = 0; slot < SLOTS; slot++)
 		if (smlm_registrations_cancel(&p->set, p->token[slot]) !=
 		    SMLM_REGISTRATION_NONE ||
 		    smlm_registrations_fire(&p->set, &p->mailbox, slot, 1, 0))
 			return (false);
-	return (smlm_registrations_offer(&p->set, 0) == NULL &&
-	    smlm_registrations_expect(&p->set, 1) == SMLM_REGISTRATION_NONE);
+	return (smlm_registrations_offer(&p->set, 0) != NULL);
 }
 
-/* The next incarnation: free slots, whose tokens begin again. */
+/* The next incarnation, in the slots that the cleanup left, with no token. */
 static bool
 restart(process_t *p)
 {
-	smlm_registrations_init(&p->set, p->set.slots, SLOTS, LIMIT);
 	memset(p->token, 0, sizeof(p->token));
 	return (true);
 }

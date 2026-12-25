@@ -13,4 +13,5 @@ item(id: :ended_process_timer_wakes_host, title: "A timer that outlives its proc
     and one that is a reply target it would deliver without an answer. Test: a program that registers a long timer and
     returns ends at once; a restarted process whose predecessor left a timer hears nothing of it.
     """).
+  closed(as: :done, note: "The cleanup takes the due time of each registration slot out, a unit each, before the slot is empty (smlm_peers_clean; test_ends.c test_next_begins_clean, test_own_timers.c test_ended; seed PEERS_SEED_TIMERS_STAY; spec/mailbox cleanup.dl, registration_survives).").
 }

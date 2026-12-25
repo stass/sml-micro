@@ -523,6 +523,32 @@ let ticks = "fun ms n = Time.fromMilliseconds n\nfun work 0 = () | work n = work
 
 let timers =
   [
+    (* Its timers, an open one of an hour among them, and the questions behind
+       the one it takes go with it; the beat beside it misses nothing. *)
+    program "a process with timers that faults beside others"
+      [ class_ "worker" "worker" ~registrations:3; class_ "beat" "beat" ~registrations:1;
+        class_ "first" "ask" ~registrations:1; class_ "second" "ask" ~registrations:1 ]
+      ~shows:[ "Div"; "Closed"; "process 1.0 returns" ]
+      (ticks
+     ^ "fun worker ((), self : int Process.mailbox) : unit =\n\
+        let val hour = Process.sendAfter (self, ms 3600000, 1)\n\
+        val every = Process.sendEvery (self, ms 2, 2)\n\
+        fun go n = let val m = Process.receive self\n\
+        in if m = 0 then go (100 div m) else go (n + m) end\n\
+        in work 50; go 0 end\n\
+        fun beat ((), self : int Process.mailbox) =\n\
+        let val every = Process.sendEvery (self, ms 1, 7)\n\
+        fun take 0 = Process.cancel every\n\
+        | take n = (ignore (Process.receive self); take (n - 1))\n\
+        in take 12 end\n\
+        fun ask ((), self : unit Process.mailbox) =\n\
+        let val worker = Service.whereis Services.worker\n\
+        val every = Process.sendEvery (self, ms 1, ())\n\
+        fun until n = case (Service.send (Services.worker, n), worker) of\n\
+        (Err Process.Closed, SOME address) => ignore (Process.send (address, 5))\n\
+        | (Err Process.Closed, NONE) => ()\n\
+        | _ => (ignore (Process.receive self); until (n - 1))\n\
+        in until 3 end");
     program "ticks served late"
       [ class_ "one" "main" ~registrations:1 ]
       ~shows:[ "fires 1 times"; "fires 2 times"; "0 missed"; "1 missed"; "2 missed" ]

@@ -426,9 +426,6 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 
 	o = (smlm_objects_t *)(void *)storage;
 	*o = (smlm_objects_t){
-		.near[NEAR_HEAP] = { .words = block + l.heap_at,
-		    .map = block + l.heap_map_at, .first = l.heap_at },
-		.heap_words = block + l.heap_at,
 		.block = block,
 		.heap = { .at = l.heap_at, .words = l.heap_words,
 		    .map_at = l.heap_map_at },
@@ -439,9 +436,32 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 		.mark_stack_at = l.mark_stack_at,
 		.mark_stack_entries = l.mark_stack_entries,
 	};
-	use_code(o, code);
+	smlm_objects_reset(o, code);
 	*objects = o;
 	return (true);
+}
+
+void
+smlm_objects_reset(smlm_objects_t *objects, const smlm_code_t *code)
+{
+	const smlm_objects_t was = *objects;
+
+	*objects = (smlm_objects_t){
+		.near[NEAR_HEAP] = { .words = was.block + was.heap.at,
+		    .map = was.block + was.heap.map_at, .first = was.heap.at },
+		.heap_words = was.block + was.heap.at,
+		.block = was.block,
+		.heap = { .at = was.heap.at, .words = was.heap.words,
+		    .map_at = was.heap.map_at },
+		.scratch = { .at = was.scratch.at, .words = was.scratch.words,
+		    .map_at = was.scratch.map_at },
+		.mark_at = was.mark_at,
+		.blocks_at = was.blocks_at,
+		.mark_stack_at = was.mark_stack_at,
+		.mark_stack_entries = was.mark_stack_entries,
+		.collect_always = was.collect_always,
+	};
+	use_code(objects, code);
 }
 
 uint32_t

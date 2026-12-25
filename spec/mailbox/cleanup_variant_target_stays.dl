@@ -1,5 +1,6 @@
-# Broken variant: a cleanup that clears the ring and leaves a reply target waiting, so that
-# an answer to a question of the ended process reaches the next one.
+# Broken variant: a cleanup that clears the ring and leaves a reply target
+# waiting, so that an answer to a question of the ended process reaches the
+# next one.
 #
 # Loaded after cleanup.dl. It replaces `target`.
 #

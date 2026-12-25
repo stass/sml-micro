@@ -112,7 +112,17 @@ smlm_mailbox_item_t	smlm_mailbox_head(const smlm_mailbox_t *m,
 /* Removes the record at the head, if there is one. */
 void		smlm_mailbox_remove(smlm_mailbox_t *m);
 
-/* Removes every record. */
-void		smlm_mailbox_clear(smlm_mailbox_t *m);
+/*
+ * Removes the records at the head, at most records of them, and returns how many
+ * were messages.
+ */
+uint32_t	smlm_mailbox_discard(smlm_mailbox_t *m, uint32_t records);
+
+/* Whether the ring holds no record. */
+static inline bool
+smlm_mailbox_empty(const smlm_mailbox_t *m)
+{
+	return (m->messages == 0 && m->markers == 0);
+}
 
 #endif /* !SMLM_MAILBOX_H */

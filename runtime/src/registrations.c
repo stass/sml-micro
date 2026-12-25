@@ -193,6 +193,23 @@ smlm_registrations_close(smlm_registrations_t *r, uint32_t token)
 }
 
 bool
+smlm_registrations_clear(smlm_registrations_t *r, uint32_t slot)
+{
+	smlm_registration_t *s = &r->slots[slot];
+#ifndef SMLM_REGISTRATIONS_SEED_DEAD_COUNTED
+	const bool pending = s->firings != 0;
+#else
+	/* Seeded fault: a canceled firing counts among what is lost. */
+	const bool pending = s->marked;
+#endif
+
+	s->marked = false;
+	if (s->open)
+		end(r, slot);
+	return (pending);
+}
+
+bool
 smlm_registrations_firing(const smlm_registrations_t *r, uint32_t slot,
     smlm_firing_t *firing)
 {

@@ -448,11 +448,14 @@ end_process(const fixture_t *f, uint32_t slot)
 {
 	smlm_process_slot_end(&f->peers->slots[slot], (smlm_call_t){
 	    .result = SMLM_ISA_RESULT_FAULTED });
+	while (smlm_peers_clean(f->peers, slot, smlm_engine_app(f->e, 0)))
+		continue;
 }
 
 /*
- * Another process ends after each step, and the receive goes on; or the
- * receiver does, whose ring is then empty for the next process of its slot.
+ * Another process ends after each step and is cleaned up, and the receive goes
+ * on; or the receiver does, whose ring is then empty for the next process of its
+ * slot.
  */
 static void
 test_ends(smlm_unit_t *unit)

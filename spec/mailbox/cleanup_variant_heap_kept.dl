@@ -1,5 +1,5 @@
-# Broken variant: a cleanup that ends with the ring, and the next process begins on the heap
-# of the last.
+# Broken variant: a cleanup that ends with the ring, and the next process
+# begins on the heap of the last.
 #
 # Loaded after cleanup.dl. It replaces `heap`.
 #

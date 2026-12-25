@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "cleanup_fuel.h"
 #include "defs.h"
 #include "engine.h"
 #include "exchange_samples.h"
@@ -519,12 +520,13 @@ test_restart(smlm_unit_t *unit)
 	(void)run_out(unit, &h, 5, GRANT, &spent);
 	SMLM_CHECK(unit, returned(&h, 0) && frame_of(&h, 0)[12] == 0);
 	SMLM_CHECK(unit, smlm_process_block(&p.classes[0], p.limit, &block) &&
-	    smlm_process_block_start(&block, base, &p.classes[0],
+	    smlm_process_block_begin(&block, base, &p.classes[0],
 	    smlm_engine_app(h.e, 0), smlm_engine_peers(h.e, 0), 0).started);
 	(void)smlm_sched_wake(smlm_engine_peers(h.e, 0)->sched, 0, 0);
 	(void)run_through(unit, &h, 6, 0, GRANT);
 	SMLM_CHECK(unit, returned(&h, 0) && returned(&h, 1));
-	SMLM_CHECK(unit, holds(&h, 0, (const uint32_t[]){ 0, 2, 0, 1 }, 4));
+	/* The slot's second target and its second token. */
+	SMLM_CHECK(unit, holds(&h, 0, (const uint32_t[]){ 0, 2, 0, 2 }, 4));
 	SMLM_CHECK(unit, frame_of(&h, 1)[8] == CLOSED &&
 	    frame_of(&h, 1)[9] == SENT);
 	SMLM_CHECK(unit, frame_of(&h, 0)[12] == 1 && frame_of(&h, 0)[13] == 9);
@@ -550,7 +552,7 @@ test_prices(smlm_unit_t *unit)
 		SMLM_CHECK_EQ(unit, frame_of(&h, 0)[0], canceled != 0 ? CLOSED :
 		    SENT);
 		SMLM_CHECK_EQ(unit, spent, EXPECT_PRICE + 3 * canceled +
-		    REPLY_PRICE + 4);
+		    REPLY_PRICE + 4 + CLEANUP_FUEL(1));
 		host_close(&h);
 	}
 }

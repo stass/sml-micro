@@ -35,11 +35,11 @@
  *
  * This build is a stopgap behind the scheduler's and the engine's
  * interfaces: an app has weight 1 and no cap, since this build reads no app
- * policy from an image; an ended process has no cleanup, so its end is its
- * slot's last unit; the mandatory queue starts the resets of an ended process's
- * devices and nothing else, because nothing halts an app; and of the service
- * sources, one for each queue and then the source of timers (timers.h), only
- * the last ever has work.  Each queue has its ring (ring.h), into which
+ * policy from an image; nothing begins a second process in a slot, which stays
+ * empty once the last one is cleaned up; the mandatory queue starts the resets
+ * of an ended process's devices and nothing else, because nothing halts an app;
+ * and of the service sources, one for each queue and then the source of timers
+ * (timers.h), only the last ever has work.  Each queue has its ring (ring.h), into which
  * smlm_post_isr() posts and whose published records every observation admits,
  * in queue order; nothing in this build takes them, so a ring takes
  * queue_records posts and then counts losses.
@@ -88,6 +88,11 @@
 /* A turn's base quantum; a test build may set a shorter one. */
 #ifndef SMLM_ENGINE_TURN
 #define SMLM_ENGINE_TURN	SMLM_ISA_TURN_SIZE
+#endif
+
+/* The price of a unit of a cleanup; that test build may set the one it models. */
+#ifndef SMLM_ENGINE_CLEANUP_STEP
+#define SMLM_ENGINE_CLEANUP_STEP	SMLM_SCHED_CLEANUP_STEP
 #endif
 
 typedef struct smlm_app_slot smlm_app_slot_t;
@@ -988,6 +993,7 @@ smlm_health_process(const smlm_engine_t *e, uint32_t app, uint32_t process,
 		return (true);
 	out->state = SMLM_PROCESS_STOPPED;
 	out->end = SMLM_END_RETURNED;
+	out->discarded = s->discarded;
 	if (s->end.result == SMLM_ISA_RESULT_FAULTED) {
 		out->end = SMLM_END_FAULTED;
 		out->fault = fault_name(s->end.fault);
@@ -1453,6 +1459,51 @@ start_resets(run_t *run, smlm_fuel_t quantum)
 }
 
 /*
+ * The call of a slot whose process has ended: the units of its cleanup, while
+ * they fit, within one window as in serve_timers().  They are paid as the steps
+ * of a process are, from the turn of the slot's own app.  It is out of line, so
+ * that the call of a live process does not pay for it.
+ */
+[[gnu::noinline]] static smlm_sched_answer_t
+clean(run_t *run, smlm_sched_worker_t worker, smlm_fuel_t quantum)
+{
+	const smlm_app_slot_t *app = &run->e->apps[worker.app];
+#ifndef SMLM_ENGINE_SEED_CLEANUP_UNPOLLED
+	const uint32_t most = quantum.raw < SMLM_ISA_POLL ? quantum.raw :
+	    SMLM_ISA_POLL;
+#else
+	/* Seeded fault: one call does every unit, with no poll between. */
+	const uint32_t most = quantum.raw;
+#endif
+	uint32_t spent = 0;
+	bool more = true;
+
+	while (more) {
+		if (most - spent < SMLM_ENGINE_CLEANUP_STEP)
+			return ((smlm_sched_answer_t){
+			    .kind = SMLM_SCHED_OUT_OF_FUEL,
+			    .spent = smlm_fuel(spent),
+			    .cost = smlm_fuel(SMLM_ENGINE_CLEANUP_STEP) });
+		more = smlm_peers_clean(app->peers, worker.index, app->code);
+#ifdef SMLM_ENGINE_SEED_CLEANUP_UNPAID
+		/* Seeded fault: the engine's books pay for all units but one. */
+		while (more)
+			more = smlm_peers_clean(app->peers, worker.index,
+			    app->code);
+#endif
+#ifdef SMLM_ENGINE_SEED_CLEANUP_OTHER_APP
+		/* Seeded fault: the first app of the engine pays for it. */
+		run->e->sched.apps->deficit -= SMLM_ENGINE_CLEANUP_STEP;
+		run->e->sched.apps[worker.app].deficit += SMLM_ENGINE_CLEANUP_STEP;
+#endif
+		count_spent(run, SMLM_ENGINE_CLEANUP_STEP);
+		spent += SMLM_ENGINE_CLEANUP_STEP;
+	}
+	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
+	    .spent = smlm_fuel(spent) });
+}
+
+/*
  * The worker call: the mandatory queue, the source of timers, or the
  * interpreter on the slot's process, on all the fuel that the worker may spend.
  *
@@ -1462,12 +1513,12 @@ start_resets(run_t *run, smlm_fuel_t quantum)
  * slots that smlm_start(), a send or a due time woke, and a slot stops being
  * ready when its process waits or ends.
  *
- * An end answers WAITING: with no cleanup, the step that ends the process is
- * its slot's last unit, the slot keeps the call that ended it, the resets of
- * its devices are owed, and the deadline of a receive is removed; the due times
- * of its registrations each go by the tranche that finds the process ended.  A
- * call that its own poll stopped is recorded as the engine's poll records a
- * stop, and the flag is not read again.
+ * An end answers ENDED: the slot keeps the turn, and the call that ended the
+ * process, for the cleanup that it owes from then on, the resets of the devices
+ * are owed, which go first, and the deadline of a receive is removed.  A slot
+ * without a process is ready only while its cleanup lasts.  A call that its own
+ * poll stopped is recorded as the engine's poll records a stop, and the flag is
+ * not read again.
  */
 static smlm_sched_answer_t
 call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
@@ -1496,8 +1547,11 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		__builtin_trap();
 	slot = &e->apps[worker.app].peers->slots[worker.index];
 	process = slot->process;
-	if (process == NULL)
-		__builtin_trap();
+	if (process == NULL) {
+		if (quantum.raw != 0)
+			arm(run);
+		return (clean(run, worker, quantum));
+	}
 #ifndef SMLM_ENGINE_SEED_ARM_LATE
 	if (quantum.raw != 0)
 		arm(run);
@@ -1569,16 +1623,15 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 			smlm_peers_remove_deadline(e->apps[worker.app].peers,
 			    worker.index);
 #endif
-#ifndef SMLM_ENGINE_SEED_OTHER_END
 		smlm_process_slot_end(slot, c);
-#else
+#ifdef SMLM_ENGINE_SEED_OTHER_END
 		/* Seeded fault: an end is charged to the app's first process. */
-		slot->process = NULL;
+		slot->end = (smlm_call_t){ 0 };
 		e->apps[worker.app].peers->slots->end = c;
 #endif
 		if (slot->held != NULL)
 			owe_resets(e, worker.app, slot->held);
-		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
+		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_ENDED,
 		    .spent = smlm_fuel(spent) });
 	}
 	__builtin_trap();

@@ -1396,6 +1396,7 @@ target_link_libraries(test_own_timers PRIVATE smlm_timer_vectors
 target_link_libraries(test_devices PRIVATE smlm_vectors smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_replies PRIVATE smlm_container_samples)
+target_link_libraries(test_ends PRIVATE smlm_container_samples)
 target_link_libraries(test_turn PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
@@ -1986,9 +1987,10 @@ foreach(seed_case IN ITEMS "" "unasked|SMLM_TRACE_WRITER_SEED_UNASKED"
 endforeach()
 
 # Several processes of an app (test_processes.c), over an engine whose turn is
-# that of the cases of spec/sched whose states its replay reads.
+# that of the cases of spec/sched whose states its replay reads, and whose units
+# of a cleanup cost what the steps of those cases do.
 smlm_runtime_archive(smlmicro_short_turns ${SMLM_DISPATCH_DEFINITION}
-    SMLM_ENGINE_TURN=32)
+    SMLM_ENGINE_TURN=32 SMLM_ENGINE_CLEANUP_STEP=1)
 add_executable(test_processes_short_turns test_processes.c)
 target_compile_definitions(test_processes_short_turns PRIVATE
     SMLM_SHORT_TURNS)
@@ -2144,7 +2146,6 @@ set(message_variants "switch|SMLM_DISPATCH_IS_SWITCH"
     "collects|SMLM_STRESS_COLLECT")
 set(message_seeds "LOADER_SEED_SERVICE_BY_CLASS|test_addresses"
     "PEERS_SEED_GENERATION_KEPT|test_end_of_a_slot"
-    "PEERS_SEED_REGISTRATIONS_STAY|test_end_of_a_slot"
     "PEERS_SEED_ANY_GENERATION|test_closed"
     "PEERS_SEED_ANY_DESCRIPTOR|test_faults"
     "PEERS_SEED_NO_WAKE|test_ping_pong"
@@ -2278,7 +2279,6 @@ set(own_timer_seeds
     "PEERS_SEED_CANCELED_STAYS_ARMED|test_random"
     "TICKS_SEED_FROM_SERVICE|test_late|test_random"
     "PEERS_SEED_FIRING_WAKES_NOBODY|test_once|test_accounts"
-    "PEERS_SEED_ENDED_REPEATS|test_ended"
     "PEERS_SEED_NO_SENDER|test_sender"
     "PEERS_SEED_DEAD_WAITS|test_canceled_marker|test_random"
     "REGISTRATIONS_SEED_CANCELED_LIVE|test_canceled_marker|test_random"
@@ -2293,6 +2293,27 @@ set(reply_seeds
     "REGISTRATIONS_SEED_ANY_SERIAL|test_late|test_forged"
     "REGISTRATIONS_SEED_ANY_KIND|test_late"
     "REGISTRATIONS_SEED_ANSWERED_WAITS|test_once")
+# And so does the end of a process (test_ends.c), with a fault for each thing that
+# its cleanup clears, counts or pays for: a registration, a due time, the ring
+# or the heap that stays for the next process; discards that nobody counts, and a
+# canceled firing that counts; a cleanup that no poll divides; a
+# reply that reaches the ended process; an entry of it that comes due again; a
+# unit that empties a ring of any length; a cleanup that is one unit whatever it
+# does; and one that another app pays for.
+set(end_seeds
+    "PEERS_SEED_REGISTRATIONS_STAY|test_next_begins_clean"
+    "PEERS_SEED_TIMERS_STAY|test_next_begins_clean"
+    "PEERS_SEED_RING_STAYS|test_next_begins_clean|test_units"
+    "PEERS_SEED_HEAP_STAYS|test_next_begins_clean"
+    "PEERS_SEED_DISCARDS_UNCOUNTED|test_next_begins_clean|test_units"
+    "PEERS_SEED_GENERATION_KEPT|test_next_begins_clean"
+    "PEERS_SEED_ENDED_ANSWERED|test_nothing_reaches"
+    "PEERS_SEED_ENDED_REPEATS|test_nothing_reaches"
+    "PEERS_SEED_RING_AT_ONCE|test_units"
+    "REGISTRATIONS_SEED_DEAD_COUNTED|test_counts"
+    "ENGINE_SEED_CLEANUP_UNPOLLED|test_stop_between_units"
+    "ENGINE_SEED_CLEANUP_UNPAID|test_units"
+    "ENGINE_SEED_CLEANUP_OTHER_APP|test_units")
 function(smlm_deadline_test name source archive definition)
 	add_executable(${name} ${source}.c)
 	target_compile_definitions(${name} PRIVATE ${definition})
@@ -2315,7 +2336,8 @@ endfunction()
 foreach(row IN LISTS deadline_variants)
 	string(REPLACE "|" ";" row "${row}")
 	list(POP_FRONT row suffix archive definition)
-	foreach(source IN ITEMS test_deadlines test_own_timers test_replies)
+	foreach(source IN ITEMS test_deadlines test_own_timers test_replies
+	    test_ends)
 		smlm_deadline_test(${source}_${suffix} ${source} ${archive}
 		    ${definition})
 		smlm_deadline_case(${source}_${suffix} ${source}
@@ -2340,6 +2362,7 @@ endfunction()
 smlm_deadline_seeds(test_deadlines ${deadline_seeds})
 smlm_deadline_seeds(test_own_timers ${own_timer_seeds})
 smlm_deadline_seeds(test_replies ${reply_seeds})
+smlm_deadline_seeds(test_ends ${end_seeds})
 
 # Calls on devices (test_devices.c): over the archives of test_messages, one for
 # each dispatch strategy; and the seeded faults, each a runtime archive compiled

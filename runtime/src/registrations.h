@@ -220,14 +220,12 @@ smlm_registrations_period(const smlm_registrations_t *r, uint32_t slot)
 }
 
 /*
- * Forgets the slots of a process that has ended: from here on no token names a
- * registration and no slot fires.  Constant work.
+ * Clears slot, below count, of a process that has ended, whose ring is emptied
+ * with it: it is free, and has neither a firing nor a marker.  True where a
+ * firing or an answer waited there, which nobody takes any more.  It plays the
+ * matches of the slot, as taking it did.
  */
-static inline void
-smlm_registrations_forget(smlm_registrations_t *r)
-{
-	r->count = 0;
-}
+bool		smlm_registrations_clear(smlm_registrations_t *r, uint32_t slot);
 
 #ifdef SMLM_REGISTRATIONS_COUNTED
 /* The matches played, in a counting build; the test defines and clears it. */

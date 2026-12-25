@@ -19,6 +19,7 @@
 
 #include "admission.h"
 #include "assembly.h"
+#include "cleanup_fuel.h"
 #include "container.h"
 #include "container_samples.h"
 #include "defs.h"
@@ -796,7 +797,8 @@ test_calls(smlm_unit_t *unit)
 	r = smlm_run(h.e, GRANT, SMLM_NEVER);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
 	SMLM_CHECK_EQ(unit, r.spent, 4 * CONSTANT + CROSSING + 1 + CROSSING +
-	    5 + RETURN + 7 + CONSTANT + CROSSING + 1 + RETURN + 2 + 3 * START);
+	    5 + RETURN + 7 + CONSTANT + CROSSING + 1 + RETURN + 2 + 3 * START +
+	    2 * CLEANUP_ALONE);
 	SMLM_CHECK(unit, drivers[LED].calls == 1 &&
 	    drivers[LED].operation == 0 && drivers[LED].given[0] == 12 &&
 	    drivers[LED].given[1] == 0 && drivers[LED].given[2] == 0);
@@ -854,7 +856,7 @@ test_bad_words(smlm_unit_t *unit)
 		SMLM_CHECK_EQ(unit, r.spent, (holds ? 0 : RETURN) + CONSTANT +
 		    (holds && samples[i].word == UINT32_MAX ? CONSTANT : 0) +
 		    CROSSING + (holds && samples[i].need == 1 ? 5 : 1) +
-		    2 * START);
+		    2 * START + (holds ? 1 : 2) * CLEANUP_ALONE);
 		SMLM_CHECK(unit, drivers[LED].calls == 0 &&
 		    drivers[SENSOR].calls == 0);
 		free(h.normal);
@@ -965,7 +967,8 @@ wants(smlm_result_t r, uint32_t spent, uint32_t needed)
 
 /*
  * Starts the next process in the slot of app's first class, whose block is at
- * base, as a restart does: in the slot's memory and with the slot's devices.
+ * base, as a restart does: in the memory that the cleanup left and with the
+ * slot's devices.
  */
 static void
 restart(smlm_unit_t *unit, const host_t *h, const app_t *a, void *base)
@@ -975,7 +978,7 @@ restart(smlm_unit_t *unit, const host_t *h, const app_t *a, void *base)
 
 	SMLM_CHECK(unit, smlm_process_block(&a->classes[0],
 	    SMLM_IMAGE_LEAST_MESSAGE_LIMIT, &block));
-	SMLM_CHECK(unit, smlm_process_block_start(&block, base, &a->classes[0],
+	SMLM_CHECK(unit, smlm_process_block_begin(&block, base, &a->classes[0],
 	    smlm_engine_app(h->e, 0), peers, 0).started);
 	(void)smlm_sched_wake(peers->sched, 0, 0);
 }
@@ -1033,14 +1036,14 @@ test_end_without_fuel(smlm_unit_t *unit)
 
 	/* The others have what they would have had, and nothing is owed. */
 	SMLM_CHECK_EQ(unit, smlm_run(h.e, GRANT, SMLM_NEVER).spent,
-	    2 * (CONSTANT + RETURN));
+	    2 * (CONSTANT + RETURN) + 3 * CLEANUP_ALONE);
 	SMLM_CHECK_EQ(unit, reset_count, 2);
 	free(h.normal);
 }
 
 /*
- * The resets take nothing from the turn in flight, whose app's next process
- * goes on with it, and a process without devices owes none.
+ * The resets take nothing from the turn in flight, which the cleanup goes on
+ * with and then the app's next process, and a process without devices owes none.
  */
 static void
 test_books_unmoved(smlm_unit_t *unit)
@@ -1065,10 +1068,10 @@ test_books_unmoved(smlm_unit_t *unit)
 	credit = s->turn.credit;
 	SMLM_CHECK_EQ(unit, credit, SMLM_ISA_TURN_SIZE - RETURN);
 	SMLM_CHECK(unit, wants(smlm_run(h.e, 2 * START, SMLM_NEVER), 2 * START,
-	    CONSTANT));
+	    CLEANUP_ALONE));
 	SMLM_CHECK_EQ(unit, s->turn.credit, credit);
 	SMLM_CHECK_EQ(unit, smlm_run(h.e, GRANT, SMLM_NEVER).spent,
-	    CONSTANT + RETURN);
+	    CONSTANT + RETURN + 2 * CLEANUP_ALONE);
 	SMLM_CHECK_EQ(unit, reset_count, 2);
 	free(h.normal);
 }
@@ -1107,7 +1110,7 @@ test_restarts(smlm_unit_t *unit)
 	for (uint32_t i = 1; i <= 3; i++) {
 		r = smlm_run(h.e, GRANT, SMLM_NEVER);
 		SMLM_CHECK(unit, r.reason == SMLM_RUN_IDLE &&
-		    r.spent == life + 4 * START);
+		    r.spent == life + 4 * START + CLEANUP_ALONE);
 		SMLM_CHECK_EQ(unit, resets(in_order, 4 * i), 4 * i);
 		restart(unit, &h, &a, base);
 		SMLM_CHECK(unit, slot_of(&h, 0)->generation == i &&
@@ -1131,8 +1134,8 @@ static void
 test_busy_after_reset(smlm_unit_t *unit)
 {
 	static const uint32_t answers[] = { 5, BUSY, 5 };
-	const uint32_t life = CROSSING + RETURN;
-	uint32_t others = 40 * CONSTANT + RETURN;
+	const uint32_t life = CROSSING + RETURN + CLEANUP_ALONE;
+	uint32_t others = 40 * CONSTANT + RETURN + CLEANUP_ALONE;
 	void *base;
 	host_t h;
 	app_t a, other;
@@ -1266,7 +1269,7 @@ test_many_devices(smlm_unit_t *unit)
 		    RETURN, START));
 		SMLM_CHECK_EQ(unit, m.sink.alarms, 0);
 		SMLM_CHECK_EQ(unit, smlm_run(m.h.e, GRANT, 1).spent,
-		    MANY * START);
+		    MANY * START + CLEANUP_ALONE);
 		SMLM_CHECK_EQ(unit, resets(in_order, MANY), MANY);
 		/* Armed for the run, then disarmed. */
 		SMLM_CHECK_EQ(unit, m.sink.alarms, 2);
@@ -1296,7 +1299,7 @@ test_stop_between_resets(smlm_unit_t *unit)
 	m.sink.stop_at = UINT32_MAX;
 	r = smlm_run(m.h.e, GRANT, SMLM_NEVER);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
-	SMLM_CHECK_EQ(unit, r.spent, (MANY - window) * START);
+	SMLM_CHECK_EQ(unit, r.spent, (MANY - window) * START + CLEANUP_ALONE);
 	SMLM_CHECK_EQ(unit, reset_count, MANY);
 	free(m.h.normal);
 }

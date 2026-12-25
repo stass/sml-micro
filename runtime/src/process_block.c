@@ -108,58 +108,86 @@ smlm_process_block(const smlm_class_t *c, uint32_t message_limit,
 	return (true);
 }
 
-smlm_start_outcome_t
-smlm_process_block_start(const smlm_process_block_t *block, void *base,
-    const smlm_class_t *c, const smlm_code_t *code, const smlm_peers_t *peers,
-    uint32_t slot)
+/*
+ * Starts the process of class c in slot slot, whose object memory objects and
+ * mailbox, both in the block at base, are as a first process finds them.
+ */
+static smlm_start_outcome_t
+enter(const smlm_process_block_t *block, void *base, const smlm_class_t *c,
+    const smlm_code_t *code, const smlm_peers_t *peers, uint32_t slot,
+    smlm_objects_t *objects)
 {
 	smlm_process_slot_t *s = &peers->slots[slot];
 	smlm_start_outcome_t outcome;
 	smlm_process_t *process;
 	uint8_t *at = base;
-	smlm_start_t start = {
+	const smlm_start_t start = {
 		.code = code,
 		.stack = (void *)(at + block->stack_at),
 		.entry = smlm_function_id(c->entry),
 		.stack_words = block->stack_words,
 		.scratch_bytes = block->scratch_bytes,
+		.objects = objects,
 		.peers = peers,
 		.slot = slot,
 		.devices = s->held != NULL ? s->held->devices : 0,
 	};
 
-	/* The layout meets the rules of an object memory by construction. */
-	if (!smlm_objects_init((void *)(at + block->objects_at),
-	    (void *)(at + block->memory_at), block->memory_words,
-	    &block->memory, code, &start.objects))
-		__builtin_trap();
-#ifdef SMLM_STRESS_COLLECT
-	/* A test archive's processes collect at every collection point. */
-	smlm_objects_collect_always(start.objects);
-#endif
 	outcome = smlm_process_start(&start, base, &process);
 	if (!outcome.started)
 		return (outcome);
 	s->process = process;
 	s->stack = start.stack;
+	s->objects = objects;
+	s->inbox = c->mailbox != 0 ? (void *)(at + block->inbox_at) : NULL;
 #ifdef SMLM_PROCESS_BLOCK_SEED_SERIAL_AFRESH
 	/* Seeded fault: a kept address names a target of the next process. */
 	s->serial = 0;
 #endif
-	s->inbox = NULL;
+	return (outcome);
+}
+
+smlm_start_outcome_t
+smlm_process_block_start(const smlm_process_block_t *block, void *base,
+    const smlm_class_t *c, const smlm_code_t *code, const smlm_peers_t *peers,
+    uint32_t slot)
+{
+	smlm_objects_t *objects;
+	smlm_inbox_t *inbox;
+	uint8_t *at = base;
+
+	/* The layout meets the rules of an object memory by construction. */
+	if (!smlm_objects_init((void *)(at + block->objects_at),
+	    (void *)(at + block->memory_at), block->memory_words,
+	    &block->memory, code, &objects))
+		__builtin_trap();
+#ifdef SMLM_STRESS_COLLECT
+	/* A test archive's processes collect at every collection point. */
+	smlm_objects_collect_always(objects);
+#endif
 	if (c->mailbox != 0) {
-		s->inbox = (void *)(at + block->inbox_at);
-		s->inbox->descriptor = c->mailbox - 1;
-		smlm_mailbox_init(&s->inbox->mailbox,
-		    (void *)(at + block->ring_at), block->ring_words,
-		    c->registrations);
-		s->inbox->registrations = (smlm_registrations_t){ 0 };
+		inbox = (void *)(at + block->inbox_at);
+		*inbox = (smlm_inbox_t){ .descriptor = c->mailbox - 1 };
+		smlm_mailbox_init(&inbox->mailbox, (void *)(at + block->ring_at),
+		    block->ring_words, c->registrations);
 		if (c->registrations != 0)
-			smlm_registrations_init(&s->inbox->registrations,
+			smlm_registrations_init(&inbox->registrations,
 			    at + block->registrations_at, c->registrations,
 			    block->message_limit);
 	}
-	return (outcome);
+	return (enter(block, base, c, code, peers, slot, objects));
+}
+
+smlm_start_outcome_t
+smlm_process_block_begin(const smlm_process_block_t *block, void *base,
+    const smlm_class_t *c, const smlm_code_t *code, const smlm_peers_t *peers,
+    uint32_t slot)
+{
+	const smlm_process_slot_t *s = &peers->slots[slot];
+
+	if (s->objects == NULL || !smlm_process_slot_can_begin(s))
+		__builtin_trap();
+	return (enter(block, base, c, code, peers, slot, s->objects));
 }
 
 /*

@@ -226,7 +226,7 @@ test_no_ring(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !smlm_mailbox_append(&none, record, 0, 0, 0));
 	SMLM_CHECK_EQ(unit, smlm_mailbox_head(&none, &head),
 	    SMLM_MAILBOX_EMPTY);
-	smlm_mailbox_clear(&none);
+	SMLM_CHECK_EQ(unit, smlm_mailbox_discard(&none, 1), 0);
 	smlm_mailbox_init(&none, NULL, 2, 3);
 	SMLM_CHECK(unit, !smlm_mailbox_append(&none, record, 0, 0, 0));
 }
@@ -262,7 +262,7 @@ test_refused_calls(smlm_unit_t *unit)
 }
 
 static void
-test_clear(smlm_unit_t *unit)
+test_discard(smlm_unit_t *unit)
 {
 	box_t b;
 
@@ -270,7 +270,10 @@ test_clear(smlm_unit_t *unit)
 	SMLM_CHECK(unit, put(&b, 40, 1));
 	SMLM_CHECK(unit, smlm_mailbox_mark(&b.mailbox, 0));
 	SMLM_CHECK(unit, put(&b, 41, 2));
-	smlm_mailbox_clear(&b.mailbox);
+	/* The first two are a message and the marker, the last a message. */
+	SMLM_CHECK_EQ(unit, smlm_mailbox_discard(&b.mailbox, 2), 1);
+	SMLM_CHECK(unit, !smlm_mailbox_empty(&b.mailbox));
+	SMLM_CHECK_EQ(unit, smlm_mailbox_discard(&b.mailbox, 2), 1);
 	SMLM_CHECK(unit, empty(&b));
 	SMLM_CHECK(unit, smlm_mailbox_mark(&b.mailbox, 0));
 	SMLM_CHECK(unit, put(&b, LARGEST, 3));
@@ -325,7 +328,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_framing),
 	SMLM_UNIT_CASE(test_no_ring),
 	SMLM_UNIT_CASE(test_refused_calls),
-	SMLM_UNIT_CASE(test_clear),
+	SMLM_UNIT_CASE(test_discard),
 	SMLM_UNIT_CASE(test_laps),
 };
 

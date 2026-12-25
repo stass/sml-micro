@@ -293,6 +293,14 @@ bool		smlm_objects_init(smlm_objects_storage_t *storage,
     const smlm_code_t *code, smlm_objects_t **objects);
 
 /*
+ * Makes objects as smlm_objects_init() left it, for code: both spaces are empty,
+ * nothing is pending and its collections count from zero.  Constant work: no
+ * word of the block is read before it is written.
+ */
+void		smlm_objects_reset(smlm_objects_t *objects,
+    const smlm_code_t *code);
+
+/*
  * True when objects was made for code, the very admitted code (the same
  * smlm_code_t), whose shape table its accesses read.
  */

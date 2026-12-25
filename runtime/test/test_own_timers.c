@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "cleanup_fuel.h"
 #include "defs.h"
 #include "engine.h"
 #include "exchange_samples.h"
@@ -51,54 +52,13 @@ smlm_timers_work_t smlm_timers_work;
 
 /* ----------------------------------------------------------- programs */
 
-/* A function that enters a class with a mailbox of words and registrations. */
-static void
-registering(program_t *p, uint32_t slots, uint32_t registrations)
-{
-	function(p, slots, WORD, 64);
-	p->classes[p->class_count - 1].registrations = registrations;
-}
-
-/*
- * A timer of us microseconds with the word value, by way of slot via: its
- * request is made in the three slots from a, the first of which becomes the
- * token.
- */
-static void
-timer(program_t *p, uint32_t a, uint32_t via, uint64_t us, bool repeats,
-    uint32_t value)
-{
-	pair_in(p, a, us);
-	word_in(p, a + 2, repeats);
-	word_in(p, via, value);
-	smlm_op_timer(&p->code, a, via, WORD);
-}
-
-/* The next message and its origin, in the four slots from a. */
-static void
-receive(program_t *p, uint32_t a)
-{
-	smlm_op_recv(&p->code, a, WORD);
-}
-
-/* The same with a deadline at the instant at, in the five slots from a. */
+/* receive() with a deadline at the instant at, in the five slots from a. */
 static void
 receive_until(program_t *p, uint32_t a, uint64_t at)
 {
 	pair_in(p, a, at);
 	word_in(p, a + 2, 0);
 	smlm_op_recvby(&p->code, a, WORD);
-}
-
-/* A byte string of bytes zeros in slots 0 to 2, by way of slot 3. */
-static void
-zeros_in(program_t *p, uint32_t bytes)
-{
-	word_in(p, 0, bytes * 8);
-	smlm_op_build(&p->code, 0, 0);
-	word_in(p, 3, bytes * 8);
-	smlm_op_putz(&p->code, 3);
-	smlm_op_seal(&p->code, 0);
 }
 
 static void
@@ -162,7 +122,8 @@ test_once(smlm_unit_t *unit)
 		spent = 0;
 		SMLM_CHECK(unit, run_out(unit, &h, due, GRANT, &spent) ==
 		    SMLM_NEVER);
-		SMLM_CHECK_EQ(unit, spent, TRANCHE + TAKE_PRICE + RET_PRICE);
+		SMLM_CHECK_EQ(unit, spent, TRANCHE + TAKE_PRICE + RET_PRICE +
+		    CLEANUP_FUEL(2));
 		SMLM_CHECK(unit, returned(&h, 0));
 		SMLM_CHECK(unit, frame_of(&h, 0)[0] == token &&
 		    memcmp(&frame_of(&h, 0)[4], want, sizeof(want)) == 0);
@@ -415,7 +376,7 @@ test_long_message(smlm_unit_t *unit)
 			SMLM_CHECK_EQ(unit, frame_of(&h, 0)[4],
 			    first_token(2, 0));
 			SMLM_CHECK(unit, run_out(unit, &h, h.clock, GRANT,
-			    &spent) == steps + 100);
+			    &spent) == SMLM_NEVER);
 			SMLM_CHECK(unit, returned(&h, 0));
 			SMLM_CHECK_EQ(unit, frame_of(&h, 0)[11],
 			    SMLM_ISA_ORIGIN_KIND_PEER);
@@ -645,7 +606,8 @@ test_marker_before_room(smlm_unit_t *unit)
 			SMLM_CHECK(unit, smlm_engine_peers(h.e, 0)->
 			    slots[0].process != NULL);
 		SMLM_CHECK_EQ(unit, spent, 4 * CONSTANT + TIMER_PRICE + 4 +
-		    TRANCHE + CANCEL_PRICE + LEAST_PRICE * (2 - wrong));
+		    TRANCHE + CANCEL_PRICE + LEAST_PRICE * (2 - wrong) +
+		    wrong * CLEANUP_FUEL(1));
 		host_close(&h);
 	}
 }
@@ -784,9 +746,8 @@ test_refusals(smlm_unit_t *unit)
 }
 
 /*
- * The due times of a process that has ended: each costs its app one tranche,
- * whenever it comes, wakes nothing and does not come again, and none leaves an
- * item in the mailbox.
+ * The due times of a process that has ended go with its cleanup: the host is not
+ * told to come back for one, none comes, and none leaves an item in the mailbox.
  */
 static void
 test_ended(smlm_unit_t *unit)
@@ -802,15 +763,12 @@ test_ended(smlm_unit_t *unit)
 	timer(&p, 0, 3, 9, true, 7);
 	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
-	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 5);
+	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == SMLM_NEVER);
 	SMLM_CHECK(unit, returned(&h, 0));
-	spent = 0;
-	SMLM_CHECK(unit, run_out(unit, &h, 5, GRANT, &spent) == 9);
 	SMLM_CHECK(unit, !smlm_engine_oldest_item(h.e, 0, 0, &age));
-	SMLM_CHECK_EQ(unit, spent, 2 * TRANCHE);
+	spent = 0;
 	SMLM_CHECK(unit, run_out(unit, &h, 1000, GRANT, &spent) == SMLM_NEVER);
-	SMLM_CHECK_EQ(unit, spent, 3 * TRANCHE);
-	SMLM_CHECK(unit, smlm_engine_served(h.e, 0) == 3 * TRANCHE);
+	SMLM_CHECK(unit, spent == 0 && smlm_engine_served(h.e, 0) == 0);
 	host_close(&h);
 }
 

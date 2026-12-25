@@ -118,7 +118,7 @@ step(const char *before, const char *what, const char *outcome,
 	if (strcmp(what, "take") == 0)
 		smlm_mailbox_remove(&r.mailbox);
 	else if (strcmp(what, "clear") == 0)
-		smlm_mailbox_clear(&r.mailbox);
+		(void)smlm_mailbox_discard(&r.mailbox, UINT32_MAX);
 	else
 		ok = arrive(&r, what, spare);
 	return (ok == (strcmp(outcome, "ok") == 0) &&
