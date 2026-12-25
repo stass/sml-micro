@@ -349,6 +349,58 @@ module Apps
       check("#{name}: one word short", Apps.run(tool("test/engine_runner"), image, "1000", "0"), 0, "faulted 7\n", "")
     end
 
+    # A process that divides by zero each time it starts returns twice beside one
+    # that waits, each fault is said with its line as it comes, and the third stops
+    # the program.
+    def faults_and_comes_back
+      source = File.join(@output, "back.sml")
+      File.write(source, <<~SML)
+        fun half (n : int) : int = 60 div n
+        fun main () = ignore (half 0)
+        fun waits ((), nothing : unit Process.mailbox) = Process.receive nothing
+      SML
+      manifest = File.join(@output, "back.toml")
+      File.write(manifest, <<~TOML)
+        [[process]]
+        entry = "main"
+        on_fault = "restart"
+        restart_limit = 2
+        restart_window_ms = 1000
+        [[process]]
+        entry = "waits"
+      TOML
+      image = File.join(@output, "back.img")
+      check("a process that comes back: smlmc", Apps.run(@smlmc, "build", "--debug", manifest, source, image), 0, "", "")
+      again = "back\\.sml:1: .*DivideByZero"
+      check("a process that comes back", Apps.run(tool("smlm"), image), 123, "",
+            /\A(#{again}\)\. It starts again\.\n){2}#{again}\)\.\n.*stopped: a process that starts again .* restart_limit allows\n\z/)
+    end
+
+    # examples/restart in logical time, a tick of a millisecond at a wake: the LED
+    # changes every 252 ticks, since a pause of 250 is over past its last tick,
+    # whatever the other process does, which faults after four pauses of 1002 and
+    # is there again a tick later as another process of its slot.
+    def restart_example
+      example = File.expand_path("../../../examples/restart/restart", __dir__)
+      image = built("#{example}.toml", "#{example}.sml", "restart") or return
+      now = 0
+      changes, faults = [], []
+      IO.popen([tool("test/app_runner_switch"), image, "1000", "0"]) do |lines|
+        lines.each_line do |line|
+          case line
+          when /\Aclock (\d+)$/ then now = Integer($1)
+          when /\A0 0 called \d+ \d+ (\d+)/ then changes << [now, Integer($1)]
+          when /\A(\d+ \d+) faulted (\w+)$/ then faults << [now, $1, $2]
+          end
+          break if faults.size == 4
+        end
+      end
+      due = Array.new(60) { |i| [252 * i, (i + 1) % 2] }
+      fail("the LED beside a process that comes back: #{changes}") unless changes.first(60) == due
+      due = Array.new(4) { |i| [4008 + 4009 * i, "1 #{i}", "divide_by_zero"] }
+      fail("the process that comes back: #{faults}") unless faults == due
+    end
+
     # A string that is no UTF-8, which only a changed image holds, ends the
     # process that sends it and never enters a mailbox.
     def text_sent_unchecked
@@ -379,10 +431,10 @@ module Apps
       runs = of_classes("classes", spawned, started, process("one", start: 1)) or return
       check("several classes", Apps.run(tool("smlm"), runs), 0, "", "")
       restarts = process("again", start: 1, rest: "restart_limit = 3\nrestart_window_ms = 1000")
-      again = of_classes("again", started, restarts.sub('on_fault = "stop"', 'on_fault = "restart"')) or return
-      check("a class that restarts: smlm-verify", Apps.run(tool("smlm-verify"), "app", again), 0, "admitted\n", "")
-      check("a class that restarts", Apps.run(tool("smlm"), again), REFUSED, "",
-            /not loaded \(unsupported\): a process class restarts after a fault or a return/)
+      again = of_classes("again", started, restarts.sub('on_fault = "stop"', 'on_fault = "restart-app"')) or return
+      check("a class that restarts its app: smlm-verify", Apps.run(tool("smlm-verify"), "app", again), 0, "admitted\n", "")
+      check("a class that restarts its app", Apps.run(tool("smlm"), again), REFUSED, "",
+            /not loaded \(unsupported\): a fault of a process class restarts the whole app/)
       short = of_classes("short", spawned, started, process("small", start: 1, heap: 16)) or return
       check("the third process short of heap", Apps.run(tool("smlm"), short), FAULTED, "",
             /\Asmlm: #{short}: the process 2 stopped: it ran out of heap \(HeapLimit\), at code offset \d+\.\n/)
@@ -405,6 +457,8 @@ module Apps
       smallest_project_file
       derived_stacks
       text_sent_unchecked
+      faults_and_comes_back
+      restart_example
       several_classes
       table = Apps.class_table_at(bytes)
       large = Apps.sealed(Apps.with_u32(bytes, table + STACK_AT, 1 << 31))

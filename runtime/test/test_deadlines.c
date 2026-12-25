@@ -415,6 +415,7 @@ test_costs(smlm_unit_t *unit)
 /* ------------------------------------------------------------ a sleep */
 
 #define	SLEEP_PRICE	3u
+#define	SLEEPER_SLOTS	8u
 
 /* A pause of us microseconds, as the Basis makes one. */
 static void
@@ -587,28 +588,22 @@ static void
 test_sleep_after_restart(smlm_unit_t *unit)
 {
 	program_t p = { .code.size = 0 };
-	smlm_process_block_t block;
 	const smlm_peers_t *peers;
 	uint32_t spent = 0;
 	host_t h;
-	void *base;
 
 	without_mailbox(&p, SLEEPER_SLOTS);
 	sleep_past(&p, 5);
 	smlm_op_ret(&p.code, 0, 1);
 	host_open(unit, &h, &p, TICK_HZ, 0);
 	peers = smlm_engine_peers(h.e, 0);
-	base = peers->slots[0].process;
 	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 6);
 	/* As a stop from outside leaves it, asleep, its cleanup done. */
 	smlm_process_slot_end(&peers->slots[0],
 	    (smlm_call_t){ .result = SMLM_ISA_RESULT_RETURNED });
 	SMLM_CHECK(unit, !smlm_peers_clean(peers, 0,
 	    smlm_engine_app(h.e, 0)));
-	SMLM_CHECK(unit, smlm_process_block(&p.classes[0], SMLM_EXCHANGE_LIMIT,
-	    &block) && smlm_process_block_begin(&block, base, &p.classes[0],
-	    smlm_engine_app(h.e, 0), peers, 0).started);
-	(void)smlm_sched_wake(peers->sched, 0, 0);
+	smlm_peers_begin(peers, 0);
 	SMLM_CHECK(unit, run_out(unit, &h, 3, GRANT, &spent) == 9);
 	SMLM_CHECK(unit, run_out(unit, &h, 6, GRANT, &spent) == 9);
 	SMLM_CHECK(unit, peers->slots[0].process != NULL);

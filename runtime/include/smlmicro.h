@@ -503,6 +503,11 @@ enum {
 	SMLM_APP_RUNNING,
 	/* smlm_stop() has stopped it, or each of its processes has ended. */
 	SMLM_APP_STOPPED,
+	/*
+	 * The engine has stopped it: a process ended that was to be started
+	 * again and had been as often as its class allows.
+	 */
+	SMLM_APP_ESCALATED,
 };
 
 enum {
@@ -510,6 +515,8 @@ enum {
 	SMLM_PROCESS_LIVE = 1,
 	/* It has ended or its app is stopped: it runs no more. */
 	SMLM_PROCESS_STOPPED,
+	/* It has ended and is started again after a wait. */
+	SMLM_PROCESS_RESTARTING,
 };
 
 /* How a process ended. */
@@ -538,10 +545,11 @@ struct smlm_app_health {
 /*
  * A process: its class, by its number among the image's; its state, an
  * SMLM_PROCESS_ constant; how often it was started again; and how its last
- * incarnation ended, an SMLM_END_ constant, SMLM_END_NONE for one that has not
- * ended: a live process, and one of a stopped app that the engine has still to
- * end or that never started.  Of a fault, its name, a string of
- * the runtime's own, and the place in the image's code section of the
+ * incarnation that ended did so, an SMLM_END_ constant, SMLM_END_NONE where none
+ * has: a live process that was never started again, and one of a stopped app that
+ * the engine has still to end or that never started.  A process that was started
+ * again keeps the end of the one before it until its own.  Of a fault, its name,
+ * a string of the runtime's own, and the place in the image's code section of the
  * instruction that faulted; else null and 0.  discarded counts the
  * messages, firings and answers that the incarnation left in its mailbox and
  * nobody will take; it grows while the process is cleaned up, in the turns of
@@ -789,7 +797,8 @@ bool		smlm_health_process(const smlm_engine_t *e, smlm_app_id_t app,
  * image's code section where each would have gone on, the innermost first.  A
  * run of equal ones, which a recursion leaves, is given once, and the outer ones
  * past SMLM_HEALTH_CALLERS are left out.  Returns how many of callers it filled:
- * none for a process that last ended otherwise, or that there is not.
+ * none for a process that last ended otherwise, or that there is not, and none
+ * once another has begun in its place, which clears the stack they are read from.
  */
 #define	SMLM_HEALTH_CALLERS	4
 

@@ -188,15 +188,27 @@ typedef struct held {
 	schedule_t	 plan;
 	void		*arenas[3];	/* by memory class code - 1 */
 	smlm_posix_t	*port;
+	uint32_t	*said;		/* of watched_t */
 	int		 signo;		/* what ended a board's command */
 } held_t;
+
+/*
+ * The apps of a run in real time, and for each of their processes, app by app,
+ * how many of its ends have been said.
+ */
+typedef struct {
+	const smlm_engine_t	*e;
+	const image_t		*images;
+	uint32_t		 count;
+	uint32_t		*said;
+} watched_t;
 
 static bool		 add_room(uint32_t *share, size_t bytes);
 static int		 follow(const options_t *o, const schedule_t *plan,
 			    smlm_posix_t *p, smlm_engine_t *e);
 static bool		 hold_console(void);
-static int		 idle_status(const smlm_engine_t *e,
-			    const image_t images[], size_t count);
+static int		 idle_status(const watched_t *w);
+static void		 say_faults(void *ctx);
 static bool		 parse_limit(const char *name, const char *text,
 			    uint64_t *out);
 static bool		 parse_options(int argc, char *argv[], options_t *o);
@@ -434,10 +446,10 @@ say_load_refusal(const char *path, smlm_err err)
 				    (smlm_image_section_kind_t)kind));
 				denied = true;
 			}
-		/* What is refused beside a section is a class that restarts. */
+		/* What is refused beside a section is a restart of the app. */
 		if (!denied)
-			fputs("a process class restarts after a fault or a "
-			    "return, which this build does not do", stderr);
+			fputs("a fault of a process class restarts the whole app, "
+			    "which this build does not do", stderr);
 		fputc('\n', stderr);
 		return;
 	case SMLM_ERR_IMAGE:
@@ -476,32 +488,70 @@ say_fault(const smlm_engine_t *e, const image_t *image, smlm_app_id_t app,
 
 	fault_image_read(&lines, image->file.bytes, image->file.size);
 	fault_say(stderr, &lines, NULL, &fault);
+	if (health->state != SMLM_PROCESS_STOPPED)
+		fputs(" It starts again.", stderr);
 	fputc('\n', stderr);
 	fault_say_more(stderr, &lines, NULL, &fault);
 }
 
 /*
- * The status of an engine that has gone idle: HOST_EXIT_FAILED when a
- * process ended by a fault, each one said with its place in the source, or with
- * its image where the image holds no such places, and HOST_EXIT_SUCCESS
- * otherwise.
+ * Says each fault that has ended a process since the last call, with its place in
+ * the source, or with its image where the image holds no such places; of a process
+ * that faulted more than once since, the last.
  */
-static int
-idle_status(const smlm_engine_t *e, const image_t images[], size_t count)
+static void
+say_faults(void *ctx)
 {
+	const watched_t *w = ctx;
 	smlm_process_health_t health;
-	int status = HOST_EXIT_SUCCESS;
+	uint32_t *said = w->said;
+	uint32_t ends;
 
-	for (uint32_t i = 0; i < count; i++) {
+	for (uint32_t i = 0; i < w->count; i++) {
 		const smlm_app_id_t app = { .number = i + 1 };
 
-		for (uint32_t p = 0; p < smlm_engine_processes(e, i); p++) {
-			if (!smlm_health_process(e, app, p, &health) ||
-			    health.end != SMLM_END_FAULTED)
+		for (uint32_t p = 0; p < smlm_engine_processes(w->e, i);
+		    p++, said++) {
+			if (!smlm_health_process(w->e, app, p, &health))
 				continue;
-			say_fault(e, &images[i], app, p, &health);
+			ends = health.restarts +
+			    (health.state != SMLM_PROCESS_LIVE);
+			if (ends == *said)
+				continue;
+			*said = ends;
+			if (health.end == SMLM_END_FAULTED)
+				say_fault(w->e, &w->images[i], app, p, &health);
+		}
+	}
+}
+
+/*
+ * The status of an engine that has gone idle: HOST_EXIT_FAILED when a fault ended
+ * a process that nothing starts again, or an app was stopped because a process had
+ * spent its restarts, which is said here, and HOST_EXIT_SUCCESS otherwise.
+ */
+static int
+idle_status(const watched_t *w)
+{
+	smlm_process_health_t health;
+	smlm_app_health_t whole;
+	int status = HOST_EXIT_SUCCESS;
+
+	for (uint32_t i = 0; i < w->count; i++) {
+		const smlm_app_id_t app = { .number = i + 1 };
+
+		if (smlm_health_app(w->e, app, &whole) &&
+		    whole.state == SMLM_APP_ESCALATED) {
+			say(w->images[i].path, "stopped: a process that starts "
+			    "again ended more often than its restart_limit "
+			    "allows");
 			status = HOST_EXIT_FAILED;
 		}
+		for (uint32_t p = 0; p < smlm_engine_processes(w->e, i); p++)
+			if (smlm_health_process(w->e, app, p, &health) &&
+			    health.end == SMLM_END_FAULTED &&
+			    health.state == SMLM_PROCESS_STOPPED)
+				status = HOST_EXIT_FAILED;
 	}
 	return (status);
 }
@@ -523,6 +573,7 @@ release(held_t *h)
 		free(h->arenas[i - 1]);
 	schedule_free(&h->plan);
 	free(h->schedule.bytes);
+	free(h->said);
 	if (h->images != NULL) {
 		for (size_t i = h->count; i > 0; i--)
 			free(h->images[i - 1].file.bytes);
@@ -1095,6 +1146,8 @@ run_images(held_t *h, size_t count, char *const paths[])
 {
 	smlm_config_t cfg;
 	smlm_engine_t *e;
+	watched_t watched;
+	uint32_t processes = 0;
 	smlm_posix_t *p;
 	smlm_arena_t arena;
 	smlm_err err;
@@ -1160,8 +1213,18 @@ run_images(held_t *h, size_t count, char *const paths[])
 		return (HOST_EXIT_REFUSED);
 	}
 
-	return (host_loop(p) == HOST_END_IDLE ?
-	    idle_status(e, h->images, count) : HOST_EXIT_ENDED);
+	for (uint32_t i = 0; i < count; i++)
+		processes += smlm_engine_processes(e, i);
+	/* One more, since none of no size is no error. */
+	h->said = calloc((size_t)processes + 1, sizeof(*h->said));
+	if (h->said == NULL) {
+		fputs(TOOL ": out of memory\n", stderr);
+		return (HOST_EXIT_REFUSED);
+	}
+	watched = (watched_t){ .e = e, .images = h->images,
+	    .count = (uint32_t)count, .said = h->said };
+	return (host_loop(p, say_faults, &watched) == HOST_END_IDLE ?
+	    idle_status(&watched) : HOST_EXIT_ENDED);
 }
 
 /*

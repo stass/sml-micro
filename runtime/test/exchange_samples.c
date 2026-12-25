@@ -17,24 +17,19 @@
 #define	BYTES		SMLM_EXCHANGE_BYTES
 #define	BYTES_WORDS	SMLM_EXCHANGE_BYTES_WORDS
 
-size_t
-smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit, uint8_t *out,
-    size_t room)
+/* The one writer: p with its shapes and its restarts, or none of either. */
+static size_t
+write_image(const smlm_exchange_t *p, const uint32_t *shapes,
+    uint32_t shape_words, const smlm_restart_t *restarts, uint32_t restart_count,
+    uint32_t limit, uint8_t *out, size_t room)
 {
-	return (smlm_shaped_exchange_image(p, NULL, 0, limit, out, room));
-}
-
-size_t
-smlm_shaped_exchange_image(const smlm_exchange_t *p, const uint32_t *shapes,
-    uint32_t shape_words, uint32_t limit, uint8_t *out, size_t room)
-{
-	uint32_t quotas[1 + 4 * 8] = { limit };
+	uint32_t quotas[1 + 4 * 8 + 4 * 3] = { limit | restart_count << 16 };
 	smlm_sample_t s = smlm_sample_image(p->code, p->code_bytes,
 	    (const uint8_t *)p->functions, p->function_count * 4,
 	    (const uint8_t *)shapes, shape_words * 4, NULL, 0);
 	uint32_t at;
 
-	if (p->class_count > 4)
+	if (p->class_count > 4 || restart_count > 4)
 		abort();
 	for (uint32_t i = 0; i < p->class_count; i++) {
 		const smlm_class_t *c = &p->classes[i];
@@ -46,6 +41,14 @@ smlm_shaped_exchange_image(const smlm_exchange_t *p, const uint32_t *shapes,
 
 		memcpy(&quotas[1 + 8 * i], words, sizeof(words));
 	}
+	for (uint32_t i = 0; i < restart_count; i++) {
+		const smlm_restart_t *r = &restarts[i];
+		const uint32_t words[3] = { r->class_index | r->on_fault << 16 |
+		    r->on_exit << 24, r->limit, r->window_ms };
+
+		memcpy(&quotas[1 + 8 * p->class_count + 3 * i], words,
+		    sizeof(words));
+	}
 	s.process_classes = (uint16_t)p->class_count;
 	at = s.records[0].offset;
 	for (uint32_t r = 0; r < s.section_count; r++) {
@@ -54,7 +57,8 @@ smlm_shaped_exchange_image(const smlm_exchange_t *p, const uint32_t *shapes,
 		if (record->kind ==
 		    SMLM_IMAGE_SECTION_KIND_NEEDS_QUOTAS_AND_PROCESS_CLASSES) {
 			record->contents = (const uint8_t *)quotas;
-			record->bytes = (1 + 8 * p->class_count) * 4;
+			record->bytes = (1 + 8 * p->class_count +
+			    3 * restart_count) * 4;
 		} else if (record->kind ==
 		    SMLM_IMAGE_SECTION_KIND_MESSAGE_SCHEMAS) {
 			record->contents = (const uint8_t *)p->schemas;
@@ -69,6 +73,29 @@ smlm_shaped_exchange_image(const smlm_exchange_t *p, const uint32_t *shapes,
 	s.total = at;
 	s.size = at;
 	return (smlm_sample_encode_into(&s, out, room));
+}
+
+size_t
+smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit, uint8_t *out,
+    size_t room)
+{
+	return (write_image(p, NULL, 0, NULL, 0, limit, out, room));
+}
+
+size_t
+smlm_shaped_exchange_image(const smlm_exchange_t *p, const uint32_t *shapes,
+    uint32_t shape_words, uint32_t limit, uint8_t *out, size_t room)
+{
+	return (write_image(p, shapes, shape_words, NULL, 0, limit, out, room));
+}
+
+size_t
+smlm_restarting_exchange_image(const smlm_exchange_t *p,
+    const smlm_restart_t *restarts, uint32_t restart_count, uint32_t limit,
+    uint8_t *out, size_t room)
+{
+	return (write_image(p, NULL, 0, restarts, restart_count, limit, out,
+	    room));
 }
 
 const uint32_t smlm_exchange_schemas[SMLM_EXCHANGE_SCHEMA_WORDS] = { 2,

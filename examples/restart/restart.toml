@@ -1,0 +1,11 @@
+[devices]
+led = "D7"  # the pin that your LED is on, as the board's maker names it
+
+[[process]]
+entry = "main"
+
+[[process]]
+entry = "careless"
+on_fault = "restart"      # start this process again after a mistake
+restart_limit = 5         # but a sixth mistake
+restart_window_ms = 2000  # within two seconds of its running stops the program

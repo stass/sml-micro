@@ -303,12 +303,12 @@ recorded_instant(const smlm_peers_t *peers, uint32_t slot, uint64_t us)
 
 /*
  * The number of the app's timer entry of the process's first registration slot:
- * those of its slots stand before that of its receive, the last.
+ * those of its slots stand before that of its wait.
  */
 static uint32_t
 first_registration_timer(const smlm_process_slot_t *s)
 {
-	return (s->timers_end - 1 - s->inbox->registrations.count);
+	return (smlm_slot_wait_entry(s) - s->inbox->registrations.count);
 }
 
 /* When the timer that holds token, which the process has, is due. */
@@ -423,7 +423,7 @@ recorded_serve_timer(const smlm_peers_t *peers, uint32_t slot, uint32_t number)
 	const smlm_registration_t *registration = NULL;
 	uint32_t before = 0;
 
-	if (s->process != NULL && number + 1 != s->timers_end) {
+	if (s->process != NULL && number != smlm_slot_wait_entry(s)) {
 		registration = &s->inbox->registrations.slots[number -
 		    first_registration_timer(s)];
 		before = registration->firings;

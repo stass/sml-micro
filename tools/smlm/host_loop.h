@@ -102,11 +102,11 @@ typedef enum host_step {
 /*
  * The decision after a run that returned result, signaled saying whether a
  * signal has been caught.  A caught signal ends the loop whatever the run
- * returned.  An idle run with no wake time ends it.  That stands in for
- * the end of a run, no app with a live process or a pending restart, which
- * the health report gives and this build does not have: it is the same
- * while every process runs to its end and the port has no transfers, and it
- * is not once a process can wait in receive with no timer (tracker
+ * returned.  An idle run with no wake time ends it.  A process that waits to
+ * be started again has a wake time.  That stands in for the end of a run, no app
+ * with a live process or a pending restart, which the health report gives: it is
+ * the same while every process runs to its end and the port has no transfers, and
+ * it is not once a process can wait in receive with no timer (tracker
  * smlm_idle_end_stands_in).
  */
 host_step_t	host_loop_next(smlm_result_t result, bool signaled);
@@ -125,7 +125,10 @@ void		host_release_signals(void);
 /* The first signal caught, or 0. */
 int		host_signal(void);
 
-/* Runs p's engine until host_loop_next() ends it; returns that end. */
-host_step_t	host_loop(smlm_posix_t *p);
+/*
+ * Runs p's engine until host_loop_next() ends it; returns that end.  after is
+ * called with ctx after each run.
+ */
+host_step_t	host_loop(smlm_posix_t *p, void (*after)(void *ctx), void *ctx);
 
 #endif /* !SMLM_HOST_LOOP_H */

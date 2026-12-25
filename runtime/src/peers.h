@@ -33,8 +33,11 @@
  * SMLM_PEERS_SEED_FIRING_WAKES_NOBODY, SMLM_PEERS_SEED_ENDED_REPEATS,
  * SMLM_PEERS_SEED_DEAD_WAITS, SMLM_PEERS_SEED_ANY_DEVICE,
  * SMLM_PEERS_SEED_TIMEOUT_LEAVES_TARGET, SMLM_PEERS_SEED_REPLY_WAKES_NOBODY,
- * SMLM_PEERS_SEED_SERIAL_WRAPS, SMLM_PEERS_SEED_HALTED_REACHED and
- * SMLM_PEERS_SEED_CLOSED_FIRST plant a fault
+ * SMLM_PEERS_SEED_SERIAL_WRAPS, SMLM_PEERS_SEED_HALTED_REACHED,
+ * SMLM_PEERS_SEED_CLOSED_FIRST, SMLM_PEERS_SEED_STACK_STAYS,
+ * SMLM_PEERS_SEED_DEADLINE_LAST,
+ * SMLM_PEERS_SEED_RESTART_IN_WAIT,
+ * SMLM_PEERS_SEED_WAIT_STAYS and SMLM_PEERS_SEED_SERIAL_AFRESH plant a fault
  * that the tests must catch.
  */
 
@@ -50,6 +53,7 @@
 #include "mailbox.h"
 #include "object.h"
 #include "registrations.h"
+#include "restarts.h"
 #include "scheduler.h"
 #include "timers.h"
 
@@ -68,21 +72,28 @@ struct smlm_inbox {
 
 /*
  * What the engine keeps of a process outside its block: the process while it
- * has steps to run, NULL once it has ended, by the call end; its stack, whose
+ * has steps to run, NULL once it has ended, by the call end; home, where every
+ * process of the slot has its record; its stack, whose
  * words stay as the end left them; its mailbox, in its block, or NULL; and the
  * generation, which counts the ends of the slot's processes, so that no
  * address of an ended one names what the slot holds later.  serial is the last
  * that a reply target of the slot was given, by whichever of its processes, and
  * nothing sets it back: so no two targets of a slot share one, and once the
  * serials are spent the slot opens no further target.  timers_end is one
- * past the number of its last timer entry in the app, which is that of its wait,
- * a receive's deadline or a sleep; those of its registrations come before it.
+ * past the number of its last timer entry in the app: those of its registrations
+ * come first, then that of the wait that its process is in, a receive's deadline
+ * or a sleep (smlm_slot_wait_entry), and then, in a slot with restarts, NULL for
+ * a class that never does, that of the wait before a restart, which is armed only
+ * while the slot is empty and waits (smlm_slot_restart_entry).
  * objects is the object memory in its block, or NULL before its first process.
  * cleanup is the units that the cleanup of its last process still owes, 0 once
  * the slot is empty, and discarded what that cleanup has counted, saturating:
  * the messages, firings and answers that the process never took.  While units
  * are owed, nothing but they changes the mailbox, the registrations or the
  * object memory.
+ * starting is what a live process owes before its first instruction, 0 once it
+ * has run one: SMLM_STARTING_CLEARED, and above that the units that clear its
+ * stack.
  * held is the devices of whichever process the slot has, the first of their rows
  * in the engine's record, or NULL.  class_index is the class of a slot whose
  * process the load started, and end_pc the place of the instruction by which the
@@ -92,6 +103,8 @@ typedef struct smlm_process_slot smlm_process_slot_t;
 
 struct smlm_process_slot {
 	smlm_process_t	*process;
+	smlm_process_t	*home;
+	smlm_restarts_t	*restarts;
 	const uint32_t	*stack;
 	smlm_inbox_t	*inbox;
 	smlm_objects_t	*objects;
@@ -102,6 +115,7 @@ struct smlm_process_slot {
 	uint32_t	 class_index;
 	uint32_t	 end_pc;
 	uint32_t	 cleanup;
+	uint32_t	 starting;
 	uint32_t	 discarded;
 	uint32_t	 end_base;
 	smlm_call_t	 end;
@@ -120,6 +134,28 @@ struct smlm_process_slot {
  */
 #define	SMLM_CLEANUP_MEMORY	1u
 #define	SMLM_CLEANUP_RING	2u
+
+/* The stack of a live process that has run nothing is clear. */
+#define	SMLM_STARTING_CLEARED	1u
+
+/* The number of the timer entry of the wait that the process in s is in. */
+static inline uint32_t
+smlm_slot_wait_entry(const smlm_process_slot_t *s)
+{
+#ifndef SMLM_PEERS_SEED_DEADLINE_LAST
+	return (s->timers_end - 1 - (s->restarts != NULL));
+#else
+	/* Seeded fault: a process's wait is armed where the restart's is. */
+	return (s->timers_end - 1);
+#endif
+}
+
+/* The number of the timer entry of the wait before a restart of s, which has one. */
+static inline uint32_t
+smlm_slot_restart_entry(const smlm_process_slot_t *s)
+{
+	return (s->timers_end - 1);
+}
 
 static_assert(SMLM_IMAGE_FIRST_GENERATION == 0,
     "a cleared slot has the generation of its first process");
@@ -220,16 +256,23 @@ smlm_peer_of_service(const smlm_peers_t *peers, uint32_t service)
 	return (smlm_peer_live(peers, peers->services[service]));
 }
 
+/* Whether no process can begin in the slot: its generations or serials are spent. */
+static inline bool
+smlm_process_slot_retired(const smlm_process_slot_t *s)
+{
+	return (s->generation == SMLM_LAST_GENERATION ||
+	    s->serial == SMLM_LAST_SERIAL);
+}
+
 /*
  * Whether a process may begin in the slot: it has none, the cleanup of its last
- * one is done, and it is not retired, its generation or its serials spent.
+ * one is done, and it is not retired.
  */
 static inline bool
 smlm_process_slot_can_begin(const smlm_process_slot_t *s)
 {
 	return (s->process == NULL && s->cleanup == 0 &&
-	    s->generation != SMLM_LAST_GENERATION &&
-	    s->serial != SMLM_LAST_SERIAL);
+	    !smlm_process_slot_retired(s));
 }
 
 /*
@@ -249,6 +292,7 @@ smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
 	/* Seeded fault: without this, an address reaches the next process. */
 	s->generation++;
 #endif
+	s->starting = 0;
 	s->discarded = 0;
 	s->cleanup = s->inbox == NULL ? SMLM_CLEANUP_MEMORY :
 	    SMLM_CLEANUP_RING + s->inbox->registrations.count;
@@ -258,12 +302,37 @@ smlm_process_slot_end(smlm_process_slot_t *s, smlm_call_t end)
  * A unit of the cleanup that slot slot owes, in the memory of an app of code:
  * it clears one registration slot and takes its due time out, or removes at most
  * SMLM_SCHED_CLEANUP_RECORDS records of the ring, or resets the object memory.
- * Returns whether the slot owes more; without, a process can begin in it with
- * nothing of an earlier one: its generation, its serial and the tokens of its
+ * The last one arms the wait of a slot whose restart is decided, in an app that
+ * has not halted, and drops the restart in one that has.  Returns whether the
+ * slot owes more; without, a process can begin in it with nothing of an earlier
+ * one: its generation, its serial and the tokens of its
  * registration slots go on, and its stack is as the end left it.
  */
 [[nodiscard]] bool	smlm_peers_clean(const smlm_peers_t *peers,
     uint32_t slot, const smlm_code_t *code);
+
+/*
+ * Begins the next process in slot slot, in which one may
+ * (smlm_process_slot_can_begin), and wakes it, in constant work: everything that
+ * finds a process finds this one from here on, and its first units are those of
+ * smlm_peers_clear().  It takes over the cleanup's object memory, ring and
+ * registration slots as they are.
+ */
+void	smlm_peers_begin(const smlm_peers_t *peers, uint32_t slot);
+
+/*
+ * A unit of the start of the live process in s, whose stack is not clear: clears
+ * SMLM_SCHED_CLEARING_WORDS words of it, or what is left.  Returns whether more
+ * are to be cleared; without, the process can run.
+ */
+[[nodiscard]] bool	smlm_peers_clear(smlm_process_slot_t *s);
+
+/*
+ * Drops the restart that slot slot, without a process and of an app that has
+ * halted, waits for, and takes its due time out.  Changes nothing in a slot that
+ * waits for none.
+ */
+void	smlm_peers_cancel_restart(const smlm_peers_t *peers, uint32_t slot);
 
 /*
  * Writes to the two words at to the address of the process in slot slot, zeros
@@ -442,7 +511,8 @@ void	smlm_peers_cancel(const smlm_peers_t *peers, uint32_t slot,
  * timer fires once with the count of its due times that the clock has reached,
  * and its entry goes to the first later one, or out where it fires once.
  * Either wakes the process; where that has ended or its app has halted, the
- * entry is taken out and nothing else happens.
+ * entry is taken out and nothing else happens.  The end of the wait before a
+ * restart begins the process.
  */
 void	smlm_peers_serve_timer(const smlm_peers_t *peers, uint32_t slot,
     uint32_t number);

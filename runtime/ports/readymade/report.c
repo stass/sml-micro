@@ -140,7 +140,8 @@ app_word(uint32_t state)
 
 	(void)smlm_slot_app_state_lookup(state == SMLM_APP_ADMITTED ?
 	    SMLM_SLOT_APP_STATE_ADMITTED : state == SMLM_APP_RUNNING ?
-	    SMLM_SLOT_APP_STATE_RUNNING : SMLM_SLOT_APP_STATE_STOPPED, &info);
+	    SMLM_SLOT_APP_STATE_RUNNING : state == SMLM_APP_ESCALATED ?
+	    SMLM_SLOT_APP_STATE_ESCALATED : SMLM_SLOT_APP_STATE_STOPPED, &info);
 	return (info.name);
 }
 
@@ -150,7 +151,8 @@ process_word(uint32_t state)
 	smlm_slot_process_state_info_t info = { .name = "" };
 
 	(void)smlm_slot_process_state_lookup(state == SMLM_PROCESS_LIVE ?
-	    SMLM_SLOT_PROCESS_STATE_LIVE : SMLM_SLOT_PROCESS_STATE_STOPPED,
+	    SMLM_SLOT_PROCESS_STATE_LIVE : state == SMLM_PROCESS_RESTARTING ?
+	    SMLM_SLOT_PROCESS_STATE_RESTARTING : SMLM_SLOT_PROCESS_STATE_STOPPED,
 	    &info);
 	return (info.name);
 }

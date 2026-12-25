@@ -95,6 +95,10 @@ struct smlm_process {
 	smlm_isa_fault_t	 fault;		/* when faulted */
 	const smlm_peers_t	*peers;		/* NULL when it is alone */
 	uint32_t		 slot;		/* its own among peers */
+	/* What the next process in its place starts with, as this one did. */
+	smlm_code_units_t	 entry;
+	uint32_t		 scratch_bytes;
+	uint32_t		 devices;
 };
 
 _Static_assert(sizeof(smlm_process_t) <= sizeof(smlm_process_storage_t),

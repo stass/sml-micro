@@ -954,6 +954,13 @@ engine_open(smlm_posix_t **p, smlm_engine_t **e, void **arena)
 	    smlm_start(*e) == SMLM_OK);
 }
 
+/* Counts the runs of a loop. */
+static void
+count_run(void *ctx)
+{
+	++*(uint32_t *)ctx;
+}
+
 /*
  * A signal caught before the loop has requested a stop and rung the
  * doorbell, so the loop ends on its first run, by the signal, and the
@@ -965,13 +972,15 @@ signal_ends_loop(smlm_unit_t *unit)
 	smlm_engine_t *e;
 	smlm_posix_t *p;
 	void *arena;
+	uint32_t runs = 0;
 
 	SMLM_CHECK(unit, engine_open(&p, &e, &arena));
 	SMLM_CHECK_EQ(unit, host_catch_signals(e, p), 0);
 	SMLM_CHECK_EQ(unit, host_signal(), 0);
 	SMLM_CHECK_EQ(unit, raise(SIGTERM), 0);
 	SMLM_CHECK_EQ(unit, host_signal(), SIGTERM);
-	SMLM_CHECK_EQ(unit, host_loop(p), HOST_END_SIGNALED);
+	SMLM_CHECK_EQ(unit, host_loop(p, count_run, &runs), HOST_END_SIGNALED);
+	SMLM_CHECK(unit, runs > 0);
 	/* The handler must not reach the engine once it is gone. */
 	host_release_signals();
 	smlm_posix_destroy(p);

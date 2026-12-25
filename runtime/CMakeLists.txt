@@ -268,6 +268,7 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/devices.c
 		${PROJECT_SOURCE_DIR}/src/refusal_text.c
 		${PROJECT_SOURCE_DIR}/src/peers.c
+		${PROJECT_SOURCE_DIR}/src/restarts.c
 		${PROJECT_SOURCE_DIR}/src/process_block.c
 		${PROJECT_SOURCE_DIR}/src/registrations.c
 		${PROJECT_SOURCE_DIR}/src/ring.c

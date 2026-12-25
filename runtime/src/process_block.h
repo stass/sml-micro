@@ -81,28 +81,19 @@ bool		smlm_process_block(const smlm_class_t *c,
  * function, and the words of the devices that the slot holds in the first slots
  * of its frame, so each process of a slot starts with the same.  Returns the
  * start's outcome, refused by the class rule that c breaks against code, which
- * leaves the slot as it was.
+ * leaves the slot as it was.  Each later process of the slot begins in the same
+ * bytes (smlm_peers_begin).
  */
 smlm_start_outcome_t smlm_process_block_start(const smlm_process_block_t *block,
     void *base, const smlm_class_t *c, const smlm_code_t *code,
     const smlm_peers_t *peers, uint32_t slot);
 
 /*
- * Starts the next process in slot slot, which must be empty
- * (smlm_process_slot_can_begin): one that smlm_process_block_start() started there
- * with the same arguments has ended and is cleaned up.  Of the block it writes
- * the process's storage and its stack alone, and relies on the cleanup for the
- * object memory, the ring and the registration slots.
- */
-smlm_start_outcome_t smlm_process_block_begin(const smlm_process_block_t *block,
-    void *base, const smlm_class_t *c, const smlm_code_t *code,
-    const smlm_peers_t *peers, uint32_t slot);
-
-/*
  * Where the processes of an app lie in the blocks its load takes: the record
  * of its processes, the table of their slots, the words that hold a ready bit
- * for each, those that hold the slot of each service, and the due times of the
- * processes' timer entries, in the NORMAL block; then the blocks of each
+ * for each, those that hold the slot of each service, the due times of the
+ * processes' timer entries, and the records of the restarts of the slots that have
+ * any, in the NORMAL block; then the blocks of each
  * class, in the block of its memory class. normal and fast are the bytes laid
  * out so far.
  */
@@ -114,18 +105,19 @@ struct smlm_app_layout {
 	size_t	ready_at;
 	size_t	services_at;
 	size_t	timers_at;
+	size_t	restarts_at;
 	size_t	normal;
 	size_t	fast;
 };
 
 /*
- * Begins the layout of an app of slots process slots, services services and
- * timers timer entries, whose tables follow the first at bytes of its NORMAL
- * block.  Returns false, with *l unchanged, when
+ * Begins the layout of an app of slots process slots, services services, timers
+ * timer entries and restarts bytes of records of restarts, whose tables follow the
+ * first at bytes of its NORMAL block.  Returns false, with *l unchanged, when
  * the size passes the target's.
  */
 bool		smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
-    uint32_t timers, smlm_app_layout_t *l);
+    uint32_t timers, size_t restarts, smlm_app_layout_t *l);
 
 /*
  * The peers of an app so laid out, in the bytes at normal, which are zero:
@@ -136,13 +128,14 @@ smlm_peers_t	*smlm_app_peers(const smlm_app_layout_t *l, void *normal,
 
 /*
  * The timer entries that each process of class c has: one for each of its
- * registration slots, and then one for the wait it is in, a receive's deadline
- * or a sleep, which a process without a mailbox can be in too.
+ * registration slots, then one for the wait it is in, a receive's deadline or a
+ * sleep, which a process without a mailbox can be in too, and then, in a class
+ * that restarts, one for the wait before a restart.
  */
 static inline uint32_t
-smlm_class_timers(const smlm_class_t *c)
+smlm_class_timers(const smlm_class_t *c, bool restarts)
 {
-	return (c->registrations + 1);
+	return (c->registrations + 1 + restarts);
 }
 
 /*

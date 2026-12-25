@@ -712,7 +712,7 @@ test_load_reserves_processes(smlm_unit_t *unit)
 	size_t kept;
 
 	/* Each slot, a spawned one's too, has the entry of its wait. */
-	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 6, 1, 6, &l));
+	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 6, 1, 6, 0, &l));
 	for (size_t i = 0; i < 3; i++)
 		SMLM_CHECK(unit, smlm_process_block(&classes[i], 0, &b) &&
 		    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, b.bytes,
@@ -884,7 +884,7 @@ test_load_reserves_mailboxes(smlm_unit_t *unit)
 	sections = smlm_image_sections(&c);
 	SMLM_CHECK_EQ(unit, smlm_load_demand(&sections, &demand), SMLM_OK);
 	SMLM_CHECK(unit, smlm_app_layout(normal_kept(), 2, 0,
-	    2 * smlm_class_timers(&class), &l) &&
+	    2 * smlm_class_timers(&class, false), 0, &l) &&
 	    smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL, fires.bytes, 2,
 	    &run) && demand.normal == l.normal);
 	cfg.normal_bytes = (uint32_t)(round_up(demand.normal) +
@@ -901,8 +901,8 @@ test_load_reserves_mailboxes(smlm_unit_t *unit)
 }
 
 /*
- * A class that restarts its processes, which nothing here does, is refused as
- * unsupported once the section's rules have passed, and an entry of the table
+ * A class whose fault restarts the whole app, which nothing here does, is refused
+ * as unsupported once the section's rules have passed, and an entry of the table
  * of restarts that breaks one is no image; both give the reservation back.
  */
 static void
@@ -911,7 +911,7 @@ test_load_refuses_restarts(smlm_unit_t *unit)
 	const smlm_class_t class = { .stack_bytes = 1024,
 	    .heap_space_bytes = 256, SMLM_STARTS(1) };
 	uint32_t restart[] = {
-	    SMLM_IMAGE_FAULT_POLICY_RESTART << 16 |
+	    SMLM_IMAGE_FAULT_POLICY_RESTART_APP << 16 |
 	    SMLM_IMAGE_EXIT_POLICY_STOP << 24, 16, 1000 };
 	const size_t words = sizeof(restart) / sizeof(restart[0]);
 	image_t plain = app(&class, 1), image;

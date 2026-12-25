@@ -119,7 +119,6 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	smlm_function_t entry;
 	smlm_process_t *p;
 	smlm_start_t request;
-	uint32_t i;
 
 	request = *start;
 	if (request.objects != NULL &&
@@ -129,30 +128,52 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	    request.devices, &entry, &rule))
 		return ((smlm_start_outcome_t){ .refused = rule });
 
-	for (i = 0; i < request.stack_words.raw; i++)
-		request.stack[i] = 0;
-#ifndef SMLM_INTERP_SEED_DEVICES_UNWRITTEN
-	/* Seeded fault: without this, every word names the first device. */
-	for (i = 0; i < request.devices; i++)
-		request.stack[i] = i;
-#endif
-
 	p = cleared(storage);
 	p->code = smlm_code_copy(request.code, &p->code_storage);
 	p->stack = request.stack;
 	p->stack_words = request.stack_words;
 	/* The steps read the shape table through the process's own copy. */
 	p->objects = request.objects;
-	p->regions = smlm_regions_init(&p->regions_storage,
-	    request.scratch_bytes);
-	if (p->objects != NULL)
-		smlm_objects_bind(p->objects, p->code, p->regions);
 	p->peers = request.objects != NULL ? request.peers : NULL;
 	p->slot = request.slot;
-	p->pc = entry.entry;
-	p->status = SMLM_ISA_STATUS_READY;
+	p->entry = entry.entry;
+	p->scratch_bytes = request.scratch_bytes;
+	p->devices = request.devices;
+	smlm_process_again(p);
+	smlm_process_clear_stack(p, 0, p->stack_words.raw);
 	*process = p;
 	return ((smlm_start_outcome_t){ .started = true });
+}
+
+void
+smlm_process_again(smlm_process_t *p)
+{
+	p->regions = smlm_regions_init(&p->regions_storage, p->scratch_bytes);
+	if (p->objects != NULL)
+		smlm_objects_bind(p->objects, p->code, p->regions);
+	p->pc = p->entry;
+	p->base = smlm_words(0);
+	p->status = SMLM_ISA_STATUS_READY;
+	p->value = 0;
+	p->fault = 0;
+}
+
+void
+smlm_process_clear_stack(smlm_process_t *p, uint32_t from, uint32_t to)
+{
+	for (uint32_t i = from; i < to; i++)
+#ifndef SMLM_INTERP_SEED_DEVICES_UNWRITTEN
+		/* Seeded fault: without this, every word names the first device. */
+		p->stack[i] = i < p->devices ? i : 0;
+#else
+		p->stack[i] = 0;
+#endif
+}
+
+uint32_t
+smlm_process_stack_words(const smlm_process_t *p)
+{
+	return (p->stack_words.raw);
 }
 
 /* A table made of the generated list has an entry for every opcode byte. */

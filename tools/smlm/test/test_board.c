@@ -917,6 +917,23 @@ test_stay_faults(smlm_unit_t *unit)
 	    "The process worker stopped: it ran out of heap (HeapLimit), at "
 	    "code offset 32.\n" NO_LINES));
 
+	/* A fault heard while the process waits is not said again once it runs. */
+	begin();
+	model.project = &stay_project;
+	model.interrupt_at = 60000;
+	model.says = "\n" IDENTITY "present @\napp running\n"
+	    "process 00000000 00000000 live 00000000\n"
+	    "process 00000001 00000001 restarting 00000000\n"
+	    "faulted divide_by_zero 00000010\nend\n";
+	model.later = "\n" IDENTITY "present @\napp running\n"
+	    "process 00000000 00000000 live 00000000\n"
+	    "process 00000001 00000001 live 00000001\n"
+	    "faulted divide_by_zero 00000010\nend\n";
+	SMLM_CHECK_EQ(unit, load_image(), BOARD_LEFT);
+	SMLM_CHECK(unit, heard(STAY_RUNNING
+	    "The process worker stopped: it divided by zero (DivideByZero), at "
+	    "code offset 16. It starts again; 0 so far.\n" NO_LINES));
+
 	begin();
 	model.project = &stay_project;
 	model.later = "\n" IDENTITY "present @\napp stopped\n"

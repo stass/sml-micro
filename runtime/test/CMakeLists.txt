@@ -1436,6 +1436,7 @@ target_link_libraries(test_devices PRIVATE smlm_vectors smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_replies PRIVATE smlm_container_samples)
 target_link_libraries(test_ends PRIVATE smlm_container_samples)
+target_link_libraries(test_restarts PRIVATE smlm_container_samples)
 target_link_libraries(test_turn PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
@@ -2177,6 +2178,7 @@ foreach(seed_case IN ITEMS "|"
     "SMLM_LOADER_SEED_UNBOUNDED_REGISTRATIONS|test_grown_registrations"
     "SMLM_LOADER_SEED_LIMIT_CHANGES|test_grown_limit"
     "SMLM_LOADER_SEED_UNBOUNDED_TIMERS|test_grown_timers"
+    "SMLM_LOADER_SEED_UNBOUNDED_RESTARTS|test_grown_history"
     "SMLM_LOADER_SEED_DEVICE_OF_TWO_SLOTS|test_changed_holders"
     "SMLM_BOUND_SEED_BINDING_SERVES_TWO|test_needs_alike")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
@@ -2373,7 +2375,7 @@ set(own_timer_seeds
     "REGISTRATIONS_SEED_DEAD_STAYS|test_random")
 set(reply_seeds
     "PEERS_SEED_SERIAL_WRAPS|test_quota"
-    "PROCESS_BLOCK_SEED_SERIAL_AFRESH|test_restart"
+    "PEERS_SEED_SERIAL_AFRESH|test_restart"
     "PEERS_SEED_TIMEOUT_LEAVES_TARGET|test_late|test_request"
     "PEERS_SEED_REPLY_WAKES_NOBODY|test_wakes"
     "PEERS_SEED_CLOSED_FIRST|test_owner_ended"
@@ -2436,7 +2438,7 @@ foreach(row IN LISTS deadline_variants)
 	string(REPLACE "|" ";" row "${row}")
 	list(POP_FRONT row suffix archive definition)
 	foreach(source IN ITEMS test_deadlines test_own_timers test_replies
-	    test_ends)
+	    test_ends test_restarts)
 		smlm_deadline_test(${source}_${suffix} ${source} ${archive}
 		    ${definition})
 		smlm_deadline_case(${source}_${suffix} ${source}
@@ -2462,6 +2464,25 @@ smlm_deadline_seeds(test_deadlines ${deadline_seeds})
 smlm_deadline_seeds(test_own_timers ${own_timer_seeds})
 smlm_deadline_seeds(test_replies ${reply_seeds})
 smlm_deadline_seeds(test_ends ${end_seeds})
+# And so do restarts (test_restarts.c): a wait that does not grow; a history that a
+# restart clears, or that runs by the clock; a slot without identities that waits;
+# a stack that keeps what the last process computed; and a wait that a halt
+# passes, or whose due time it leaves; a process's wait in its place, and it in
+# that of a process's wait; and a clearing that no poll divides.
+set(restart_seeds
+    "RESTARTS_SEED_WAIT_CONSTANT|test_comes_back"
+    "RESTARTS_SEED_HISTORY_CLEARED|test_comes_back|test_window"
+    "RESTARTS_SEED_WALL_CLOCK|test_comes_back"
+    "RESTARTS_SEED_RETIRED_BEGINS|test_retired"
+    "PEERS_SEED_STACK_STAYS|test_begins_clean"
+    "PEERS_SEED_TIMERS_STAY|test_begins_clean"
+    "PEERS_SEED_GENERATION_KEPT|test_begins_clean"
+    "PEERS_SEED_WAIT_STAYS|test_halt_cancels"
+    "PEERS_SEED_DEADLINE_LAST|test_deadline|test_sleeps_and_restarts"
+    "PEERS_SEED_RESTART_IN_WAIT|test_sleeps_and_restarts|test_due_together"
+    "ENGINE_SEED_CLEARING_UNPOLLED|test_stop_while_clearing"
+    "ENGINE_SEED_HALT_PASSES_WAITING|test_halt_cancels")
+smlm_deadline_seeds(test_restarts ${restart_seeds})
 
 # Calls on devices (test_devices.c): over the archives of test_messages, one for
 # each dispatch strategy; and the seeded faults, each a runtime archive compiled

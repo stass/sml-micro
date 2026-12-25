@@ -51,7 +51,15 @@ struct smlm_exchange {
 size_t	smlm_exchange_image(const smlm_exchange_t *p, uint32_t limit,
     uint8_t *out, size_t room);
 
-/* The same with a shape section of shape_words words at shapes. */
+/*
+ * smlm_exchange_image() of an app whose classes restart as the restart_count
+ * entries at restarts say, at most four, in the order of the classes.
+ */
+size_t	smlm_restarting_exchange_image(const smlm_exchange_t *p,
+    const smlm_restart_t *restarts, uint32_t restart_count, uint32_t limit,
+    uint8_t *out, size_t room);
+
+/* smlm_exchange_image() with a shape section of shape_words words at shapes. */
 size_t	smlm_shaped_exchange_image(const smlm_exchange_t *p,
     const uint32_t *shapes, uint32_t shape_words, uint32_t limit,
     uint8_t *out, size_t room);

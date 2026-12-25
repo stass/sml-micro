@@ -175,6 +175,9 @@ smlm_err	smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 bool		smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes,
     size_t size);
 
+/* The ticks a second of the clock that the port reads. */
+uint32_t	smlm_engine_tick_hz(const smlm_engine_t *e);
+
 /* The configuration's table of kinds, and in *count its entries. */
 const smlm_kind_t *smlm_engine_kinds(const smlm_engine_t *e, uint32_t *count);
 

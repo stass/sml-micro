@@ -37,6 +37,17 @@ M0 in progress (repo + skeletons). Today:
 * Case that names message descriptors: `IsaSamples::DESCRIPTOR_CASES`; its
   vectors = `smlm_message_vectors`, each with a schema section
   (`isa_schemas`, tools/gen/vectors.rb).
+* Restart of a process: decision + history + wait length = `runtime/src/restarts.c`
+  (no clock, no timer, no app), called by `end_process` (engine.c); wait armed by
+  the last cleanup unit, served by `smlm_peers_serve_timer` -> `smlm_peers_begin`;
+  stack cleared by `clear_stack` units (`slot->starting` counts them); record per
+  slot of a restarting class after the due times (`smlm_app_layout`). Due-time
+  positions of a slot: registrations, its process's wait (a receive's deadline or
+  a sleep; `smlm_slot_wait_entry`), then restart wait where the class restarts
+  (`smlm_slot_restart_entry`): never write `timers_end - 1`. From an image in a
+  test: `p.restarts` of `timed_programs.h`, `smlm_sample_restarting_app`. Test
+  `test_restarts.c`; model `spec/lifecycle/restarts.dl`; example `examples/restart`,
+  run in logical time by `apps.rb` `restart_example`.
 * An app's processes as a step reaches them = `runtime/src/peers.h`
   (`smlm_peers_t`: slots w/ generation + `smlm_inbox_t`, slot of each service;
   `smlm_peer_at`, `smlm_peer_of_service` = the only way from a word to a
@@ -50,7 +61,7 @@ M0 in progress (repo + skeletons). Today:
   a send (`smlm_peers_send`: receiver found anew, walk, commit) and of a receive
   (`smlm_peers_receive`: head of the ring read anew, walk; origin + removal in
   the last), `smlm_peers_pending` = what prices a receive). The loader fills it,
-  `smlm_process_block_start` a slot of it, `smlm_process_block_begin` the next
+  `smlm_process_block_start` a slot of it, `smlm_peers_begin` (peers.c) the next
   process, where `smlm_process_slot_can_begin` (relies on the cleanup); a
   process started without = alone (vectors, `differential_runner`). Test: `test_messages.c` (hand-built images,
   each dispatch strategy, seeds `test_messages_*_seed_*`); a send or a receive
@@ -75,7 +86,7 @@ M0 in progress (repo + skeletons). Today:
   `call_device:` in `stack_targets.txt`, its reset on `reset_tranche:`. A
   holder's end: one `reset` per device, a mandatory tranche each
   (`smlm_engine_mandatory` = the app's account); a restart in a test =
-  `smlm_process_block_begin` in the slot + `smlm_sched_wake`. Fuel of a run in
+  `restart_limit` of `test_devices.c`'s app. Fuel of a run in
   which a process ends: `test/cleanup_fuel.h`.
 * Timers of a process (TIMER, CANCEL) = `smlm_peers_timer` (a step of the
   message's walk, `pack_step` shared w/ the send; the last one takes the slot,

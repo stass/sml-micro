@@ -145,7 +145,7 @@ host_signal(void)
 }
 
 host_step_t
-host_loop(smlm_posix_t *p)
+host_loop(smlm_posix_t *p, void (*after)(void *ctx), void *ctx)
 {
 	smlm_result_t result;
 	host_step_t step;
@@ -165,6 +165,7 @@ host_loop(smlm_posix_t *p)
 			    strerror(error));
 			abort();
 		}
+		after(ctx);
 		step = host_loop_next(result, caught != 0);
 		if (step == HOST_WAIT) {
 			smlm_posix_idle(p, result.wake);

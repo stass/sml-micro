@@ -166,6 +166,23 @@ smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
     smlm_process_storage_t *storage, smlm_process_t **process);
 
 /*
+ * Makes p, which has ended, a process that has run nothing, as its start did but
+ * for the stack: every word of that is to be cleared by smlm_process_clear_stack()
+ * before p is run.  Its object memory is as smlm_objects_reset() left it.  The
+ * work is constant.
+ */
+void	smlm_process_again(smlm_process_t *p);
+
+/*
+ * Writes the words from to to - 1 of p's stack, at most its count, as a process
+ * finds them: the number of a device in each word that names one, else zero.
+ */
+void	smlm_process_clear_stack(smlm_process_t *p, uint32_t from, uint32_t to);
+
+/* The words of p's stack. */
+uint32_t	smlm_process_stack_words(const smlm_process_t *p);
+
+/*
  * Runs a process on a quantum of fuel.  Each step is charged its cost before
  * it has any effect, and
  * runs only if the cost fits the fuel left.  The call returns when the

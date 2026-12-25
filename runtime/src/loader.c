@@ -75,6 +75,9 @@ typedef struct load {
 	uint32_t		 started;
 	uint32_t		 services;
 	uint32_t		 timers;
+	/* Of the records of the slots whose class restarts. */
+	size_t			 restart_bytes;
+	uint32_t		 tick_hz;
 	/* The most registration slots of a process of any class. */
 	uint32_t		 registrations;
 	smlm_app_figures_t	 app;
@@ -114,6 +117,9 @@ static smlm_err	load_image(smlm_engine_t *e, const smlm_image_t *image,
 static const smlm_kind_t **needs_of(const load_t *load,
     const smlm_grant_t *grant);
 static smlm_err	plan(load_t *load, smlm_demand_t *demand);
+static bool	supported(const smlm_restart_t *stated);
+static bool	restarts(const load_t *load, uint32_t index, uint32_t *next,
+    smlm_restart_t *stated);
 static size_t	round_up(size_t bytes);
 static smlm_err	start_processes(const load_t *load,
     const smlm_grant_t *grant, smlm_admitted_t *out);
@@ -223,6 +229,38 @@ has_service(const smlm_class_t *c)
 }
 
 /*
+ * Whether the engine does what stated asks for: it restarts a process and not
+ * the whole app.  The figures are judged again with it, since the bytes that the
+ * rules passed may have changed.
+ */
+static bool
+supported(const smlm_restart_t *stated)
+{
+	return (stated->on_fault != SMLM_IMAGE_FAULT_POLICY_RESTART_APP &&
+	    stated->window_ms != 0 &&
+	    stated->limit >= SMLM_IMAGE_LEAST_RESTART_LIMIT &&
+	    stated->limit <= SMLM_IMAGE_GREATEST_RESTART_LIMIT);
+}
+
+/*
+ * Whether class index of the load restarts, by the entry of the table of restarts
+ * at *next, which this moves past it: the entries stand in the order of the
+ * classes.
+ */
+static bool
+restarts(const load_t *load, uint32_t index, uint32_t *next,
+    smlm_restart_t *stated)
+{
+	if (*next == load->app.restart_count)
+		return (false);
+	*stated = smlm_restart_at(&load->sections, *next);
+	if (stated->class_index != index)
+		return (false);
+	++*next;
+	return (true);
+}
+
+/*
  * Lays out the blocks of class index of the load after those l holds, in the
  * memory class it names.  False when a block, or the layout with them, is too
  * large for any arena.
@@ -259,7 +297,11 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 	const smlm_sections_t *sections = &load->sections;
 	uint8_t *base, *normal = grant->normal;
 	uint32_t *services;
-	uint32_t next = 0, timers = 0, needs = 0;
+	uint32_t next = 0, timers = 0, needs = 0, restart = 0;
+	size_t restart_bytes = 0;
+	smlm_restart_t stated;
+	uint8_t *records;
+	bool again;
 	const smlm_held_t *held;
 	smlm_peers_t *peers;
 	smlm_app_layout_t l;
@@ -268,8 +310,9 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 	if (sections->class_count == 0)
 		return (SMLM_OK);
 	if (!smlm_app_layout(load->tables, load->slots, load->services,
-	    load->timers, &l))
+	    load->timers, load->restart_bytes, &l))
 		return (SMLM_ERR_MEMORY);
+	records = normal + l.restarts_at;
 	peers = smlm_app_peers(&l, normal, load->slots);
 	if (load->registrations > 0)
 		peers->registrations = load->registrations;
@@ -312,9 +355,17 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 		if (p.class.registrations > load->registrations)
 			return (SMLM_ERR_IMAGE);
 #endif
+		again = restarts(load, i, &restart, &stated);
 #ifndef SMLM_LOADER_SEED_UNBOUNDED_TIMERS
 		if ((uint64_t)started_slots(&p.class) *
-		    smlm_class_timers(&p.class) > load->timers - timers)
+		    smlm_class_timers(&p.class, again) > load->timers - timers)
+			return (SMLM_ERR_IMAGE);
+#endif
+#ifndef SMLM_LOADER_SEED_UNBOUNDED_RESTARTS
+		/* Seeded fault: without this, a longer history leaves its table. */
+		if (again && (!supported(&stated) ||
+		    started_slots(&p.class) * (uint64_t)smlm_restarts_bytes(
+		    stated.limit) > load->restart_bytes - restart_bytes))
 			return (SMLM_ERR_IMAGE);
 #endif
 		/* A class that gained needs reads no row past those bound. */
@@ -356,8 +407,15 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 #endif
 				return (SMLM_ERR_IMAGE);
 			peers->slots[next].class_index = i;
-			timers += smlm_class_timers(&p.class);
+			timers += smlm_class_timers(&p.class, again);
 			peers->slots[next].timers_end = timers;
+			if (again) {
+				peers->slots[next].restarts =
+				    (void *)(records + restart_bytes);
+				smlm_restarts_init(peers->slots[next].restarts,
+				    &stated, load->tick_hz);
+				restart_bytes += smlm_restarts_bytes(stated.limit);
+			}
 			next++;
 			base += p.run.stride;
 		}
@@ -374,6 +432,7 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 #endif
 	}
 	return (next == load->started && needs == load->app.need_count &&
+	    restart == load->app.restart_count &&
 	    peers->service_count == load->services ? SMLM_OK : SMLM_ERR_IMAGE);
 }
 
@@ -523,13 +582,13 @@ plan(load_t *load, smlm_demand_t *demand)
 	smlm_refusal_t refusal;
 	smlm_class_t c;
 	placed_t p;
-	uint64_t timers = 0;
+	uint64_t timers = 0, restart_bytes = 0;
+	uint32_t restart = 0;
+	smlm_restart_t stated;
+	bool again;
 
 	if (!smlm_quotas_stated(sections, &load->app, &refusal))
 		return (SMLM_ERR_IMAGE);
-	/* Nothing here starts an ended process again. */
-	if (load->app.restart_count != 0)
-		return (SMLM_ERR_UNSUPPORTED);
 	/*
 	 * No size can overflow: the map of a function is at most 2^21 bytes,
 	 * and the start map of the constants one bit for each word of a
@@ -558,8 +617,15 @@ plan(load_t *load, smlm_demand_t *demand)
 		load->slots += c.slots;
 		load->started += started_slots(&c);
 		load->services += has_service(&c);
-		/* Below 2^32 slots of at most 2^16 entries: below 2^48. */
-		timers += (uint64_t)c.slots * smlm_class_timers(&c);
+		again = restarts(load, i, &restart, &stated);
+		if (again && !supported(&stated))
+			return (SMLM_ERR_UNSUPPORTED);
+		/* At most 16 restarts of each of fewer than 2^32 slots. */
+		if (again)
+			restart_bytes += started_slots(&c) *
+			    (uint64_t)smlm_restarts_bytes(stated.limit);
+		/* Below 2^32 slots of at most 2^16 + 1 entries: below 2^49. */
+		timers += (uint64_t)c.slots * smlm_class_timers(&c, again);
 		if (c.registrations > load->registrations)
 			load->registrations = c.registrations;
 	}
@@ -573,8 +639,11 @@ plan(load_t *load, smlm_demand_t *demand)
 	if (timers > SMLM_DUE_TIMES_MAX)
 		return (SMLM_ERR_MEMORY);
 	load->timers = (uint32_t)timers;
+	if (restart_bytes > SIZE_MAX)
+		return (SMLM_ERR_MEMORY);
+	load->restart_bytes = (size_t)restart_bytes;
 	if (!smlm_app_layout(load->tables, load->slots, load->services,
-	    load->timers, &load->end))
+	    load->timers, load->restart_bytes, &load->end))
 		return (SMLM_ERR_MEMORY);
 	for (uint32_t i = 0; i < sections->class_count; i++)
 		if (!place(load, i, &load->end, &p))
@@ -621,6 +690,7 @@ load_image(smlm_engine_t *e, const smlm_image_t *image, load_t *load,
 
 	load->sections = smlm_image_sections(&container);
 	load->sections.kinds = smlm_engine_kinds(e, &load->sections.kind_count);
+	load->tick_hz = smlm_engine_tick_hz(e);
 	err = plan(load, &demand);
 	if (err == SMLM_OK)
 		err = check_bindings(load, refusal);

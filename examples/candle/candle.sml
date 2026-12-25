@@ -40,7 +40,9 @@ fun count n = count (if n = 1000 then 0 else n + 1)
 fun busy ((), _) = count 0
 
 
-(* This process divides by zero after ten seconds.  That ends it, and it alone. *)
+(* This process divides by zero after ten seconds.  That ends it, and it alone.
+   candle.toml asks for it to be started again, so ten seconds later it does the
+   same once more. *)
 
 fun share (cakes, guests) = cakes div guests
 

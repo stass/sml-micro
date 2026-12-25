@@ -39,7 +39,7 @@ smlm_nrf54l15_context_start = SMLM_NRF54L15_CONTEXT_START;
  * report beside each ELF) rounded up to 512 bytes; the build fails when a
  * firmware's bound exceeds its stack.
  */
-SMLM_NRF54L15_STACK_BYTES = 3K;
+SMLM_NRF54L15_STACK_BYTES = 3584;
 SMLM_NRF54L15_FAULT_STACK_BYTES = 1K;
 
 /* The most RAM that the interpreter's loop and its table may take. */

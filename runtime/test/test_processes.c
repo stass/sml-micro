@@ -152,7 +152,7 @@ crew_timers(const crew_t *c)
 	uint32_t n = 0;
 
 	for (uint32_t i = 0; i < c->count; i++)
-		n += smlm_class_timers(&c->members[i].class);
+		n += smlm_class_timers(&c->members[i].class, false);
 	return (n);
 }
 
@@ -169,7 +169,7 @@ lay_out(const crew_t *c, smlm_process_block_t blocks[], size_t at[])
 	smlm_app_layout_t l;
 	smlm_block_run_t run;
 
-	if (c->count > CREW_MAX || !smlm_app_layout(tables, c->count, 0, crew_timers(c), &l))
+	if (c->count > CREW_MAX || !smlm_app_layout(tables, c->count, 0, crew_timers(c), 0, &l))
 		abort();
 	for (uint32_t i = 0; i < c->count; i++) {
 		if (!smlm_process_block(&c->members[i].class, 0, &blocks[i]) ||
@@ -223,7 +223,7 @@ fill(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 		if (!smlm_process_block_start(&blocks[i], base,
 		    &c->members[i].class, out->code, out->peers, i).started)
 			return (SMLM_ERR_IMAGE);
-		timers += smlm_class_timers(&c->members[i].class);
+		timers += smlm_class_timers(&c->members[i].class, false);
 		out->peers->slots[i].timers_end = timers;
 	}
 	return (c->fail);
@@ -679,7 +679,8 @@ test_layout(smlm_unit_t *unit)
 	smlm_block_run_t run;
 
 	for (uint32_t slots = 0; slots < 70; slots++) {
-		SMLM_CHECK(unit, smlm_app_layout(4, slots, slots / 2, slots, &l));
+		SMLM_CHECK(unit, smlm_app_layout(4, slots, slots / 2, slots,
+		    slots * sizeof(smlm_restarts_t), &l));
 		SMLM_CHECK(unit, l.peers_at % SMLM_ARENA_ALIGN == 0 &&
 		    l.peers_at >= 4 && l.fast == 0);
 		SMLM_CHECK(unit, l.slots_at >= l.peers_at +
@@ -691,8 +692,10 @@ test_layout(smlm_unit_t *unit)
 		    (size_t)smlm_sched_ready_words(slots) * sizeof(uint32_t));
 		SMLM_CHECK(unit, l.timers_at % alignof(uint64_t) == 0 &&
 		    l.timers_at >= l.services_at +
-		    slots / 2 * sizeof(uint32_t) &&
-		    l.normal == l.timers_at + slots * SMLM_DUE_TIME_BYTES);
+		    slots / 2 * sizeof(uint32_t));
+		SMLM_CHECK(unit, l.restarts_at % alignof(smlm_restarts_t) == 0 &&
+		    l.restarts_at >= l.timers_at + slots * SMLM_DUE_TIME_BYTES &&
+		    l.normal == l.restarts_at + slots * sizeof(smlm_restarts_t));
 	}
 	end[0] = l.normal;
 	end[1] = 0;
@@ -723,7 +726,7 @@ test_layout(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !smlm_app_layout_class(&l, SMLM_MEMORY_FAST,
 	    SIZE_MAX / 2 + 1, 2, &run));
 	SMLM_CHECK(unit, run.at == 1 && memcmp(&l, &before, sizeof(l)) == 0);
-	SMLM_CHECK(unit, !smlm_app_layout(SIZE_MAX - 2, 1, 0, 0, &l));
+	SMLM_CHECK(unit, !smlm_app_layout(SIZE_MAX - 2, 1, 0, 0, 0, &l));
 	SMLM_CHECK(unit, memcmp(&l, &before, sizeof(l)) == 0);
 }
 
@@ -934,7 +937,7 @@ test_default_class(smlm_unit_t *unit)
 	SMLM_CHECK(unit, smlm_process_block(&class,
 	    SMLM_BUDGET_DEFAULT_MAX_MESSAGE_BYTES, &block));
 	SMLM_CHECK(unit, smlm_app_layout(0, SMLM_BUDGET_DEFAULT_START, 1,
-	    class.registrations + 1, &l));
+	    class.registrations + 1, 0, &l));
 	SMLM_CHECK(unit, smlm_app_layout_class(&l, SMLM_MEMORY_NORMAL,
 	    block.bytes, SMLM_BUDGET_DEFAULT_START, &run));
 	SMLM_CHECK(unit, l.normal <= share);

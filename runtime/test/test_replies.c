@@ -490,10 +490,8 @@ static void
 test_restart(smlm_unit_t *unit)
 {
 	program_t p = program_of(false);
-	smlm_process_block_t block;
 	uint32_t spent = 0;
 	host_t h;
-	void *base;
 
 	client(&p, 24, 1);
 	smlm_op_expect(&p.code, 0);
@@ -515,14 +513,10 @@ test_restart(smlm_unit_t *unit)
 	reply(&p, 13, 9, 9);
 	finish(&p);
 	host_open(unit, &h, &p, TICK_HZ, 0);
-	base = slot_at(&h, 0)->process;
 	SMLM_CHECK(unit, run_out(unit, &h, 0, GRANT, &spent) == 5);
 	(void)run_out(unit, &h, 5, GRANT, &spent);
 	SMLM_CHECK(unit, returned(&h, 0) && frame_of(&h, 0)[12] == 0);
-	SMLM_CHECK(unit, smlm_process_block(&p.classes[0], p.limit, &block) &&
-	    smlm_process_block_begin(&block, base, &p.classes[0],
-	    smlm_engine_app(h.e, 0), smlm_engine_peers(h.e, 0), 0).started);
-	(void)smlm_sched_wake(smlm_engine_peers(h.e, 0)->sched, 0, 0);
+	smlm_peers_begin(smlm_engine_peers(h.e, 0), 0);
 	(void)run_through(unit, &h, 6, 0, GRANT);
 	SMLM_CHECK(unit, returned(&h, 0) && returned(&h, 1));
 	/* The slot's second target and its second token. */

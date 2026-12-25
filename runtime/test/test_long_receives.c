@@ -505,19 +505,19 @@ test_deadline_passes(smlm_unit_t *unit)
 		fixture_open(unit, &f, 1);
 		s = &f.peers->slots[BY_DEADLINE];
 		SMLM_CHECK(unit, smlm_timers_due(f.peers->timers, f.peers->app,
-		    s->timers_end - 1) == DEADLINE);
+		    smlm_slot_wait_entry(s)) == DEADLINE);
 		arrive(unit, &f, BY_DEADLINE, 0);
 		SMLM_CHECK_EQ(unit, receive_steps(&f, BY_DEADLINE, after),
 		    after);
 		SMLM_CHECK(unit, smlm_timers_due(f.peers->timers, f.peers->app,
-		    s->timers_end - 1) == (after == 0 ? DEADLINE :
+		    smlm_slot_wait_entry(s)) == (after == 0 ? DEADLINE :
 		    SMLM_DUE_NEVER));
 		/* The engine's clock, which the test moves on in its place. */
 		*(uint64_t *)(uintptr_t)f.peers->clock = 2 * DEADLINE;
 		SMLM_CHECK_EQ(unit, receive_steps(&f, BY_DEADLINE, MOST_STEPS),
 		    steps - after);
 		SMLM_CHECK(unit, smlm_timers_due(f.peers->timers, f.peers->app,
-		    s->timers_end - 1) == SMLM_DUE_NEVER);
+		    smlm_slot_wait_entry(s)) == SMLM_DUE_NEVER);
 		check_taken(unit, &f, BY_DEADLINE, 0, from_peer);
 		fixture_close(&f);
 	}

@@ -1,0 +1,12 @@
+item(id: :fault_callers_after_restart, title: "The callers of a fault are lost once the process has begun again", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    smlm_health_callers reads the callers from the stack that the process left, and the next
+    process of the slot clears it. The fault's name and line stay until the slot's next end. A
+    first restart comes a millisecond after the end, so a host that looks later than that shows
+    the line without its callers. The record that a fault leaves (design 17, the fault report)
+    is to keep them: four places a slot of a class that restarts, copied at the end or by the
+    first unit of the clearing, whose walk must be bounded where a recursion leaves many equal
+    frames.
+  """).
+}

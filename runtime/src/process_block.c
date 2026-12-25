@@ -108,52 +108,15 @@ smlm_process_block(const smlm_class_t *c, uint32_t message_limit,
 	return (true);
 }
 
-/*
- * Starts the process of class c in slot slot, whose object memory objects and
- * mailbox, both in the block at base, are as a first process finds them.
- */
-static smlm_start_outcome_t
-enter(const smlm_process_block_t *block, void *base, const smlm_class_t *c,
-    const smlm_code_t *code, const smlm_peers_t *peers, uint32_t slot,
-    smlm_objects_t *objects)
-{
-	smlm_process_slot_t *s = &peers->slots[slot];
-	smlm_start_outcome_t outcome;
-	smlm_process_t *process;
-	uint8_t *at = base;
-	const smlm_start_t start = {
-		.code = code,
-		.stack = (void *)(at + block->stack_at),
-		.entry = smlm_function_id(c->entry),
-		.stack_words = block->stack_words,
-		.scratch_bytes = block->scratch_bytes,
-		.objects = objects,
-		.peers = peers,
-		.slot = slot,
-		.devices = s->held != NULL ? s->held->devices : 0,
-	};
-
-	outcome = smlm_process_start(&start, base, &process);
-	if (!outcome.started)
-		return (outcome);
-	s->process = process;
-	s->stack = start.stack;
-	s->objects = objects;
-	s->inbox = c->mailbox != 0 ? (void *)(at + block->inbox_at) : NULL;
-#ifdef SMLM_PROCESS_BLOCK_SEED_SERIAL_AFRESH
-	/* Seeded fault: a kept address names a target of the next process. */
-	s->serial = 0;
-#endif
-	return (outcome);
-}
-
 smlm_start_outcome_t
 smlm_process_block_start(const smlm_process_block_t *block, void *base,
     const smlm_class_t *c, const smlm_code_t *code, const smlm_peers_t *peers,
     uint32_t slot)
 {
+	smlm_process_slot_t *s = &peers->slots[slot];
+	smlm_start_outcome_t outcome;
 	smlm_objects_t *objects;
-	smlm_inbox_t *inbox;
+	smlm_inbox_t *inbox = NULL;
 	uint8_t *at = base;
 
 	/* The layout meets the rules of an object memory by construction. */
@@ -175,19 +138,25 @@ smlm_process_block_start(const smlm_process_block_t *block, void *base,
 			    at + block->registrations_at, c->registrations,
 			    block->message_limit);
 	}
-	return (enter(block, base, c, code, peers, slot, objects));
-}
-
-smlm_start_outcome_t
-smlm_process_block_begin(const smlm_process_block_t *block, void *base,
-    const smlm_class_t *c, const smlm_code_t *code, const smlm_peers_t *peers,
-    uint32_t slot)
-{
-	const smlm_process_slot_t *s = &peers->slots[slot];
-
-	if (s->objects == NULL || !smlm_process_slot_can_begin(s))
-		__builtin_trap();
-	return (enter(block, base, c, code, peers, slot, s->objects));
+	outcome = smlm_process_start(&(smlm_start_t){
+	    .code = code,
+	    .stack = (void *)(at + block->stack_at),
+	    .entry = smlm_function_id(c->entry),
+	    .stack_words = block->stack_words,
+	    .scratch_bytes = block->scratch_bytes,
+	    .objects = objects,
+	    .peers = peers,
+	    .slot = slot,
+	    .devices = s->held != NULL ? s->held->devices : 0,
+	}, base, &s->home);
+	if (!outcome.started)
+		return (outcome);
+	s->process = s->home;
+	s->stack = (void *)(at + block->stack_at);
+	s->objects = objects;
+	s->inbox = inbox;
+	s->starting = SMLM_STARTING_CLEARED;
+	return (outcome);
 }
 
 /*
@@ -212,11 +181,11 @@ append(size_t *end, size_t bytes, size_t *at)
 
 bool
 smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
-    uint32_t timers, smlm_app_layout_t *l)
+    uint32_t timers, size_t restarts, smlm_app_layout_t *l)
 {
 	const uint32_t words = smlm_sched_ready_words(slots);
 	size_t bytes, service_bytes, timer_bytes, peers_at, slots_at, ready_at;
-	size_t timers_at;
+	size_t timers_at, restarts_at;
 
 	if (ckd_mul(&bytes, (size_t)slots, sizeof(smlm_process_slot_t)) ||
 	    ckd_add(&bytes, bytes, sizeof(smlm_peers_t)) ||
@@ -225,7 +194,8 @@ smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
 	    ckd_add(&bytes, bytes, service_bytes) ||
 	    !append(&at, bytes, &peers_at) ||
 	    ckd_mul(&timer_bytes, (size_t)timers, SMLM_DUE_TIME_BYTES) ||
-	    !append(&at, timer_bytes, &timers_at))
+	    !append(&at, timer_bytes, &timers_at) ||
+	    !append(&at, restarts, &restarts_at))
 		return (false);
 	slots_at = peers_at + sizeof(smlm_peers_t);
 	ready_at = slots_at + slots * sizeof(smlm_process_slot_t);
@@ -235,6 +205,7 @@ smlm_app_layout(size_t at, uint32_t slots, uint32_t services,
 		.ready_at = ready_at,
 		.services_at = ready_at + words * sizeof(uint32_t),
 		.timers_at = timers_at,
+		.restarts_at = restarts_at,
 		.normal = at,
 	};
 	return (true);

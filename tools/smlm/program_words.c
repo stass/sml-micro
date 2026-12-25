@@ -85,6 +85,16 @@ say_fault(FILE *to, const board_program_t *program, const smlm_slot_process_t *p
 	fault_say_more(to, &program->faults, program->project, &fault);
 }
 
+/*
+ * How many processes of the slot have ended: a process that waits to be started
+ * again has ended, and one that was started again is told with the last end.
+ */
+static uint32_t
+ends(const smlm_slot_process_t *p)
+{
+	return (p->restarts + (p->state != SMLM_SLOT_PROCESS_STATE_LIVE));
+}
+
 /* Whether the earlier report has this end of the process already. */
 static bool
 was_said(const smlm_slot_report_t *was, const smlm_slot_process_t *p)
@@ -94,7 +104,7 @@ was_said(const smlm_slot_report_t *was, const smlm_slot_process_t *p)
 
 		if (q->slot == p->slot)
 			return (q->end == p->end &&
-			    q->restarts == p->restarts &&
+			    ends(q) == ends(p) &&
 			    q->offset == p->offset &&
 			    strcmp(q->fault.untrusted, p->fault.untrusted) == 0);
 	}

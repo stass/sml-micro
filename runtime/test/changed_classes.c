@@ -108,6 +108,12 @@ static const uint32_t schemas[] = { 1,
     SMLM_IMAGE_RUN_KIND_LEAF | SMLM_IMAGE_TABLE_LEAF_U32 << 16 };
 
 /*
+ * The restart limits that the first class has in the image that is loaded and in
+ * the one that takes its place, or 0; its classes have no mailbox then.
+ */
+static uint32_t history[2];
+
+/*
  * Writes the image of one instruction and two classes to out, with the
  * descriptor if either has registration slots.
  */
@@ -120,6 +126,10 @@ image_of(const smlm_class_t *first, const smlm_class_t *last,
 	smlm_asm_t p = { .size = 0 };
 
 	smlm_op_ret(&p, 0, 1);
+	if (history[out == changed] != 0)
+		return (smlm_sample_restarting_app(p.bytes, smlm_asm_finish(&p),
+		    table, sizeof(table), classes, 2, NULL,
+		    history[out == changed], out));
 	return (smlm_sample_messaging_app(p.bytes, smlm_asm_finish(&p),
 	    table, sizeof(table), classes, 2,
 	    first->registrations != 0 || last->registrations != 0 ?
@@ -351,6 +361,18 @@ test_grown_timers(smlm_unit_t *unit)
 	check_change_behind(unit, first, before, after);
 }
 
+/* A longer history than was reserved: the restarts of the slot pass their table. */
+static void
+test_grown_history(smlm_unit_t *unit)
+{
+	const smlm_class_t c = class_in(SMLM_IMAGE_PROCESS_MEMORY_NORMAL, 1, 64);
+
+	history[0] = SMLM_IMAGE_LEAST_RESTART_LIMIT;
+	history[1] = SMLM_IMAGE_GREATEST_RESTART_LIMIT;
+	check_change(unit, c, c);
+	history[0] = history[1] = 0;
+}
+
 /*
  * Where the count of the needs of class index stands in the loaded image, whose
  * quota section holds the message limit and then the classes.
@@ -573,6 +595,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grown_registrations),
 	SMLM_UNIT_CASE(test_grown_limit),
 	SMLM_UNIT_CASE(test_grown_timers),
+	SMLM_UNIT_CASE(test_grown_history),
 	SMLM_UNIT_CASE(test_changed_needs),
 	SMLM_UNIT_CASE(test_needs_alike),
 	SMLM_UNIT_CASE(test_changed_holders),

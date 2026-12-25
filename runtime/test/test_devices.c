@@ -172,10 +172,13 @@ static const smlm_board_t board = { .devices = devices, .units = units,
 
 /* -------------------------------------------------------------- engine */
 
+/* What the port reads; a host that opens sets it to 0. */
+static uint64_t the_clock;
+
 static uint64_t
 now(void *ctx SMLM_UNUSED)
 {
-	return (0);
+	return (the_clock);
 }
 
 static void
@@ -258,6 +261,7 @@ host_open_as(smlm_unit_t *unit, host_t *h, const smlm_config_t *cfg,
 {
 	smlm_arena_t arena = { .memory_class = SMLM_MEMORY_NORMAL };
 
+	the_clock = 0;
 	reset_count = 0;
 	SMLM_CHECK_EQ(unit, smlm_size_arenas(&arena, 1, cfg), SMLM_OK);
 	arena.base = h->normal = smlm_unit_alloc(arena.bytes);
@@ -294,6 +298,7 @@ typedef struct {
 	smlm_sample_need_t	needs[MANY];
 	uint8_t			image[SMLM_SAMPLE_MAX];
 	size_t			size;
+	uint32_t		restart_limit;	/* of the first class */
 } app_t;
 
 #define	LAST_SLOT	11u
@@ -325,9 +330,9 @@ finish(smlm_unit_t *unit, app_t *a)
 	a->size = a->classes[0].needs == 0 ?
 	    smlm_sample_app(a->code.bytes, smlm_asm_finish(&a->code), table,
 	    4 * a->functions, a->classes, a->functions, a->image) :
-	    smlm_sample_devices_app(a->code.bytes, smlm_asm_finish(&a->code),
-	    table, 4 * a->functions, a->classes, a->functions, a->needs,
-	    a->image);
+	    smlm_sample_restarting_app(a->code.bytes,
+	    smlm_asm_finish(&a->code), table, 4 * a->functions, a->classes,
+	    a->functions, a->needs, a->restart_limit, a->image);
 	SMLM_CHECK(unit, a->size != 0);
 }
 
@@ -966,22 +971,23 @@ wants(smlm_result_t r, uint32_t spent, uint32_t needed)
 	    r.needed == needed && r.wake == 0);
 }
 
-/*
- * Starts the next process in the slot of app's first class, whose block is at
- * base, as a restart does: in the memory that the cleanup left and with the
- * slot's devices.
- */
-static void
-restart(smlm_unit_t *unit, const host_t *h, const app_t *a, void *base)
-{
-	const smlm_peers_t *peers = smlm_engine_peers(h->e, 0);
-	smlm_process_block_t block;
+/* What a process of the app's first class costs before its first instruction. */
+#define	BEGINNING(a)							\
+	(SMLM_SCHED_TIMER_TRANCHE + SMLM_SCHED_CLEARING_STEP *		\
+	    (((a)->classes[0].stack_bytes / 4 + SMLM_SCHED_CLEARING_WORDS - 1) / \
+	    SMLM_SCHED_CLEARING_WORDS))
 
-	SMLM_CHECK(unit, smlm_process_block(&a->classes[0],
-	    SMLM_IMAGE_LEAST_MESSAGE_LIMIT, &block));
-	SMLM_CHECK(unit, smlm_process_block_begin(&block, base, &a->classes[0],
-	    smlm_engine_app(h->e, 0), peers, 0).started);
-	(void)smlm_sched_wake(peers->sched, 0, 0);
+/*
+ * The run in which the wait of the first slot's restart ends, which costs fuel:
+ * the due time, the clearing of the stack and whatever follows.
+ */
+static smlm_result_t
+restarted(smlm_unit_t *unit, const host_t *h, uint64_t wake, uint32_t fuel)
+{
+	if (wake <= the_clock || wake == SMLM_NEVER)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "no wait for a restart");
+	the_clock = wake;
+	return (smlm_run(h->e, fuel, SMLM_NEVER));
 }
 
 /*
@@ -1091,7 +1097,6 @@ test_restarts(smlm_unit_t *unit)
 	    SENSOR };
 	const uint32_t life = CONSTANT + CROSSING + 1 + RETURN;
 	smlm_result_t r;
-	void *base;
 	host_t h;
 	app_t a;
 
@@ -1099,6 +1104,7 @@ test_restarts(smlm_unit_t *unit)
 	    { .kind = SLOW_BYTES, .field = "b" },
 	    { .kind = PIN_BYTES, .field = "c" },
 	    { .kind = BUS_BYTES, .field = "d" } } };
+	a.restart_limit = 3;
 	enter(&a, 4);
 	smlm_op_li(&a.code, 0, 9);
 	smlm_op_device(&a.code, 4, 2, 2, 0);
@@ -1107,15 +1113,20 @@ test_restarts(smlm_unit_t *unit)
 	host_open(unit, &h);
 	SMLM_CHECK_EQ(unit, load(&h, &a, bindings, 4), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(h.e), SMLM_OK);
-	base = slot_of(&h, 0)->process;
+	r = smlm_run(h.e, GRANT, SMLM_NEVER);
 	for (uint32_t i = 1; i <= 3; i++) {
-		r = smlm_run(h.e, GRANT, SMLM_NEVER);
-		SMLM_CHECK(unit, r.reason == SMLM_RUN_IDLE &&
-		    r.spent == life + 4 * START + CLEANUP_ALONE);
+		SMLM_CHECK(unit, r.reason == SMLM_RUN_IDLE && r.spent == life +
+		    4 * START + CLEANUP_ALONE + (i > 1 ? BEGINNING(&a) : 0));
 		SMLM_CHECK_EQ(unit, resets(in_order, 4 * i), 4 * i);
-		restart(unit, &h, &a, base);
-		SMLM_CHECK(unit, slot_of(&h, 0)->generation == i &&
+		/* The process finds its devices before its first instruction. */
+		r = restarted(unit, &h, r.wake, BEGINNING(&a));
+		SMLM_CHECK(unit, r.spent == BEGINNING(&a) &&
+		    slot_of(&h, 0)->generation == i &&
 		    memcmp(slot_of(&h, 0)->stack, words, sizeof(words)) == 0);
+		if (i < 3) {
+			r = smlm_run(h.e, GRANT, SMLM_NEVER);
+			r.spent += BEGINNING(&a);
+		}
 	}
 	/* The last of the four processes lives, and owes nothing. */
 	SMLM_CHECK(unit, wants(smlm_run(h.e, life - RETURN, SMLM_NEVER),
@@ -1137,11 +1148,12 @@ test_busy_after_reset(smlm_unit_t *unit)
 	static const uint32_t answers[] = { 5, BUSY, 5 };
 	const uint32_t life = CROSSING + RETURN + CLEANUP_ALONE;
 	uint32_t others = 40 * CONSTANT + RETURN + CLEANUP_ALONE;
-	void *base;
+	smlm_result_t r;
 	host_t h;
 	app_t a, other;
 
 	pin_and_bus(&a);
+	a.restart_limit = COUNT(answers);
 	smlm_op_device(&a.code, 2, 1, 1, BUS_READ);
 	smlm_op_ret(&a.code, 0, 0);
 	finish(unit, &a);
@@ -1152,21 +1164,18 @@ test_busy_after_reset(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, load(&h, &a, led_and_rx, 2), SMLM_OK);
 	SMLM_CHECK_EQ(unit, load(&h, &other, NULL, 0), SMLM_OK);
 	SMLM_CHECK_EQ(unit, smlm_start(h.e), SMLM_OK);
-	base = slot_of(&h, 0)->process;
+	r = smlm_run(h.e, GRANT, SMLM_NEVER);
 	for (uint32_t i = 0; i < COUNT(answers); i++) {
-		smlm_result_t r = smlm_run(h.e, GRANT, SMLM_NEVER);
-
-		SMLM_CHECK(unit, r.reason == SMLM_RUN_IDLE &&
-		    r.wake == SMLM_NEVER);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_IDLE);
 		SMLM_CHECK_EQ(unit, r.spent, life + 2 * START + others);
 		SMLM_CHECK_EQ(unit, slot_of(&h, 0)->stack[2], answers[i]);
 		SMLM_CHECK(unit, drivers[SENSOR].resets == i + 1 &&
 		    drivers[SENSOR].busy);
-		others = 0;
+		others = BEGINNING(&a);
 		/* The device's old work ends while the second one's is owed. */
 		if (i == 1)
 			drivers[SENSOR].busy = false;
-		restart(unit, &h, &a, base);
+		r = restarted(unit, &h, r.wake, GRANT);
 	}
 	free(h.normal);
 }

@@ -42,18 +42,11 @@ is_clean(const smlm_process_slot_t *s)
 	return (clean && smlm_frontier(s->objects, SMLM_SPACE_HEAP) == 1);
 }
 
-/* Begins the next process of the only app's first class in the block at base. */
+/* Begins the next process in the first slot of the only app. */
 static void
-begin(smlm_unit_t *unit, const host_t *h, const program_t *p, void *base)
+begin(const host_t *h)
 {
-	const smlm_peers_t *peers = smlm_engine_peers(h->e, 0);
-	smlm_process_block_t block;
-
-	SMLM_CHECK(unit, smlm_process_block(&p->classes[0], SMLM_EXCHANGE_LIMIT,
-	    &block));
-	SMLM_CHECK(unit, smlm_process_block_begin(&block, base, &p->classes[0],
-	    smlm_engine_app(h->e, 0), peers, 0).started);
-	(void)smlm_sched_wake(peers->sched, 0, 0);
+	smlm_peers_begin(smlm_engine_peers(h->e, 0), 0);
 }
 
 /*
@@ -75,7 +68,6 @@ test_next_begins_clean(smlm_unit_t *unit)
 		program_t p = { .code.size = 0 };
 		const smlm_process_slot_t *s;
 		uint32_t spent = 0;
-		void *base;
 		host_t h;
 
 		registering(&p, 8, 2);
@@ -94,7 +86,6 @@ test_next_begins_clean(smlm_unit_t *unit)
 		host_open(unit, &h, &p, TICK_HZ,
 		    i % 2 != 0 ? SMLM_OPTION_SINGLE_STEP : 0);
 		s = slot_at(&h, 0, 0);
-		base = s->process;
 		SMLM_CHECK(unit, run_out(unit, &h, 0, grant, &spent) ==
 		    SMLM_NEVER);
 		SMLM_CHECK(unit, faulted(&h, 0, SMLM_ISA_FAULT_QUOTA) &&
@@ -107,7 +98,7 @@ test_next_begins_clean(smlm_unit_t *unit)
 		    (smlm_app_id_t){ .number = 1 }, 0, &health) &&
 		    health.discarded == 2);
 
-		begin(unit, &h, &p, base);
+		begin(&h);
 		SMLM_CHECK(unit, smlm_peer_at(smlm_engine_peers(h.e, 0), 0,
 		    0) == NULL && smlm_peer_at(smlm_engine_peers(h.e, 0), 0,
 		    1) == s);

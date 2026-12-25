@@ -179,6 +179,15 @@ size_t	smlm_sample_devices_app(const uint8_t *code, size_t code_bytes,
     size_t count, const smlm_sample_need_t *needs,
     uint8_t out[SMLM_SAMPLE_MAX]);
 
+/*
+ * The same whose first class restarts after a fault and a return, at most limit
+ * times in a second.
+ */
+size_t	smlm_sample_restarting_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const smlm_sample_need_t *needs, uint32_t limit,
+    uint8_t out[SMLM_SAMPLE_MAX]);
+
 /* The same with the schema section that smlm_sample_messaging_app() takes. */
 size_t	smlm_sample_messaging_devices_app(const uint8_t *code,
     size_t code_bytes, const uint8_t *table, size_t table_bytes,

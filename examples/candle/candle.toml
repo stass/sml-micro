@@ -11,3 +11,6 @@ entry = "busy"
 
 [[process]]
 entry = "faulty"
+on_fault = "restart"      # start this process again after a mistake
+restart_limit = 5         # but a sixth mistake
+restart_window_ms = 2000  # within two seconds of its running stops the program
