@@ -4300,7 +4300,7 @@ Run from repo root.
   `irq_lock` (so `test_loop.c` is not run there, `test_wake.c` is). Seeds that
   replace a port function: `firmware/seed_<name>.c` defines `__wrap_<function>`,
   the link has `--wrap`. Ticks' lateness + sleep share, both nRF54L15 ports:
-  `arm-m/test_tick.c`, images of `runtime/test/device_apps/tick.sml`
+  `arm-m/test_tick.c`, images of `runtime/test/device_apps/ticks/tick.sml`
   (`nrf54l15_tick`, `zephyr_tick`).
 * nRF54L15 runner (`tools/board/nrf54l15.rb`, one run; `--config FILE
   --elf ELF --logs DIR [--deadline S]`, default 20 s from the reset):

@@ -458,8 +458,8 @@ app-images: image-tools
 	    '$(abspath $(BUILD))/bin/smlmc' build "$(READY_APPS)/$$program.toml" \
 	    "$(READY_APPS)/$$program.sml" '$(dir $(APP_IMAGES))'"$$program.img"; done
 	set -e; for program in tick_every1 tick_every20; do \
-	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/$$program.toml" \
-	    runtime/test/device_apps/tick.sml '$(dir $(APP_IMAGES))'"$$program.img"; done
+	    '$(abspath $(BUILD))/bin/smlmc' build "runtime/test/device_apps/ticks/$$program.toml" \
+	    runtime/test/device_apps/ticks/tick.sml '$(dir $(APP_IMAGES))'"$$program.img"; done
 
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain

@@ -415,7 +415,6 @@ test_costs(smlm_unit_t *unit)
 /* ------------------------------------------------------------ a sleep */
 
 #define	SLEEP_PRICE	3u
-#define	SLEEPER_SLOTS	8u
 
 /* A pause of us microseconds, as the Basis makes one. */
 static void

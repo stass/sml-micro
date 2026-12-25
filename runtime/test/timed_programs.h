@@ -125,7 +125,10 @@ without_mailbox(program_t *p, uint32_t slots)
 
 #define	SLEEPER_SLOTS	8u
 
-/* Waits until the clock has gone past us ticks from now, in slots 0 and 1. */
+/*
+ * Waits until the clock has gone past us microseconds from now, in slots 0
+ * and 1.
+ */
 static inline void
 sleep_past(program_t *p, uint64_t us)
 {
@@ -150,27 +153,6 @@ zeros_in(program_t *p, uint32_t bytes)
 	word_in(p, 3, bytes * 8);
 	smlm_op_putz(&p->code, 3);
 	smlm_op_seal(&p->code, 0);
-}
-
-/* A function whose class has no mailbox. */
-static inline void
-without_mailbox(program_t *p, uint32_t slots)
-{
-	function(p, slots, WORD, 32);
-	p->classes[p->class_count - 1].mailbox = 0;
-	p->classes[p->class_count - 1].mailbox_bytes = 0;
-}
-
-/*
- * Waits until the clock has gone past us microseconds from now,
- * in slots 0 and 1.
- */
-static inline void
-sleep_past(program_t *p, uint64_t us)
-{
-	pair_in(p, 0, us);
-	smlm_op_due(&p->code, 0, 0);
-	smlm_op_sleep(&p->code, 0);
 }
 
 /* ------------------------------------------------------------ engines */

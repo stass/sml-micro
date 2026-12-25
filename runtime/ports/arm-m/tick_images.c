@@ -5,7 +5,7 @@
  */
 
 /*
- * The images of runtime/test/device_apps/tick.sml, one for each of its
+ * The images of runtime/test/device_apps/ticks/tick.sml, one for each of its
  * entries, which the build writes into the directory this file finds them in.
  */
 
