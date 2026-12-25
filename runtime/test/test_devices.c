@@ -151,10 +151,12 @@ reset(void *state)
 }
 
 static void
-configure(void *state, const int64_t parameters[], uint32_t end)
+configure(void *state, const int64_t parameters[],
+    const uint8_t strings[], uint32_t end)
 {
 	driver_t *d = state;
 
+	(void)strings;
 	if (d->calls != 0 || d->resets != 0)
 		abort();
 	d->configured++;
@@ -404,6 +406,13 @@ static const smlm_binding_t led_and_rx[] = { BIND("led", 0, LED),
 
 /* -------------------------------------------------------------- tables */
 
+static uint32_t
+passes(const smlm_unit_bindings_t *bindings SMLM_UNUSED,
+    uint32_t *index SMLM_UNUSED)
+{
+	return (0);
+}
+
 /* Every part that a table of kinds or of devices can lack is asked for. */
 static void
 test_tables_whole(smlm_unit_t *unit)
@@ -422,7 +431,7 @@ test_tables_whole(smlm_unit_t *unit)
 	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef" };
 	static const uint16_t beyond[] = { 0, PINS };
 	static const uint8_t high_end[] = { 5 };
-	enum { SAMPLES = 51 };
+	enum { SAMPLES = 57 };
 	/* One operation more than an instruction can name, which the last
 	 * sample leaves out. */
 	static const smlm_operation_t many[SMLM_ISA_OPERAND_VALUES + 1];
@@ -528,6 +537,13 @@ test_tables_whole(smlm_unit_t *unit)
 			operation.form = SMLM_FORM_TAKE;
 			operation.results = 0;
 			break;
+		/* A string, a form past the last, and numbers of 33 bits. */
+		case 51: parameter.sort = SMLM_SORT_STRING; break;
+		case 52: parameter.sort = SMLM_SORT_COUNT; break;
+		case 53: parameter.greatest = INT64_C(1) << 32; break;
+		case 54: parameter.least = INT64_C(-1) - INT32_MAX - 1; break;
+		case 55: kinds[BUS].setting = 1; break;
+		case 56: own_units[LED].check = passes; break;
 		default:
 			/* The longest name, and the narrowest range. */
 			table[LED].name = names[4] + 1;

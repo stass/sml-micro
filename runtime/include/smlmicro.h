@@ -74,7 +74,7 @@ enum {
 /*
  * Why a load refused a device, in the order in which the rules are judged:
  * those on the policy's bindings by themselves, those on them beside the needs
- * of the image, and then those on each need.
+ * of the image, those on each need, and the one on the needs of an app together.
  */
 enum {
 	SMLM_RULE_NONE = 0,
@@ -86,6 +86,8 @@ enum {
 	SMLM_RULE_IDENTITY_BOUND_TWICE,
 	SMLM_RULE_BINDING_WITHOUT_NEED,
 	SMLM_RULE_BINDING_OF_ANOTHER_KIND,
+	/* The need is a setting, of a kind that admits none. */
+	SMLM_RULE_SETTING_NOT_ADMITTED,
 	/* No binding is of the need, and the image asks for nothing. */
 	SMLM_RULE_NEED_UNBOUND,
 	/* No entry has the name and the kind, or policy lets no request name it. */
@@ -96,6 +98,8 @@ enum {
 	SMLM_RULE_REQUESTED_PIN_IN_USE,
 	SMLM_RULE_REQUESTED_PLACES_TAKEN,
 	SMLM_RULE_REQUESTED_IDENTITY_IN_USE,
+	/* The check of the entry's unit refuses the need, bound as it is. */
+	SMLM_RULE_UNIT_CHECK_REFUSED,
 	SMLM_RULE_COUNT
 };
 
@@ -217,23 +221,46 @@ struct smlm_operation {
 };
 
 /*
+ * What a parameter of a kind is, an smlm_sort of its row: a number, or a short
+ * string of bytes.  Wherever values stand in a row, one for each parameter of a
+ * kind in their order, that of a string is its length, and the bytes stand
+ * apart: those of every string of the row, one string after another in the same
+ * order, with nothing between them.  So the first string starts where they do,
+ * and each other where the one before it ends.  No byte marks an end, and a
+ * string may hold any byte.
+ */
+typedef enum smlm_sort {
+	SMLM_SORT_NUMBER,
+	SMLM_SORT_STRING,
+	SMLM_SORT_COUNT
+} smlm_sort_t;
+
+/* The most bytes of a parameter that is a string. */
+#define SMLM_STRING_BYTES_MAX	255
+
+/*
  * A parameter of a kind: the numbers from least to greatest are its values, a
- * word of a closed list being its place there and a bool 0 or 1; and whether
- * it is of the kind's identity, so that no two devices of one unit agree on
- * every parameter that is.
+ * word of a closed list being its place there and a bool 0 or 1, and each fits
+ * 32 bits, signed or not; of a string they are its lengths, from 0 to
+ * SMLM_STRING_BYTES_MAX.  And whether it is of the kind's identity, so that no
+ * two devices of one unit agree on every parameter that is, a string by its
+ * length and its bytes.  This build refuses a kind with a string.
  */
 struct smlm_parameter {
 	int64_t		least;
 	int64_t		greatest;	/* at least least */
 	uint32_t	identity;	/* 0 or 1 */
-	uint32_t	unused;		/* 0; no padding depends on the target */
+	uint32_t	sort;		/* an smlm_sort_t */
 };
 
 /*
  * A kind of device: its operations, its parameters and its end policies, each
  * named by its place in the kind, and the identification by which an image
  * states the kind.  An end policy is its number alone here, from 1 to end_count:
- * no end policy is 0, so one that was left out is refused.
+ * no end policy is 0, so one that was left out is refused.  setting says that a
+ * need of the kind may be a setting: a device that belongs to an app and to no
+ * process of it, which is configured and reset with the others, and whose
+ * operations nothing calls.  This build refuses a kind that says so.
  */
 struct smlm_kind {
 	const smlm_operation_t	*operations;
@@ -242,6 +269,7 @@ struct smlm_kind {
 	uint32_t		 parameter_count;	/* at most 256 */
 	uint32_t		 end_count;		/* 1 to 255 */
 	uint8_t			 identification[SMLM_KIND_IDENTIFICATION];
+	uint32_t		 setting;		/* 0 or 1 */
 };
 
 /*
@@ -312,8 +340,9 @@ typedef void smlm_device_reset_t(void *state);
 
 /*
  * Hands a driver what the binding of a device states: a value for each
- * parameter of its kind, in their order, which the driver copies if it needs
- * them after the call, and the end policy, by its number in the kind.  The
+ * parameter of its kind, in their order, with the bytes of those that are
+ * strings, null for a kind without one, all of which the driver copies if it
+ * needs them after the call; and the end policy, by its number in the kind.  The
  * engine calls it once, at smlm_start() and before any process runs, and calls
  * no other function of a device that it has not configured.  It answers nothing:
  * every value is one that the device's entry admits.  From then on the device's
@@ -321,7 +350,7 @@ typedef void smlm_device_reset_t(void *state);
  * first state of the kind, which the kind says, they may answer that it is busy.
  */
 typedef void smlm_device_configure_t(void *state, const int64_t parameters[],
-    uint32_t end);
+    const uint8_t strings[], uint32_t end);
 
 /*
  * The ready flag of a device, by which its driver signals: a word of the
@@ -376,18 +405,62 @@ struct smlm_device {
 };
 
 /*
+ * A binding at one of a unit's entries, as the unit's check is handed it: the
+ * entry, the values with the bytes of their strings and the end policy; the app
+ * that has it, by its number from 0 in the order of the loads, the app being
+ * judged having the greatest; and whether policy made it or a request, and
+ * whether it is a setting.
+ */
+typedef struct smlm_unit_binding {
+	const smlm_device_t	*entry;
+	const int64_t		*parameters;	/* null without one */
+	const uint8_t		*strings;	/* null without one */
+	uint32_t		 end;
+	uint32_t		 app;
+	uint32_t		 policy;	/* 0 or 1 */
+	uint32_t		 setting;	/* 0 or 1 */
+} smlm_unit_binding_t;
+
+/*
+ * The bindings at the entries of one unit, whatever their kinds, of the apps
+ * that are loaded and of the one being judged, which has at least the last, in
+ * the order of the loads and within an app of its needs.  What policy keeps for
+ * an app that is not loaded is none of them.  at fills *out with the one at
+ * index, below count, and its pointers last as long as the check runs.
+ */
+typedef struct smlm_unit_bindings {
+	void	(*at)(const void *of, uint32_t index, smlm_unit_binding_t *out);
+	const void	*of;
+	uint32_t	 count;
+	uint32_t	 unused;	/* 0; no padding depends on the target */
+} smlm_unit_bindings_t;
+
+/*
+ * Judges whether the devices of a unit fit together, once every need of an app
+ * that has one there is bound and before the app is loaded.  It answers 0 where
+ * they do; or a number of its own that says what is wrong, which the refusal
+ * holds as check, with *index the binding at fault, one of the app being judged,
+ * and that app is refused.  It is a function of the bindings alone: it calls no
+ * driver and nothing of the engine but bindings->at.
+ */
+typedef uint32_t smlm_unit_check_t(const smlm_unit_bindings_t *bindings,
+    uint32_t *index);
+
+/*
  * What occupies pins: one pin in one direction, or a bus with all its parts.
  * A pin is a number that the board gives anything that one unit at a time can
  * have, a pad or a DMA channel; the board's functions that contend for it state
  * the same number, and one that is wired to a pad states the pad first.  A unit
  * that the firmware uses itself admits no binding, nor does another unit that has
  * one of its pins, and its entries are listed so that a refusal can say whose the
- * pin is.
+ * pin is.  Where the devices of the unit must also fit together, check judges
+ * them; this build refuses a table with one.
  */
 struct smlm_unit {
-	const uint16_t	*pins;		/* null without one */
-	uint32_t	 pin_count;
-	uint32_t	 firmware;	/* 0 or 1 */
+	const uint16_t		*pins;		/* null without one */
+	uint32_t		 pin_count;
+	uint32_t		 firmware;	/* 0 or 1 */
+	smlm_unit_check_t	*check;		/* null without one */
 };
 
 /*
@@ -469,20 +542,25 @@ struct smlm_image {
 };
 
 /*
- * The device that policy hands a process: the class, by its number among the
- * image's; the field of the class's record that holds the device, by its name,
- * which ends with a zero byte; the device, by its place in the board's table;
- * and what its driver is handed, a value for each parameter of its kind and an
- * end policy, all of which the device's entry admits.  An end policy is never 0.
+ * The device that policy binds to a need: the need's owner, a class by its number
+ * among the image's or SMLM_OWNER_APP for a setting; the field of the class's
+ * record that holds the device, or the setting's key, by its name, which ends
+ * with a zero byte; the device, by its place in the board's table; and what its
+ * driver is handed, a value for each parameter of its kind with the bytes of
+ * those that are strings, and an end policy, all of which the device's entry
+ * admits.  An end policy is never 0.
  */
+#define SMLM_OWNER_APP	UINT32_MAX
+
 typedef struct smlm_binding smlm_binding_t;
 
 struct smlm_binding {
 	const char	*field;
 	const int64_t	*parameters;	/* null without one */
+	const uint8_t	*strings;	/* null without one */
 	uint32_t	 parameter_count;
 	uint32_t	 end;
-	uint32_t	 class_index;
+	uint32_t	 owner;
 	uint32_t	 device;
 };
 
@@ -527,7 +605,9 @@ struct smlm_name {
  * use, holder says who has it, an SMLM_HOLDER_ constant: for an app its number,
  * counted from 0 in the order of the loads, its need, or SMLM_NONE for a binding
  * of the policy at hand, and that need's field; and holder_entry the entry that
- * it holds.  A member that says nothing is zero.
+ * it holds.  setting and holder_setting are 1 where the need is a setting, whose
+ * key the field is then; and check is what a unit's check answered.  A member
+ * that says nothing is zero.
  */
 typedef struct smlm_device_refusal smlm_device_refusal_t;
 
@@ -541,6 +621,9 @@ struct smlm_device_refusal {
 	uint32_t	holder_app;
 	uint32_t	holder_need;
 	uint32_t	holder_entry;
+	uint32_t	setting;
+	uint32_t	holder_setting;
+	uint32_t	check;
 	smlm_name_t	field;
 	smlm_name_t	asked;
 	smlm_name_t	holder_field;
@@ -668,7 +751,7 @@ SMLM_LAYOUT_CHECK(parameter_size, sizeof(smlm_parameter_t) == 24);
 SMLM_LAYOUT_CHECK(kind_identification,
     offsetof(smlm_kind_t, identification) == 2 * SMLM_PTR + 12);
 SMLM_LAYOUT_CHECK(kind_size, sizeof(smlm_kind_t) ==
-    (2 * SMLM_PTR + 20 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+    2 * SMLM_PTR + 24);
 SMLM_LAYOUT_CHECK(device_state,
     offsetof(smlm_device_t, state) == 3 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(device_places,
@@ -679,18 +762,22 @@ SMLM_LAYOUT_CHECK(device_size, sizeof(smlm_device_t) ==
     (10 * SMLM_PTR + 16 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(ready_size, sizeof(smlm_ready_t) == 4);
 SMLM_LAYOUT_CHECK(range_size, sizeof(smlm_range_t) == 16);
-SMLM_LAYOUT_CHECK(unit_size, sizeof(smlm_unit_t) == SMLM_PTR + 8);
+SMLM_LAYOUT_CHECK(unit_size, sizeof(smlm_unit_t) == 2 * SMLM_PTR + 8);
+SMLM_LAYOUT_CHECK(unit_binding_size,
+    sizeof(smlm_unit_binding_t) == 3 * SMLM_PTR + 16);
+SMLM_LAYOUT_CHECK(unit_bindings_size,
+    sizeof(smlm_unit_bindings_t) == 2 * SMLM_PTR + 8);
 SMLM_LAYOUT_CHECK(board_size, sizeof(smlm_board_t) ==
     (2 * SMLM_PTR + 12 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
 SMLM_LAYOUT_CHECK(binding_device,
-    offsetof(smlm_binding_t, device) == 2 * SMLM_PTR + 12);
+    offsetof(smlm_binding_t, device) == 3 * SMLM_PTR + 12);
 SMLM_LAYOUT_CHECK(binding_size,
-    sizeof(smlm_binding_t) == 2 * SMLM_PTR + 16);
+    sizeof(smlm_binding_t) == 3 * SMLM_PTR + 16);
 SMLM_LAYOUT_CHECK(policy_count,
     offsetof(smlm_policy_t, binding_count) == 2 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(policy_size, sizeof(smlm_policy_t) == 2 * SMLM_PTR + 8);
 SMLM_LAYOUT_CHECK(name_size, sizeof(smlm_name_t) == 36);
-SMLM_LAYOUT_CHECK(refusal_size, sizeof(smlm_device_refusal_t) == 144);
+SMLM_LAYOUT_CHECK(refusal_size, sizeof(smlm_device_refusal_t) == 156);
 SMLM_LAYOUT_CHECK(process_health_size,
     sizeof(smlm_process_health_t) == SMLM_PTR + 24);
 SMLM_LAYOUT_CHECK(port_now, offsetof(smlm_port_t, now) == SMLM_PTR);

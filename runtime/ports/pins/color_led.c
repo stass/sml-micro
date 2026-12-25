@@ -147,10 +147,12 @@ strip_length(void *state, uint32_t first, uint32_t second, uint32_t third)
  * through a reset of the chip kept their light.
  */
 void
-smlm_color_led_configure(void *state, const int64_t parameters[], uint32_t end)
+smlm_color_led_configure(void *state, const int64_t parameters[],
+    const uint8_t strings[], uint32_t end)
 {
 	smlm_color_led_generator_t *const g = generator_of(state);
 
+	(void)strings;
 	g->pin = ((const smlm_color_led_strip_t *)state)->pin;
 	g->pixels = (uint32_t)
 	    parameters[SMLM_KINDS_PARAMETER_ColorLed_strip_pixels];

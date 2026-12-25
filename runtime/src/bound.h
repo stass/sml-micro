@@ -106,7 +106,8 @@ typedef struct smlm_binding_load {
  * A need as the decision takes it: the kind that it states, its class and its
  * field, and its request, if has_request: the end policy, value_count values of
  * SMLM_IMAGE_REQUEST_VALUE_SIZE bytes each and the name.  The bytes are the
- * image's, and each is read once.
+ * image's, and no decision rests on an earlier read of one: a value is judged as
+ * it is copied from here.
  */
 typedef struct smlm_ask {
 	const smlm_kind_t	*kind;

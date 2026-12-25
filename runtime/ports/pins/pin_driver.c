@@ -35,8 +35,10 @@ pin_set(void *state, uint32_t high, uint32_t second, uint32_t third)
 }
 
 void
-smlm_pin_configure(void *state, const int64_t parameters[], uint32_t end)
+smlm_pin_configure(void *state, const int64_t parameters[],
+    const uint8_t strings[], uint32_t end)
 {
+	(void)strings;
 	(void)parameters;
 	*(uint8_t *)state = (uint8_t)end;
 	smlm_pin_release(pin_of(state));

@@ -248,7 +248,7 @@ test_pwm_ends(smlm_unit_t *unit)
 	    entry_of(SMLM_KINDS_KIND_Pwm_output, OTHER)];
 
 	for (size_t i = 0; i < COUNT(ends); i++) {
-		output->configure(output->state, NULL, ends[i].end);
+		output->configure(output->state, NULL, NULL, ends[i].end);
 		SMLM_CHECK_EQ(unit, port.what, RELEASED);
 		port.what = NOTHING;
 		output->reset(output->state);
@@ -285,7 +285,7 @@ test_analog_scales(smlm_unit_t *unit)
 	SMLM_CHECK(unit, entry < smlm_board.device_count);
 	input = &smlm_board.devices[entry];
 	SMLM_CHECK_EQ(unit, unit_of(entry)->pins[0], 28);
-	input->configure(input->state, NULL,
+	input->configure(input->state, NULL, NULL,
 	    SMLM_KINDS_END_Analog_input_release);
 	SMLM_CHECK(unit, port.what == CLAIMED && port.pad == 2);
 	for (port.count = 0; port.count <= 4095; port.count++) {

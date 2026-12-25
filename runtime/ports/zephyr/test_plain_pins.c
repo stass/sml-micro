@@ -125,7 +125,7 @@ test_outputs(void)
 			continue;
 		/* Something else had the pad driven. */
 		smlm_zephyr_pads_wire(pin_of(i), true);
-		smlm_pin_configure(smlm_board.devices[i].state, NULL,
+		smlm_pin_configure(smlm_board.devices[i].state, NULL, NULL,
 		    SMLM_KINDS_END_Pin_output_release);
 		if (smlm_zephyr_pads_driven(pin_of(i)))
 			return (smlm_port_test_fail("outputs", "driven", i));
@@ -163,7 +163,7 @@ claim(uint32_t pin, uint32_t pull)
 {
 	const int64_t parameters[] = { pull };
 
-	smlm_input_configure(&smlm_input_ready[pin], parameters,
+	smlm_input_configure(&smlm_input_ready[pin], parameters, NULL,
 	    SMLM_KINDS_END_Pin_input_release);
 	settle();
 }

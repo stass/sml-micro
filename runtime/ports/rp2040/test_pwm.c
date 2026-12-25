@@ -186,7 +186,7 @@ set(uint32_t of, int32_t period, int32_t high)
 static void
 begin(uint32_t of, uint32_t end)
 {
-	smlm_pwm_configure(smlm_board.devices[of].state, NULL, end);
+	smlm_pwm_configure(smlm_board.devices[of].state, NULL, NULL, end);
 }
 
 static void

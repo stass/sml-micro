@@ -52,7 +52,7 @@ configure(uint32_t pin, uint32_t pull)
 {
 	const int64_t parameters[] = { pull };
 
-	smlm_input_configure(&smlm_input_ready[pin], parameters,
+	smlm_input_configure(&smlm_input_ready[pin], parameters, NULL,
 	    SMLM_KINDS_END_Pin_input_release);
 	/* A pad with nothing but its pull has its level then. */
 	(void)smlm_rp2040_pin_levels();

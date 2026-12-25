@@ -250,7 +250,7 @@ configures_spoiled(bool written)
 	const smlm_device_t *device = &smlm_board.devices[blinking];
 
 	smlm_port_test_pin_spoil(pin(), written);
-	smlm_pin_configure(device->state, NULL, written ?
+	smlm_pin_configure(device->state, NULL, NULL, written ?
 	    SMLM_KINDS_END_Pin_output_low : SMLM_KINDS_END_Pin_output_high);
 	if (smlm_port_test_pin_driven(pin()))
 		return (false);

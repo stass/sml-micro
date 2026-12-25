@@ -22,6 +22,8 @@ static_assert(SMLM_OPERATION_UNITS_MAX == SMLM_ISA_DEVICE_UNITS_MAX,
     "the host reads the bound that prices are held to");
 static_assert(SMLM_KIND_IDENTIFICATION == SMLM_IMAGE_PROCESS_NEED_KIND_SIZE,
     "a kind is identified by what a need states");
+static_assert(SMLM_STRING_BYTES_MAX == SMLM_IMAGE_GREATEST_STRING_BYTES,
+    "a kind admits no longer string than a declaration may");
 static_assert(SMLM_ISA_DEVICE_ARGUMENT_SLOTS == 3 &&
     SMLM_ISA_DEVICE_RESULT_SLOTS == 2,
     "a driver's function takes every argument and answers every result");
@@ -75,11 +77,16 @@ kind_whole(const smlm_kind_t *kind)
 		    operation->units > SMLM_OPERATION_UNITS_MAX)
 			return (false);
 	}
+	/* No need of an image is a setting yet. */
 	return (parameters_whole(kind) && kind->end_count > 0 &&
-	    kind->end_count <= UINT8_MAX);
+	    kind->end_count <= UINT8_MAX && kind->setting == 0);
 }
 
-/* No kind has more names in one list than operations. */
+/*
+ * No kind has more names in one list than operations.  A number fits 32 bits, as
+ * a request's does, whose high half says which values are strings; and no kind
+ * has a string yet.
+ */
 static bool
 parameters_whole(const smlm_kind_t *kind)
 {
@@ -87,7 +94,10 @@ parameters_whole(const smlm_kind_t *kind)
 	    (kind->parameters == NULL && kind->parameter_count != 0))
 		return (false);
 	for (uint32_t i = 0; i < kind->parameter_count; i++)
-		if (kind->parameters[i].least > kind->parameters[i].greatest)
+		if (kind->parameters[i].sort != SMLM_SORT_NUMBER ||
+		    kind->parameters[i].least < INT32_MIN ||
+		    kind->parameters[i].greatest > UINT32_MAX ||
+		    kind->parameters[i].least > kind->parameters[i].greatest)
 			return (false);
 	return (true);
 }
@@ -192,7 +202,9 @@ offer_whole(const smlm_device_t *device)
 static bool
 unit_whole(const smlm_board_t *board, const smlm_unit_t *unit)
 {
-	if (unit->firmware > 1 || (unit->pins == NULL && unit->pin_count != 0))
+	/* Nothing calls a unit's check yet. */
+	if (unit->firmware > 1 || unit->check != NULL ||
+	    (unit->pins == NULL && unit->pin_count != 0))
 		return (false);
 	for (uint32_t i = 0; i < unit->pin_count; i++)
 		if (unit->pins[i] >= board->pin_count)

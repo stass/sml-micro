@@ -476,13 +476,13 @@ find_need(const load_t *load, const smlm_binding_t *binding, smlm_ask_t *ask)
 	uint32_t first = 0, needs;
 	smlm_need_t stated;
 
-	if (binding->class_index >= sections->class_count)
+	if (binding->owner >= sections->class_count)
 		return (false);
-	for (uint32_t i = 0; i < binding->class_index; i++)
+	for (uint32_t i = 0; i < binding->owner; i++)
 		first += smlm_class_at(sections, i).needs;
-	needs = smlm_class_at(sections, binding->class_index).needs;
+	needs = smlm_class_at(sections, binding->owner).needs;
 	for (uint32_t i = 0; i < needs && first + i < load->app.need_count; i++)
-		if (next_ask(load, binding->class_index, first + i, &stated,
+		if (next_ask(load, binding->owner, first + i, &stated,
 		    ask) && smlm_binding_names(binding, ask))
 			return (true);
 	return (false);

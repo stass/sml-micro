@@ -240,7 +240,7 @@ entry(uint32_t kind, const char *name, uint32_t end)
 	while (device->kind != &smlm_kinds_table[kind] ||
 	    strcmp(device->name, name) != 0)
 		CHECK(++device < smlm_board.devices + smlm_board.device_count);
-	device->configure(device->state, NULL, end);
+	device->configure(device->state, NULL, NULL, end);
 	return (device);
 }
 

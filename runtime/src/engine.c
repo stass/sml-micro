@@ -1140,7 +1140,8 @@ configure_devices(const smlm_engine_t *e)
 
 	for (uint32_t i = 0; i < e->bound.count; i++) {
 		held = &e->bound.rows[i];
-		held->entry->configure(held->state, held->parameters, held->end);
+		held->entry->configure(held->state, held->parameters, NULL,
+		    held->end);
 	}
 }
 

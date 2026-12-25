@@ -1554,6 +1554,35 @@ test_needs(smlm_unit_t *unit)
 		    SMLM_IMAGE_QUOTA_RULE_REQUEST_NAME_LENGTH &&
 		    refusal.quota.need_index == 2);
 	}
+	/*
+	 * Two values that are strings, of the five bytes behind the name: of as many,
+	 * of fewer and of more, and of lengths whose sum is five in 32 bits.
+	 */
+	for (uint32_t i = 0; i < 4; i++) {
+		static const uint32_t lengths[][2] = { { 2, 3 }, { 2, 2 }, { 3, 3 },
+		    { UINT32_MAX, 6 } };
+		uint8_t longer[SIZE + 8 + 5] = { 0 };
+		uint8_t *const values = longer + REQUEST + 4;
+
+		memcpy(longer, good, SIZE);
+		longer[NEEDS + 44] = sizeof(longer) - REQUEST;
+		longer[REQUEST] = 2;
+		memset(values, 0, 16);
+		for (uint32_t v = 0; v < 2; v++) {
+			for (uint32_t b = 0; b < 4; b++)
+				values[8 * v + b] =
+				    (uint8_t)(lengths[i][v] >> 8 * b);
+			values[8 * v + 4] = SMLM_IMAGE_STRING_VALUE;
+		}
+		memcpy(values + 16, "D7", 2);
+		sections.quotas = longer;
+		sections.quotas_bytes = sizeof(longer);
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && refusal.quota.rule == (i == 0 ?
+		    SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN :
+		    SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE) &&
+		    refusal.quota.need_index == (i == 0 ? 0 : 2));
+	}
 	sections.quotas = quotas;
 
 	/* The rules on a class: two processes, none, and too many needs. */

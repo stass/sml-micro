@@ -72,7 +72,7 @@ led1(uint32_t kind, uint32_t end)
 	while (device->kind != &smlm_kinds_table[kind] ||
 	    device->name[0] != 'L' || device->name[3] != '1')
 		device++;
-	device->configure(device->state, NULL, end);
+	device->configure(device->state, NULL, NULL, end);
 	return (device);
 }
 

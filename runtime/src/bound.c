@@ -497,7 +497,7 @@ smlm_binding_names(const smlm_binding_t *binding, const smlm_ask_t *ask)
 {
 	uint32_t at;
 
-	if (binding->class_index != ask->class_index)
+	if (binding->owner != ask->class_index)
 		return (false);
 	/* A zero byte inside the need's name never matches. */
 	for (at = 0; at < ask->field_bytes; at++)

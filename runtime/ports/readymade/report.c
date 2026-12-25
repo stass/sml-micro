@@ -105,6 +105,8 @@ rule_of(smlm_err err, uint32_t rule)
 		return ("binding_without_need");
 	case SMLM_RULE_BINDING_OF_ANOTHER_KIND:
 		return ("binding_of_another_kind");
+	case SMLM_RULE_SETTING_NOT_ADMITTED:
+		return ("setting_not_admitted");
 	case SMLM_RULE_NEED_UNBOUND:
 		return ("need_unbound");
 	case SMLM_RULE_REQUEST_FINDS_NO_ENTRY:
@@ -121,6 +123,8 @@ rule_of(smlm_err err, uint32_t rule)
 		return ("requested_places_taken");
 	case SMLM_RULE_REQUESTED_IDENTITY_IN_USE:
 		return ("requested_identity_in_use");
+	case SMLM_RULE_UNIT_CHECK_REFUSED:
+		return ("unit_check_refused");
 	}
 	switch (err) {
 	case SMLM_ERR_IMAGE:

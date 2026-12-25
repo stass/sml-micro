@@ -242,7 +242,7 @@ reset(void *state)
 
 static void
 configure(void *state SMLM_UNUSED, const int64_t values[] SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t strings[] SMLM_UNUSED, uint32_t end SMLM_UNUSED)
 {
 }
 

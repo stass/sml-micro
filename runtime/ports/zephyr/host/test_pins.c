@@ -187,7 +187,8 @@ test_output(void)
 
 	/* Another part left it driven, and the driver never had it. */
 	*pin = (pin_t){ .output = true, .out = true, .pull = GPIO_PULL_UP };
-	led->configure(led->state, NULL, SMLM_KINDS_END_Pin_output_release);
+	led->configure(led->state, NULL, NULL,
+	    SMLM_KINDS_END_Pin_output_release);
 	CHECK(!pin->output && !pin->input && pin->pull == 0);
 	for (uint32_t i = 0; i < 4; i++) {
 		(void)led->calls[SMLM_KINDS_OPERATION_Pin_output_set](led->state,
@@ -214,7 +215,7 @@ claim(const smlm_device_t *input, uint32_t pull)
 {
 	const int64_t parameters[] = { pull };
 
-	input->configure(input->state, parameters,
+	input->configure(input->state, parameters, NULL,
 	    SMLM_KINDS_END_Pin_input_release);
 	settle();
 }

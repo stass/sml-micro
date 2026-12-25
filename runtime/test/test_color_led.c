@@ -102,7 +102,7 @@ configure(uint32_t order, uint32_t end)
 	memset(&generator, 0, sizeof(generator));
 	/* What a chip that lost no power may have left. */
 	memset(port->frame, 0xff, sizeof(port->frame));
-	smlm_color_led_configure(&strip, parameters, end);
+	smlm_color_led_configure(&strip, parameters, NULL, end);
 }
 
 static bool

@@ -438,7 +438,7 @@ image_with_pins(const smlm_class_t classes[2], const char *const names[3],
 
 static void
 configure(void *state SMLM_UNUSED, const int64_t parameters[] SMLM_UNUSED,
-    uint32_t end SMLM_UNUSED)
+    const uint8_t strings[] SMLM_UNUSED, uint32_t end SMLM_UNUSED)
 {
 }
 

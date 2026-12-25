@@ -232,6 +232,8 @@ smlm_samples(size_t *count_out)
 	SAMPLE("minor", VERSION_UNSUPPORTED, s);
 	s = empty_base(); s.features = 0x80000000u;
 	SAMPLE("feature", UNKNOWN_FEATURE, s);
+	s = empty_base(); s.features = SMLM_IMAGE_SETTINGS_FEATURE;
+	SAMPLE("settings", UNKNOWN_FEATURE, s);
 	s = empty_base(); s.header_bytes = 36;
 	SAMPLE("header_bytes", HEADER_BYTES_NOT_HEADER_SIZE, s);
 	s = empty_base(); s.total = 120;

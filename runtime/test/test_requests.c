@@ -85,21 +85,25 @@ reset(void *state)
 }
 
 static void
-configure_pin(void *state, const int64_t values[], uint32_t end)
+configure_pin(void *state, const int64_t values[],
+    const uint8_t strings[], uint32_t end)
 {
 	place_t *p = state;
 
+	(void)strings;
 	(void)values;
 	p->configured++;
 	p->end = end;
 }
 
 static void
-configure_part(void *state, const int64_t values[], uint32_t end)
+configure_part(void *state, const int64_t values[],
+    const uint8_t strings[], uint32_t end)
 {
 	place_t *p = state;
 
-	configure_pin(state, values, end);
+	(void)strings;
+	configure_pin(state, values, strings, end);
 	p->first = values[0];
 	p->second = values[1];
 }
@@ -291,8 +295,14 @@ static const struct {
 	    SMLM_RULE_REQUESTED_VALUE_REFUSED, I2C0, 0, 0,
 	    "lamp: t = \"I2C0\": the value of parameter 2 is not one "
 	    "that I2C0 admits", false },
-	{ { ASK_PART(PART_ID, "t", 2, 72, INT64_C(1) << 32) }, 1,
+	{ { ASK_PART(PART_ID, "t", 2, 72, INT64_C(2) << 32) }, 1,
 	    SMLM_RULE_REQUESTED_VALUE_REFUSED, I2C0, 0, 0, NULL, false },
+	/* A string of no bytes where the kind has a number. */
+	{ { ASK_PART(PART_ID, "t", 2, 72,
+	    (int64_t)SMLM_IMAGE_STRING_VALUE << 32) }, 1,
+	    SMLM_RULE_REQUESTED_VALUE_REFUSED, I2C0, 0, 0,
+	    "lamp: t = \"I2C0\": the value of parameter 2 is not one "
+	    "that I2C0 admits", false },
 	/* An end policy left out, one of the kind's alone, and none. */
 	{ { ASK(PIN_ID, "led", "D2", 0) }, 1,
 	    SMLM_RULE_REQUESTED_END_REFUSED, D2, 0, 0, NULL, false },

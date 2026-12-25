@@ -62,8 +62,10 @@ input_read(void *state, uint32_t first, uint32_t second, uint32_t third)
 }
 
 void
-smlm_input_configure(void *state, const int64_t parameters[], uint32_t end)
+smlm_input_configure(void *state, const int64_t parameters[],
+    const uint8_t strings[], uint32_t end)
 {
+	(void)strings;
 	(void)end;
 	smlm_input_claim(pin_of(state),
 	    (uint32_t)parameters[SMLM_KINDS_PARAMETER_Pin_input_pull]);

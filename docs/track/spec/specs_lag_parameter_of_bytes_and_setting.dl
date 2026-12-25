@@ -17,4 +17,5 @@ item(id: :specs_lag_parameter_of_bytes_and_setting, title: "Specs lag: parameter
     strings of bytes and a setting in whichever of Z1.N7a and M9a.8 lands second
     (trace_spec_lags_devices).
     """).
+  closed(as: :done, note: "spec/image has a request's strings of bytes, marked among its values and laid behind its name, and an app's settings, the last entries of the table of needs under the format's first feature bit. spec/budget has a need's owner, a setting's kind, the lengths and the room of strings, an identity compared as written, and the effective bindings that a unit's check is handed. smlmicro.h has the driver's interface to both; the runtime refuses them until Z1.N7b. spec/trace takes them in M9a.8 (trace_spec_lags_devices).").
 }

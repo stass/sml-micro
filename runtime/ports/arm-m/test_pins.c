@@ -82,7 +82,7 @@ smlm_port_test_run(void)
 	for (uint32_t i = 0; i < smlm_board.device_count; i++) {
 		if (!is_free(i))
 			continue;
-		smlm_pin_configure(smlm_board.devices[i].state, NULL,
+		smlm_pin_configure(smlm_board.devices[i].state, NULL, NULL,
 		    SMLM_KINDS_END_Pin_output_release);
 		if (smlm_port_test_pin_driven(pin_of(i)))
 			return (smlm_port_test_fail("board_pins", "driven", i));

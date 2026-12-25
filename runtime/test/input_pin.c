@@ -100,7 +100,7 @@ start(void)
 	const int64_t pull[] = { SMLM_KINDS_WORD_Pin_input_pull_up };
 
 	pin = (typeof(pin)){ .high = true };
-	smlm_input_configure(&smlm_input_ready[PIN], pull,
+	smlm_input_configure(&smlm_input_ready[PIN], pull, NULL,
 	    SMLM_KINDS_END_Pin_input_release);
 	smlm_input_ready[PIN].signaled = 0;
 }

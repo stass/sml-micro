@@ -662,6 +662,7 @@ class_breaks(const smlm_class_t *c, smlm_image_quota_rule_t rule)
 	case SMLM_IMAGE_QUOTA_RULE_SPAWNED_CLASS_RESTARTS:
 	case SMLM_IMAGE_QUOTA_RULE_RESTART_LIMIT_OUT_OF_RANGE:
 	case SMLM_IMAGE_QUOTA_RULE_RESTART_WINDOW_ZERO:
+	case SMLM_IMAGE_QUOTA_RULE_SETTINGS_OUT_OF_RANGE:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED:
 	case SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE:
@@ -717,6 +718,7 @@ restart_breaks(const smlm_sections_t *sections, uint32_t index,
 	case SMLM_IMAGE_QUOTA_RULE_SLOT_IDENTITIES_EXCEED_WORD:
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_TOO_MANY:
 	case SMLM_IMAGE_QUOTA_RULE_CLASS_NEEDS_WITHOUT_ONE_PROCESS:
+	case SMLM_IMAGE_QUOTA_RULE_SETTINGS_OUT_OF_RANGE:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_EMPTY:
 	case SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED:
 	case SMLM_IMAGE_QUOTA_RULE_REQUEST_SIZE:
@@ -1009,10 +1011,18 @@ smlm_need_at(const smlm_sections_t *sections, const smlm_app_figures_t *app,
 bool
 smlm_request_of(const smlm_need_t *need, smlm_request_t *out)
 {
-	const uint8_t *at = need->request;
+	const uint8_t *at = need->request, *value;
+	uint32_t left;
+#ifdef SMLM_ADMISSION_SEED_NARROW_STRINGS
+	/* Seeded fault: the lengths are summed in 32 bits. */
+	uint32_t strings = 0;
+#else
+	uint64_t strings = 0;
+#endif
 
 	if (need->request_bytes < SMLM_IMAGE_DEVICE_REQUEST_SIZE)
 		return (false);
+	left = need->request_bytes - SMLM_IMAGE_DEVICE_REQUEST_SIZE;
 	*out = (smlm_request_t){
 	    .values = at + SMLM_IMAGE_DEVICE_REQUEST_SIZE,
 	    .value_count = smlm_load_le(at +
@@ -1020,11 +1030,26 @@ smlm_request_of(const smlm_need_t *need, smlm_request_t *out)
 	    SMLM_IMAGE_DEVICE_REQUEST_VALUE_COUNT_SIZE),
 	    .end_policy = at[SMLM_IMAGE_DEVICE_REQUEST_END_POLICY_OFFSET],
 	    .asked_bytes = at[SMLM_IMAGE_DEVICE_REQUEST_NAME_BYTES_OFFSET] };
+	if (left / SMLM_IMAGE_REQUEST_VALUE_SIZE < out->value_count)
+		return (false);
+	left -= out->value_count * SMLM_IMAGE_REQUEST_VALUE_SIZE;
 	out->asked = out->values +
 	    (size_t)out->value_count * SMLM_IMAGE_REQUEST_VALUE_SIZE;
-	/* A count below 2^16 and a name below 2^8 bytes: no sum wraps. */
-	return (need->request_bytes == SMLM_IMAGE_DEVICE_REQUEST_SIZE +
-	    out->value_count * SMLM_IMAGE_REQUEST_VALUE_SIZE + out->asked_bytes);
+	/* At most 2^16 lengths of 32 bits: the sum does not wrap. */
+	for (uint32_t i = 0; i < out->value_count; i++) {
+		value = out->values + (size_t)i * SMLM_IMAGE_REQUEST_VALUE_SIZE;
+		if (smlm_load_le(value + SMLM_IMAGE_REQUEST_VALUE_HIGH_OFFSET,
+		    SMLM_IMAGE_REQUEST_VALUE_HIGH_SIZE) ==
+		    SMLM_IMAGE_STRING_VALUE)
+			strings += smlm_load_le(value +
+			    SMLM_IMAGE_REQUEST_VALUE_LOW_OFFSET,
+			    SMLM_IMAGE_REQUEST_VALUE_LOW_SIZE);
+	}
+	if (left < out->asked_bytes || left - out->asked_bytes != strings)
+		return (false);
+	out->strings = out->asked + out->asked_bytes;
+	out->strings_bytes = left - out->asked_bytes;
+	return (true);
 }
 
 smlm_restart_t

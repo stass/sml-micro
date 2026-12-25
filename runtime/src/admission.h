@@ -353,16 +353,21 @@ struct smlm_need {
 /*
  * What a request asks for: an entry of the board's table, by the asked_bytes
  * bytes of its name at asked; value_count values, each a number of
- * SMLM_IMAGE_REQUEST_VALUE_SIZE bytes, from values on; and an end policy.
+ * SMLM_IMAGE_REQUEST_VALUE_SIZE bytes, from values on, or the length of a string
+ * of bytes; the strings_bytes bytes of those strings, at strings; and an end
+ * policy.  Whoever takes the strings reads their lengths again, so each is held to
+ * what is left of strings_bytes.
  */
 typedef struct smlm_request smlm_request_t;
 
 struct smlm_request {
+	const uint8_t	*strings;
 	const uint8_t	*values;
 	const uint8_t	*asked;
 	uint32_t	 value_count;
 	uint32_t	 end_policy;
 	uint32_t	 asked_bytes;
+	uint32_t	 strings_bytes;
 };
 
 /*
@@ -417,8 +422,8 @@ smlm_need_t	smlm_need_at(const smlm_sections_t *sections,
     const smlm_app_figures_t *app, uint32_t index);
 
 /*
- * The request that need carries, read from its bytes once; false for one that
- * is not its header, its values and its name, and for a need without one.
+ * The request that need carries; false for one that is not its header, its
+ * values, its name and its strings, and for a need without one.
  */
 bool		smlm_request_of(const smlm_need_t *need, smlm_request_t *out);
 

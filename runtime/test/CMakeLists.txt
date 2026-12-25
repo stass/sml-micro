@@ -2911,8 +2911,10 @@ set(request_seeds
     "DEVICES_SEED_END_OF_KIND|test_requests_refused"
     "REFUSAL_SEED_UNESCAPED|test_names_escaped")
 smlm_deadline_seeds(test_requests ${request_seeds})
-# A request whose name may hold any byte.
+# A request whose name may hold any byte, and one the lengths of whose strings
+# are summed in 32 bits.
 smlm_deadline_seeds(test_admission
+    "ADMISSION_SEED_NARROW_STRINGS|test_needs"
     "ADMISSION_SEED_REQUEST_NAME_ANY_BYTE|test_needs")
 
 # The source of timers: test_timers over a runtime that counts the matches of the

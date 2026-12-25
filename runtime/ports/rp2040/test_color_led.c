@@ -297,7 +297,7 @@ configured(uint32_t end)
 		[SMLM_KINDS_PARAMETER_ColorLed_strip_pixels] = 1,
 	};
 
-	smlm_color_led_configure(led, parameters, end);
+	smlm_color_led_configure(led, parameters, NULL, end);
 	return (set(0) == SMLM_KINDS_ERROR_ColorLed_strip_set_Busy &&
 	    within_10_ms(smlm_rp2040_quiet));
 }
@@ -369,7 +369,7 @@ longer_strip(void)
 		begin(&seen, PIXELS, orders[i].bits);
 		parameters[SMLM_KINDS_PARAMETER_ColorLed_strip_order] =
 		    orders[i].order;
-		smlm_color_led_configure(&three, parameters,
+		smlm_color_led_configure(&three, parameters, NULL,
 		    SMLM_KINDS_END_ColorLed_strip_hold);
 		if (!within_10_ms(smlm_rp2040_quiet))
 			return (smlm_port_test_fail("longer", "no end", i));

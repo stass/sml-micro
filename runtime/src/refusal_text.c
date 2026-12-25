@@ -245,6 +245,9 @@ put_reason(line_t *l)
 		put_entry(l, r->entry);
 		put(l, " is not of the kind that the field takes");
 		break;
+	case SMLM_RULE_SETTING_NOT_ADMITTED:
+		put(l, "only a program can use a device of its kind");
+		break;
 	case SMLM_RULE_NEED_UNBOUND:
 		put(l, "nothing says which device it is");
 		break;
@@ -287,6 +290,11 @@ put_reason(line_t *l)
 		put(l, "it is the same device of ");
 		put_entry(l, r->holder_entry);
 		put_holder(l, " that ", " uses");
+		break;
+	case SMLM_RULE_UNIT_CHECK_REFUSED:
+		put_entry(l, r->entry);
+		put(l, " cannot have it as it is stated, by its rule ");
+		put_number(l, r->check);
 		break;
 	default:
 		put(l, "it was refused");

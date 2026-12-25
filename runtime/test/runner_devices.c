@@ -335,8 +335,10 @@ reset(void *state)
 }
 
 static void
-configure(void *state, const int64_t parameters[], uint32_t end)
+configure(void *state, const int64_t parameters[],
+    const uint8_t strings[], uint32_t end)
 {
+	(void)strings;
 	(void)state;
 	(void)parameters;
 	(void)end;
@@ -440,7 +442,7 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 			(void)snprintf(d->names[at], sizeof(d->names[at]),
 			    "D%" PRIu32, at);
 			d->bindings[at] = (smlm_binding_t){
-			    .field = d->fields[at], .class_index = c,
+			    .field = d->fields[at], .owner = c,
 			    .parameters = runner_parameters[of].values,
 			    .parameter_count = kind->parameter_count,
 			    .device = at, .end = 1 };

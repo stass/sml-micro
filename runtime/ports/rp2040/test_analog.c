@@ -146,7 +146,7 @@ pulls(uint32_t inputs)
 		const uint32_t pad = SMLM_RP2040_FIRST_ANALOG + i;
 		uint32_t up, down;
 
-		smlm_analog_configure(&smlm_analog_inputs[i], NULL,
+		smlm_analog_configure(&smlm_analog_inputs[i], NULL, NULL,
 		    SMLM_KINDS_END_Analog_input_release);
 		if ((io_bank0_hw->io[pad].status &
 		    IO_BANK0_GPIO0_STATUS_OETOPAD_BITS) != 0 ||
@@ -297,7 +297,7 @@ smlm_port_test_run(void)
 	uint32_t inputs = 0;
 
 	while (inputs < SMLM_ANALOG_INPUTS && input_of(inputs) != NULL) {
-		smlm_analog_configure(&smlm_analog_inputs[inputs], NULL,
+		smlm_analog_configure(&smlm_analog_inputs[inputs], NULL, NULL,
 		    SMLM_KINDS_END_Analog_input_release);
 		inputs++;
 	}

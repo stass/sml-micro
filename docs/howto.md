@@ -67,6 +67,15 @@ M0 in progress (repo + skeletons). Today:
   each dispatch strategy, seeds `test_messages_*_seed_*`); a send or a receive
   paused after each step, w/ what others do in between: `test_long_sends.c`,
   `test_long_receives.c` (its schema + shapes = words made w/ `SchemaTables::Writer`).
+* Values of a device's parameters: one row of numbers wherever they stand (request,
+  `smlm_binding_t`, record, `configure`); a string of bytes = its length in the
+  row, its bytes in one run beside it (`strings`). In a request the high half
+  `string_value` marks a length, the run follows the name (`smlm_request_of`,
+  admission.c, judges the size). Settings (needs owned by the app): last
+  entries of the table of needs, counted ahead of it under the header's feature
+  bit `settings_feature`; policy names them by `SMLM_OWNER_APP`. Refused so far:
+  a kind w/ a string or `setting`, a unit w/ a `check` (devices.c), an image w/
+  the bit (container.c, `unknown_feature`).
 * Devices (DEVICE): host's two tables = `smlm_config_t` `kinds` + `board`
   (smlmicro.h), kept by reference, checked whole at init
   (`smlm_device_tables_whole`, devices.c; `check_tables_apart`, engine.c).

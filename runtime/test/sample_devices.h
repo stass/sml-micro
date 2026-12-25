@@ -112,9 +112,9 @@ static const int64_t bus_values[] = { 8, -1 };
 
 /* The binding of the need field of the class to an entry, and to a bus. */
 #define	BIND(need, class, entry)					\
-	{ .field = (need), .class_index = (class), .device = (entry), .end = 1 }
+	{ .field = (need), .owner = (class), .device = (entry), .end = 1 }
 #define	BIND_BUS(need, class, entry)					\
-	{ .field = (need), .class_index = (class), .device = (entry),	\
+	{ .field = (need), .owner = (class), .device = (entry),	\
 	    .parameters = bus_values, .parameter_count = 2, .end = 1 }
 
 #endif /* !SMLM_SAMPLE_DEVICES_H */
