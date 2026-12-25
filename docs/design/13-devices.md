@@ -126,6 +126,37 @@ A driver signals, from any of its contexts, by setting its device's ready flag o
 
 A watch ends with its process. A signal that is observed between a process's end and the watch of the next one is owed to nobody and reaches neither, and the new process loses nothing by it, since setting its watch owes an attempt. One that is set in that time and observed only behind the new watch makes one message more, which is harmless as any is. A process that sleeps is told as one that receives: its mailbox keeps the message.
 
+### An input pin
+
+`Pin.input` is a pin whose level the program reads: `Pin.read button` answers `true` while the pin is high. It is a call that cannot fail. This program lights an LED while a button, wired between its pin and ground, is held down:
+
+```sml
+datatype message = Changed
+
+fun run (button, led, inbox) =
+  ( case Process.receive inbox of Changed => ()
+  ; Pin.set (led, not (Pin.read button))
+  ; run (button, led, inbox) )
+
+fun main ({button : Pin.input, led : Pin.output}, inbox) : unit =
+  ( Process.watch (button, inbox, Changed)
+  ; run (button, led, inbox) )
+```
+
+**The pull has no default.** The kind has one parameter, `pull`, one of `up`, `down` and `none`: the weak resistor of the pad that holds the pin while nothing else does. A pin that nothing holds reads as anything, which is the first mistake made with a button, and neither level is right for every part. So a line without a `pull` is refused at the build, with the three words, and `none` is for a part that drives both levels.
+
+**What its watch tells.** A read never fails, so the attempt of the watch's rule is useful when its answer would be another one: a change owes an attempt when the pin has the level that the last read did not answer. The driver asks its port for that level at each read, and the port for one interrupt at it, whose handler asks for no further one. So:
+
+- the last level always reaches a program that reads at each message, whatever came between;
+- a signal at the pin, however fast, costs at most one interrupt and one message for each read, and nothing before the first read; a program that ignores a message without a read is told no more;
+- a pulse shorter than the program's turn is told as well, if it lasts until the port's handler looks, and the read behind it may answer the level that the program knows; a shorter one may go untold. A message says that the pin changed, never what it is, nor how often.
+
+An entry whose pad has no interrupt in its port names no ready flag: its watch gives the first message and no other. The board's documentation names such pins, which a program reads at the ticks of a timer.
+
+**Bouncing contacts are the program's to meet.** The contact of a button closes and opens several times in the first milliseconds of a press. Nothing hides that: a program that reads at each message sees each change that lasts until its read, so one press can look like several, and a light that follows the button is right again as soon as the contact rests. A program that counts presses waits until it rests: at `Changed` it sends itself a message for some 20 ms later (`Process.sendAfter`, section 12), reads at that one, and counts where the level is another than the one it counted last. The kind has no parameter for a rest time: how long a contact bounces is a property of the part and what a missed pulse costs one of the program, and a timer already says both.
+
+**Its end.** An input drives nothing, so `release` is its one end policy: the reset asks the port for no level any more and leaves the pull, which belongs to the binding as every parameter does, so that the process that starts there reads the pin at once and not a pin that is still rising.
+
 ### Ends
 
 A device has an **end policy**, one of those its kind lists, stated where its parameters are, by the app's request or by policy's binding, and admitted by the board's entry ("Choosing a device"): a pin `release`, `low`, `high` or `hold`; a writer `drain` or `drop`; a transaction `cancel`. Where a project file states none, the build writes the kind's default, which is the policy that leaves the hardware as the board's own reset leaves it. A pin is released: it is not driven, which is the state that whatever is wired to it meets each time the board starts. A pin is in that state too from the start of the apps until its program first sets it, whatever its end policy, so no level reaches the wire that nobody asked for. `low` is no safe default, since a relay or an LED that is on while its pin is low would be switched on by the end of its app, and `hold` keeps whatever a faulted program left.
@@ -280,7 +311,7 @@ A need is bound in the policy phase of its app's entry (section 10), from three 
 2. **With what.** The parameters and the end policy, the binding's or the request's: exactly as many values as the firmware's kind has parameters, each among those the entry admits, and an end policy among the entry's. The count is the firmware's, never the image's, and a value is a number that is compared and never an index that is followed.
 3. **Whether it is free.** For a request, the two rules of "The board's side", against the record. A need that policy binds has been in the record since the selection was read: its place is confirmed, and it is not judged against itself or added again.
 
-A request that passes is added to the record. The record is the engine's own, with a row for each place of the table and room for the parameters of each, reserved at `smlm_init`; a row holds what a call, a reset and a refusal need of a held device: its entry, its place and that place's state, copies of its parameters, its end policy and its field. An app's rows count only from the moment that its load succeeds, so an app that is refused gives back what its requests added without a step of its own, and a process is handed its rows in place. Admission derives the entry's argument words from the needs, one for each (sections 9 and 10), and refuses a class with needs that does not start exactly one process. The word of a device is its place among its process's, from 0 in the order of the class's needs. A class's count of needs is taken from one read, and its process is handed exactly the devices that were bound under that count. What is bound stays bound for the engine's life: a slot's devices are its own through every restart, and another choice is another load.
+A request that passes is added to the record. The record is the engine's own, with a row, and room for its parameters, for each device that can be bound at one time, reserved at `smlm_init`: a pin has one unit, so of the units whose first pin is the same one the engine counts the places of the one that has the most, and a pad listed under two names for three uses costs one row and not six; a row holds what a call, a reset and a refusal need of a held device: its entry, its place and that place's state, copies of its parameters, its end policy and its field. An app's rows count only from the moment that its load succeeds, so an app that is refused gives back what its requests added without a step of its own, and a process is handed its rows in place. Admission derives the entry's argument words from the needs, one for each (sections 9 and 10), and refuses a class with needs that does not start exactly one process. The word of a device is its place among its process's, from 0 in the order of the class's needs. A class's count of needs is taken from one read, and its process is handed exactly the devices that were bound under that count. What is bound stays bound for the engine's life: a slot's devices are its own through every restart, and another choice is another load.
 
 The work has a bound that no image moves: for each need of the app, whose count the image's format bounds, one pass over the table's entries, each comparison over a name of bounded length, and a fixed number of passes over the record, whose size the table's places and the selection fix; and for each binding of the policy one pass over the needs of its class. What binds a need, and what a refusal says of it, comes from one decoding of the need and its request, after the rules on the section have judged them. The host keeps an image's bytes unchanged (section 10); an image that breaks this gains nothing by it, since a binding serves one need whatever the names say, and a row of the record is written only for a free place. No driver is called.
 
@@ -349,6 +380,9 @@ The cycles of `Pin.set` and of a pin's reset are measured on three boards (`reco
 
 ## Alternatives considered
 
+- *An input's watch that tells each edge, with the count of them.* Rejected: a bouncing contact or a floating pin then decides how many interrupts and messages the engine serves, and a program that missed one is left with the wrong level.
+- *A rest time as a parameter of `Pin.input`,* as `debounce = 20`. Left out: it is a timer for each input in every port, for what one message to oneself says; it can be added, with a default of none, once programs show that they all write it.
+- *`pull = "none"`, or `"up"`, where a line states none.* Rejected: with the first a button reads as anything and no message says why, and the second hides a choice that a part which drives its line low through a resistor needs to know of.
 - *Every device a service of section 12.* Rejected: a pin write becomes a message, bytes are copied twice, and fast input fills the mailbox.
 - *Imports, requests and handles*, with rights, pool blocks, loan deadlines and transfer records. Rejected: a stopped app's device stays as it was, and a shared pool is what makes deadlines, quotas and clearing necessary.
 - *Devices as modules chosen at build.* Rejected: one image could not be bound another way or run against fakes.
