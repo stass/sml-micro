@@ -1508,7 +1508,7 @@ function(smlm_board_program name table pin test images)
 	smlm_color_leds_on_host(${name} ${table})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
 	    ${PROJECT_SOURCE_DIR}/ports/arm-m ${PROJECT_SOURCE_DIR}/ports/pins
-	    ${PROJECT_SOURCE_DIR}/ports/posix)
+	    ${PROJECT_SOURCE_DIR}/ports/posix ${PROJECT_SOURCE_DIR}/ports/zephyr)
 	target_compile_definitions(${name} PRIVATE SMLM_TEST_PIN="${pin}"
 	    ${ARGN})
 	target_link_libraries(${name} PRIVATE smlmicro smlm_tables smlm_kinds)
