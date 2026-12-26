@@ -304,6 +304,7 @@ kinds-c:
 	    '$(KINDS_C).new'
 	$(CMAKE) -E copy_if_different '$(KINDS_C).new/smlm_kinds.c' \
 	    '$(KINDS_C).new/smlm_kinds.h' '$(KINDS_C).new/'smlm_kind_*.h \
+	    '$(KINDS_C).new/smlm_kinds_fake.c' '$(KINDS_C).new/smlm_kinds_fake.h' \
 	    '$(KINDS_C)'
 
 # smlmc, smlm and the plain build's smlm-verify staged side by side in

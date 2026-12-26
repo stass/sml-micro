@@ -30,10 +30,13 @@ let least kind name = constant "LEAST" (parts kind @ [ name ])
 let greatest kind name = constant "GREATEST" (parts kind @ [ name ])
 let word kind name word = constant "WORD" (parts kind @ [ name; word ])
 let calls_type kind = lower "calls" (parts kind) ^ "_t"
+let scopes_type kind = lower "scopes" (parts kind) ^ "_t"
 let operations_table kind = lower "operations" (parts kind)
 let parameters_table kind = lower "parameters" (parts kind)
 let fake_calls kind = lower "fake" (parts kind)
+let fake_scopes kind = lower "fakescopes" (parts kind)
 let fake_function kind name = lower "answer" (parts kind @ [ name ])
+let fake_opening kind name = lower "open" (parts kind @ [ name ])
 let kind_header kind = composed "smlm_kind" (parts kind) ^ ".h"
 
 (* {1 Text} *)
@@ -126,10 +129,17 @@ let words_section kind { Device_kind.parameter; values; _ } =
       ("/* The words of a parameter, whose value is a word's number. */\n"
        ^ enumeration (List.mapi member words))
 
+let lends { form; _ } = form <> Call
+let has_scopes kind = List.exists lends kind.operations
+
 let calls_section kind =
-  "/* What a driver fills: its function for each operation, at its number. */\n"
+  "/* What a driver fills: its function for each call, at the operation's number. */\n"
   ^ line "typedef smlm_device_call_t *const\n    %s[%s];" (calls_type kind)
       (operation_count kind)
+
+let scopes_section kind =
+  "/* And its functions for each operation that lends, at its number. */\n"
+  ^ line "typedef const smlm_scope_t\n    %s[%s];" (scopes_type kind) (operation_count kind)
 
 let kind_file kind =
   let failing = List.filter (fun { errors; _ } -> errors <> []) kind.operations in
@@ -142,7 +152,8 @@ let kind_file kind =
             @ [ ends_section kind ]
             @ (if kind.parameters = [] then [] else [ parameters_section kind ])
             @ List.filter_map (words_section kind) kind.parameters
-            @ [ calls_section kind ])) }
+            @ [ calls_section kind ]
+            @ if has_scopes kind then [ scopes_section kind ] else [])) }
 
 (* {1 The table of kinds} *)
 
@@ -221,7 +232,12 @@ let kinds_file kinds =
 let fake_header = "smlm_kinds_fake.h"
 
 let fake_header_file kinds =
-  let declared kind = line "extern %s\n    %s;" (calls_type kind) (fake_calls kind) in
+  let declared kind =
+    line "extern %s\n    %s;" (calls_type kind) (fake_calls kind)
+    ^
+    if has_scopes kind then line "extern %s\n    %s;" (scopes_type kind) (fake_scopes kind)
+    else ""
+  in
   { name = fake_header;
     contents =
       header "SMLM_KINDS_FAKE_H"
@@ -231,20 +247,48 @@ let fake_header_file kinds =
              ^ lines declared kinds ]) }
 
 let fake_file kinds =
-  let adapter kind { operation = name; _ } =
-    line "static uint64_t\n%s(void *state,\n    uint32_t first, uint32_t second, uint32_t third)\n{"
-      (fake_function kind name)
-    ^ line "\treturn (smlm_fake_call(state,\n\t    %s,\n\t    first, second, third));\n}"
-        (operation kind name)
+  (* How an operation that lends declines an opening at a wrong moment. *)
+  let declines kind { operation = name; form; errors; _ } =
+    let usual = if form = Fill then "Busy" else "Empty" in
+    let first = match errors with [] -> usual | { case; _ } :: _ -> case in
+    error kind name (if List.exists (fun { case; _ } -> case = usual) errors then usual else first)
   in
-  let calls kind =
-    let row { operation = name; _ } =
-      line "\t[%s] =\n\t    %s," (operation kind name) (fake_function kind name)
+  let adapter kind ({ operation = name; _ } as stated) =
+    let adapted, last_parameter, adapts, declined, last_argument =
+      if lends stated then
+        ( fake_opening kind name, ",\n    smlm_lent_t *lent", "smlm_fake_open",
+          ",\n\t    " ^ declines kind stated, ", lent" )
+      else (fake_function kind name, "", "smlm_fake_call", "", "")
     in
-    line "%s\n%s = {" (calls_type kind) (fake_calls kind)
-    ^ lines row kind.operations ^ "};\n"
+    line "static uint64_t\n%s(void *state,\n    uint32_t first, uint32_t second, uint32_t third%s)\n{"
+      adapted last_parameter
+    ^ line "\treturn (%s(state,\n\t    %s%s,\n\t    first, second, third%s));\n}" adapts
+        (operation kind name) declined last_argument
   in
-  let adapted kind = List.map (adapter kind) kind.operations @ [ calls kind ] in
+  let table kind table_type name row =
+    line "%s\n%s = {" table_type name ^ lines row kind.operations ^ "};\n"
+  in
+  let call_row kind ({ operation = name; _ } as stated) =
+    line "\t[%s] =\n\t    %s," (operation kind name)
+      (if lends stated then "0" else fake_function kind name)
+  in
+  let scope_row kind { operation = name; form; _ } =
+    let functions =
+      match form with
+      | Call -> "0"
+      | Take | Take_prefix -> fake_opening kind name ^ ",\n\t    smlm_fake_close, 0"
+      | Fill -> fake_opening kind name ^ ",\n\t    smlm_fake_close, smlm_fake_discard"
+    in
+    line "\t[%s] = {\n\t    %s }," (operation kind name) functions
+  in
+  let adapted kind =
+    List.map (adapter kind) kind.operations
+    @ [ table kind (calls_type kind) (fake_calls kind) (call_row kind) ]
+    @
+    if has_scopes kind then
+      [ table kind (scopes_type kind) (fake_scopes kind) (scope_row kind) ]
+    else []
+  in
   { name = "smlm_kinds_fake.c";
     contents =
       written

@@ -15,6 +15,7 @@
 
 #include "smlm_fake.h"
 #include "smlm_kind_Bus_device.h"
+#include "smlm_kind_Stream_reader.h"
 #include "smlm_kinds.h"
 #include "smlm_kinds_fake.h"
 
@@ -49,42 +50,6 @@ keep(void *ctx, const smlm_fake_event_t *event)
 	seen->count++;
 }
 
-/* A driver that lends nothing: it declines with the first case. */
-static uint64_t
-open_nothing(void *state, uint32_t first, uint32_t second, uint32_t third,
-    smlm_lent_t *lent)
-{
-	(void)state;
-	(void)first;
-	(void)second;
-	(void)third;
-	(void)lent;
-	return (1);
-}
-
-static void
-close_nothing(void *state, uint32_t taken)
-{
-	(void)state;
-	(void)taken;
-}
-
-static void
-discard_nothing(void *state)
-{
-	(void)state;
-}
-
-/* The functions of the bus's operations that lend. */
-static const smlm_scope_t bus_scopes[SMLM_KINDS_OPERATIONS_Bus_device] = {
-	[SMLM_KINDS_OPERATION_Bus_device_drain] =
-	    { .open = open_nothing, .close = close_nothing },
-	[SMLM_KINDS_OPERATION_Bus_device_some] =
-	    { .open = open_nothing, .close = close_nothing },
-	[SMLM_KINDS_OPERATION_Bus_device_fill] =
-	    { open_nothing, close_nothing, discard_nothing },
-};
-
 /*
  * An entry of the kind of a mangled name, which admits what its kind does of
  * each parameter and the first end policy.
@@ -108,12 +73,16 @@ test_table(void)
 	const smlm_device_t devices[] = {
 		{ DEVICE(A_b__c) },
 		{ DEVICE(A__b_c) },
-		{ DEVICE(Bus_device), .scopes = bus_scopes },
+		{ DEVICE(Bus_device), .scopes = smlm_kinds_fakescopes_Bus_device },
 		{ DEVICE(Analog_input) },
 		{ DEVICE(Pin_input) },
 		{ DEVICE(ColorLed_strip) },
 		{ DEVICE(Pin_output) },
 		{ DEVICE(Pwm_output) },
+		{ DEVICE(Stream_reader),
+		    .scopes = smlm_kinds_fakescopes_Stream_reader },
+		{ DEVICE(Stream_writer),
+		    .scopes = smlm_kinds_fakescopes_Stream_writer },
 	};
 	const smlm_board_t board = { .devices = devices, .units = &unit,
 	    .device_count = sizeof(devices) / sizeof(devices[0]),
@@ -203,8 +172,56 @@ test_fake(void)
 	return (0);
 }
 
+/*
+ * The fake lends what its script says until a close, a discard or a reset, and
+ * declines an opening that its script did not foresee, or would lend twice.
+ */
+static int
+test_fake_lends(void)
+{
+	static const uint8_t bytes[3] = { 1, 2, 3 };
+	uint8_t room[2] = { 0 };
+	const smlm_fake_answer_t script[] = {
+		{ .operation = SMLM_KINDS_OPERATION_Bus_device_some,
+		    .lent = { .bytes = bytes, .length = 3 } },
+		{ .operation = SMLM_KINDS_OPERATION_Bus_device_fill,
+		    .lent = { .room = room, .length = 2 } } };
+	seen_t seen = { .count = 0 };
+	smlm_fake_t fake = { .script = script, .steps = 2, .log = keep,
+	    .ctx = &seen };
+	const smlm_scope_t *some = &smlm_kinds_fakescopes_Bus_device[
+	    SMLM_KINDS_OPERATION_Bus_device_some];
+	const smlm_scope_t *fill = &smlm_kinds_fakescopes_Bus_device[
+	    SMLM_KINDS_OPERATION_Bus_device_fill];
+	smlm_lent_t lent = { .length = 0 };
+
+	REQUIRE(fill->open(&fake, 0, 0, 0, &lent) == 1 && fake.strays == 1);
+	REQUIRE(some->open(&fake, 0, 0, 0, &lent) == 0);
+	REQUIRE(lent.bytes == bytes && lent.length == 3);
+	REQUIRE(fill->open(&fake, 0, 0, 0, &lent) == 1 && fake.taken == 1);
+	some->close(&fake, 2);
+	REQUIRE(seen.count == 4);
+	REQUIRE(seen.events[3].operation == SMLM_FAKE_CLOSE &&
+	    seen.events[3].arguments[0] == 2 &&
+	    seen.events[3].lent.bytes == bytes && seen.events[3].stray == 0);
+	REQUIRE(fill->open(&fake, 7, 8, 9, &lent) == 0 && lent.room == room);
+	fill->discard(&fake);
+	REQUIRE(fake.lends == 0 && fake.strays == 2);
+	fake.taken = 1;
+	REQUIRE(fill->open(&fake, 0, 0, 0, &lent) == 0 && fake.lends == 1);
+	smlm_fake_reset(&fake);
+	fill->close(&fake, 1);
+	REQUIRE(fake.lends == 0 && fake.strays == 3);
+	/* A stray take finds nothing, and no end of the stream. */
+	fake.taken = 2;
+	REQUIRE(smlm_kinds_fakescopes_Stream_reader[
+	    SMLM_KINDS_OPERATION_Stream_reader_take].open(&fake, 0, 0, 0,
+	    &lent) == SMLM_KINDS_ERROR_Stream_reader_take_Empty);
+	return (0);
+}
+
 int
 main(void)
 {
-	return (test_table() + test_rows() + test_fake());
+	return (test_table() + test_rows() + test_fake() + test_fake_lends());
 }

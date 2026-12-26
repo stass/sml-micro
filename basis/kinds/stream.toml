@@ -1,0 +1,31 @@
+# The kinds of a stream of bytes: a serial line, a terminal, a pipe.
+
+structure = "Stream"
+
+# The bytes that arrive, in their order.  take lends all that the reader holds in
+# front of a loss or an end, and the callback answers how many of them, from the
+# first, it used: the rest is lent again with what follows.  room answers the bytes
+# of the longest frame that is ever lent whole.  Empty: nothing to lend now.  Lost:
+# so many bytes are missing here, those among them that stood in front of the gap
+# and that a take used none of.  Closed and Failed: the stream has ended, or its
+# hardware or host failed, and nothing follows for this holder.  A watch tells of
+# each of them and of input, also when a take left some behind.
+[kind.reader]
+ends = ["drop"]
+default_end = "drop"
+
+[kind.reader.operations]
+room = { form = "call", results = ["i32"], price = 1 }
+take = { form = "take_prefix", price = 1, errors = { Closed = [], Empty = [], Failed = [], Lost = ["u32"] } }
+
+# The bytes to send.  send lends the room there is, and what its callback wrote is
+# accepted whole, or nothing of it where the callback failed.  Busy: no room now.
+# Closed and Failed: accepted bytes did not go out, and nothing more goes out for
+# this holder.  A watch tells of room and of both.  What is accepted when the holder
+# ends is still sent under drain and discarded under drop.
+[kind.writer]
+ends = ["drain", "drop"]
+default_end = "drain"
+
+[kind.writer.operations]
+send = { form = "fill", price = 1, errors = { Busy = [], Closed = [], Failed = [] } }

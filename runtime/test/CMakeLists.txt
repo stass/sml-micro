@@ -1550,6 +1550,33 @@ set_tests_properties(test_input_pin_seed_change_untold PROPERTIES
 set_tests_properties(test_input_pin_seed_reset_keeps PROPERTIES
     PASS_REGULAR_EXPRESSION "FAIL test_reset_forgets")
 
+# The cases of every stream's driver over the generated fake, and the watch's
+# executions with the engine's scoped calls.  Each seed is a fault of the driver,
+# which the case that it names catches.
+function(smlm_stream_test name)
+	add_executable(${name} streams.c stream_cases.c fake_stream.c
+	    ${SMLM_KINDS}/smlm_kinds_fake.c ${smlm_root}/runtime/fake/smlm_fake.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${smlm_root}/runtime/fake)
+	target_compile_definitions(${name} PRIVATE ${ARGN})
+	target_link_libraries(${name} PRIVATE smlm_container_samples
+	    smlm_test_base smlmicro smlm_tables smlm_kinds smlm_watch_traces)
+	add_test(NAME ${name} COMMAND ${name})
+endfunction()
+smlm_stream_test(test_stream)
+foreach(seed IN ITEMS 1:frame_behind_another 2:loss_with_a_frame_behind
+    3:frame_cut_by_a_loss 4:loss_with_a_frame_behind 5:loss_while_lent
+    6:reader_stops_last 7:reader_reset 8:reader_reset 9:too_little_room
+    10:too_little_room 11:drains 12:reader_reset
+    13:reader_stops_while_lent)
+	string(REPLACE ":" ";" seed ${seed})
+	list(GET seed 0 number)
+	list(GET seed 1 caught)
+	smlm_stream_test(test_stream_seed_${number} FAKE_STREAM_SEED=${number})
+	set_tests_properties(test_stream_seed_${number} PROPERTIES
+	    PASS_REGULAR_EXPRESSION ${caught})
+endforeach()
+
 # The drivers of a pad's other kinds, over a port that the test scripts, and what
 # the tables of the RP2040's boards admit of them.  The seeds: the counter left out
 # of a PWM output's unit, whose second pad is admitted then; the converter's own

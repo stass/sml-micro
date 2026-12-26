@@ -3994,6 +3994,16 @@ Run from repo root.
   `smlm_analog_greatest`; a board's file has its reference,
   `smlm_analog_full_scale`. RP2040: `rp2040/analog.c`, a counted wait, one look.
   Board test `rp2040_analog` (`test_analog.c`): the pads drive their own rails.
+* **Streams** (`Stream.reader`, `Stream.writer`, `basis/kinds/stream.toml`; design 13
+  "A stream"): `runtime/test/stream_cases.{h,c}` = what every driver of either is held
+  to, freestanding, over its `smlm_device_t` + a `smlm_stream_t` of functions that play
+  its hardware (`renew`, `settle`, `stop`, `arrive` / `send`; each done + published on
+  return) + what it can do (`waits` = its source holds back, else loses; `stops`);
+  answers 0 or the failed line. A new driver: write a `smlm_stream_t`, run its table.
+  `fake_stream.c` = both over the generated fake: each function writes the next script
+  step; its `SEED_*` = one fault each (`test_stream_seed_N`). `streams.c`: the cases +
+  the traces of `WatchRuns` with real scoped calls (`test_stream`). A test's own kind
+  may not be named `Stream`: a structure of the release is taken.
   **To add a kind of the release:** `basis/kinds/NAME.toml`, listed in
   `compiler/lib/basis/dune`; its identification in `test_kind.ml` (printed by the
   failing test), its header in `test_cli.ml`; a fake of it in

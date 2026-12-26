@@ -5,19 +5,6 @@
 
 (* ---- The devices and the apps ---- *)
 
-let stream =
-  "structure = \"Stream\"\n\
-   [kind.reader]\n\
-   ends = [\"drop\"]\n\
-   default_end = \"drop\"\n\
-   [kind.reader.operations]\n\
-   take = { form = \"take_prefix\", price = 1, errors = { Empty = [], Lost = [\"u32\"] } }\n\
-   [kind.writer]\n\
-   ends = [\"drain\", \"drop\"]\n\
-   default_end = \"drain\"\n\
-   [kind.writer.operations]\n\
-   send = { form = \"fill\", price = 1, errors = { Busy = [] } }\n"
-
 let i2c =
   "structure = \"I2c\"\n\
    [kind.device]\n\
@@ -28,7 +15,7 @@ let i2c =
    exchange = { form = \"fill\", arguments = [\"u8\"], price = 1, errors = { Busy = [] } }\n"
 
 let kinds =
-  match Kinds.with_product [ ("stream.toml", stream); ("i2c.toml", i2c) ] with
+  match Kinds.with_product [ ("i2c.toml", i2c) ] with
   | Ok kinds -> kinds
   | Error reason -> failwith reason
 
@@ -91,7 +78,8 @@ let take_prefix count =
   once ~kind:"Stream.reader"
     (Printf.sprintf
        "case Stream.take (d, fn input => %s) of\n\
-        Ok n => n | Err Stream.Take.Empty => 100 | Err (Stream.Take.Lost n) => 101 + U32.toInt n"
+        Ok n => n | Err Stream.Take.Empty => 100 | Err (Stream.Take.Lost n) => 101 + U32.toInt n\n\
+        | Err Stream.Take.Closed => 98 | Err Stream.Take.Failed => 99"
        count)
 
 let took_prefix name ~count ~lent expected =
@@ -99,36 +87,41 @@ let took_prefix name ~count ~lent expected =
 
 let takes_nothing name ~count =
   gives name (take_prefix count) [ lends "abc"; goes ]
-    [ opens 0 "" "lent 61 62 63"; "process 0.0 ends with the fault Bounds"; "quiet" ]
+    [ opens 1 "" "lent 61 62 63"; "process 0.0 ends with the fault Bounds"; "quiet" ]
 
-let lent_three = opens 0 "" "lent 61 62 63"
+let lent_three = opens 1 "" "lent 61 62 63"
+let whole_three = opens 0 "" "lent 61 62 63"
 
 let prefixes =
   [
     took_prefix "a part of what is lent" ~count:"2" ~lent:"abc"
-      ([ lent_three; closes 0 "takes 2 bytes" ] @ told 2);
+      ([ lent_three; closes 1 "takes 2 bytes" ] @ told 2);
     took_prefix "nothing of it" ~count:"0" ~lent:"abc"
-      ([ lent_three; closes 0 "takes 0 bytes" ] @ told 0);
+      ([ lent_three; closes 1 "takes 0 bytes" ] @ told 0);
     took_prefix "all of it" ~count:"Bytes.length input" ~lent:"abc"
-      ([ lent_three; closes 0 "takes 3 bytes" ] @ told 3);
+      ([ lent_three; closes 1 "takes 3 bytes" ] @ told 3);
     took_prefix "the callback reads what is lent" ~count:"U8.toInt (Bytes.sub (input, 1)) - 96"
       ~lent:"abc"
-      ([ lent_three; closes 0 "takes 2 bytes" ] @ told 2);
+      ([ lent_three; closes 1 "takes 2 bytes" ] @ told 2);
     takes_nothing "a count below zero takes nothing" ~count:"~1";
     takes_nothing "a count above what is lent takes nothing" ~count:"4";
     gives "a driver that lends no bytes" (take_prefix "Bytes.length input")
       [ goes; goes; goes; goes ]
-      ([ opens 0 "" "lent no bytes"; closes 0 "takes 0 bytes" ] @ told 0);
-    gives "declined without a word" (take_prefix "1") [ declines 1 [ 0 ]; goes; goes ]
-      (opens 0 "" "declined (1 0)" :: told 100);
-    gives "declined with a word" (take_prefix "1") [ declines 2 [ 7 ]; goes; goes ]
-      (opens 0 "" "declined (2 7)" :: told 108);
+      ([ opens 1 "" "lent no bytes"; closes 1 "takes 0 bytes" ] @ told 0);
+    gives "declined without a word" (take_prefix "1") [ declines 2 [ 0 ]; goes; goes ]
+      (opens 1 "" "declined (2 0)" :: told 100);
+    gives "at the end of the stream" (take_prefix "1") [ declines 1 [ 0 ]; goes; goes ]
+      (opens 1 "" "declined (1 0)" :: told 98);
+    gives "after a failure" (take_prefix "1") [ declines 3 [ 0 ]; goes; goes ]
+      (opens 1 "" "declined (3 0)" :: told 99);
+    gives "declined with a word" (take_prefix "1") [ declines 4 [ 7 ]; goes; goes ]
+      (opens 1 "" "declined (4 7)" :: told 108);
     gives "two takes, each closed before the next opens"
       (once ~kind:"Stream.reader"
          "case (Stream.take (d, fn _ => 2), Stream.take (d, fn input => Bytes.length input)) of\n\
           (Ok a, Ok b) => 10 * a + b | _ => 0")
       [ lends "abc"; goes; lends "cd"; goes; goes; goes ]
-      ([ lent_three; closes 0 "takes 2 bytes"; opens 0 "" "lent 63 64"; closes 0 "takes 2 bytes" ]
+      ([ lent_three; closes 1 "takes 2 bytes"; opens 1 "" "lent 63 64"; closes 1 "takes 2 bytes" ]
       @ told 22);
   ]
 
@@ -142,7 +135,7 @@ let answer ?(callback = "fn _ => 1") () =
 
 let took_whole name ~callback number =
   gives name (answer ~callback ()) [ lends "abc"; goes; goes; goes ]
-    ([ lent_three; closes 0 "takes it whole" ] @ told number)
+    ([ whole_three; closes 0 "takes it whole" ] @ told number)
 
 let answers =
   [
@@ -154,7 +147,7 @@ let answers =
           case reply of <<a:u8, rest:bytes>> => SOME (a, Bytes.length rest) | _ => NONE) of\n\
           Ok (SOME (a, n)) => U8.toInt a + n | _ => 0")
       [ lends "abc"; goes; goes; goes ]
-      ([ lent_three; closes 0 "takes it whole" ] @ told 99);
+      ([ whole_three; closes 0 "takes it whole" ] @ told 99);
     gives "nothing to take" (answer ()) [ declines 1 []; goes; goes ]
       (opens 0 "" "declined (1)" :: told 100);
     gives "no answer" (answer ()) [ declines 2 []; goes; goes ]
@@ -210,7 +203,7 @@ let schedules =
     refused "room for a stream's take" (take_prefix "0") (room 1) "not an opening";
     refused "room for less than nothing" (exchange "Ok ()") (room (-1)) "not an opening";
     refused "a success that lends nothing" (answer ()) (declines 0 []) "not a call";
-    refused "too many parts" (answer ()) (declines 1 [ 0 ]) "not a call";
+    refused "too many parts" (answer ()) (declines 2 [ 0 ]) "not a call";
     refused "too few parts" (take_prefix "0") (declines 1 []) "not a call";
     refused "a full mailbox" (answer ()) (turn Mailbox_full) "not a send";
     gives "bytes for a close" (answer ()) [ lends "a"; lends "a" ]
@@ -245,13 +238,13 @@ let opened =
           of Ok _ => Ok () | Err _ => Err ()))")
       [ room 8; lends "ab"; goes; goes; goes ]
       [ "process 0.0 opens operation 0 of device 1 with () and is lent room for 8 bytes";
-        "process 0.0 opens operation 0 of device 0 with () and is lent 61 62";
-        "process 0.0 closes operation 0 of device 0 and takes 2 bytes";
+        "process 0.0 opens operation 1 of device 0 with () and is lent 61 62";
+        "process 0.0 closes operation 1 of device 0 and takes 2 bytes";
         "process 0.0 closes operation 0 of device 1 and sends 00 61 62"; "process 0.0 returns";
         "quiet" ];
     gives "a device that is lent already declines" twice
-      [ lends "abc"; declines 1 [ 0 ]; goes; goes; goes ]
-      ([ lent_three; opens 0 "" "declined (1 0)"; closes 0 "takes 2 bytes" ] @ told 2);
+      [ lends "abc"; declines 2 [ 0 ]; goes; goes; goes ]
+      ([ lent_three; opens 1 "" "declined (2 0)"; closes 1 "takes 2 bytes" ] @ told 2);
     gives "a device that is lent already lends nothing" twice [ lends "abc"; lends "abc" ]
       [ lent_three; "choice 1: already lent" ];
     gives "a process ended from outside inside a callback"
@@ -276,8 +269,8 @@ let opened =
           fun main ({d : Stream.reader}, self : int Process.mailbox) =\n\
           (ignore (Stream.take (d, fn _ => 1)); ignore (Process.receive self))")
       [ lends "a"; turn ~process:1 Nothing; goes; goes; goes; turn ~process:1 Nothing ]
-      [ opens 0 "" "lent 61"; "process 1.0 sends 07 00 00 00 to Services.main";
-        closes 0 "takes 1 bytes"; "process 0.0 receives 07 00 00 00"; "process 0.0 returns";
+      [ opens 1 "" "lent 61"; "process 1.0 sends 07 00 00 00 to Services.main";
+        closes 1 "takes 1 bytes"; "process 0.0 receives 07 00 00 00"; "process 0.0 returns";
         "process 1.0 returns"; "quiet" ];
   ]
 
@@ -301,23 +294,23 @@ let confined =
   [
     stops "the bytes returned"
       (kept_reader "case I2c.answer (d, fn reply => reply) of Ok b => Bytes.length b | Err _ => 0")
-      (lends "abc") [ lent_three ]
+      (lends "abc") [ whole_three ]
       "a value of the memory that I2c.device.answer lends";
     stops "a slice of them returned in a tuple"
       (kept_reader
          "case I2c.answer (d, fn reply => (1, Bytes.slice (reply, 0, 1))) of\n\
           Ok (_, b) => Bytes.length b | Err _ => 0")
-      (lends "abc") [ lent_three ] "used after its callback returned";
+      (lends "abc") [ whole_three ] "used after its callback returned";
     stops "a closure over them returned"
       (kept_reader
          "case I2c.answer (d, fn reply => fn () => Bytes.length reply) of\n\
           Ok f => f () | Err _ => 0")
-      (lends "abc") [ lent_three ] "used after its callback returned";
+      (lends "abc") [ whole_three ] "used after its callback returned";
     stops "the bytes stored in a ref"
       (kept_reader
          "let val kept = ref Bytes.empty in\n\
           case I2c.answer (d, fn reply => (kept := reply; 0)) of _ => Bytes.length (!kept) end")
-      (lends "abc") [ lent_three ] "stored into a ref";
+      (lends "abc") [ whole_three ] "stored into a ref";
     stops "a writer returned in an error"
       (kept_reader
          "case I2c.exchange (d, 0w2, fn w => Err w) of Err (I2c.Exchange.Callback _) => 1 | _ => 0")
@@ -327,7 +320,7 @@ let confined =
          "case I2c.answer (d, fn reply => Bytes.copyHeap reply) of\n\
           Ok b => Bytes.length b | Err _ => 0")
       [ lends "abc"; goes; goes; goes ]
-      ([ lent_three; closes 0 "takes it whole" ] @ told 3);
+      ([ whole_three; closes 0 "takes it whole" ] @ told 3);
   ]
 
 (* ---- A long operation ---- *)
@@ -436,9 +429,9 @@ let recorded =
   let take = take_prefix "Bytes.length input" and taken = [ lends "ab"; goes; goes; goes ] in
   let fill = exchange "Buffer.buildInto (w, <<1:u8>>)" and filled = [ room 3; goes; goes; goes ] in
   let opened opening : App_run.act =
-    Opened { device = 0; operation = 0; arguments = []; opening }
+    Opened { device = 0; operation = 1; arguments = []; opening }
   in
-  let closed commit : App_run.act = Closed { device = 0; operation = 0; commit } in
+  let closed commit : App_run.act = Closed { device = 0; operation = 1; commit } in
   [
     compares "a take" take taken "agrees";
     compares "a fill" fill filled "agrees";
@@ -452,7 +445,7 @@ let recorded =
           { device = 0; operation = 1; arguments = [ Exact.of_int 2 ];
             opening = Lent (Room max_int) })
       "agrees";
-    compares "a device lent twice" twice [ lends "abc"; declines 1 [ 0 ]; goes; goes; goes ] ~at:1
+    compares "a device lent twice" twice [ lends "abc"; declines 2 [ 0 ]; goes; goes; goes ] ~at:1
       ~change:(fun _ -> opened (Lent (Bytes "abc")))
       ("differs at event 1: recorded: " ^ lent_three
      ^ "; evaluated: the device has lent its memory already");
@@ -468,22 +461,22 @@ let recorded =
         | Undecided _ -> ()
         | (Agrees | Agrees_as_prefix | Differs _) as verdict ->
             Alcotest.fail (App_run.describe_verdict verdict));
-    compares "a declined opening" take [ declines 2 [ 7 ]; goes; goes ] "agrees";
+    compares "a declined opening" take [ declines 4 [ 7 ]; goes; goes ] "agrees";
     compares "bytes that the program answers otherwise" take taken
       ~change:(fun _ -> opened (Lent (Bytes "abc")))
-      ("differs at event 1: recorded: " ^ closes 0 "takes 2 bytes" ^ "; evaluated: "
-     ^ closes 0 "takes 3 bytes");
+      ("differs at event 1: recorded: " ^ closes 1 "takes 2 bytes" ^ "; evaluated: "
+     ^ closes 1 "takes 3 bytes");
     compares "a close that took another count" take taken ~at:1
       ~change:(fun _ -> closed (Took_prefix 1))
-      ("differs at event 1: recorded: " ^ closes 0 "takes 1 bytes" ^ "; evaluated: "
-     ^ closes 0 "takes 2 bytes");
+      ("differs at event 1: recorded: " ^ closes 1 "takes 1 bytes" ^ "; evaluated: "
+     ^ closes 1 "takes 2 bytes");
     compares "a stream's take closed as an outcome's" take taken ~at:1
       ~change:(fun _ -> closed Took_whole)
-      ("differs at event 1: recorded: " ^ closes 0 "takes it whole" ^ "; evaluated: "
-     ^ closes 0 "takes 2 bytes");
+      ("differs at event 1: recorded: " ^ closes 1 "takes it whole" ^ "; evaluated: "
+     ^ closes 1 "takes 2 bytes");
     compares "an opening that was lent room for a take" take taken
       ~change:(fun _ -> opened (Lent (Room 3)))
-      ("differs at event 0: recorded: " ^ opens 0 "" "lent room for 3 bytes"
+      ("differs at event 0: recorded: " ^ opens 1 "" "lent room for 3 bytes"
      ^ "; evaluated: the process begins no operation that is lent so much");
   ]
 

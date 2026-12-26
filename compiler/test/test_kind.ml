@@ -176,7 +176,8 @@ let release () =
     "the kinds, each with its identification"
     [ ("Analog.input", "22766d49608026a1"); ("ColorLed.strip", "bdc7ae4932278fd1"); ("Pin.input", "94e37cae533467db");
       ("Pin.output", "0eff753db215f522");
-      ("Pwm.output", "4c63ee040962afcc") ]
+      ("Pwm.output", "4c63ee040962afcc"); ("Stream.reader", "a2279cf9b349aebc");
+      ("Stream.writer", "ed6ea5322d2779d7") ]
     (List.concat_map
        (fun (declared : Kind.structure) -> List.map stated declared.kinds)
        (Kinds.release ()))
@@ -378,8 +379,8 @@ let of_a_build () =
     Alcotest.(check (result (list string) string)) what expected (names files)
   in
   let door = swapped "\"Bus\"" "\"Door\"" in
-  check "with a product's" (Ok [ "Analog"; "Bus"; "ColorLed"; "Door"; "Pin"; "Pwm" ]) [ ("d.toml", door); ("b.toml", bus) ];
-  check "in the other order" (Ok [ "Analog"; "Bus"; "ColorLed"; "Door"; "Pin"; "Pwm" ])
+  check "with a product's" (Ok [ "Analog"; "Bus"; "ColorLed"; "Door"; "Pin"; "Pwm"; "Stream" ]) [ ("d.toml", door); ("b.toml", bus) ];
+  check "in the other order" (Ok [ "Analog"; "Bus"; "ColorLed"; "Door"; "Pin"; "Pwm"; "Stream" ])
     [ ("b.toml", bus); ("d.toml", door) ];
   check "one of the release" (Error "p.toml: structure Pin: this smlmc's release has a structure Pin")
     [ ("p.toml", swapped "\"Bus\"" "\"Pin\"") ];

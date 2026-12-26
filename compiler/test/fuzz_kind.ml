@@ -19,7 +19,8 @@ module Gen = QCheck2.Gen
 let fixed_words =
   [ "ifndef"; "define"; "endif"; "include"; "h"; "enum"; "typedef"; "const"; "static"; "extern"; "return";
     "void"; "state"; "first"; "second"; "third"; "uint32_t"; "uint64_t"; "INT64_C"; "smlmicro"; "smlm_fake";
-    "smlm_fake_call"; "smlm_kinds"; "smlm_kinds_fake"; "smlm_kinds_table"; "smlm_kind_t"; "smlm_operation_t";
+    "smlm_fake_call"; "smlm_fake_open"; "smlm_fake_close"; "smlm_fake_discard"; "smlm_scope_t"; "smlm_lent_t"; "lent";
+    "smlm_kinds"; "smlm_kinds_fake"; "smlm_kinds_table"; "smlm_kind_t"; "smlm_operation_t";
     "smlm_parameter_t"; "smlm_device_call_t"; "SMLM_KINDS_H"; "SMLM_KINDS_FAKE_H"; "SMLM_KINDS_COUNT";
     "SMLM_FORM_CALL"; "SMLM_FORM_TAKE"; "SMLM_FORM_TAKE_PREFIX"; "SMLM_FORM_FILL"; "operations"; "arguments";
     "results"; "form"; "units"; "operation_count"; "parameters"; "parameter_count"; "end_count"; "least";
@@ -31,10 +32,10 @@ let is_mark c = String.contains " \t\n#\"'\\./*!{}[]()=,;:->" c
 (* Every word of the comments, which hold no name of a declaration. *)
 let comment_words =
   String.split_on_char ' '
-    "0 64 The What Where Written a an and answered answers are arguments at bits by bytes call can carries \
+    "0 64 And The What Where Written a an and answered answers are arguments at bits by bytes call can carries \
      declarations driver each edited either end error errors fake fail fill fills first follows for \
      form from function functions h half i16 i32 i64 i8 bool in is it its kind kinds length low number numbers \
-     none not of operation operations or order parameter parameters place policies range results s smlm_fake \
+     lends none not of operation operations or order parameter parameters place policies range results s smlm_fake \
      smlmc string success table take take_prefix takes taking that the their those two types u16 u32 u64 u8 value \
      what whose with word words"
 
