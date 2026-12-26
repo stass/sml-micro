@@ -127,7 +127,8 @@ firmware_work(void)
  * the run's wake time.  The engine has nothing to run, so every run returns
  * IDLE with no wake time, and only the device's doorbell wakes the loop,
  * which sleeps before each event.  On an emulator two events can fall inside
- * one sleep, so there it need only have slept instead of spinning.
+ * one sleep, so there it need only have slept instead of spinning; and its host
+ * can hold it past a slice's deadline, after which the loop goes round again.
  */
 static bool
 test_host_loop(void)
@@ -144,6 +145,9 @@ test_host_loop(void)
 		smlm_port_test_doorbell_clear();
 		result = smlm_run(engine, SLICE_FUEL,
 		    smlm_port_test_now() + smlm_port_test_ms);
+		if (result.reason == SMLM_RUN_DEADLINE &&
+		    !smlm_port_test_board_clock)
+			continue;
 		if (result.reason != SMLM_RUN_IDLE)
 			return (smlm_port_test_fail(name, "run's reason",
 			    result.reason));
