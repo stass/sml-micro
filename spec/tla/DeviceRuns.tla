@@ -80,6 +80,16 @@ LateReport == <<
     Passes(2), Reports(2, "running"), Flags(2), Takes(2, "Reply"), Taken(2),
     Opens(2, "Room"), Sends(2), Fires(2, 0), Reports(2, "running")>>
 
+\* A holder ended with its operation at the hardware and the other device's behind
+\* it: the bus passes on at the report of the old one, to nobody but the other.
+EndsAtWork == <<
+    Opens(1, "Room"), Sends(1), Opens(2, "Room"), Sends(2),
+    Ended(1, 0), Resets(1), Restarts(1), Opens(1, "Busy"),
+    Reports(1, "leaving"), Flags(1), Takes(1, "Empty"),
+    Opens(1, "Room"), Sends(1), Reports(2, "running"), Flags(2),
+    Takes(2, "Reply"), Taken(2), Reports(1, "running"), Flags(1),
+    Takes(1, "Reply"), Taken(1)>>
+
 \* A fault with an outcome not taken; a restart, and a second end, while a
 \* reset is at work.
 EndsTwice == <<

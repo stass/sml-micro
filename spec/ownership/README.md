@@ -1,6 +1,6 @@
 # spec/ownership
 
-The states of a device between its holder and its unit: what it has of a long operation, the span its driver lends, and its reset as the one end of a holder (section 13 of the [design](../../docs/design/README.md)). The transaction unit and the engine's scopes and resets are written, and tested, from these tables.
+The states of a device between its holder and its unit: what it has of a long operation, the span its driver lends, and its reset as the one end of a holder (section 13 of the [design](../../docs/design/README.md)). The transaction unit and the engine's scopes and resets are written, and tested, from these tables: `tools/gen/bus_vectors.rb` makes every step and opening a vector for the unit's test.
 
 The specification states what each event does to one device. [`spec/tla/Device.tla`](../tla/README.md#the-device-model) checks what several devices, native code, the timer's handler and a host that gives the engine up do to each other in time, with progress.
 

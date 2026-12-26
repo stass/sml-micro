@@ -5,17 +5,19 @@
  */
 
 /*
- * The ends of a holder inside scoped calls: a program written by hand asks the
- * driver of its first device what to do next, so that a test decides where it
- * stands when it ends, in callbacks inside callbacks, in a region or in a build
- * among them.  The executions that the model of the devices exports are
- * replayed, their answers the driver's; and one life of a program is ended at
- * each of its steps, by a fault of its own, by its host's stop and by a host
- * that gives up the engine.
+ * The ends of a holder inside scoped calls: a program written by hand asks
+ * the driver of its first device what to do next, so that a test decides
+ * where it stands when it ends, in callbacks inside callbacks, in a region or
+ * in a build among them.  The executions that the model of the devices
+ * exports are replayed, with a part of one bus for each of two apps and
+ * native code on it too, the bus being that of the ports over hardware that
+ * the test plays; and one life of a program is ended at each of its steps, by
+ * a fault of its own, by its host's stop and by a host that gives up the
+ * engine.
  *
- * A frame's scope, a fill in the model, is that of a take_prefix here: the
- * engine opens, closes and drops one as it does any scope, and the count that
- * the callback returns, all or none, says whether the frame is sent.
+ * A frame is a fill where a trace is replayed.  In the life it is a
+ * take_prefix, whose callback returns the count that a fault of the closing
+ * instruction needs.
  */
 
 #include <stdbool.h>
@@ -24,6 +26,7 @@
 #include <string.h>
 
 #include "assembly.h"
+#include "bus.h"
 #include "container_samples.h"
 #include "defs.h"
 #include "engine.h"
@@ -52,6 +55,8 @@ typedef enum {
 	FRAME,		/* a frame's scope of the first device */
 	REPLY,		/* a reply's */
 	OTHER_FRAME,	/* a frame's scope of the second device */
+	FILL,		/* a fill of the first device */
+	OTHER_FILL,	/* and of the second */
 	RETURN,		/* from the function that asks, with the value beside */
 	END,		/* fault */
 	ENTER,		/* a region */
@@ -65,8 +70,10 @@ typedef enum {
 } step_t;
 
 /* The operations of the bus: the question, and the scopes of a frame, whose
-   callback returns how many of the lent bytes it used, and of a reply. */
-enum { NEXT = BUS_ALL, OPEN_FRAME = BUS_PREFIX, OPEN_REPLY = BUS_TAKE };
+   callback returns how many of the lent bytes it used, of a reply, and of a fill,
+   whose callback returns zero for one that is sent. */
+enum { NEXT = BUS_ALL, OPEN_FRAME = BUS_PREFIX, OPEN_REPLY = BUS_TAKE,
+	OPEN_FILL = BUS_FILL };
 
 /* The shapes: the callback's closure, and a box of one reference. */
 enum { CALLBACK = SMLM_IMAGE_BUILTIN_SHAPES, BOX };
@@ -181,6 +188,10 @@ asks(smlm_asm_t *p)
 	scoped_call(p, 0, OPEN_REPLY, next);
 	smlm_asm_place(p, at[OTHER_FRAME]);
 	scoped_call(p, 1, OPEN_FRAME, next);
+	smlm_asm_place(p, at[FILL]);
+	scoped_call(p, 0, OPEN_FILL, next);
+	smlm_asm_place(p, at[OTHER_FILL]);
+	scoped_call(p, 1, OPEN_FILL, next);
 	smlm_asm_place(p, at[RETURN]);
 	smlm_op_ret(p, VALUE, 1);
 	smlm_asm_place(p, at[END]);
@@ -228,18 +239,20 @@ put_words(uint8_t *at, const uint32_t *words, uint32_t count)
 }
 
 /*
- * The image of processes processes, of which the first holds a second device
- * where stream says so and begins again after its end.
+ * The image of one process, which holds a second device where stream says so
+ * and begins again after its end.
  */
 static size_t
-image_of(uint32_t processes, bool stream, uint8_t out[SMLM_SAMPLE_MAX])
+image_of(bool stream, uint8_t out[SMLM_SAMPLE_MAX])
 {
 	static const smlm_sample_need_t needs[] = {
 		{ .kind = BUS_BYTES, .field = "a" },
 		{ .kind = BUS_BYTES, .field = "b" } };
 	const uint32_t function = field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT,
 	    LAST_SLOT);
-	smlm_class_t classes[2];
+	const smlm_class_t class = { .entry = 0, .stack_bytes = STACK,
+	    .heap_space_bytes = HEAP, .scratch_bytes = SCRATCH,
+	    SMLM_STARTS(1), .needs = stream ? 2 : 1 };
 	uint8_t table[sizeof(function)];
 	/* Their count, the function's closure, the box and its references. */
 	const uint32_t shapes[] = { 2,
@@ -250,22 +263,18 @@ image_of(uint32_t processes, bool stream, uint8_t out[SMLM_SAMPLE_MAX])
 	uint8_t section[sizeof(shapes)];
 	smlm_asm_t code = { .size = 0 };
 
-	for (uint32_t i = 0; i < 2; i++)
-		classes[i] = (smlm_class_t){ .entry = 0, .stack_bytes = STACK,
-		    .heap_space_bytes = HEAP, .scratch_bytes = SCRATCH,
-		    SMLM_STARTS(1), .needs = i == 0 && stream ? 2 : 1 };
 	asks(&code);
 	put_words(table, &function, 1);
 	put_words(section, shapes, COUNT(shapes));
 	return (smlm_sample_lending_app(code.bytes, smlm_asm_finish(&code),
-	    table, sizeof(table), classes, processes, NULL, 0, needs, RESTARTS,
+	    table, sizeof(table), &class, 1, NULL, 0, needs, RESTARTS,
 	    section, sizeof(section), out));
 }
 
 /* ------------------------------------------------------------- drivers */
 
-/* The devices and the process slots, by the model's numbers. */
-enum { FIRST = 1, SECOND = 2, STREAM = 4, NUMBERS };
+/* The devices, the apps and the clients of the bus, by the model's numbers. */
+enum { FIRST = 1, SECOND = 2, NATIVE = 3, STREAM = 4, NUMBERS };
 
 /* What a driver has lent. */
 typedef enum { NOTHING, A_FRAME, A_REPLY } lent_t;
@@ -292,12 +301,13 @@ static smlm_unit_t *judge;
 		smlm_unit_fail(judge, __FILE__, __LINE__, #cond);	\
 } while (0)
 
-static uint32_t told[STREAM];	/* a slot -> what its last step should tell */
+static uint32_t told[STREAM];	/* an app -> what its last step should tell */
 static uint32_t crossings;	/* of the engine to any driver */
 static uint32_t asked;
 
-/* The bytes that a driver lends. */
+/* The bytes that a driver lends, and the stream's room. */
 static const uint8_t bytes[] = { 1, 2, 3, 4, 5 };
+static uint8_t stream_room[sizeof(bytes)];
 
 /* The trace that is replayed, or NULL, and the line that comes next. */
 static const smlm_device_trace_t *trace;
@@ -313,6 +323,120 @@ expect(smlm_device_action_t action, uint32_t subject)
 		return (0);
 	}
 	return (trace->lines[line++].value);
+}
+
+/*
+ * The bus that a trace has: its clients, whose numbers are one more than
+ * their places; the time, which moves with each acceptance, so that no two
+ * deadlines are the same; the time that an expiry of each client was due; and
+ * what the hardware and native code are asked and told.
+ */
+enum { CLIENTS = 3, BOUND = 1000 };
+
+static smlm_bus_client_t clients[CLIENTS];
+static smlm_bus_t bus;
+static uint8_t spans[CLIENTS][sizeof(bytes)];
+static smlm_ready_t flags[CLIENTS];
+static uint64_t bus_time, due[CLIENTS], bus_alarm;
+static uint32_t at_work;	/* the client whose operation is to report, or 0 */
+static bool aborted;
+static bool native_told;
+
+static smlm_bus_client_t *
+client_of(uint32_t number)
+{
+	return (&clients[number - 1]);
+}
+
+/* The hardware is started only once its last report has come. */
+static void
+start_transfer(smlm_bus_t *b SMLM_UNUSED, const smlm_bus_client_t *client)
+{
+	EXPECT(at_work == 0);
+	at_work = client->part;
+	aborted = false;
+}
+
+static void
+abort_transfer(smlm_bus_t *b SMLM_UNUSED)
+{
+	EXPECT(at_work != 0 && !aborted);
+	aborted = true;
+}
+
+static void
+bus_alarms(smlm_bus_t *b SMLM_UNUSED, uint64_t at)
+{
+	bus_alarm = at;
+}
+
+/* The test calls the bus from one context alone. */
+static uint32_t
+lock(smlm_bus_t *b SMLM_UNUSED)
+{
+	return (0);
+}
+
+static void
+unlock(smlm_bus_t *b SMLM_UNUSED, uint32_t before SMLM_UNUSED)
+{
+}
+
+static void
+tell_native(smlm_bus_client_t *client, uint32_t answer SMLM_UNUSED)
+{
+	EXPECT(client == client_of(NATIVE));
+	native_told = true;
+}
+
+static void
+bus_open(void)
+{
+	static const smlm_bus_driver_t driver = { .start = start_transfer,
+	    .abort = abort_transfer, .alarm = bus_alarms,
+	    .lock = lock, .unlock = unlock };
+
+	for (uint32_t c = FIRST; c <= CLIENTS; c++)
+		*client_of(c) = (smlm_bus_client_t){ .bus = &bus,
+		    .bytes = spans[c - 1], .ready = &flags[c - 1],
+		    .told = c == NATIVE ? tell_native : NULL,
+		    .size = sizeof(bytes), .part = c };
+	bus = (smlm_bus_t){ .driver = &driver, .clients = clients,
+	    .client_count = CLIENTS, .turn_bound = BOUND,
+	    .answer_bound = BOUND };
+	memset(flags, 0, sizeof(flags));
+	bus_time = at_work = 0;
+	bus_alarm = SMLM_NEVER;
+	native_told = false;
+}
+
+/* What the bus answers where the model's device answers so. */
+static uint32_t
+bus_answer(uint32_t answer)
+{
+	switch (answer) {
+	case SMLM_DEVICE_ROOM:
+	case SMLM_DEVICE_REPLY:
+		return (SMLM_BUS_LENT);
+	case SMLM_DEVICE_TIMEOUT:
+		return (SMLM_BUS_TIMEOUT);
+	case SMLM_DEVICE_EMPTY:
+		return (SMLM_BUS_EMPTY);
+	case SMLM_DEVICE_BUSY:
+	default:
+		return (SMLM_BUS_BUSY);
+	}
+}
+
+/* The opening of a device of the bus, which answers what the trace says. */
+static void
+open_on_bus(uint32_t device, lent_t what, uint32_t answer, smlm_lent_t *lent)
+{
+	smlm_bus_client_t *c = client_of(device);
+
+	*lent = (smlm_lent_t){ .length = 0 };
+	EXPECT((what == A_FRAME ? smlm_bus_lend_room(c, sizeof(bytes), lent) :
+	    smlm_bus_lend_reply(c, lent)) == bus_answer(answer));
 }
 
 static uint32_t
@@ -356,13 +480,17 @@ lend(driver_t *d, lent_t what, smlm_device_action_t action, smlm_lent_t *lent)
 	    expect(action, d->number);
 
 	crossings++;
+	*lent = (smlm_lent_t){ .bytes = bytes, .room = stream_room,
+	    .length = sizeof(bytes) };
+	if (trace != NULL && d->number != STREAM)
+		open_on_bus(d->number, what, answer, lent);
 	if (answer > SMLM_DEVICE_REPLY) {
 		told[slot_of(d->number)] = answer;
 		return (answer);
 	}
 	EXPECT(d->lent == NOTHING);
+	EXPECT(lent->length == sizeof(bytes));
 	d->lent = what;
-	*lent = (smlm_lent_t){ .bytes = bytes, .length = sizeof(bytes) };
 	return (0);
 }
 
@@ -393,12 +521,31 @@ take_back(driver_t *d, lent_t what, uint32_t taken)
 static void
 close_frame(void *state, uint32_t used)
 {
+	take_back(state, A_FRAME, used);
+}
+
+/* The callback of a fill has written nothing, and an empty frame is sent. */
+static void
+close_fill(void *state, uint32_t written)
+{
 	driver_t *d = state;
 
-	take_back(d, A_FRAME, used);
-	if (trace != NULL)
-		EXPECT(used == (expect(SMLM_DEVICE_CLOSEFILL, d->number) != 0 ?
-		    sizeof(bytes) : 0));
+	take_back(d, A_FRAME, written);
+	EXPECT(written == 0);
+	EXPECT(expect(SMLM_DEVICE_CLOSEFILL, d->number) != 0);
+	if (d->number != STREAM)
+		smlm_bus_accept(client_of(d->number), written, bus_time++);
+}
+
+static void
+discard_fill(void *state)
+{
+	driver_t *d = state;
+
+	take_back(d, A_FRAME, 0);
+	EXPECT(expect(SMLM_DEVICE_CLOSEFILL, d->number) == 0);
+	if (d->number != STREAM)
+		smlm_bus_discard(client_of(d->number));
 }
 
 static void
@@ -408,8 +555,10 @@ close_reply(void *state, uint32_t taken)
 
 	take_back(d, A_REPLY, taken);
 	EXPECT(taken == sizeof(bytes));
-	if (trace != NULL)
-		(void)expect(SMLM_DEVICE_CLOSETAKE, d->number);
+	if (trace == NULL)
+		return;
+	(void)expect(SMLM_DEVICE_CLOSETAKE, d->number);
+	smlm_bus_taken(client_of(d->number), taken);
 }
 
 static void
@@ -421,8 +570,11 @@ reset(void *state)
 	d->resets++;
 	d->lent = NOTHING;
 	told[slot_of(d->number)] = 0;
-	if (trace != NULL)
-		(void)expect(SMLM_DEVICE_RESET, d->number);
+	if (trace == NULL)
+		return;
+	(void)expect(SMLM_DEVICE_RESET, d->number);
+	if (d->number != STREAM)
+		smlm_bus_reset(client_of(d->number));
 }
 
 static void
@@ -434,30 +586,27 @@ configure(void *state SMLM_UNUSED, const int64_t values[] SMLM_UNUSED,
 /* The operations of the bus that no program here names are the same again. */
 static smlm_device_call_t *const calls[BUS_OPERATIONS] = { [NEXT] = next,
 	[BUS_READ] = next, [BUS_POKE] = next };
-/* The program opens no fill, whose functions the engine asks a board for. */
-static void
-discard_frame(void *state SMLM_UNUSED)
-{
-	EXPECT(false);
-}
-
 static const smlm_scope_t scopes[BUS_OPERATIONS] = {
 	[OPEN_FRAME] = { .open = open_frame, .close = close_frame },
 	[OPEN_REPLY] = { .open = open_reply, .close = close_reply },
-	[BUS_FILL] = { open_frame, close_frame, discard_frame } };
+	[OPEN_FILL] = { open_frame, close_fill, discard_fill } };
 
 #define	DEVICE(at, printed)						\
 	{ .kind = &sample_kinds[BUS], .name = (printed), .calls = calls,	\
 	    .scopes = scopes, .configure = configure, .reset = reset,	\
 	    .state = &drivers[(at)], .ends = sample_ends, .end_count = 1,	\
-	    .admits = bus_admits, .places = 1, .unit = (at) / 2 }
+	    .admits = bus_admits, .place_bytes = sizeof(driver_t)
 
-static const smlm_device_t devices[] = { DEVICE(FIRST, "D1"),
-	DEVICE(SECOND, "D2"), DEVICE(STREAM, "D3") };
-static const uint16_t pins[] = { 0, 1, 2 };
-static const smlm_unit_t units[] = { { .pins = &pins[0], .pin_count = 1 },
-	{ .pins = &pins[1], .pin_count = 1 },
-	{ .pins = &pins[2], .pin_count = 1 } };
+/* The bus's entry, with a place for each of its parts, and the stream's. */
+enum { THE_BUS, THE_STREAM };
+
+static const smlm_device_t devices[] = {
+	[THE_BUS] = DEVICE(FIRST, "D1"), .places = 2, .unit = THE_BUS },
+	[THE_STREAM] = DEVICE(STREAM, "D3"), .places = 1, .unit = THE_STREAM } };
+static const uint16_t pins[] = { 0, 1 };
+static const smlm_unit_t units[] = {
+	[THE_BUS] = { .pins = &pins[0], .pin_count = 1 },
+	[THE_STREAM] = { .pins = &pins[1], .pin_count = 1 } };
 static const smlm_board_t board = { .devices = devices, .units = units,
 	.device_count = COUNT(devices), .unit_count = COUNT(units),
 	.pin_count = COUNT(pins) };
@@ -477,13 +626,16 @@ alarm(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
 {
 }
 
-/* An engine and the storage that it lies in, which a later one may have. */
+/*
+ * An engine of one app or two, each of the one image, and the storage that it
+ * lies in, which a later one may have.
+ */
 typedef struct {
 	smlm_engine_t	*e;
 	smlm_arena_t	 arena;
 	uint8_t		 image[SMLM_SAMPLE_MAX];
 	size_t		 size;
-	uint32_t	 processes;
+	uint32_t	 apps;
 	bool		 stream;
 } host_t;
 
@@ -493,13 +645,13 @@ begin(host_t *h)
 {
 	static const smlm_port_t port = { .now = now, .alarm = alarm,
 	    .tick_hz = SECOND_US };
-	const smlm_config_t cfg = { .apps = 1, .normal_bytes = 1u << 14,
+	/* Each app has a part of its own at the bus. */
+	static const int64_t second_part[] = { 9, -1 };
+	const smlm_config_t cfg = { .apps = 2, .normal_bytes = 1u << 15,
 	    .kinds = sample_kinds, .kind_count = SAMPLE_KINDS, .board = &board };
-	smlm_binding_t bindings[2] = { BIND_BUS("a", 0, 0),
-	    BIND_BUS("b", 0, 2) };
+	smlm_binding_t bindings[] = { BIND_BUS("a", 0, THE_BUS),
+	    BIND_BUS("b", 0, THE_STREAM) };
 
-	if (!h->stream)
-		bindings[1] = (smlm_binding_t)BIND_BUS("b", 1, 1);
 	if (h->arena.base == NULL) {
 		h->arena.memory_class = SMLM_MEMORY_NORMAL;
 		SMLM_CHECK_EQ(judge, smlm_size_arenas(&h->arena, 1, &cfg),
@@ -509,17 +661,20 @@ begin(host_t *h)
 	the_clock = 0;
 	SMLM_CHECK_EQ(judge, smlm_init(&h->e, &h->arena, 1, &cfg, &port),
 	    SMLM_OK);
-	SMLM_CHECK_EQ(judge, smlm_load(h->e, &(smlm_image_t){
-	    .bytes = h->image, .size = h->size },
-	    &(smlm_policy_t){ .bindings = bindings,
-	    .binding_count = h->processes == 2 || h->stream ? 2 : 1 }, NULL),
-	    SMLM_OK);
+	for (uint32_t app = 0; app < h->apps; app++) {
+		if (app == 1)
+			bindings[0].parameters = second_part;
+		SMLM_CHECK_EQ(judge, smlm_load(h->e, &(smlm_image_t){
+		    .bytes = h->image, .size = h->size },
+		    &(smlm_policy_t){ .bindings = bindings,
+		    .binding_count = h->stream ? 2 : 1 }, NULL), SMLM_OK);
+	}
 	SMLM_CHECK_EQ(judge, smlm_start(h->e), SMLM_OK);
 }
 
 /* Opens a host whose programs follow by, with drivers not yet called. */
 static void
-host_open(smlm_unit_t *unit, host_t *h, uint32_t processes, bool stream,
+host_open(smlm_unit_t *unit, host_t *h, uint32_t apps, bool stream,
     script_t *by)
 {
 	judge = unit;
@@ -528,8 +683,8 @@ host_open(smlm_unit_t *unit, host_t *h, uint32_t processes, bool stream,
 	for (uint32_t d = 0; d < NUMBERS; d++)
 		drivers[d] = (driver_t){ .number = d };
 	memset(told, 0, sizeof(told));
-	*h = (host_t){ .processes = processes, .stream = stream };
-	h->size = image_of(processes, stream, h->image);
+	*h = (host_t){ .apps = apps, .stream = stream };
+	h->size = image_of(stream, h->image);
 	SMLM_CHECK(unit, h->size != 0);
 	begin(h);
 }
@@ -562,14 +717,14 @@ follow(uint32_t slot, uint32_t *value)
 	case SMLM_DEVICE_OPENFILL:
 		if (slot_of(l->subject) != slot)
 			return (WAIT);
-		return (l->subject == STREAM ? OTHER_FRAME : FRAME);
+		return (l->subject == STREAM ? OTHER_FILL : FILL);
 	case SMLM_DEVICE_OPENTAKE:
 		return (l->subject == slot ? REPLY : WAIT);
 	case SMLM_DEVICE_CLOSEFILL:
 	case SMLM_DEVICE_CLOSETAKE:
 		if (slot_of(l->subject) != slot)
 			return (WAIT);
-		*value = l->value != 0 ? sizeof(bytes) : 0;
+		*value = l->value == 0;
 		return (RETURN);
 	case SMLM_DEVICE_END:
 		if (l->subject != slot)
@@ -584,34 +739,131 @@ follow(uint32_t slot, uint32_t *value)
 	case SMLM_DEVICE_RESTART:
 	case SMLM_DEVICE_GIVEUP:
 	case SMLM_DEVICE_REUSE:
+	case SMLM_DEVICE_NATIVESTART:
+	case SMLM_DEVICE_REPORT:
+	case SMLM_DEVICE_EXPIRE:
+	case SMLM_DEVICE_TIMERRUNS:
+	case SMLM_DEVICE_SENT:
+	case SMLM_DEVICE_SETFLAG:
 	default:
 		return (WAIT);
 	}
 }
 
-/*
- * What the host does where the next line is its own: it lets the wait of a
- * restart pass, or gives up the engine as it stands, resets the devices and
- * begins another engine in the same storage.
- */
 static void
-host_acts(host_t *h)
+native_starts(void)
 {
-	if (line == trace->count)
-		return;
-	if (trace->lines[line].action == SMLM_DEVICE_RESTART)
-		the_clock += SECOND_US;
-	if (trace->lines[line].action == SMLM_DEVICE_GIVEUP) {
-		line++;
-		smlm_reset_devices(h->e);
-		(void)expect(SMLM_DEVICE_REUSE, 1);
-		begin(h);
+	smlm_bus_client_t *c = client_of(NATIVE);
+	smlm_lent_t room;
+
+	EXPECT(smlm_bus_lend_room(c, sizeof(bytes), &room) == SMLM_BUS_LENT);
+	smlm_bus_accept(c, 1, bus_time++);
+}
+
+/* The hardware is done with the client's operation, answered before or not. */
+static void
+transfer_ends(uint32_t client, bool running)
+{
+	EXPECT(at_work == client);
+	EXPECT(aborted == !running);
+	at_work = 0;
+	smlm_bus_report(&bus, 0, sizeof(bytes), bus_time);
+}
+
+/* The time of the client's operation passes, for which the timer was set. */
+static void
+time_passes(uint32_t client)
+{
+	bus_time = client_of(client)->deadline;
+	due[client - 1] = bus_time;
+	EXPECT(bus_alarm == bus_time);
+}
+
+/* The timer's handler, perhaps long after, answers the client or nobody. */
+static void
+timer_runs(uint32_t client, bool hit)
+{
+	smlm_bus_state_t before[CLIENTS];
+
+	for (uint32_t i = 0; i < CLIENTS; i++)
+		before[i] = clients[i].state;
+	smlm_bus_expired(&bus, due[client - 1]);
+	for (uint32_t i = 0; i < CLIENTS; i++)
+		EXPECT((clients[i].state != before[i]) ==
+		    (hit && i == client - 1));
+}
+
+/* The device has signaled, or native code was told. */
+static void
+signal_comes(uint32_t client)
+{
+	if (client == NATIVE) {
+		EXPECT(native_told);
+		native_told = false;
+	} else if (client != STREAM) {
+		EXPECT(flags[client - 1].signaled != 0);
+		flags[client - 1].signaled = 0;
 	}
 }
 
 /*
- * The model's executions: the engine makes the crossings of each, in its order
- * and no other, with the answers that the driver gave the model's programs.
+ * What the host, the hardware, the clock or native code does where the next
+ * line is theirs, or false.  The host gives up the engine as it stands and
+ * resets the devices, and begins another in the same storage once the bus is
+ * quiet.
+ */
+static bool
+others_act(host_t *h)
+{
+	const smlm_device_line_t *l = &trace->lines[line];
+
+	switch (l->action) {
+	case SMLM_DEVICE_GIVEUP:
+		line++;
+		smlm_reset_devices(h->e);
+		return (true);
+	case SMLM_DEVICE_REUSE:
+		EXPECT(smlm_bus_quiet(&bus));
+		begin(h);
+		break;
+	case SMLM_DEVICE_NATIVESTART:
+		native_starts();
+		break;
+	case SMLM_DEVICE_REPORT:
+		transfer_ends(l->subject, l->value != 0);
+		break;
+	case SMLM_DEVICE_EXPIRE:
+		time_passes(l->subject);
+		break;
+	case SMLM_DEVICE_TIMERRUNS:
+		timer_runs(l->subject, l->value != 0);
+		break;
+	case SMLM_DEVICE_SETFLAG:
+		signal_comes(l->subject);
+		break;
+	case SMLM_DEVICE_SENT:
+		break;
+	case SMLM_DEVICE_RESTART:
+		/* The wait of a restart passes, and the line is its program's. */
+		the_clock += SECOND_US;
+		return (false);
+	case SMLM_DEVICE_OPENFILL:
+	case SMLM_DEVICE_CLOSEFILL:
+	case SMLM_DEVICE_OPENTAKE:
+	case SMLM_DEVICE_CLOSETAKE:
+	case SMLM_DEVICE_END:
+	case SMLM_DEVICE_RESET:
+	default:
+		return (false);
+	}
+	line++;
+	return (true);
+}
+
+/*
+ * The model's executions: the engine makes the crossings of each, in its
+ * order and no other, and the bus gives the answers that the model's programs
+ * had.
  */
 static void
 test_model_traces(smlm_unit_t *unit)
@@ -622,12 +874,15 @@ test_model_traces(smlm_unit_t *unit)
 		trace = &smlm_device_traces[t];
 		line = 0;
 		memset(restarts, 0, sizeof(restarts));
+		bus_open();
 		host_open(unit, &h, trace->slots, trace->stream, follow);
 		while (line < trace->count && !smlm_unit_failed(unit)) {
 			const uint32_t from = line;
 
 			(void)smlm_run(h.e, GRANT, SMLM_NEVER);
-			host_acts(&h);
+			while (line < trace->count && !smlm_unit_failed(unit) &&
+			    others_act(&h))
+				;
 			if (line == from)
 				smlm_unit_fail(unit, __FILE__, __LINE__,
 				    trace->name);

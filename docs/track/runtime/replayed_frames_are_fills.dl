@@ -5,4 +5,5 @@ item(id: :replayed_frames_are_fills, title: "The replay of a holder's ends has i
     when it was written. With fills in the engine the frames can be fills, whose close and discard
     then say it, and the driver's functions for a fill, which nothing calls there, are used.
     """).
+  closed(as: :done, note: "The replay's frames are fills, whose close and discard say whether one was sent. The frame of the life that is ended at each step stays a take_prefix, whose count a fault of its closing needs.").
 }

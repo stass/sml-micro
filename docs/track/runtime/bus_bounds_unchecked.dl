@@ -1,0 +1,10 @@
+item(id: :bus_bounds_unchecked, title: "Nothing checks that a bus's two bounds leave every client a whole turn", severity: :low) {
+  body(text: """
+    A board states turn_bound and answer_bound of a shared bus (runtime/ports/bus/bus.h). Where
+    answer_bound is below client_count times turn_bound and an abort, a part that hangs again takes
+    the time of its neighbors: with three clients of which two hang, 4877 of the third's 4878 operations
+    timed out in a simulation, and none with the rule kept. A comment states the rule. With the first
+    board that has a bus (plan row M9b.8c): derive answer_bound from turn_bound, a bound on the abort and
+    the count of clients, or assert the rule where the board's table is written.
+    """).
+}

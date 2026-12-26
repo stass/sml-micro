@@ -116,7 +116,10 @@ M0 in progress (repo + skeletons). Today:
   strategy + collect-always). A holder's ends
   inside them: `test_scoped_ends.c`, whose program asks its driver for each next
   step (`step_t`); the model's runs come from `tools/gen/device_traces.rb` (new
-  run -> `smlm_device_rows`), a life ended at each step = `life`. An ALLOC
+  run -> `DeviceRuns.tla`, its `.cfg`, a row of `run.sh`, `smlm_device_rows`) and
+  are replayed over the shared bus below, an app for each slot of the model
+  (`others_act` = the lines of host, hardware, clock, native code); a life ended
+  at each step = `life`. An ALLOC
   collects nothing by itself: RESERVE before it does
 * Watch of a device (WATCH) = `smlm_peers_watch` (TIMER's walk, `enroll_step`;
   the last step sets the watch + fires it), peers.c. Which device signaled +
@@ -4043,6 +4046,19 @@ Run from repo root.
   none = refused; an entry of several places needs `place_bytes`, or its places
   share one state; a direct
   `device->reset` in a firmware is one more indirect call for the bound.
+* **A bus shared by its clients** (design 13's transaction unit):
+  `ports/bus/bus.{h,c}`, one for every port + bus. A bus driver = `smlm_bus_driver_t`:
+  `start`, `abort`, one `smlm_bus_report` for each start (w/ the time), never from inside `start` or
+  `abort`; the port adds `alarm` (its handler calls `smlm_bus_expired` w/ the time)
+  + `lock`/`unlock` (every context, not handlers alone). Two bounds of the board:
+  `answer_bound` >= clients x (`turn_bound` + an abort), or a silent part starves its
+  neighbor (`test_silent_part`). A device's state = `smlm_bus_client_t`, one for each place
+  of the entry, whose functions a kind's scopes call: `lend_room`, `accept` (w/ the
+  time), `discard`, `lend_reply`, `taken`, `reset`; answers = `SMLM_BUS_*`, which
+  the kind maps to its cases. Native code = a client w/ `told`. States + names =
+  `spec/ownership`, whose every row `runtime/test/test_bus.c` checks
+  (`tools/gen/bus_vectors.rb`); new state or event: spec first. Seeds =
+  `SMLM_BUS_SEED_*`.
 * **Color LEDs** (`ColorLed.strip`, `basis/kinds/color_led.toml`): the one driver
   `ports/pins/color_led.{h,c}` over four functions of the port,
   `smlm_color_led_{store,off,start,ring}`, and one report from its handler,

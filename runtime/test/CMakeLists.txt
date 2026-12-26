@@ -348,7 +348,7 @@ target_include_directories(smlm_watch_traces INTERFACE ${smlm_watch_traces_dir})
 # The executions of the model of who owns what a device works with, for
 # test_scoped_ends.
 set(smlm_device_rows DeviceRuns_callback_kept DeviceRuns_ends_beside
-    DeviceRuns_ends_in_a_call
+    DeviceRuns_ends_at_work DeviceRuns_ends_in_a_call
     DeviceRuns_ends_in_nested DeviceRuns_ends_twice DeviceRuns_given_up
     DeviceRuns_late_report DeviceRuns_old_work_first)
 list(TRANSFORM smlm_device_rows APPEND .cfg OUTPUT_VARIABLE smlm_device_cfgs)
@@ -373,6 +373,23 @@ add_library(smlm_device_traces INTERFACE
     ${smlm_device_traces_dir}/smlm_device_traces.h)
 target_include_directories(smlm_device_traces INTERFACE
     ${smlm_device_traces_dir})
+# What the specification of ownership says of a client of a shared bus, for
+# test_bus; and the bus itself, a source of the ports, which each test compiles in.
+set(smlm_bus_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/bus)
+add_custom_command(
+    OUTPUT ${smlm_bus_vectors_dir}/smlm_bus_vectors.h
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/bus_vectors.rb
+        ${smlm_bus_vectors_dir}
+    DEPENDS ${smlm_root}/tools/gen/bus_vectors.rb ${smlm_root}/tools/gen/gen.rb
+        ${smlm_root}/spec/ownership/ownership.dl
+    COMMENT "Generating the vectors of spec/ownership"
+    VERBATIM)
+add_library(smlm_bus_vectors INTERFACE
+    ${smlm_bus_vectors_dir}/smlm_bus_vectors.h)
+target_include_directories(smlm_bus_vectors INTERFACE ${smlm_bus_vectors_dir})
+add_library(smlm_bus INTERFACE)
+target_sources(smlm_bus INTERFACE ${PROJECT_SOURCE_DIR}/ports/bus/bus.c)
+target_include_directories(smlm_bus INTERFACE ${PROJECT_SOURCE_DIR}/ports/bus)
 add_library(smlm_sched_traces INTERFACE
     ${smlm_traces_dir}/smlm_sched_traces.h)
 target_include_directories(smlm_sched_traces INTERFACE ${smlm_traces_dir})
@@ -412,7 +429,8 @@ target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
 target_link_libraries(test_requests PRIVATE smlm_container_samples)
 target_link_libraries(test_settings PRIVATE smlm_container_samples)
 target_link_libraries(test_scoped_ends PRIVATE smlm_container_samples
-    smlm_device_traces)
+    smlm_device_traces smlm_bus)
+target_link_libraries(test_bus PRIVATE smlm_bus_vectors smlm_bus)
 target_link_libraries(test_timers PRIVATE smlm_timer_vectors
     smlm_container_samples)
 target_link_libraries(test_sched_replay PRIVATE smlm_sched_traces)
@@ -2706,7 +2724,8 @@ function(smlm_deadline_test name source archive definition)
 	    smlm_vectors smlm_timer_vectors smlm_container_samples
 	    smlm_trace_readers ${archive})
 	if(source STREQUAL test_scoped_ends)
-		target_link_libraries(${name} PRIVATE smlm_device_traces)
+		target_link_libraries(${name} PRIVATE smlm_device_traces
+		    smlm_bus)
 	endif()
 endfunction()
 function(smlm_deadline_case name source program case)
@@ -2918,6 +2937,36 @@ set(scoped_end_seeds
     "OBJECT_SEED_NO_SCRATCH_WALK|test_faults_at_each_question"
     "OBJECT_SEED_INNERMOST_ONLY|test_faults_at_each_question")
 smlm_deadline_seeds(test_scoped_ends ${scoped_end_seeds})
+
+# The seeded faults of the bus that clients share (ports/bus/bus.c), each of which
+# passes only if the named case fails: room lent while the hardware is not quiet; a
+# reset that leaves a lent span lent; an expiry that answers whatever it finds; turns
+# in a fixed order; and a turn that ends with the answer's bound alone.  The first
+# three fail the model's executions.
+foreach(row IN ITEMS "QUIET_UNTESTED|test_scoped_ends|test_model_traces"
+    "SPAN_OVER_RESET|test_scoped_ends|test_model_traces"
+    "EXPIRY_TRUSTED|test_scoped_ends|test_model_traces"
+    "QUIET_UNTESTED|test_bus|test_openings"
+    "SPAN_OVER_RESET|test_bus|test_reset"
+    "EXPIRY_TRUSTED|test_bus|test_steps" "FIXED_ORDER|test_bus|test_turns"
+    "TURN_UNBOUNDED|test_bus|test_silent_part")
+	string(REPLACE "|" ";" row "${row}")
+	list(POP_FRONT row seed source case)
+	string(TOLOWER "${source}_seed_bus_${seed}" name)
+	add_executable(${name} ${source}.c)
+	target_compile_definitions(${name} PRIVATE SMLM_BUS_SEED_${seed})
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_container_samples smlm_device_traces smlm_bus_vectors smlm_bus
+	    smlmicro)
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*${source}\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
 
 # What the needs of an app are bound to at a load (test_requests.c), and the
 # seeded faults: two units on one pin; two needs with one device; two devices with

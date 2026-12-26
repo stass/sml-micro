@@ -10,9 +10,7 @@
 #
 # Each ROW names TRACE_DIR/ROW.trace, written by spec/tla/run.sh.  A trace is
 # read whole and strictly: a line that is not of the model's vocabulary
-# refuses it.  A line of the hardware, the clock, native code or a driver's own
-# context is checked and left out: what it leads to is in the answers of the
-# lines that follow.
+# refuses it.
 
 require_relative "gen"
 
@@ -22,9 +20,11 @@ module Gen
 
     DEVICES = %w[1 2 4].freeze
     SLOTS = %w[1 2].freeze
+    CLIENTS = %w[1 2 3].freeze
     BITS = %w[0 1].freeze
 
-    # What the programs, the engine and its host do, with the parameters of each
+    # What the programs, the engine and its host do, and then the hardware, the
+    # clock, native code and the drivers' own contexts, with the parameters of each
     # and the values that each takes: whom it is about, and the answer.
     ACTIONS = {
       "OpenFill" => { "d" => DEVICES, "ans" => %w[Room Busy] },
@@ -35,13 +35,7 @@ module Gen
       "Reset" => { "d" => DEVICES },
       "Restart" => { "p" => SLOTS },
       "GiveUp" => { "owed" => %w[0] },
-      "Reuse" => { "on" => %w[1] }
-    }.freeze
-    ANSWERS = %w[Room Reply Busy Timeout Empty].freeze
-
-    # What the others do.
-    CLIENTS = %w[1 2 3].freeze
-    OUTSIDE = {
+      "Reuse" => { "on" => %w[1] },
       "NativeStart" => { "c" => %w[3] },
       "Report" => { "c" => CLIENTS, "was" => %w[running leaving] },
       "Expire" => { "c" => CLIENTS },
@@ -49,19 +43,21 @@ module Gen
       "Sent" => { "left" => BITS },
       "SetFlag" => { "d" => %w[1 2 3 4] }
     }.freeze
+    ANSWERS = %w[Room Reply Busy Timeout Empty].freeze
+    WORK = %w[leaving running].freeze
 
-    # The line as C, or nil for one of the others.
+    # The line as C.
     def line(text, where)
       action, *parameters = text.split
-      known = ACTIONS[action] || OUTSIDE[action]
+      known = ACTIONS[action]
       given = parameters.map { _1.split("=", 2) }
       unless known && given.map(&:first) == known.keys && given.all? { |name, value| known[name].include?(value) }
         raise Error, "#{where}: no line of the model: #{text.inspect}"
       end
-      return unless ACTIONS[action]
 
       subject, value = given.map(&:last)
       value = "SMLM_DEVICE_#{value.upcase}" if ANSWERS.include?(value)
+      value = WORK.index(value) if WORK.include?(value)
       "\t{ SMLM_DEVICE_#{action.upcase}, #{subject}, #{value || 0} },"
     end
 
@@ -73,10 +69,10 @@ module Gen
 
     def trace(dir, row)
       init, *lines = Gen.scenario(dir, row)
-      kept = lines.each_with_index.filter_map { |text, i| line(text, "#{row}:#{i + 3}") }
+      steps = lines.each_with_index.map { |text, i| line(text, "#{row}:#{i + 3}") }
       name = row.downcase
-      ["static const smlm_device_line_t #{name}_lines[] = {\n#{kept.join("\n")}\n};",
-       "\t{ .name = \"#{row}\", #{setup(init, row)},\n\t    .lines = #{name}_lines, .count = #{kept.size} },"]
+      ["static const smlm_device_line_t #{name}_lines[] = {\n#{steps.join("\n")}\n};",
+       "\t{ .name = \"#{row}\", #{setup(init, row)},\n\t    .lines = #{name}_lines, .count = #{steps.size} },"]
     end
 
     def render(dir, rows)
@@ -97,7 +93,10 @@ module Gen
         /* What an opening answers; the first two lend. */
         enum { #{ANSWERS.map { "SMLM_DEVICE_#{_1.upcase}" }.join(",\n\t")} };
 
-        /* An action, the device or the slot that it is about, and its answer. */
+        /*
+         * An action; the device, the slot or the client that it is about; and its
+         * answer, which of a report is 1 where the operation had no answer before.
+         */
         typedef struct smlm_device_line {
         \tsmlm_device_action_t\t action;
         \tuint32_t\t\t subject;

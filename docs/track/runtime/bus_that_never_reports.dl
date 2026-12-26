@@ -1,0 +1,13 @@
+item(id: :bus_that_never_reports, title: "A bus whose driver never reports leaves its devices Busy for ever, not unavailable", severity: :medium) {
+  body(text: """
+    Design 13 makes a device that cannot become quiet unavailable, with every device that the stuck
+    work could touch: operations say so and the health report says why. The bus that clients share
+    (runtime/ports/bus/bus.c) waits for the one report of a start without a bound: behind an abort
+    that is never reported, the client that had the turn answers SMLM_BUS_BUSY, and each other client's
+    operation ends in a timeout. Nothing old can act on anything new, so it fails safely, but nobody is told
+    that waiting is useless. To build with the first controller (plan row M9b.8c, whose board case it
+    is): a bound on the wait behind an abort, an answer of its own for every client of the bus, and the
+    device's state for the health report, which no interface asks a driver for yet
+    (device_state_after_app_stop). spec/ownership and spec/tla/Device.tla have no such state either.
+    """).
+}
