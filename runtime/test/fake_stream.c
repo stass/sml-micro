@@ -437,7 +437,8 @@ settle(void *hardware)
 }
 
 static void
-configure(void *state, const int64_t parameters[], uint32_t end)
+configure(void *state, const int64_t parameters[],
+    const uint8_t strings[] SMLM_UNUSED, uint32_t end)
 {
 	stream_t *s = state;
 
