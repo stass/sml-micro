@@ -1,0 +1,65 @@
+# Two apps whose characteristics policy puts into one service. The second is
+# the one that is judged. In the table a service's rows come together: first
+# those of the app that loaded first, in the order of their places, whatever
+# the order of the bindings.
+
+app(name: :lamp, load: 1).
+app(name: :dimmer, load: 2).
+
+binding(index: 0, app: :lamp, policy: 1, setting: 0).
+characteristic(binding: 0, service: "321630de24e15ba1918fd611654781c7",
+               identifier: "a8678006ffa25d1a8ead4d95cb616e23", bytes: 3, first: "",
+               description: "636f6c6f72", place: 1).  # color
+allows(binding: 0, right: :read).
+allows(binding: 0, right: :write).
+
+binding(index: 1, app: :lamp, policy: 1, setting: 0).
+characteristic(binding: 1, service: "0000180f00001000800000805f9b34fb",
+               identifier: "00002a1900001000800000805f9b34fb", bytes: 1, first: "64",
+               description: "6c6576656c", place: 0).  # level
+allows(binding: 1, right: :read).
+
+binding(index: 2, app: :lamp, policy: 1, setting: 0).
+characteristic(binding: 2, service: "321630de24e15ba1918fd611654781c7",
+               identifier: "c329853705375a12836bd7fdfc04564a", bytes: 1, first: "",
+               description: "6272696768746e657373", place: 0).  # brightness
+allows(binding: 2, right: :read).
+allows(binding: 2, right: :write).
+allows(binding: 2, right: :notify).
+
+binding(index: 3, app: :dimmer, policy: 0, setting: 0).
+characteristic(binding: 3, service: "5990f64188545bacb6e3272433379130",
+               identifier: "5624a681f4c65d8ba155d242806d54f1", bytes: 1, first: "",
+               description: "627574746f6e", place: 1).  # button
+allows(binding: 3, right: :write).
+
+binding(index: 4, app: :dimmer, policy: 1, setting: 0).
+characteristic(binding: 4, service: "321630de24e15ba1918fd611654781c7",
+               identifier: "59dfa27cd0cb5feba9e8d4cb387c3796", bytes: 1, first: "",
+               description: "64696d6d6564", place: 0).  # dimmed
+allows(binding: 4, right: :read).
+
+binding(index: 5, app: :dimmer, policy: 0, setting: 1).
+advertisement(binding: 5, name: "506f726368",  # Porch
+              listed: "321630de24e15ba1918fd611654781c7",
+              key: "", bytes: 0).
+
+expected_row(at: 0, row: :service, binding: 2).
+expected_row(at: 1, row: :declaration, binding: 2).
+expected_row(at: 2, row: :value, binding: 2).
+expected_row(at: 3, row: :subscription, binding: 2).
+expected_row(at: 4, row: :description, binding: 2).
+expected_row(at: 5, row: :declaration, binding: 0).
+expected_row(at: 6, row: :value, binding: 0).
+expected_row(at: 7, row: :description, binding: 0).
+expected_row(at: 8, row: :declaration, binding: 4).
+expected_row(at: 9, row: :value, binding: 4).
+expected_row(at: 10, row: :description, binding: 4).
+expected_row(at: 11, row: :service, binding: 1).
+expected_row(at: 12, row: :declaration, binding: 1).
+expected_row(at: 13, row: :value, binding: 1).
+expected_row(at: 14, row: :description, binding: 1).
+expected_row(at: 15, row: :service, binding: 3).
+expected_row(at: 16, row: :declaration, binding: 3).
+expected_row(at: 17, row: :value, binding: 3).
+expected_row(at: 18, row: :description, binding: 3).

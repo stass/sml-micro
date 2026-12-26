@@ -4808,6 +4808,19 @@ Run from repo root.
   `smlm_loader_vectors.h` (the spec judges every line in every state). A
   report opened by a `result` line: `smlm_slot_report_t.number`. Model:
   `spec/tla/Loader.tla`.
+  A firmware's radio: kinds `silent`, `started`, `advertises`, `connected`,
+  `outstanding` (`of_radio`), before the closing line; read into
+  `smlm_slot_report_t.radio`; `report.c` writes none yet.
+* Bluetooth for programs: `spec/bluetooth/bluetooth.dl` = one source of kept
+  identifiers, derivation (namespace + text), check rules + numbers, both
+  packets' layout, table order, phone's answers, bounds. Rendered (C + OCaml):
+  `smlm_bluetooth.h`, module `Bluetooth` (`tables.rb` Source `:bluetooth`;
+  text constants are strings in both). A case = one board; packets or rows for
+  a new combination: write a case, read `packet_of` / `table_row` /
+  `verdict` of the checked model. Identifiers in an image: 16 bytes as
+  written, high first; on the air low first. New check rule: `check_rule` +
+  `breaks` + a `REFUSED` sample in `test_bluetooth.rb`. Run
+  `ruby -I tools/strata/lib spec/bluetooth/test_bluetooth.rb` (10 s).
 * `smlm new NAME` (a first project): `tools/smlm/new_project.{h,c}` writes
   `NAME/NAME.sml` + `NAME/NAME.toml`, the bytes of
   `examples/blink/blink.{sml,toml}` put in by `#embed` (a change of

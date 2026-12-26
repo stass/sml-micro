@@ -1,0 +1,66 @@
+# Two apps by request: the first has the services, and the second, which is
+# judged, only advertises. It lists services of the first, two of one width out
+# of their order in the table, and so the board can be connected to and the short
+# list is incomplete by a service of the first. An identifier of 32 bits has no
+# short form. Two characteristics of one place stand in the order of the
+# bindings.
+
+app(name: :station, load: 1).
+app(name: :beacon, load: 2).
+
+binding(index: 0, app: :station, policy: 0, setting: 0).
+characteristic(binding: 0, service: "0000180f00001000800000805f9b34fb",
+               identifier: "00002a1b00001000800000805f9b34fb", bytes: 1, first: "",
+               description: "7374617465", place: 0).  # state
+allows(binding: 0, right: :read).
+
+binding(index: 1, app: :station, policy: 0, setting: 0).
+characteristic(binding: 1, service: "0000180f00001000800000805f9b34fb",
+               identifier: "00002a1900001000800000805f9b34fb", bytes: 1, first: "",
+               description: "6c6576656c", place: 0).  # level
+allows(binding: 1, right: :read).
+
+binding(index: 2, app: :station, policy: 0, setting: 0).
+characteristic(binding: 2, service: "0000181a00001000800000805f9b34fb",
+               identifier: "00002a6d00001000800000805f9b34fb", bytes: 4, first: "",
+               description: "7072657373757265", place: 0).  # pressure
+allows(binding: 2, right: :read).
+
+binding(index: 3, app: :station, policy: 0, setting: 0).
+characteristic(binding: 3, service: "0000181200001000800000805f9b34fb",
+               identifier: "00002a4e00001000800000805f9b34fb", bytes: 1, first: "",
+               description: "6d6f6465", place: 0).  # mode
+allows(binding: 3, right: :read).
+
+binding(index: 4, app: :station, policy: 0, setting: 0).
+characteristic(binding: 4, service: "1234180f00001000800000805f9b34fb",
+               identifier: "00002a6e00001000800000805f9b34fb", bytes: 2, first: "",
+               description: "6f757473696465", place: 0).  # outside
+allows(binding: 4, right: :read).
+
+binding(index: 5, app: :beacon, policy: 0, setting: 1).
+advertisement(binding: 5, name: "506f726368",  # Porch
+              listed: "0000181a00001000800000805f9b34fb1234180f00001000800000805f9b34fb0000180f00001000800000805f9b34fb",
+              key: "", bytes: 0).
+
+expected_packet(packet: :advertisement, moment: :empty, bytes: "02010605021a180f181107fb349b5f80000080001000000f183412").
+
+expected_row(at: 0, row: :service, binding: 0).
+expected_row(at: 1, row: :declaration, binding: 0).
+expected_row(at: 2, row: :value, binding: 0).
+expected_row(at: 3, row: :description, binding: 0).
+expected_row(at: 4, row: :declaration, binding: 1).
+expected_row(at: 5, row: :value, binding: 1).
+expected_row(at: 6, row: :description, binding: 1).
+expected_row(at: 7, row: :service, binding: 2).
+expected_row(at: 8, row: :declaration, binding: 2).
+expected_row(at: 9, row: :value, binding: 2).
+expected_row(at: 10, row: :description, binding: 2).
+expected_row(at: 11, row: :service, binding: 3).
+expected_row(at: 12, row: :declaration, binding: 3).
+expected_row(at: 13, row: :value, binding: 3).
+expected_row(at: 14, row: :description, binding: 3).
+expected_row(at: 15, row: :service, binding: 4).
+expected_row(at: 16, row: :declaration, binding: 4).
+expected_row(at: 17, row: :value, binding: 4).
+expected_row(at: 18, row: :description, binding: 4).

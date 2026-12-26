@@ -154,6 +154,26 @@ put_present(writer_t *w, const smlm_slot_report_t *report)
 		abort();
 }
 
+static void
+put_radio(writer_t *w, const smlm_slot_radio_t *radio)
+{
+	if (radio->state == SMLM_SLOT_LINE_KIND_SILENT)
+		put(w, "silent\n");
+	else if (radio->state == SMLM_SLOT_LINE_KIND_STARTED)
+		put(w, "started %04" PRIx32 " %08" PRIx32 "\n", radio->name_end,
+		    radio->refused);
+	else if (radio->state != 0)
+		abort();
+	if (radio->link == SMLM_SLOT_LINE_KIND_ADVERTISES)
+		put(w, "advertises\n");
+	else if (radio->link == SMLM_SLOT_LINE_KIND_CONNECTED)
+		put(w, "connected\n");
+	else if (radio->link != 0)
+		abort();
+	if (radio->outstanding)
+		put(w, "outstanding\n");
+}
+
 size_t
 smlm_fuzz_slot_write(const smlm_slot_report_t *report,
     char text[static SMLM_FUZZ_SLOT_TEXT])
@@ -173,6 +193,7 @@ smlm_fuzz_slot_write(const smlm_slot_report_t *report,
 	/* No line but more says that slots were left out, and never of none. */
 	if (report->left_out != 0)
 		put(&w, "more %08" PRIx32 "\n", report->left_out);
+	put_radio(&w, &report->radio);
 	put(&w, "end\n");
 	return (w.length);
 }

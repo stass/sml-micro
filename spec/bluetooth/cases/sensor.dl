@@ -1,0 +1,21 @@
+# A thermometer that a phone reads and is told of. It states no name, so the
+# board has the default one.
+
+app(name: :sensor, load: 1).
+
+binding(index: 0, app: :sensor, policy: 0, setting: 0).
+characteristic(binding: 0, service: "dcf961d954e5519c9e947ede0a0676ca",
+               identifier: "ba95ca9b19f3508b9f949840a6c21990", bytes: 2, first: "",
+               description: "74656d7065726174757265", place: 0).  # temperature
+allows(binding: 0, right: :read).
+allows(binding: 0, right: :notify).
+
+address_end(value: 0x3F2A).
+expected_packet(packet: :advertisement, moment: :empty, bytes: "020106").
+expected_packet(packet: :scan_answer, moment: :empty, bytes: "0e09534d4c4d6963726f2d33463241").
+
+expected_row(at: 0, row: :service, binding: 0).
+expected_row(at: 1, row: :declaration, binding: 0).
+expected_row(at: 2, row: :value, binding: 0).
+expected_row(at: 3, row: :subscription, binding: 0).
+expected_row(at: 4, row: :description, binding: 0).

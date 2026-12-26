@@ -1,0 +1,664 @@
+# spec/bluetooth: what the build, the board's own check and the radio's
+# driver must agree on of the services, the characteristics and the
+# advertisement that an app states: how an identifier is derived and which
+# ones a place may not have; the rules by which a board judges the bindings
+# of its radio together; the bytes of both packets that they make and the
+# rows of the table; and what a phone's read and write are answered.
+#
+# Bytes are lower-case hex, two digits for each, in the order in which they
+# lie in the image. An identifier is its 16 bytes in the order in which it is
+# written, so its 32 digits are the written form without the dashes. On the
+# air a number goes low byte first, and an identifier is a number there.
+
+# ---------------------------------------------------------------- constants
+
+relation constant(name: symbol, value: 0..4294967295) lone per name.
+
+constant(name: :packet_bytes, value: 31).         # the data of an advertisement, and of the answer to a scan
+constant(name: :field_header_bytes, value: 2).    # a field's length and its type
+constant(name: :identifier_bytes, value: 16).     # an identifier in an image, whether or not it has a short form
+constant(name: :short_bytes, value: 2).           # a short identifier on the air
+constant(name: :company_bytes, value: 2).         # a company's number, in an image and on the air
+
+constant(name: :value_bytes, value: 20).          # the most bytes of a value: one notification of the least packet
+constant(name: :description_bytes, value: 32).    # the most bytes of a description
+constant(name: :count_most, value: 65535).        # where the count of a phone's writes stops
+constant(name: :characteristic_places, value: 16).
+constant(name: :advertisement_places, value: 1).
+
+# The interval between two advertisements, in units of 625 microseconds: 100
+# to 150 ms.
+constant(name: :interval_least, value: 160).
+constant(name: :interval_most, value: 240).
+
+# The pause before an update that the radio's stack refused is tried again.
+constant(name: :update_pause_ms, value: 1000).
+
+# The greatest name fills the answer to a scan. What the flags leave of the
+# advertisement is for the data and the list; alone there, the data has the
+# most room under a key of two bytes, and the list holds the most identifiers
+# when each is short.
+constant(name: :name_bytes, value: n) if
+  constant(name: :packet_bytes, value: p), constant(name: :field_header_bytes, value: h), n = p - h.
+constant(name: :shared_bytes, value: n) if
+  constant(name: :packet_bytes, value: p), constant(name: :field_header_bytes, value: h), n = p - h - 1.
+constant(name: :data_bytes, value: n) if
+  constant(name: :shared_bytes, value: s), constant(name: :field_header_bytes, value: h),
+  constant(name: :company_bytes, value: c), n = s - h - c.
+constant(name: :listed_most, value: n) if
+  constant(name: :shared_bytes, value: s), constant(name: :field_header_bytes, value: h),
+  constant(name: :short_bytes, value: b), n = (s - h) / b.
+constant(name: :list_bytes, value: n) if
+  constant(name: :listed_most, value: m), constant(name: :identifier_bytes, value: b), n = m * b.
+
+relation text_constant(name: symbol, value: string) lone per name.
+
+# An identifier derived from names is the name-based one of version 5 over
+# this namespace, which was drawn once and belongs to this rule alone, and a
+# text: a service's name, or a service's name, the separator and the name of
+# its characteristic. A line of data has the text of a service of its name.
+text_constant(name: :namespace, value: "c491f502-b796-468a-8880-579d93fb3b29").
+text_constant(name: :separator, value: "/").
+# The digits of a short identifier's long one after the first eight, which
+# are four zeros and the short one's four.
+text_constant(name: :base_end, value: "00001000800000805f9b34fb").
+# The default name: this, then the last two bytes of the board's address as
+# an address is written, in four upper-case hex digits.
+text_constant(name: :default_name_start, value: "SMLMicro-").
+
+# ---------------------------------------------------------------- bytes
+
+relation byte(value: 0..255).
+
+byte(value: 0).
+byte(value: v) if byte(value: u), v = u + 1, v <= 255.
+
+relation byte_digits(digits: string, value: 0..255) lone per digits.
+
+byte_digits(digits: hex(v, 2), value: v) if byte(value: v).
+
+# Every string of bytes that a case states; the pairs of its digits; and its
+# bytes, of which a pair that is no byte gives none.
+relation string_of(bytes: string).
+relation pair_at(bytes: string, at: integer, digits: string) lone per (bytes, at).
+relation byte_at(bytes: string, at: integer, value: byte) lone per (bytes, at).
+
+pair_at(bytes: b, at: i, digits: d) if
+  string_of(bytes: b), byte(value: i), 2 * i < length(b), d = substr(b, 2 * i + 1, 2).
+byte_at(bytes: b, at: i, value: v) if
+  pair_at(bytes: b, at: i, digits: d), byte_digits(digits: d, value: v).
+
+forbid not_bytes if string_of(bytes: b), n = count { byte_at(bytes: b) }, 2 * n != length(b).
+
+# ---------------------------------------------------------------- identifiers
+
+# An identifier as a line of the project file states it, in one of two forms:
+# four hex digits, a short one; or 36 characters, 32 hex digits in groups of
+# 8, 4, 4, 4 and 12 with a dash between each two. Letters are of either case.
+relation hex_character(character: string).
+
+hex_character(character: hex(v, 1)) if byte(value: v), v < 16.
+hex_character(character: upper(hex(v, 1))) if byte(value: v), v < 16.
+
+relation stated(text: string).
+relation stated_digits(text: string, digits: string) lone per text.
+
+stated_digits(text: t, digits: t) if stated(text: t), length(t) = 4.
+stated_digits(text: t, digits: d) if
+  stated(text: t), length(t) = 36, substr(t, 9, 1) = "-", substr(t, 14, 1) = "-", substr(t, 19, 1) = "-",
+  substr(t, 24, 1) = "-", d = replace(t, "-", ""), length(d) = 32.
+
+relation all_hex(digits: string).
+
+all_hex(digits: d) if
+  stated_digits(digits: d), n = count { byte(value: i), hex_character(character: c), c = substr(d, i, 1) },
+  n = length(d).
+
+relation read_as(text: string, identifier: string) lone per text.
+
+read_as(text: t, identifier: i) if
+  stated_digits(text: t, digits: d), all_hex(digits: d), length(d) = 4, text_constant(name: :base_end, value: e),
+  i = cat("0000", lower(d), e).
+read_as(text: t, identifier: lower(d)) if
+  stated_digits(text: t, digits: d), all_hex(digits: d), length(d) = 32.
+
+# What a case expects of a text: its identifier, or "" for one of no form.
+relation expected_reading(text: string, identifier: string) lone per text.
+
+stated(text: t) if expected_reading(text: t).
+
+forbid reading_differs if
+  expected_reading(text: t, identifier: i), i != "", not read_as(text: t, identifier: i).
+forbid reading_differs if expected_reading(text: t, identifier: ""), read_as(text: t).
+
+# A name pair and the identifier that another implementation of the rule
+# derives from it; characteristic is "" for a service and a line of data.
+relation derived(service: string, characteristic: string, identifier: string)
+  lone per (service, characteristic), lone per identifier.
+relation hashed_text(service: string, characteristic: string, text: string)
+  lone per (service, characteristic), lone per text.
+
+hashed_text(service: s, characteristic: "", text: s) if derived(service: s, characteristic: "").
+hashed_text(service: s, characteristic: c, text: t) if
+  derived(service: s, characteristic: c), c != "", text_constant(name: :separator, value: x), t = cat(s, x, c).
+
+# No name holds the separator, so two pairs of names never have one text.
+forbid separator_in_name if
+  derived(service: s, characteristic: c), text_constant(name: :separator, value: x), index(s, x) != 0.
+forbid separator_in_name if
+  derived(service: s, characteristic: c), text_constant(name: :separator, value: x), index(c, x) != 0.
+# The digit of the version, which in a short identifier's long form is 1: no
+# derived identifier is a short one.
+forbid derived_not_by_name if derived(identifier: i), substr(i, 13, 1) != "5".
+
+# How an identifier is sent, in the table and in a packet: in its short form
+# where it has one, else whole. No other width is sent.
+relation width(name: symbol).
+
+width(name: :short).
+width(name: :long).
+
+relation identifier(digits: string).
+relation short_digits(identifier: string, high: string, low: string) lone per identifier.
+relation short_number(identifier: string, number: 0x0000..0xFFFF) lone per identifier.
+relation sent(identifier: string, width: width, bytes: string) lone per identifier.
+
+short_digits(identifier: i, high: substr(i, 5, 2), low: substr(i, 7, 2)) if
+  identifier(digits: i), text_constant(name: :base_end, value: e), substr(i, 1, 4) = "0000", substr(i, 9, 24) = e.
+short_number(identifier: i, number: 256 * h + l) if
+  short_digits(identifier: i, high: a, low: b), byte_digits(digits: a, value: h), byte_digits(digits: b, value: l).
+
+sent(identifier: i, width: :short, bytes: cat(l, h)) if short_digits(identifier: i, high: h, low: l).
+sent(identifier: i, width: :long, bytes: b) if
+  identifier(digits: i), not short_digits(identifier: i),
+  b = cat(substr(i, 31, 2), substr(i, 29, 2), substr(i, 27, 2), substr(i, 25, 2), substr(i, 23, 2),
+          substr(i, 21, 2), substr(i, 19, 2), substr(i, 17, 2), substr(i, 15, 2), substr(i, 13, 2),
+          substr(i, 11, 2), substr(i, 9, 2), substr(i, 7, 2), substr(i, 5, 2), substr(i, 3, 2), substr(i, 1, 2)).
+
+# The short identifiers that an image may not state, as ranges, and of which
+# places each is kept: a service's, with which goes the data's, since data
+# goes out under a service's identifier; and a characteristic's. The first
+# two are the blocks of the table's own grammar, whole, so that a descriptor
+# assigned later is kept with the others. The rest are the services that say
+# what the board itself is and the characteristics that Bluetooth gives them,
+# whether or not the firmware serves each.
+relation kept(name: symbol, first: 0x0000..0xFFFF, last: 0x0000..0xFFFF, service: 0..1, characteristic: 0..1)
+  lone per name.
+
+kept(name: :declarations, first: 0x2800, last: 0x28FF, service: 1, characteristic: 1).
+kept(name: :descriptors, first: 0x2900, last: 0x29FF, service: 1, characteristic: 1).
+kept(name: :own_services, first: 0x1800, last: 0x1801, service: 1, characteristic: 0).
+kept(name: :device_name, first: 0x2A00, last: 0x2A00, service: 0, characteristic: 1).
+kept(name: :appearance, first: 0x2A01, last: 0x2A01, service: 0, characteristic: 1).
+kept(name: :preferred_connection, first: 0x2A04, last: 0x2A04, service: 0, characteristic: 1).
+kept(name: :service_changed, first: 0x2A05, last: 0x2A05, service: 0, characteristic: 1).
+kept(name: :address_resolution, first: 0x2AA6, last: 0x2AA6, service: 0, characteristic: 1).
+kept(name: :private_address_only, first: 0x2AC9, last: 0x2AC9, service: 0, characteristic: 1).
+kept(name: :client_features, first: 0x2B29, last: 0x2B29, service: 0, characteristic: 1).
+kept(name: :table_digest, first: 0x2B2A, last: 0x2B2A, service: 0, characteristic: 1).
+kept(name: :server_features, first: 0x2B3A, last: 0x2B3A, service: 0, characteristic: 1).
+kept(name: :key_material, first: 0x2B88, last: 0x2B88, service: 0, characteristic: 1).
+kept(name: :security_levels, first: 0x2BF5, last: 0x2BF5, service: 0, characteristic: 1).
+
+forbid kept_nothing if kept(name: k, first: f, last: l), f > l.
+forbid kept_nothing if kept(name: k, service: 0, characteristic: 0).
+
+relation place(name: symbol).
+
+place(name: :service).
+place(name: :characteristic).
+
+relation kept_from(identifier: string, place: place).
+
+kept_from(identifier: i, place: :service) if
+  short_number(identifier: i, number: n), kept(first: f, last: l, service: 1), f <= n, n <= l.
+kept_from(identifier: i, place: :characteristic) if
+  short_number(identifier: i, number: n), kept(first: f, last: l, characteristic: 1), f <= n, n <= l.
+
+# ---------------------------------------------------------------- text
+#
+# Whether bytes are UTF-8 is decided by the one rule that every string of a
+# program is held to, and not here: a case names the bytes that are none.
+
+relation not_utf8(bytes: string).
+
+# ---------------------------------------------------------------- the bindings
+#
+# What the board's check is handed: the effective bindings at the entries of
+# the radio, of the apps loaded so far and of the one that is judged, the last
+# to load, in the order of the loads and within an app of its needs. A case
+# states one board.
+
+relation app(name: symbol, load: 1..8) lone per name, lone per load.
+relation binding(index: 0..63, app: app, policy: 0..1, setting: 0..1) lone per index.
+
+relation right(name: symbol).
+
+right(name: :read).
+right(name: :write).
+right(name: :notify).
+
+# A characteristic: its service's identifier and its own, the greatest length
+# of its value, its first value, its description, and the place of its line
+# among its service's; and what it lets a phone do.
+relation characteristic(binding: binding, service: string, identifier: string, bytes: integer, first: string,
+                        description: string, place: 0..255)
+  lone per binding.
+relation allows(binding: characteristic, right: right).
+
+# The advertisement: the name, or nothing for the default one; the listed
+# identifiers, one behind the other; the key under which the data goes out,
+# an identifier or a company's number, or nothing without data; and the
+# data's greatest length, 0 without data.
+relation advertisement(binding: binding, name: string, listed: string, key: string, bytes: integer)
+  lone per binding.
+
+string_of(bytes: b) if characteristic(service: b).
+string_of(bytes: b) if characteristic(identifier: b).
+string_of(bytes: b) if characteristic(first: b).
+string_of(bytes: b) if advertisement(listed: b).
+string_of(bytes: b) if advertisement(key: b).
+string_of(bytes: b) if characteristic(description: b).
+string_of(bytes: b) if advertisement(name: b).
+
+# What the load has refused before the check runs, by each entry's ranges, by
+# the places and by the identity of a device: no case states it.
+forbid not_loaded if characteristic(binding: b, service: s), length(s) != 32.
+forbid not_loaded if characteristic(binding: b, identifier: i), length(i) != 32.
+forbid not_loaded if characteristic(binding: b, bytes: n), n < 1.
+forbid not_loaded if
+  characteristic(binding: b, bytes: n), constant(name: :value_bytes, value: m), n > m.
+forbid not_loaded if
+  characteristic(binding: b, first: f), constant(name: :value_bytes, value: m), length(f) > 2 * m.
+forbid not_loaded if
+  characteristic(binding: b, description: d), constant(name: :description_bytes, value: m), length(d) > 2 * m.
+forbid not_loaded if
+  characteristic(binding: b, service: s, identifier: i), characteristic(binding: c, service: s, identifier: i), c < b.
+forbid not_loaded if characteristic(binding: b), binding(index: b, setting: 1).
+forbid not_loaded if
+  characteristic(binding: b), constant(name: :characteristic_places, value: m),
+  n = count { characteristic(binding: c), c < b }, n >= m.
+forbid not_loaded if
+  advertisement(binding: b, name: s), constant(name: :name_bytes, value: m), length(s) > 2 * m.
+forbid not_loaded if
+  advertisement(binding: b, listed: l), constant(name: :list_bytes, value: m), length(l) > 2 * m.
+forbid not_loaded if
+  advertisement(binding: b, key: k), constant(name: :identifier_bytes, value: m), length(k) > 2 * m.
+forbid not_loaded if advertisement(binding: b, bytes: n), n < 0.
+forbid not_loaded if
+  advertisement(binding: b, bytes: n), constant(name: :data_bytes, value: m), n > m.
+forbid not_loaded if
+  advertisement(binding: b), constant(name: :advertisement_places, value: m),
+  n = count { advertisement(binding: c), c < b }, n >= m.
+
+# A case's bindings are each of one kind and in the order of the loads.
+forbid case_disordered if binding(index: b), not characteristic(binding: b), not advertisement(binding: b).
+forbid case_disordered if characteristic(binding: b), advertisement(binding: b).
+forbid case_disordered if
+  binding(index: b, app: x), app(name: x, load: l), binding(index: c, app: y), app(name: y, load: m), c < b, m > l.
+
+# The identifiers of the board, by the place each has.
+relation service(identifier: string).
+relation listed_at(binding: advertisement, at: integer, identifier: string) lone per (binding, at).
+relation data_identifier(binding: advertisement, identifier: string) lone per binding.
+
+service(identifier: s) if characteristic(service: s).
+# The whole identifiers of a list; what is left of one at its end is none.
+listed_at(binding: b, at: i, identifier: substr(l, 32 * i + 1, 32)) if
+  advertisement(binding: b, listed: l), byte(value: i), 32 * i + 32 <= length(l).
+data_identifier(binding: b, identifier: k) if advertisement(binding: b, key: k), length(k) = 32.
+
+identifier(digits: i) if service(identifier: i).
+identifier(digits: i) if characteristic(identifier: i).
+identifier(digits: i) if listed_at(identifier: i).
+identifier(digits: i) if data_identifier(identifier: i).
+
+# ---------------------------------------------------------------- the packets
+#
+# Both are made from the bindings by this one calculation, field by field in
+# the order of the places. It is made at three moments: before the program has
+# advertised anything and after its reset, when the data has no field; with
+# data of the greatest length, whose bytes are zeros and which alone says
+# whether the lines fit; and with the data that a case states.
+
+relation packet(name: symbol).
+
+packet(name: :advertisement).
+packet(name: :scan_answer).
+
+# The fields that a packet may have, with the code of the type of each. The
+# ones of one place exclude each other.
+relation packet_field(name: symbol, packet: packet, place: 1..4, code: 0x00..0xFF) lone per name.
+
+packet_field(name: :flags, packet: :advertisement, place: 1, code: 0x01).
+packet_field(name: :data_of_short, packet: :advertisement, place: 2, code: 0x16).
+packet_field(name: :data_of_long, packet: :advertisement, place: 2, code: 0x21).
+packet_field(name: :data_of_company, packet: :advertisement, place: 2, code: 0xFF).
+packet_field(name: :short_list_incomplete, packet: :advertisement, place: 3, code: 0x02).
+packet_field(name: :short_list_complete, packet: :advertisement, place: 3, code: 0x03).
+packet_field(name: :long_list_incomplete, packet: :advertisement, place: 4, code: 0x06).
+packet_field(name: :long_list_complete, packet: :advertisement, place: 4, code: 0x07).
+packet_field(name: :name, packet: :scan_answer, place: 1, code: 0x09).
+
+# A board with a characteristic can be connected to, and a phone's search
+# finds it by its flag. One without only sends, and sets no flag of a search.
+# Both say that they have no radio of the older kind.
+relation sort(name: symbol, flags: 0x00..0xFF) lone per name.
+
+sort(name: :connectable, flags: 0x06).
+sort(name: :broadcaster, flags: 0x04).
+
+relation board_sort(sort: sort) one.
+
+board_sort(sort: :connectable) if characteristic().
+board_sort(sort: :broadcaster) if not characteristic().
+
+# The last two bytes of the board's address, which a case may state, and the
+# default name that they make, as text and as bytes.
+relation address_end(value: 0x0000..0xFFFF) lone.
+relation default_name(text: string) lone.
+relation default_name_bytes(at: integer, bytes: string) lone per at.
+relation printable(characters: string) lone.
+
+printable(characters: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~").
+
+default_name(text: cat(s, upper(hex(a, 4)))) if
+  address_end(value: a), text_constant(name: :default_name_start, value: s).
+default_name_bytes(at: 0, bytes: "") if default_name().
+default_name_bytes(at: j, bytes: cat(b, hex(c, 2))) if
+  default_name_bytes(at: i, bytes: b), default_name(text: t), printable(characters: p),
+  j = i + 1, j <= length(t), c = 31 + index(p, substr(t, j, 1)).
+
+relation board_name(bytes: string) lone.
+
+board_name(bytes: s) if advertisement(name: s), s != "".
+board_name(bytes: b) if
+  not named(), default_name(text: t), default_name_bytes(at: n, bytes: b), n = length(t).
+
+relation named(binding: advertisement).
+
+named(binding: b) if advertisement(binding: b, name: s), s != "".
+
+forbid default_name_long if
+  text_constant(name: :default_name_start, value: s), constant(name: :name_bytes, value: m), length(s) + 4 > m.
+
+# The data that a case has the program advertise.
+relation advertised(bytes: string) lone.
+
+string_of(bytes: b) if advertised(bytes: b).
+
+relation moment(name: symbol).
+
+moment(name: :empty).
+moment(name: :full).
+moment(name: :now).
+
+relation data_at(moment: moment, bytes: string) lone per moment.
+relation zeros(count: integer, bytes: string) lone per count.
+
+zeros(count: 0, bytes: "").
+zeros(count: m, bytes: cat(b, "00")) if
+  zeros(count: n, bytes: b), m = n + 1, constant(name: :data_bytes, value: d), m <= d.
+
+data_at(moment: :full, bytes: b) if advertisement(key: k, bytes: n), k != "", zeros(count: n, bytes: b).
+data_at(moment: :now, bytes: b) if advertised(bytes: b).
+
+forbid case_advertises if advertised(bytes: b), advertisement(bytes: n), length(b) > 2 * n.
+forbid case_advertises if advertised(), not advertisement().
+forbid case_advertises if advertised(), advertisement(key: "").
+
+# The identifiers of a list that have one width, as they are sent, in the
+# order of the list.
+relation list_so_far(width: width, at: integer, bytes: string) lone per (width, at).
+relation list_of(width: width, bytes: string) lone per width.
+relation in_list(identifier: string).
+relation incomplete(width: width).
+
+list_so_far(width: w, at: 0, bytes: "") if width(name: w), advertisement().
+list_so_far(width: w, at: j, bytes: cat(b, s)) if
+  list_so_far(width: w, at: i, bytes: b), listed_at(at: i, identifier: d), sent(identifier: d, width: w, bytes: s),
+  j = i + 1.
+list_so_far(width: w, at: j, bytes: b) if
+  list_so_far(width: w, at: i, bytes: b), listed_at(at: i, identifier: d), sent(identifier: d, width: x), x != w,
+  j = i + 1.
+list_of(width: w, bytes: b) if
+  list_so_far(width: w, at: n, bytes: b), n = count { listed_at() }, b != "".
+
+in_list(identifier: d) if listed_at(identifier: d).
+# A list is complete when it names every service of its width in the table.
+incomplete(width: w) if service(identifier: s), sent(identifier: s, width: w), not in_list(identifier: s).
+
+relation filled(field: packet_field, moment: moment, content: string) lone per (field, moment).
+
+filled(field: :flags, moment: m, content: hex(f, 2)) if
+  moment(name: m), board_sort(sort: s), sort(name: s, flags: f).
+filled(field: :data_of_short, moment: m, content: cat(s, b)) if
+  data_at(moment: m, bytes: b), data_identifier(identifier: d), sent(identifier: d, width: :short, bytes: s).
+filled(field: :data_of_long, moment: m, content: cat(s, b)) if
+  data_at(moment: m, bytes: b), data_identifier(identifier: d), sent(identifier: d, width: :long, bytes: s).
+filled(field: :data_of_company, moment: m, content: cat(substr(k, 3, 2), substr(k, 1, 2), b)) if
+  data_at(moment: m, bytes: b), advertisement(key: k), length(k) = 4.
+filled(field: :short_list_incomplete, moment: m, content: b) if
+  moment(name: m), list_of(width: :short, bytes: b), incomplete(width: :short).
+filled(field: :short_list_complete, moment: m, content: b) if
+  moment(name: m), list_of(width: :short, bytes: b), not incomplete(width: :short).
+filled(field: :long_list_incomplete, moment: m, content: b) if
+  moment(name: m), list_of(width: :long, bytes: b), incomplete(width: :long).
+filled(field: :long_list_complete, moment: m, content: b) if
+  moment(name: m), list_of(width: :long, bytes: b), not incomplete(width: :long).
+filled(field: :name, moment: m, content: b) if moment(name: m), board_name(bytes: b).
+
+# A field is its length, which counts the type and the content, its type and
+# its content.
+relation laid(packet: packet, moment: moment, place: 1..4, bytes: string) lone per (packet, moment, place).
+relation packet_so_far(packet: packet, moment: moment, place: 0..4, bytes: string) lone per (packet, moment, place).
+relation packet_of(packet: packet, moment: moment, bytes: string) lone per (packet, moment).
+
+laid(packet: p, moment: m, place: q, bytes: cat(hex(1 + length(c) / 2, 2), hex(t, 2), c)) if
+  filled(field: f, moment: m, content: c), packet_field(name: f, packet: p, place: q, code: t).
+packet_so_far(packet: p, moment: m, place: 0, bytes: "") if packet(name: p), moment(name: m).
+packet_so_far(packet: p, moment: m, place: q, bytes: cat(b, c)) if
+  packet_so_far(packet: p, moment: m, place: r, bytes: b), q = r + 1, laid(packet: p, moment: m, place: q, bytes: c).
+packet_so_far(packet: p, moment: m, place: q, bytes: b) if
+  packet_so_far(packet: p, moment: m, place: r, bytes: b), q = r + 1, q <= 4,
+  not laid(packet: p, moment: m, place: q).
+packet_of(packet: p, moment: m, bytes: b) if packet_so_far(packet: p, moment: m, place: 4, bytes: b).
+
+relation expected_packet(packet: packet, moment: moment, bytes: string) lone per (packet, moment).
+
+forbid packet_differs if
+  expected_packet(packet: p, moment: m, bytes: b), not packet_of(packet: p, moment: m, bytes: b).
+
+# ---------------------------------------------------------------- the check
+#
+# The rules by which the board judges the bindings together. A rule holds a
+# binding of the app that is judged at fault; of several faults the answer is
+# the least number, and of that rule the first binding.
+
+relation check_rule(name: symbol, number: 1..32) lone per name, lone per number.
+
+check_rule(name: :identifier_kept, number: 1).         # a place has an identifier that it may not
+check_rule(name: :phone_may_nothing, number: 2).       # a characteristic lets a phone do nothing
+check_rule(name: :first_too_long, number: 3).          # a first value of more bytes than the value may have
+check_rule(name: :description_not_text, number: 4).
+check_rule(name: :name_not_text, number: 5).
+check_rule(name: :name_with_zero, number: 6).          # a name with a zero byte, at which the radio's stack ends it
+check_rule(name: :data_misstated, number: 7).          # a key that is none, or data that is half stated
+check_rule(name: :data_without_holder, number: 8).     # data in a setting, which no process can set
+check_rule(name: :holder_without_data, number: 9).     # no data in a device that a process holds
+check_rule(name: :list_cut, number: 10).               # a list that ends within an identifier
+check_rule(name: :listed_twice, number: 11).
+check_rule(name: :listed_unstated, number: 12).        # a listed service that these bindings do not give the table
+check_rule(name: :service_of_two_apps, number: 13).    # apps share a service, and not by policy alone
+check_rule(name: :packet_too_long, number: 14).        # the list and the data beside the flags, or the name, do not fit
+
+relation judged(binding: binding).
+
+judged(binding: b) if binding(index: b, app: a), app(name: a, load: l), l = max(m) { app(load: m) }.
+
+relation breaks(rule: check_rule, binding: binding).
+
+breaks(rule: :identifier_kept, binding: b) if
+  judged(binding: b), characteristic(binding: b, service: s), kept_from(identifier: s, place: :service).
+breaks(rule: :identifier_kept, binding: b) if
+  judged(binding: b), characteristic(binding: b, identifier: i), kept_from(identifier: i, place: :characteristic).
+breaks(rule: :identifier_kept, binding: b) if
+  judged(binding: b), data_identifier(binding: b, identifier: i), kept_from(identifier: i, place: :service).
+breaks(rule: :phone_may_nothing, binding: b) if
+  judged(binding: b), characteristic(binding: b), not allows(binding: b).
+breaks(rule: :first_too_long, binding: b) if
+  judged(binding: b), characteristic(binding: b, bytes: n, first: f), length(f) > 2 * n.
+breaks(rule: :description_not_text, binding: b) if
+  judged(binding: b), characteristic(binding: b, description: d), not_utf8(bytes: d).
+breaks(rule: :name_not_text, binding: b) if
+  judged(binding: b), advertisement(binding: b, name: s), not_utf8(bytes: s).
+breaks(rule: :name_with_zero, binding: b) if
+  judged(binding: b), advertisement(binding: b, name: s), byte_at(bytes: s, value: 0).
+breaks(rule: :data_misstated, binding: b) if
+  judged(binding: b), advertisement(binding: b, key: k), length(k) != 0, length(k) != 4, length(k) != 32.
+breaks(rule: :data_misstated, binding: b) if
+  judged(binding: b), advertisement(binding: b, key: "", bytes: n), n != 0.
+breaks(rule: :data_misstated, binding: b) if
+  judged(binding: b), advertisement(binding: b, key: k, bytes: 0), k != "".
+breaks(rule: :data_without_holder, binding: b) if
+  judged(binding: b), binding(index: b, setting: 1), advertisement(binding: b, bytes: n), n != 0.
+breaks(rule: :holder_without_data, binding: b) if
+  judged(binding: b), binding(index: b, setting: 0), advertisement(binding: b, bytes: 0).
+breaks(rule: :list_cut, binding: b) if
+  judged(binding: b), advertisement(binding: b, listed: l), length(l) mod 32 != 0.
+breaks(rule: :listed_twice, binding: b) if
+  judged(binding: b), listed_at(binding: b, at: i, identifier: d), listed_at(binding: b, at: j, identifier: d), i < j.
+breaks(rule: :listed_unstated, binding: b) if
+  judged(binding: b), listed_at(binding: b, identifier: d), not service(identifier: d).
+breaks(rule: :service_of_two_apps, binding: b) if
+  judged(binding: b), characteristic(binding: b, service: s), binding(index: b, app: x),
+  characteristic(binding: c, service: s), binding(index: c, app: y), x != y, requested(service: s).
+breaks(rule: :packet_too_long, binding: b) if
+  judged(binding: b), advertisement(binding: b), packet_of(moment: :full, bytes: p),
+  constant(name: :packet_bytes, value: m), length(p) > 2 * m.
+
+# A service of which some characteristic is bound by an app's request.
+relation requested(service: string).
+
+requested(service: s) if characteristic(binding: b, service: s), binding(index: b, policy: 0).
+
+# The answer of the check.
+relation verdict(rule: check_rule, binding: binding) lone.
+
+verdict(rule: r, binding: b) if
+  n = min(m) { breaks(rule: q), check_rule(name: q, number: m) }, check_rule(name: r, number: n),
+  b = min(c) { breaks(rule: r, binding: c) }.
+
+forbid refused if breaks(rule: r, binding: b).
+
+# ---------------------------------------------------------------- the table
+#
+# The rows that the driver registers, after those of the firmware's own two
+# services: for each service its own row, then of each characteristic its
+# declaration, its value, the descriptor in which a phone subscribes, where
+# the characteristic notifies, and its description.
+
+relation row_kind(name: symbol, position: 0..4, identifier: 0x0000..0xFFFF) lone per name, lone per position.
+
+row_kind(name: :service, position: 0, identifier: 0x2800).
+row_kind(name: :declaration, position: 1, identifier: 0x2803).
+row_kind(name: :value, position: 2, identifier: 0x0000).         # the characteristic's own
+row_kind(name: :subscription, position: 3, identifier: 0x2902).
+row_kind(name: :description, position: 4, identifier: 0x2901).
+
+# What the firmware alone may make, an image may not state.
+forbid row_not_kept if
+  row_kind(name: r, identifier: i), i != 0, not kept_number(number: i).
+
+relation kept_number(number: integer).
+
+kept_number(number: n) if
+  row_kind(identifier: n), kept(first: f, last: l, service: 1, characteristic: 1), f <= n, n <= l.
+
+# Services stand in the order of the first binding of each. A service's
+# characteristics stand in the order of the loads, within an app of their
+# places, and of equal places of the bindings.
+relation service_first(service: string, binding: binding) lone per service.
+relation standing(binding: characteristic, service: integer, load: integer, place: integer) lone per binding.
+relation stands_before(binding: characteristic, other: characteristic).
+
+service_first(service: s, binding: b) if service(identifier: s), b = min(c) { characteristic(binding: c, service: s) }.
+standing(binding: b, service: f, load: l, place: p) if
+  characteristic(binding: b, service: s, place: p), service_first(service: s, binding: f),
+  binding(index: b, app: a), app(name: a, load: l).
+stands_before(binding: c, other: b) if
+  standing(binding: b, service: f), standing(binding: c, service: g), g < f.
+stands_before(binding: c, other: b) if
+  standing(binding: b, service: f, load: l), standing(binding: c, service: f, load: m), m < l.
+stands_before(binding: c, other: b) if
+  standing(binding: b, service: f, load: l, place: p), standing(binding: c, service: f, load: l, place: q), q < p.
+stands_before(binding: c, other: b) if
+  standing(binding: b, service: f, load: l, place: p), standing(binding: c, service: f, load: l, place: p), c < b.
+
+relation has_row(binding: characteristic, row: row_kind).
+
+has_row(binding: b, row: :declaration) if characteristic(binding: b).
+has_row(binding: b, row: :value) if characteristic(binding: b).
+has_row(binding: b, row: :subscription) if allows(binding: b, right: :notify).
+has_row(binding: b, row: :description) if characteristic(binding: b).
+# The row of a service goes with the characteristic that stands first in it.
+has_row(binding: b, row: :service) if
+  standing(binding: b, service: f), n = count { stands_before(binding: c, other: b), standing(binding: c, service: f) },
+  n = 0.
+
+relation table_row(at: integer, row: row_kind, binding: characteristic) lone per at, lone per (row, binding).
+
+table_row(at: x + y, row: r, binding: b) if
+  has_row(binding: b, row: r), row_kind(name: r, position: p),
+  x = count { stands_before(binding: c, other: b), has_row(binding: c) },
+  y = count { has_row(binding: b, row: q), row_kind(name: q, position: o), o < p }.
+
+relation expected_row(at: integer, row: row_kind, binding: characteristic) lone per at.
+
+forbid table_differs if expected_row(at: i, row: r, binding: b), not table_row(at: i, row: r, binding: b).
+forbid table_differs if expected_row(), table_row(at: i), not expected_row(at: i).
+
+# ---------------------------------------------------------------- a phone's read and write
+
+# What a request is answered: code is Bluetooth's error, or 0 for one that is
+# served or, since its sender asks for no answer, ignored.
+relation answer(name: symbol, code: 0x00..0xFF) lone per name.
+
+answer(name: :served, code: 0x00).            # a read has its bytes; a write is stored, counted and signaled
+answer(name: :ignored, code: 0x00).
+answer(name: :read_not_permitted, code: 0x02).
+answer(name: :write_not_permitted, code: 0x03).
+answer(name: :not_supported, code: 0x06).
+answer(name: :offset_past_end, code: 0x07).
+answer(name: :wrong_length, code: 0x0D).
+
+# A read from an offset of a value of held bytes, by a phone that may read or
+# not.
+relation phone_read(name: symbol, allowed: 0..1, offset: integer, held: integer) lone per name.
+# A write of bytes from an offset, which asks for an answer or not and is
+# whole or a part of one, to a characteristic of at most most bytes, by a
+# phone that may write or not.
+relation phone_write(name: symbol, allowed: 0..1, asks: 0..1, whole: 0..1, offset: integer, bytes: integer,
+                     most: integer)
+  lone per name.
+
+relation answered(request: symbol, answer: answer).
+
+answered(request: r, answer: :read_not_permitted) if phone_read(name: r, allowed: 0).
+answered(request: r, answer: :offset_past_end) if phone_read(name: r, allowed: 1, offset: o, held: n), o > n.
+answered(request: r, answer: :served) if phone_read(name: r, allowed: 1, offset: o, held: n), o <= n.
+answered(request: r, answer: :ignored) if phone_write(name: r, asks: 0).
+answered(request: r, answer: :not_supported) if phone_write(name: r, asks: 1, whole: 0).
+answered(request: r, answer: :write_not_permitted) if phone_write(name: r, asks: 1, whole: 1, allowed: 0).
+answered(request: r, answer: :offset_past_end) if
+  phone_write(name: r, asks: 1, whole: 1, allowed: 1, offset: o), o != 0.
+answered(request: r, answer: :wrong_length) if
+  phone_write(name: r, asks: 1, whole: 1, allowed: 1, offset: 0, bytes: n, most: m), n > m.
+answered(request: r, answer: :served) if
+  phone_write(name: r, asks: 1, whole: 1, allowed: 1, offset: 0, bytes: n, most: m), n <= m.
+
+relation expected_answer(request: symbol, answer: answer) lone per request.
+
+forbid answer_differs if expected_answer(request: r, answer: a), not answered(request: r, answer: a).
+forbid answer_not_one if phone_read(name: r), n = count { answered(request: r) }, n != 1.
+forbid answer_not_one if phone_write(name: r), n = count { answered(request: r) }, n != 1.

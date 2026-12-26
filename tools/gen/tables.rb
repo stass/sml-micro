@@ -3,7 +3,7 @@
 
 require "strata"
 
-# The tables of spec/isa, spec/image, spec/trace, spec/codec, spec/sched, spec/run and spec/slot, read from the checked Strata model
+# The tables of spec/isa, spec/image, spec/trace, spec/codec, spec/sched, spec/run, spec/slot and spec/bluetooth, read from the checked Strata model
 # into a value both renderers (c.rb, ocaml.rb) share. Every name, number and
 # type comes from the model and the declarations of its relations; SOURCES
 # says only which relations are tables and what shape each has. gen.rb is
@@ -314,6 +314,22 @@ module Gen
               EnumSource.new(relation: :reset_reason, name: :name),
               EnumSource.new(relation: :start_mode, name: :name)],
       layouts: :sized, encoders: true
+    ),
+    # Bluetooth for programs: the compiler lays out a project file's lines and
+    # judges them, the board's check judges an image's bindings, and the
+    # radio's driver makes the packets and the table and answers a phone.
+    Source.new(
+      spec: :bluetooth, path: "spec/bluetooth/bluetooth.dl", uses: [],
+      constants: :constant, texts: :text_constant,
+      enums: [EnumSource.new(relation: :kept, name: :name),
+              EnumSource.new(relation: :right, name: :name),
+              EnumSource.new(relation: :packet, name: :name),
+              EnumSource.new(relation: :packet_field, name: :name),
+              EnumSource.new(relation: :sort, name: :name),
+              EnumSource.new(relation: :check_rule, name: :name, key: :number),
+              EnumSource.new(relation: :row_kind, name: :name),
+              EnumSource.new(relation: :answer, name: :name)],
+      layouts: false
     )
   ].freeze
 

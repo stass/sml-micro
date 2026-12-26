@@ -1,0 +1,13 @@
+# A lamp whose color a phone sets.
+
+app(name: :lamp, load: 1).
+
+binding(index: 0, app: :lamp, policy: 0, setting: 0).
+characteristic(binding: 0, service: "321630de24e15ba1918fd611654781c7",
+               identifier: "a8678006ffa25d1a8ead4d95cb616e23", bytes: 3, first: "",
+               description: "636f6c6f72", place: 0).  # color
+allows(binding: 0, right: :read).
+allows(binding: 0, right: :write).
+
+address_end(value: 0x3F2A).
+expected_packet(packet: :advertisement, moment: :empty, bytes: "020106").

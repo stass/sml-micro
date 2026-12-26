@@ -70,7 +70,7 @@ class TestSlot < Minitest::Test
     opening_follows: [[["follow(from: :more, to: :close).", "follow(from: :more, to: :close).\nfollow(from: :none, to: :identity)."]],
                       [[:opening_follows, :none], *%i[identity none].map { [:repeat_unbounded, _1] }]],
     line_after_close: [[["follow(from: :more, to: :close).", "follow(from: :more, to: :close).\nfollow(from: :close, to: :more)."]],
-                       [[:line_after_close, :more], *%i[close more].map { [:repeat_unbounded, _1] }]],
+                       [[:line_after_close, :more], *%i[advertises close connected more outstanding silent started].map { [:repeat_unbounded, _1] }]],
     repeat_unbounded: [[["repeated(kind: :name, bound: :report_names).\n", ""]], [[:repeat_unbounded, :name]]],
     repeat_without_bound: [[["bound: :report_names)", "bound: :names)"]], [[:repeat_without_bound, :name]]],
     state_unsaid: [[["state_line(state: :none, kind: :none).\n", ""]],
@@ -78,7 +78,7 @@ class TestSlot < Minitest::Test
     state_line_out_of_place: [[["state_line(state: :none, kind: :none)", "state_line(state: :none, kind: :more)"]],
                               [[:state_line_out_of_place, :more], [:second_line_no_state, :none]]],
     second_line_no_state: [[["follow(from: :more, to: :close).", "follow(from: :more, to: :close).\nfollow(from: :identity, to: :close)."]],
-                           [[:second_line_no_state, :close]]]
+                           %i[close silent started].map { [:second_line_no_state, _1] }]
   }.freeze
 
   # Faults of the decision and of the order: the edit, and the cases that
@@ -93,7 +93,9 @@ class TestSlot < Minitest::Test
       ["decided(unit: u, state: :foreign) if unit(id: u), not", [[:state_not_one, :erased]]],
     "follow(from: :damaged, to: :close)." =>
       ["follow(from: :damaged, to: :close).\nfollow(from: :damaged, to: :app).", [[:whole_differs, :damaged_runs]]],
-    "follow(from: :name, to: :name).\n" => ["", [[:whole_differs, :name_unknown]]]
+    "follow(from: :name, to: :name).\n" => ["", [[:whole_differs, :name_unknown]]],
+    "follow(from: :silent, to: :close)." =>
+      ["follow(from: :silent, to: :close).\nfollow(from: :silent, to: :advertises).", [[:whole_differs, :silent_and_advertises]]]
   }.freeze
 
   def summary(finding)
@@ -124,9 +126,23 @@ class TestSlot < Minitest::Test
 
   def test_cases = assert_findings([], cases)
 
+  # Each whole report of a case that says nothing of a radio, with the line
+  # that opens the radio's before its closing one.
+  def radio_variants(model)
+    radio = model.rows(:of_radio).map(&:kind)
+    model.rows(:report, whole: 1).map(&:id).product(model.rows(:opens_radio).map(&:kind)).flat_map do |id, opening|
+      kinds = model.rows(:said, report: id).sort_by(&:at).map(&:kind)
+      next [] if kinds.intersect?(radio)
+
+      name = "#{id}_#{opening}"
+      ["report(id: :#{name}, whole: 1).",
+       *[*kinds[..-2], opening, kinds.last].map.with_index(1) { |kind, at| "said(report: :#{name}, at: #{at}, kind: :#{kind})." }]
+    end.join("\n")
+  end
+
   # A pair that no whole report holds would be an order that no case shows.
   def test_every_pair_is_used
-    model = cases.check!
+    model = cases.then { _1.with(text: radio_variants(_1.check!)) }.check!
     whole = model.rows(:report, whole: 1).map(&:id)
     used = whole.flat_map { |id| model.rows(:said, report: id).sort_by(&:at).map(&:kind).each_cons(2).to_a }
     assert_equal model.rows(:follow).map { [_1.from, _1.to] }.sort, used.uniq.sort

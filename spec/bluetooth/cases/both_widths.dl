@@ -1,0 +1,41 @@
+# One app with services of both widths, of which it lists one of each, so both
+# lists are incomplete. The long one stands first in the list, and the short
+# ones still go first. The data goes out under a short identifier.
+
+app(name: :station, load: 1).
+
+binding(index: 0, app: :station, policy: 0, setting: 0).
+characteristic(binding: 0, service: "0000180f00001000800000805f9b34fb",
+               identifier: "00002a1900001000800000805f9b34fb", bytes: 1, first: "64",
+               description: "6c6576656c", place: 0).  # level
+allows(binding: 0, right: :read).
+
+binding(index: 1, app: :station, policy: 0, setting: 0).
+characteristic(binding: 1, service: "0000181a00001000800000805f9b34fb",
+               identifier: "00002a6d00001000800000805f9b34fb", bytes: 4, first: "",
+               description: "7072657373757265", place: 0).  # pressure
+allows(binding: 1, right: :read).
+
+binding(index: 2, app: :station, policy: 0, setting: 0).
+characteristic(binding: 2, service: "59225a5f741b5585ad204b3ec0ac2f06",
+               identifier: "4c34ec145639517db87173903f981207", bytes: 2, first: "",
+               description: "7472656e64", place: 0).  # trend
+allows(binding: 2, right: :read).
+allows(binding: 2, right: :notify).
+
+binding(index: 3, app: :station, policy: 0, setting: 0).
+characteristic(binding: 3, service: "321630de24e15ba1918fd611654781c7",
+               identifier: "c329853705375a12836bd7fdfc04564a", bytes: 1, first: "",
+               description: "6272696768746e657373", place: 0).  # brightness
+allows(binding: 3, right: :read).
+allows(binding: 3, right: :write).
+
+binding(index: 4, app: :station, policy: 0, setting: 0).
+advertisement(binding: 4, name: "506f726368",  # Porch
+              listed: "59225a5f741b5585ad204b3ec0ac2f060000180f00001000800000805f9b34fb",
+              key: "0000180f00001000800000805f9b34fb", bytes: 1).
+
+advertised(bytes: "63").
+expected_packet(packet: :advertisement, moment: :empty, bytes: "02010603020f181106062facc03e4b20ad85551b745f5a2259").
+expected_packet(packet: :advertisement, moment: :full, bytes: "02010604160f180003020f181106062facc03e4b20ad85551b745f5a2259").
+expected_packet(packet: :advertisement, moment: :now, bytes: "02010604160f186303020f181106062facc03e4b20ad85551b745f5a2259").

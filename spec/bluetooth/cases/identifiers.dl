@@ -1,0 +1,46 @@
+# Identifiers as a line may state them, and what each is read as: a short one
+# and its long form are one. "" stands for a text of neither form.
+
+expected_reading(text: "180F", identifier: "0000180f00001000800000805f9b34fb").
+expected_reading(text: "2a19", identifier: "00002a1900001000800000805f9b34fb").
+expected_reading(text: "00002803-0000-1000-8000-00805f9b34fb", identifier: "0000280300001000800000805f9b34fb").
+expected_reading(text: "321630DE-24E1-5BA1-918F-D611654781C7", identifier: "321630de24e15ba1918fd611654781c7").
+expected_reading(text: "12345678-0000-1000-8000-00805f9b34fb", identifier: "1234567800001000800000805f9b34fb").
+expected_reading(text: "", identifier: "").
+expected_reading(text: "180", identifier: "").
+expected_reading(text: "0x180F", identifier: "").
+expected_reading(text: "180G", identifier: "").
+expected_reading(text: "0000180F", identifier: "").
+expected_reading(text: "321630de24e15ba1918fd611654781c7", identifier: "").
+expected_reading(text: "321630de-24e1-5ba1-918f-d611654781c", identifier: "").
+expected_reading(text: "321630de-24e1-5ba1-918f-d611654781cg", identifier: "").
+expected_reading(text: "321630de-24e1-5ba1-918f-d61165-4781c7", identifier: "").
+expected_reading(text: "321630de24-e1-5ba1-918f-d611654781c7", identifier: "").
+expected_reading(text: "3216-0de-24e1-5ba1-918f-d611654781c7", identifier: "").
+
+# Identifiers derived from names, as Python's uuid.uuid5 computes them over the
+# namespace and the text.
+derived(service: "lamp", characteristic: "",
+        identifier: "321630de24e15ba1918fd611654781c7").
+derived(service: "lamp", characteristic: "brightness",
+        identifier: "c329853705375a12836bd7fdfc04564a").
+derived(service: "lamp", characteristic: "color",
+        identifier: "a8678006ffa25d1a8ead4d95cb616e23").
+derived(service: "lantern", characteristic: "",
+        identifier: "c5df57343bdd53619448f237505454b0").
+derived(service: "lantern", characteristic: "brightness",
+        identifier: "59dfa27cd0cb5feba9e8d4cb387c3796").
+derived(service: "thermometer", characteristic: "",
+        identifier: "dcf961d954e5519c9e947ede0a0676ca").
+derived(service: "thermometer", characteristic: "temperature",
+        identifier: "ba95ca9b19f3508b9f949840a6c21990").
+derived(service: "remote", characteristic: "",
+        identifier: "5990f64188545bacb6e3272433379130").
+derived(service: "remote", characteristic: "button",
+        identifier: "5624a681f4c65d8ba155d242806d54f1").
+derived(service: "reading", characteristic: "",
+        identifier: "d72681eb1c235315a7be7a7596be08c5").
+derived(service: "weather", characteristic: "",
+        identifier: "59225a5f741b5585ad204b3ec0ac2f06").
+derived(service: "weather", characteristic: "pressure",
+        identifier: "4c34ec145639517db87173903f981207").

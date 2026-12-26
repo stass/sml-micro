@@ -21,6 +21,7 @@ The program is `slot.dl`, and `loader.dl` over it for the serial port, whose cas
 | `slot_state`, `decided`, `unit_erased`, `holds_header` | The three states and the bytes of the header's unit that give each | "The slot" |
 | `alphabet`, `form`, `app_state`, `process_state`, `state_word` | The forms of a field | "What the firmware says" |
 | `line_kind`, `field_of`, `line_field`, `longest` | The lines, their fields in order, and the longest line of each kind | "What the firmware says" |
+| `of_radio`, `opens_radio` | The lines of a firmware with a radio, and the two of them that may come first | "What the firmware says"; design 31, "The firmware's part" |
 | `opening`, `closing`, `state_line`, `follow`, `line_order`, `repeated`; `taken_whole` | The order of a report's lines, and what bounds a line that repeats; whether a case's report is whole | "What the firmware says", "At power on" |
 
 | Rule | What it refuses |
@@ -51,7 +52,7 @@ The program is `slot.dl`, and `loader.dl` over it for the serial port, whose cas
 | `verdict_differs`, `verdict_not_one` | A case's frame judged otherwise than it states, or by two rules |
 | `start_not_one`, `mark_after_other_reset`, `load_mode_unasked`, `watchdog_starts_normal` | A start that goes no way or two; a mark taken after a loss of power or a reset by hand; a load mode that nothing asked for; a failure that starts the program again |
 
-The tests break each rule by an edit of the specification, listing everything the edit breaks, and plant three faults in the decision (a length that nothing bounds, a unit called erased for its header's bytes alone, an erased unit that is foreign as well) and two in the order (a damaged image that runs, a second name refused). The cases use every pair of lines that the order allows, and the names of the rules and faults that other specifications state are held to the field that carries them.
+The tests break each rule by an edit of the specification, listing everything the edit breaks, and plant three faults in the decision (a length that nothing bounds, a unit called erased for its header's bytes alone, an erased unit that is foreign as well) and two in the order (a damaged image that runs, a second name refused). The cases use every pair of lines that the order allows, those of a radio's line behind every line that may end a report made from the other cases, and the names of the rules and faults that other specifications state are held to the field that carries them.
 
 ## What is abstracted
 
@@ -65,6 +66,8 @@ A unit's bytes are what the decision looks at: the header's fields, and whether 
 - **A line's tag says the state or the outcome,** rather than a field of it, so the order of a report is one relation over tags, and a line that contradicts another has no place: a process that never ended has no line about its end, and a holder needs a need.
 - **An escalation is a state of the app** (`escalated`), beside the plain stop, so it cannot stand with any other state.
 - **A fault's callers are at most `report_callers`,** the innermost first, one for each run of equal ones.
+- **A radio's lines stand last,** before the closing one, since they hold whatever the slot has. The first says that the radio did not start (`silent`) or that it did (`started`), so a report without one is of a firmware that has no radio. A radio that nothing asked for did not start either: `silent` does not say why, and `smlm`, which holds the image, knows whether the program has anything of the radio. What only a started radio does has no place after `silent`. `advertises` and `connected` exclude each other, as the firmware does not advertise while a phone is connected; a firmware that did both would add a pair.
+- **The default name's end is four digits,** the number whose upper-case digits the name shows (`spec/bluetooth`), and stands with `started`, since the name is only on the air then.
 - **`more` counts at least one process,** and stands only after `report_processes` of them.
 - **A process is `live` whether it runs or waits.** Which of the two changes at every turn, and each change would be cause for a report.
 - **The capacity is 256 KiB at 1 MiB** on the RP2040: four times the largest image expected, inside the Pico's 2 MiB, with 1 MiB below it for the firmware.

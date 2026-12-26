@@ -60,14 +60,33 @@ struct smlm_slot_process {
 };
 
 /*
+ * What a report says of the firmware's radio.  state is the kind of the line
+ * that says whether it started, silent or started, or 0 of a firmware without
+ * one.  The rest is of one that started: name_end is the number whose four
+ * upper-case hex digits end the board's default name, refused counts the
+ * notifications that the radio's stack refused, link is advertises, connected or
+ * 0 for neither, and outstanding says that the radio has not taken the last
+ * update of the advertisement.
+ */
+typedef struct smlm_slot_radio smlm_slot_radio_t;
+
+struct smlm_slot_radio {
+	smlm_slot_line_kind_t	state;
+	uint32_t		name_end;
+	uint32_t		refused;
+	smlm_slot_line_kind_t	link;
+	bool			outstanding;
+};
+
+/*
  * A report.  number is that of the command which the board's start ended, or 0
  * for a start that ended none.  digest and load are a present slot's: load is
  * the kind of the line that gives the load's outcome, damaged, refused or app.
  * A refused image has rule and, if has_need, need; held_by is then holder,
  * with the need holder, or reserved, or 0 when the refusal is not of a thing
  * in use; and names are the board's.  An admitted app has app and its
- * processes, of which the board left left_out unsaid.  A member that the
- * report did not state is zero.
+ * processes, of which the board left left_out unsaid.  radio is said whatever
+ * the slot holds.  A member that the report did not state is zero.
  */
 typedef struct smlm_slot_report smlm_slot_report_t;
 
@@ -88,6 +107,7 @@ struct smlm_slot_report {
 	uint32_t		process_count;
 	smlm_slot_process_t	processes[SMLM_SLOT_REPORT_PROCESSES];
 	uint32_t		left_out;
+	smlm_slot_radio_t	radio;
 };
 
 /* What one more byte made of the bytes so far. */

@@ -349,6 +349,19 @@ add_caller(smlm_slot_report_t *report, const value_t *values)
 	return (true);
 }
 
+/* Says of the radio that it started. */
+static void
+start_radio(smlm_slot_report_t *report, const line_t *line)
+{
+	const value_t *values = line->values;
+
+	report->radio.state = line->kind;
+	report->radio.name_end =
+	    values[SMLM_SLOT_LINE_FIELD_STARTED_NAME_END].number;
+	report->radio.refused =
+	    values[SMLM_SLOT_LINE_FIELD_STARTED_REFUSED].number;
+}
+
 /*
  * Puts in report what line states; false when the report has no room, or for a
  * line that says that none was left out or that some were from a report with
@@ -415,6 +428,19 @@ state_line(smlm_slot_report_t *report, const line_t *line)
 		report->left_out = values[SMLM_SLOT_LINE_FIELD_MORE_COUNT].number;
 		return (report->left_out != 0 &&
 		    report->process_count == SMLM_SLOT_REPORT_PROCESSES);
+	case SMLM_SLOT_LINE_KIND_SILENT:
+		report->radio.state = line->kind;
+		return (true);
+	case SMLM_SLOT_LINE_KIND_STARTED:
+		start_radio(report, line);
+		return (true);
+	case SMLM_SLOT_LINE_KIND_ADVERTISES:
+	case SMLM_SLOT_LINE_KIND_CONNECTED:
+		report->radio.link = line->kind;
+		return (true);
+	case SMLM_SLOT_LINE_KIND_OUTSTANDING:
+		report->radio.outstanding = true;
+		return (true);
 	case SMLM_SLOT_LINE_KIND_CLOSE:
 		return (true);
 	}

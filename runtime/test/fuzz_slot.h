@@ -33,7 +33,7 @@ enum {
 
 /* The most bytes of a report's text, its terminating zero included. */
 #define SMLM_FUZZ_SLOT_TEXT						\
-	((2 * SMLM_SLOT_REPORT_PROCESSES + SMLM_SLOT_REPORT_NAMES + 8) *	\
+	((2 * SMLM_SLOT_REPORT_PROCESSES + SMLM_SLOT_REPORT_NAMES + 11) *	\
 	SMLM_SLOT_LINE_BYTES)
 
 /*

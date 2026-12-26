@@ -1,0 +1,19 @@
+# A battery's level under Bluetooth's own identifiers, full until the program
+# writes.
+
+app(name: :battery, load: 1).
+
+binding(index: 0, app: :battery, policy: 0, setting: 0).
+characteristic(binding: 0, service: "0000180f00001000800000805f9b34fb",
+               identifier: "00002a1900001000800000805f9b34fb", bytes: 1, first: "64",
+               description: "6c6576656c", place: 0).  # level
+allows(binding: 0, right: :read).
+
+address_end(value: 0x00B7).
+expected_packet(packet: :advertisement, moment: :empty, bytes: "020106").
+expected_packet(packet: :scan_answer, moment: :empty, bytes: "0e09534d4c4d6963726f2d30304237").
+
+expected_row(at: 0, row: :service, binding: 0).
+expected_row(at: 1, row: :declaration, binding: 0).
+expected_row(at: 2, row: :value, binding: 0).
+expected_row(at: 3, row: :description, binding: 0).

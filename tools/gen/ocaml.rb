@@ -67,7 +67,7 @@ module Gen
       tables = cx.tables
       parts = "constants, enumerations and record layouts"
       parts = "constants and enumerations" if tables.layouts.empty?
-      constants = tables.constants.map { "val #{_1.name.snake} : int\n" }.join
+      constants = tables.constants.map { "val #{_1.name.snake} : #{_1.value.is_a?(String) ? "string" : "int"}\n" }.join
       [banner(tables),
        doc("The tables of #{tables.path}: its #{parts}, as the " \
            "specification states them."),
@@ -119,7 +119,7 @@ module Gen
     def ml(cx)
       tables = cx.tables
       constants = tables.constants.map do
-        "let #{_1.name.snake} = #{number(_1.value, hex: _1.hex)}\n"
+        "let #{_1.name.snake} = #{_1.value.is_a?(String) ? "\"#{_1.value}\"" : number(_1.value, hex: _1.hex)}\n"
       end
       layouts = tables.layouts.map do |layout|
         fields = layout.fields.map do |field|

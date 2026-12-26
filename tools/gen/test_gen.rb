@@ -255,7 +255,7 @@ class TestGen < Minitest::Test
       File.utime(Time.at(0), Time.at(0), header)
       File.write(File.join(dir, "stale.h"), "")
       generate("c", dir)
-      assert_equal %w[.gitignore smlm_budget.h smlm_codec.h smlm_image.h smlm_isa.h smlm_loop.h smlm_ops.h smlm_run.h smlm_sched.h smlm_slot.h smlm_trace.h],
+      assert_equal %w[.gitignore smlm_bluetooth.h smlm_budget.h smlm_codec.h smlm_image.h smlm_isa.h smlm_loop.h smlm_ops.h smlm_run.h smlm_sched.h smlm_slot.h smlm_trace.h],
                    Dir.children(dir).sort
       assert_equal Gen::OWNED, File.read(File.join(dir, ".gitignore"))
       assert_equal Time.at(0), File.mtime(header),
@@ -300,7 +300,7 @@ class TestGen < Minitest::Test
   def c_driver(includes)
     body = specs.flat_map do |spec|
       p = "smlm_#{spec.source.spec}"
-      constants = constant_rows(spec).map(&:name)
+      constants = constant_rows(spec)
       [*constants.map { c_constant_line(spec, _1, p) },
        *spec.source.enums.map { c_enum_lines(spec, _1, p) },
        *layout_names(spec).map { c_layout_lines(spec, _1, p) },
@@ -321,11 +321,12 @@ class TestGen < Minitest::Test
     C
   end
 
-  def constant_rows(spec) = Array(spec.source.constants).flat_map { spec.model.rows(_1).to_a }
+  def constant_rows(spec) = [*spec.source.constants, *spec.source.texts].flat_map { spec.model.rows(_1).to_a }
 
-  def c_constant_line(spec, name, p)
-    "\tprintf(\"#{spec.source.spec} constant #{name} %lld\\n\", " \
-      "(long long)#{p.upcase}_#{name.upcase});\n"
+  def c_constant_line(spec, row, p)
+    format, cast = row.value.is_a?(String) ? ["%s", ""] : ["%lld", "(long long)"]
+    "\tprintf(\"#{spec.source.spec} constant #{row.name} #{format}\\n\", " \
+      "#{cast}#{p.upcase}_#{row.name.upcase});\n"
   end
 
   # For each enumeration a column refers to, a function giving the first
@@ -547,9 +548,9 @@ class TestGen < Minitest::Test
     body = specs("ocaml").flat_map do |spec|
       s = spec.source.spec
       m = s.to_s.capitalize
-      constants = constant_rows(spec).map(&:name)
+      constants = constant_rows(spec)
       [*constants.map do
-         "  Printf.printf \"#{s} constant #{_1} %d\\n\" #{m}.#{_1};\n"
+         "  Printf.printf \"#{s} constant #{_1.name} #{_1.value.is_a?(String) ? "%s" : "%d"}\\n\" #{m}.#{_1.name};\n"
        end,
        *spec.source.enums.map { ocaml_enum_lines(spec, _1, m) },
        *layout_names(spec).map { ocaml_layout_lines(spec, _1, m) }]

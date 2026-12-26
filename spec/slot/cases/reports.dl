@@ -266,3 +266,85 @@ said(report: :callers_before_more, at: 5, kind: :faulted).
 said(report: :callers_before_more, at: 6, kind: :caller).
 said(report: :callers_before_more, at: 7, kind: :more).
 said(report: :callers_before_more, at: 8, kind: :close).
+
+# The radio's lines, before the closing one.
+
+report(id: :radio_advertises, whole: 1).
+said(report: :radio_advertises, at: 1, kind: :identity).
+said(report: :radio_advertises, at: 2, kind: :none).
+said(report: :radio_advertises, at: 3, kind: :started).
+said(report: :radio_advertises, at: 4, kind: :advertises).
+said(report: :radio_advertises, at: 5, kind: :close).
+
+report(id: :radio_connected, whole: 1).
+said(report: :radio_connected, at: 1, kind: :identity).
+said(report: :radio_connected, at: 2, kind: :present).
+said(report: :radio_connected, at: 3, kind: :app).
+said(report: :radio_connected, at: 4, kind: :started).
+said(report: :radio_connected, at: 5, kind: :connected).
+said(report: :radio_connected, at: 6, kind: :close).
+
+report(id: :radio_starting_anew, whole: 1).
+said(report: :radio_starting_anew, at: 1, kind: :identity).
+said(report: :radio_starting_anew, at: 2, kind: :none).
+said(report: :radio_starting_anew, at: 3, kind: :started).
+said(report: :radio_starting_anew, at: 4, kind: :outstanding).
+said(report: :radio_starting_anew, at: 5, kind: :close).
+
+report(id: :radio_update_waits, whole: 1).
+said(report: :radio_update_waits, at: 1, kind: :identity).
+said(report: :radio_update_waits, at: 2, kind: :none).
+said(report: :radio_update_waits, at: 3, kind: :started).
+said(report: :radio_update_waits, at: 4, kind: :advertises).
+said(report: :radio_update_waits, at: 5, kind: :outstanding).
+said(report: :radio_update_waits, at: 6, kind: :close).
+
+report(id: :radio_update_kept, whole: 1).
+said(report: :radio_update_kept, at: 1, kind: :identity).
+said(report: :radio_update_kept, at: 2, kind: :none).
+said(report: :radio_update_kept, at: 3, kind: :started).
+said(report: :radio_update_kept, at: 4, kind: :connected).
+said(report: :radio_update_kept, at: 5, kind: :outstanding).
+said(report: :radio_update_kept, at: 6, kind: :close).
+
+report(id: :silent_and_advertises, whole: 0).
+said(report: :silent_and_advertises, at: 1, kind: :identity).
+said(report: :silent_and_advertises, at: 2, kind: :none).
+said(report: :silent_and_advertises, at: 3, kind: :silent).
+said(report: :silent_and_advertises, at: 4, kind: :advertises).
+said(report: :silent_and_advertises, at: 5, kind: :close).
+
+report(id: :silent_and_started, whole: 0).
+said(report: :silent_and_started, at: 1, kind: :identity).
+said(report: :silent_and_started, at: 2, kind: :none).
+said(report: :silent_and_started, at: 3, kind: :silent).
+said(report: :silent_and_started, at: 4, kind: :started).
+said(report: :silent_and_started, at: 5, kind: :close).
+
+report(id: :connected_and_advertises, whole: 0).
+said(report: :connected_and_advertises, at: 1, kind: :identity).
+said(report: :connected_and_advertises, at: 2, kind: :none).
+said(report: :connected_and_advertises, at: 3, kind: :started).
+said(report: :connected_and_advertises, at: 4, kind: :connected).
+said(report: :connected_and_advertises, at: 5, kind: :advertises).
+said(report: :connected_and_advertises, at: 6, kind: :close).
+
+report(id: :advertises_unstarted, whole: 0).
+said(report: :advertises_unstarted, at: 1, kind: :identity).
+said(report: :advertises_unstarted, at: 2, kind: :none).
+said(report: :advertises_unstarted, at: 3, kind: :advertises).
+said(report: :advertises_unstarted, at: 4, kind: :close).
+
+report(id: :radio_before_the_state, whole: 0).
+said(report: :radio_before_the_state, at: 1, kind: :identity).
+said(report: :radio_before_the_state, at: 2, kind: :started).
+said(report: :radio_before_the_state, at: 3, kind: :none).
+said(report: :radio_before_the_state, at: 4, kind: :close).
+
+report(id: :radio_before_a_process, whole: 0).
+said(report: :radio_before_a_process, at: 1, kind: :identity).
+said(report: :radio_before_a_process, at: 2, kind: :present).
+said(report: :radio_before_a_process, at: 3, kind: :app).
+said(report: :radio_before_a_process, at: 4, kind: :started).
+said(report: :radio_before_a_process, at: 5, kind: :process).
+said(report: :radio_before_a_process, at: 6, kind: :close).

@@ -1,0 +1,20 @@
+# A product: policy binds everything, with a maker's data beside a list of the
+# one service, which is therefore complete. The advertisement is full.
+
+app(name: :lamp, load: 1).
+
+binding(index: 0, app: :lamp, policy: 1, setting: 0).
+characteristic(binding: 0, service: "321630de24e15ba1918fd611654781c7",
+               identifier: "c329853705375a12836bd7fdfc04564a", bytes: 1, first: "",
+               description: "6272696768746e657373", place: 0).  # brightness
+allows(binding: 0, right: :read).
+allows(binding: 0, right: :write).
+
+binding(index: 1, app: :lamp, policy: 1, setting: 0).
+advertisement(binding: 1, name: "4d79206c616d70",  # My lamp
+              listed: "321630de24e15ba1918fd611654781c7",
+              key: "0059", bytes: 6).
+
+advertised(bytes: "0102").
+expected_packet(packet: :advertisement, moment: :full, bytes: "02010609ff59000000000000001107c781476511d68f91a15be124de301632").
+expected_packet(packet: :advertisement, moment: :now, bytes: "02010605ff590001021107c781476511d68f91a15be124de301632").

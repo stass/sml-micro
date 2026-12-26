@@ -3,13 +3,14 @@
 # frozen_string_literal: true
 
 # The table generator: renders the tables of spec/isa, spec/image,
-# spec/trace, spec/codec, spec/budget, spec/sched, spec/run and spec/slot
-# (SOURCES in tables.rb) for one language into a directory it owns; spec/sched,
-# spec/run and spec/slot only in C.
+# spec/trace, spec/codec, spec/budget, spec/bluetooth, spec/sched, spec/run
+# and spec/slot (SOURCES in tables.rb) for one language into a directory it
+# owns; spec/sched, spec/run and spec/slot only in C.
 #
 #   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h, smlm_trace.h,
 #                                     smlm_codec.h, smlm_sched.h, smlm_run.h,
 #                                     smlm_slot.h, smlm_budget.h,
+#                                     smlm_bluetooth.h,
 #                                     smlm_ops.h, with which a test writes a
 #                                     program by hand, and smlm_loop.h, the
 #                                     loop that the Arm ports time
@@ -17,7 +18,9 @@
 #                                     image_types.mli, image.mli, image.ml and
 #                                     trace_types.mli, trace.mli, trace.ml and
 #                                     codec_types.mli, codec.mli, codec.ml and
-#                                     budget_types.mli, budget.mli, budget.ml
+#                                     budget_types.mli, budget.mli, budget.ml and
+#                                     bluetooth_types.mli, bluetooth.mli,
+#                                     bluetooth.ml
 #
 # Afterwards DIR holds exactly those files and a .gitignore (`*`, after a
 # line naming this generator, which marks DIR as its own): a file whose

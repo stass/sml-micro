@@ -337,6 +337,43 @@ test_report_processes(smlm_unit_t *unit)
 	    "end\n"));
 }
 
+/* What a firmware with a radio says of it, whether or not a program is there. */
+static void
+test_report_radio(smlm_unit_t *unit)
+{
+	static smlm_slot_reader_t reader;
+	const smlm_slot_radio_t *radio = &reader.report.radio;
+
+	SMLM_CHECK_EQ(unit, read_report(&reader, PRESENT "app stopped\n"
+	    "started 3f2a 00000102\nconnected\noutstanding\nend\n"),
+	    SMLM_SLOT_READING_WHOLE);
+	SMLM_CHECK_EQ(unit, radio->state, SMLM_SLOT_LINE_KIND_STARTED);
+	SMLM_CHECK_EQ(unit, radio->name_end, 0x3f2a);
+	SMLM_CHECK_EQ(unit, radio->refused, 0x102);
+	SMLM_CHECK_EQ(unit, radio->link, SMLM_SLOT_LINE_KIND_CONNECTED);
+	SMLM_CHECK(unit, radio->outstanding);
+	SMLM_CHECK_EQ(unit, read_report(&reader, IDENTITY "none\n"
+	    "started 0007 00000000\nadvertises\nend\n"),
+	    SMLM_SLOT_READING_WHOLE);
+	SMLM_CHECK_EQ(unit, radio->name_end, 7);
+	SMLM_CHECK_EQ(unit, radio->link, SMLM_SLOT_LINE_KIND_ADVERTISES);
+	SMLM_CHECK(unit, !radio->outstanding);
+	SMLM_CHECK_EQ(unit, read_report(&reader, IDENTITY "none\nsilent\n"
+	    "end\n"), SMLM_SLOT_READING_WHOLE);
+	SMLM_CHECK_EQ(unit, radio->state, SMLM_SLOT_LINE_KIND_SILENT);
+	SMLM_CHECK_EQ(unit, radio->link, 0);
+	SMLM_CHECK_EQ(unit, read_report(&reader, IDENTITY "none\nend\n"),
+	    SMLM_SLOT_READING_WHOLE);
+	SMLM_CHECK_EQ(unit, radio->state, 0);
+	/* A radio that did not start does nothing, and one thing is said once. */
+	SMLM_CHECK(unit, !reads_whole(IDENTITY "none\nsilent\nadvertises\n"
+	    "end\n"));
+	SMLM_CHECK(unit, !reads_whole(IDENTITY "none\nstarted 3f2a 00000000\n"
+	    "advertises\nconnected\nend\n"));
+	SMLM_CHECK(unit, !reads_whole(IDENTITY "none\nstarted 00003f2a "
+	    "00000000\nend\n"));
+}
+
 /* A line out of its place loses the report, up to the next identity line. */
 static void
 test_report_order(smlm_unit_t *unit)
@@ -471,7 +508,9 @@ test_fuzz_promises(smlm_unit_t *unit)
 	const char *report = PRESENT "app running\n"
 	    "process 00000000 00000003 live 00000000\n"
 	    "faulted bounds 0000001c\nend\n"
-	    PRESENT "refused in_use\nneed 00000002\nname GP0\nend\n";
+	    PRESENT "refused in_use\nneed 00000002\nname GP0\nend\n"
+	    IDENTITY "none\nstarted 3f2a 00000001\nadvertises\noutstanding\n"
+	    "end\n";
 	uint8_t header[UNIT_BYTES];
 
 	(void)unit;
@@ -523,6 +562,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_report_values),
 	SMLM_UNIT_CASE(test_report_refusal),
 	SMLM_UNIT_CASE(test_report_processes),
+	SMLM_UNIT_CASE(test_report_radio),
 	SMLM_UNIT_CASE(test_report_order),
 	SMLM_UNIT_CASE(test_report_line_bound),
 	SMLM_UNIT_CASE(test_report_most_processes),

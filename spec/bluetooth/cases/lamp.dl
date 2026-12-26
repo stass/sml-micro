@@ -1,0 +1,24 @@
+# A lamp whose brightness a phone sets. Its name is a setting, and it lists
+# and sends nothing beside it.
+
+app(name: :lamp, load: 1).
+
+binding(index: 0, app: :lamp, policy: 0, setting: 0).
+characteristic(binding: 0, service: "321630de24e15ba1918fd611654781c7",
+               identifier: "c329853705375a12836bd7fdfc04564a", bytes: 1, first: "",
+               description: "6272696768746e657373", place: 0).  # brightness
+allows(binding: 0, right: :read).
+allows(binding: 0, right: :write).
+
+binding(index: 1, app: :lamp, policy: 0, setting: 1).
+advertisement(binding: 1, name: "4d79206c616d70",  # My lamp
+              listed: "",
+              key: "", bytes: 0).
+
+expected_packet(packet: :advertisement, moment: :empty, bytes: "020106").
+expected_packet(packet: :scan_answer, moment: :empty, bytes: "08094d79206c616d70").
+
+expected_row(at: 0, row: :service, binding: 0).
+expected_row(at: 1, row: :declaration, binding: 0).
+expected_row(at: 2, row: :value, binding: 0).
+expected_row(at: 3, row: :description, binding: 0).

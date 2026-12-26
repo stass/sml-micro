@@ -1,0 +1,13 @@
+item(id: :identifier_hash_in_the_compiler, title: "The compiler needs SHA-1 for a derived Bluetooth identifier", severity: :medium) {
+  serves(criterion: "inputs for Z1").
+  tag(name: :design).
+  body(text: """
+    Design 31 derives an identifier by RFC 9562, 5.5, which is SHA-1 over the namespace and the
+    text of spec/bluetooth. OCaml's standard library has MD5 and BLAKE2 and no SHA-1, and the
+    compiler has no C stubs of its own. Plan row Z1.N7f, which lowers a project file's lines, needs one
+    of: a function of some 40 lines in the compiler, held to the vectors of
+    spec/bluetooth/cases/identifiers.dl and to the RFC's own; or a package (digestif has a pure
+    OCaml form), which the plan's table of tools would then list. Recommended: the function,
+    since it hashes one short text and nothing rests on its strength.
+    """).
+}

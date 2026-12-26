@@ -193,6 +193,7 @@ alphabet(name: :state).      # the name of a member of the field's closed set
 relation form(name: symbol, alphabet: alphabet, least: 1..64, most: 1..64) lone per name.
 
 form(name: :word, alphabet: :hex, least: 8, most: 8).             # a 32-bit value
+form(name: :name_end, alphabet: :hex, least: 4, most: 4).         # the four digits in which a board's default name ends
 form(name: :digest, alphabet: :hex, least: 64, most: 64).         # a SHA-256, its bytes in order
 form(name: :name, alphabet: :visible, least: 1, most: 48).        # a word of the firmware's own
 form(name: :text, alphabet: :printable, least: 1, most: 48).
@@ -246,6 +247,12 @@ line_kind(name: :faulted, tag: "faulted").    # by a fault, at this code offset,
 line_kind(name: :caller, tag: "caller").      # called from here, as the line before it says of whom,
 line_kind(name: :ended, tag: "ended").        # or from outside
 line_kind(name: :more, tag: "more").          # the process slots that the report leaves out
+# Of a firmware with a radio, whatever became of the program:
+line_kind(name: :silent, tag: "silent").            # the radio did not start,
+line_kind(name: :started, tag: "started").          # or it did, with the default name's end and the notifications refused so far
+line_kind(name: :advertises, tag: "advertises").    # it advertises,
+line_kind(name: :connected, tag: "connected").      # or a phone is connected
+line_kind(name: :outstanding, tag: "outstanding").  # the radio has not taken the last update of the advertisement
 line_kind(name: :close, tag: "end").
 
 relation field_of(kind: line_kind, position: 1..8, name: symbol, form: form)
@@ -268,6 +275,8 @@ field_of(kind: :faulted, position: 1, name: :fault, form: :name).
 field_of(kind: :faulted, position: 2, name: :offset, form: :word).
 field_of(kind: :caller, position: 1, name: :offset, form: :word).
 field_of(kind: :more, position: 1, name: :count, form: :word).
+field_of(kind: :started, position: 1, name: :name_end, form: :name_end).
+field_of(kind: :started, position: 2, name: :refused, form: :word).
 
 # Each field of each kind as one member, for the C tables.
 relation line_field(id: symbol, kind: line_kind, position: 1..8, form: form) lone per id.
@@ -398,6 +407,32 @@ follow(from: :ended, to: :process).
 follow(from: :ended, to: :more).
 follow(from: :ended, to: :close).
 follow(from: :more, to: :close).
+
+# The radio's lines stand together before the closing one, wherever that may
+# stand.
+relation of_radio(kind: line_kind).
+relation opens_radio(kind: of_radio).
+
+opens_radio(kind: :silent).
+opens_radio(kind: :started).
+
+of_radio(kind: :silent).
+of_radio(kind: :started).
+of_radio(kind: :advertises).
+of_radio(kind: :connected).
+of_radio(kind: :outstanding).
+
+follow(from: a, to: k) if follow(from: a, to: :close), not of_radio(kind: a), opens_radio(kind: k).
+follow(from: :silent, to: :close).
+follow(from: :started, to: :advertises).
+follow(from: :started, to: :connected).
+follow(from: :started, to: :outstanding).
+follow(from: :started, to: :close).
+follow(from: :advertises, to: :outstanding).
+follow(from: :advertises, to: :close).
+follow(from: :connected, to: :outstanding).
+follow(from: :connected, to: :close).
+follow(from: :outstanding, to: :close).
 
 # Each pair as one member, for the C tables.
 relation line_order(id: symbol, from: line_kind, to: line_kind) lone per id.

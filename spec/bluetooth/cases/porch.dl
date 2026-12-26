@@ -1,0 +1,16 @@
+# A thermometer that sends its reading to whoever listens. Nobody connects,
+# so it has no table and sets no flag of a search.
+
+app(name: :porch, load: 1).
+
+binding(index: 0, app: :porch, policy: 0, setting: 0).
+advertisement(binding: 0, name: "506f726368",  # Porch
+              listed: "",
+              key: "d72681eb1c235315a7be7a7596be08c5", bytes: 2).
+
+advertised(bytes: "c409").  # 2500, low byte first
+expected_packet(packet: :advertisement, moment: :empty, bytes: "020104").
+expected_packet(packet: :advertisement, moment: :full, bytes: "0201041321c508be96757abea71553231ceb8126d70000").
+expected_packet(packet: :advertisement, moment: :now, bytes: "0201041321c508be96757abea71553231ceb8126d7c409").
+expected_packet(packet: :scan_answer, moment: :empty, bytes: "0609506f726368").
+expected_packet(packet: :scan_answer, moment: :now, bytes: "0609506f726368").

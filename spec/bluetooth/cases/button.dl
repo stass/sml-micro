@@ -1,0 +1,12 @@
+# A button on the phone: a characteristic that a phone only writes.
+
+app(name: :button, load: 1).
+
+binding(index: 0, app: :button, policy: 0, setting: 0).
+characteristic(binding: 0, service: "5990f64188545bacb6e3272433379130",
+               identifier: "5624a681f4c65d8ba155d242806d54f1", bytes: 1, first: "",
+               description: "627574746f6e", place: 0).  # button
+allows(binding: 0, right: :write).
+
+address_end(value: 0x3F2A).
+expected_packet(packet: :advertisement, moment: :empty, bytes: "020106").
