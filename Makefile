@@ -903,7 +903,8 @@ zephyr-qemu-on_dongle: ZEPHYR_ARENA = -DCONFIG_SMLMICRO_ARENA_BYTES=$(DONGLE_ARE
 
 zephyr-qemu: $(ZEPHYR_QEMU_CASES:%=zephyr-qemu-%) board-host-smlm
 	$(RUBY) tools/board/zephyr_qemu_suite.rb --firmware '$(BUILD)/zephyr-qemu' \
-	    --logs '$(BUILD)/zephyr-qemu/logs' --smlm '$(abspath $(BUILD))/runtime/board-host/smlm'
+	    --logs '$(BUILD)/zephyr-qemu/logs' --smlm '$(abspath $(BUILD))/runtime/board-host/smlm' \
+	    --cases '$(ZEPHYR_QEMU_CASES)'
 
 zephyr-dongle: configure-cortex-m4f
 	rm -f '$(BUILD)/zephyr/dongle_blink.hex'

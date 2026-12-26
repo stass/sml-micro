@@ -12,14 +12,14 @@ require_relative "zephyr_nrf54l15_suite"
 # result judged by the expectations of the board's suite. Functional results
 # alone: time there is the count of instructions, one in 32 ns, near what the core
 # does at 64 MHz, so that a run of the engine fits a tick of the kernel's as on a
-# board. The case of a timer's ticks, whose figures are times, is not run.
+# board. The cases are those whose firmware is built for the machine (--cases): a
+# device that it lacks has none, nor has a timer's ticks, whose figures are times.
 module ZephyrQemuSuite
   extend BoardSuite
 
   S = Nrf54l15Suite
   QEMU = %w[qemu-system-arm -machine mps2-an386 -cpu cortex-m4 -display none -monitor none
             -serial stdio -icount shift=5,align=off,sleep=off -kernel].freeze
-  WITHOUT = /\Atick\z|lights|pins|wave|level one step|radio|advertis/
 
   # For every case, since the host decides how fast the machine is.
   SECONDS = 60
@@ -90,12 +90,15 @@ module ZephyrQemuSuite
   def main(argv)
     options = {}
     OptionParser.new do |o|
-      %i[firmware logs smlm].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
+      %i[firmware logs smlm cases].each { |name| o.on("--#{name} VALUE") { options[name] = _1 } }
     end.parse!(argv)
-    abort "zephyr_qemu_suite.rb: give --firmware, --logs and --smlm" unless options.size == 3
+    abort "zephyr_qemu_suite.rb: give --firmware, --logs, --smlm and --cases" unless options.size == 4
+    built = options.delete(:cases).split
     FileUtils.mkdir_p(options[:logs])
-    cases = [S.plain_case("the Dongle's code and program", "on_dongle", outcome(:passed))] +
-            ZephyrNrf54l15Suite::CASES.reject { _1.name.match?(WITHOUT) || _1.firmware.match?(WITHOUT) }
+    cases = [S.plain_case("the Dongle's code and program", "on_dongle", outcome(:passed)),
+             *ZephyrNrf54l15Suite::CASES].select { built.include?(_1.firmware) }
+    without = built - cases.map(&:firmware)
+    abort "zephyr_qemu_suite.rb: no case for #{without.join(', ')}" unless without.empty?
     passed = BoardSuite.instance_method(:run_cases).bind_call(self, cases, prefix: "zephyr_", **options) do |kase, elf|
       run(elf, SECONDS, File.join(options[:logs], "#{kase.firmware}.log"))
     end
