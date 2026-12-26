@@ -1,0 +1,9 @@
+item(id: :apple_clang_compiles_interpreter_slowly, title: "Apple's clang takes minutes over the interpreter's file, LLVM's 9 seconds", severity: :low) {
+  body(text: """
+    runtime/src/interp.c at -O2 -g on an Intel Mac: 9 s with Homebrew's clang 23, stopped
+    unfinished at 100 s with /usr/bin/cc of Xcode; a whole build with it showed 5 minutes for the
+    file. A CMake configuration that is given no compiler takes /usr/bin/cc, silently.
+  """).
+  idea(name: :pass_at_fault, claim: "One option of LLVM's passes, found with -ftime-report, brings Apple's clang near 9 s.", verdict: :untested, evidence: "").
+  idea(name: :name_the_compiler, claim: "A build that names the compiler it took and warns of Apple's leaves nobody waiting without knowing why.", verdict: :untested, evidence: "").
+}
