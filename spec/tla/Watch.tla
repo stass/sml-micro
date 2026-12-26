@@ -25,7 +25,8 @@ ASSUME /\ Kind \in {"take", "send"} /\ Cap >= Frame /\ Changes >= 0
        /\ Fault \in {"none", "flag_before_publication", "cleared_after_look",
                      "flag_counts",
                      "install_owes_nothing", "told_after_busy_only",
-                     "more_untold", "loss_not_input", "owes_what_remains",
+                     "more_untold", "loss_not_input", "cut_untold",
+                     "owes_what_remains",
                      "bell_cleared_after_run"}
 
 VARIABLES
@@ -137,8 +138,8 @@ Receive ==
 OwesItself(yes) == flag' = (flag \/ yes) /\ bell' = (bell \/ yes)
 
 \* A loss is reported before the bytes that arrived behind it, once those in
-\* front of it are taken; what is left of them fills no frame and goes with
-\* the report.
+\* front of it are taken.  What is left of them fills no frame: the attempt that
+\* takes nothing of it drops it, and the next reports the loss.
 Attempt ==
     /\ host = "run" /\ prog = "awake" /\ watch
     /\ \/ /\ Front >= Frame /\ Do("Attempt", [ans |-> "Frame"])
@@ -150,9 +151,13 @@ Attempt ==
           /\ refused' = -1
           \* A writer's program may have another frame; a reader's waits.
           /\ prog' \in (IF Kind = "send" THEN {"awake", "waits"} ELSE {"waits"})
-       \/ /\ Front < Frame /\ gap >= 0 /\ Do("Attempt", [ans |-> "Lost"])
-          /\ have' = have - gap /\ gap' = -1 /\ UNCHANGED <<left, context>>
-          /\ OwesItself(Fault # "loss_not_input" /\ have' > 0)
+       \/ /\ Front < Frame /\ gap > 0 /\ Do("Attempt", [ans |-> "TooLittle"])
+          /\ have' = have - gap /\ gap' = 0 /\ UNCHANGED <<left, context>>
+          /\ OwesItself(Fault # "cut_untold")
+          /\ refused' = -1 /\ prog' = "waits"
+       \/ /\ gap = 0 /\ Do("Attempt", [ans |-> "Lost"])
+          /\ gap' = -1 /\ UNCHANGED <<have, left, context>>
+          /\ OwesItself(Fault # "loss_not_input" /\ have > 0)
           /\ refused' = -1 /\ prog' = "waits"
        \/ /\ ~Useful
           /\ Do("Attempt",

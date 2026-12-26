@@ -22,4 +22,5 @@ item(id: :take_answer_while_device_resets, title: "What a take answers while its
     restarted holder's device is still busy with its reset, against design 13's rule on operations
     that cannot fail.
     """).
+  closed(as: :done, note: "Design 13, Operations and lent bytes: a take that has nothing to lend answers Empty whatever the reason, a start that cannot be accepted yet Busy, for every kind; Stream.room answers the entry's figure in every state. Stream.take and Stream.send both have Closed and Failed, on a host and on a board (the names: stream_case_names).").
 }

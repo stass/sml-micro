@@ -513,7 +513,10 @@ finds nothing to do, and the engine has nothing to forget.
 **Shape of `Watch.tla`.** One stream, reader or writer, in the finest steps that
 matter: a driver's context publishes, sets the flag and rings the doorbell; the
 host clears the doorbell, runs and sleeps; an observation clears a set flag and
-owes the message; the program receives it and attempts.
+owes the message; the program receives it and attempts. An attempt opens and
+closes in one step, so nothing arrives while a callback runs, and a stream has no
+end and no failure: the cases of every stream's driver
+(`runtime/test/stream_cases.c`) check both.
 
 ### Properties
 
@@ -534,7 +537,7 @@ owes the message; the program receives it and attempts.
 | `Retires` | The storage of an engine given up is used again | none: a witness that `CanReuse` is not too strong |
 | `Answered` | An accepted operation is answered, by the timer alone | `bound_from_turn` |
 | `Served` | An accepted operation gets its turn, whatever callbacks stay open | `fixed_order_served` |
-| `Told` (`Watch`) | When a waiting program's operation would be answered, a signal is on its way | `flag_before_publication`, `cleared_after_look`, `flag_counts`: a count that wraps, `install_owes_nothing`, `told_after_busy_only`, `more_untold`, `loss_not_input` |
+| `Told` (`Watch`) | When a waiting program's operation would be answered, a signal is on its way | `flag_before_publication`, `cleared_after_look`, `flag_counts`: a count that wraps, `install_owes_nothing`, `told_after_busy_only`, `more_untold`, `loss_not_input`, `cut_untold`: a frame that a loss cuts is dropped and nobody told |
 | `Awake` | The host does not sleep through a signal | `bell_cleared_after_run` |
 | `Attempts` | The program attempts again | none: it follows from `Told` and the assumptions |
 | `ComesToRest` | An incomplete frame wakes nobody | `owes_what_remains` |
@@ -599,7 +602,7 @@ its first line the setup, then each step with its parameters.
 | `DeviceRuns_late_report` | A timeout at the hardware while the other device waits, and an expiry left behind that answers nothing |
 | `DeviceRuns_ends_twice` | An outcome not taken at an end; a restart and a second end while the reset is at work |
 | `DeviceRuns_given_up` | The engine given up with a scope open, a device not quiet and a native operation behind it |
-| `WatchRuns_merged_then_loss` | Merged changes, an attempt that takes nothing, a loss with a frame behind it |
+| `WatchRuns_merged_then_loss` | Merged changes, an attempt that takes nothing, a loss with a frame behind it and the start of one in front |
 | `WatchRuns_room_grows` | A frame that finds too little room, and room that grows |
 | `WatchRuns_signal_between` | A signal between the end of a holder and the watch of the next: neither is told by it |
 

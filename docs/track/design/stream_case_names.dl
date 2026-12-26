@@ -1,0 +1,39 @@
+item(id: :stream_case_names, title: "The case names and end policies of Stream.reader and Stream.writer", severity: :medium) {
+  tag(name: :design).
+  asks(question: "Are Closed and Failed the names a program sees when a stream has ended or broken, on Stream.take and Stream.send alike, with Lost for missing bytes, and drain as what a writer does when its program ends? Recommended: yes.").
+  body(text: """
+    The build has these names; another choice is a small edit of basis/kinds/stream.toml, the
+    tests and design 13. A program that copies a line to another, with each case matched:
+
+      fun pass (tx, input : local bytes) =
+        region r limit 32 in
+          case Stream.send (tx, (fn w => Buffer.buildInto (w, <<input:bytes>>)) at r) of
+            Ok () => Bytes.length input
+          | Err Stream.Send.Busy => 0          (* no room now: the watch tells *)
+          | Err (Stream.Send.Callback _) => 0  (* some room, too little for this *)
+          | Err Stream.Send.Closed => 0        (* nobody reads any more *)
+          | Err Stream.Send.Failed => 0        (* the hardware or the host failed *)
+        end
+
+      fun copy (rx, tx) =
+        case Stream.take (rx, fn input => pass (tx, input)) of
+          Ok _ => ()
+        | Err Stream.Take.Empty => ()          (* nothing yet: the watch tells *)
+        | Err (Stream.Take.Lost n) => ()       (* n bytes are missing here *)
+        | Err Stream.Take.Closed => ()         (* the input has ended *)
+        | Err Stream.Take.Failed => ()         (* the hardware or the host failed *)
+
+    Options for the end and the failure of a stream.
+    (1) Closed and Failed on both operations: a program can tell the end of its input from a
+        broken read, and they are the words of design 21. Recommended.
+    (2) One case Unavailable, as design 13 writes for I2c: one arm fewer in each match, and a copy
+        of a file whose read failed looks complete.
+    (3) Neither until a driver needs them: programs written before then break when they come.
+    A match must name every case, so on a UART without flow control the arms for Closed are
+    written and never run.
+    Options for the end policies. A reader has one, drop: what its program had not taken is
+    discarded. A writer has drain, which sends what was accepted, or drop; where a project file
+    states none, (1) drain, so that a program that prints its last line and returns has printed it
+    (recommended), or (2) drop, so that a board falls silent at once when its program ends.
+  """).
+}

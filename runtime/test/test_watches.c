@@ -191,8 +191,12 @@ take(driver_t *d)
 			d->gap -= (int32_t)d->frame;
 		owes = owes || (d->takes && (d->have > 0 || gap));
 		answer = SMLM_WATCH_FRAME;
-	} else if (gap) {
+	} else if (gap && front > 0) {
 		d->have -= front;
+		d->gap = 0;
+		owes = true;
+		answer = SMLM_WATCH_TOOLITTLE;
+	} else if (gap) {
 		d->gap = -1;
 		owes = owes || d->have > 0;
 		answer = SMLM_WATCH_LOST;

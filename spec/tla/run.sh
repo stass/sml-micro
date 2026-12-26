@@ -390,6 +390,7 @@ Watch                 Watch_rests.cfg                      PASS                 
 Watch                 Watch_send.cfg                       PASS                                       plain  always
 Watch                 Watch_broken_bell_cleared_after_run.cfg VIOLATION:Awake                            plain  always
 Watch                 Watch_broken_cleared_after_look.cfg  VIOLATION:Told                             plain  always
+Watch                 Watch_broken_cut_untold.cfg          VIOLATION:Told                             plain  always
 Watch                 Watch_broken_flag_before_publication.cfg VIOLATION:Told                             plain  always
 Watch                 Watch_broken_flag_counts.cfg         VIOLATION:Told                             plain  always
 Watch                 Watch_broken_install_owes_nothing.cfg VIOLATION:Told                             plain  always

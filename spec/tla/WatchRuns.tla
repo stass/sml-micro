@@ -22,7 +22,8 @@ Installed == << <<"ClearBell", [set |-> 0]>>, <<"Observe", [set |-> 0]>>,
                 <<"Install", [installed |-> 1]>>, Received >>
 
 \* Two changes merge into one message; a frame; an attempt that takes
-\* nothing and owes nothing; then a loss with a frame behind it.
+\* nothing and owes nothing; then a loss with a frame behind it, and in front of
+\* it a byte that no other can follow, which the attempt before the report drops.
 MergedThenLoss ==
     Installed \o <<Attempted("Nothing"), Sleeps>>
     \o Changed(0, 0) \o Changed(1, 1) \o Changed(1, 1)
@@ -30,6 +31,7 @@ MergedThenLoss ==
     \o Again \o <<Attempted("TooLittle"), Sleeps>>
     \o Changed(0, 0) \o Changed(1, 1) \o <<Publishes(1), Flags(1), Rings(1)>>
     \o Woken \o <<Attempted("Frame")>> \o Changed(1, 1) \o Changed(1, 1)
+    \o Again \o <<Attempted("TooLittle")>>
     \o Again \o <<Attempted("Lost")>>
     \o Again \o <<Attempted("Frame"), Sleeps>>
 
