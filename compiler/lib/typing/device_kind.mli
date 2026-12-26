@@ -15,18 +15,23 @@ type operation = {
 }
 
 (** What a parameter admits: a flag; the integers from [least] to [greatest], of a
-    type of one word; or one of a closed list of words, in the order of their
-    names. *)
+    type of one word; one of a closed list of words, in the order of their names;
+    or a string of [least] to [greatest] bytes. *)
 type values =
   | Flag
   | Integers of { integer : Types.integer; least : int; greatest : int }
   | Words of string list
+  | Bytes of { least : int; greatest : int }
 
 (** A parameter of a kind, and the number of the value that a build states where
     a program's project file states none: a flag's is 0 or 1, and a word's its
-    place in its list. *)
+    place in its list.  A string of bytes has none. *)
 type parameter = { parameter : string; values : values; default : int option }
 
+val is_string : parameter -> bool
+
+(** A kind.  [setting] says that a need of it may be a setting: a device that an
+    app configures and that no process of it holds. *)
 type t = {
   name : string;
   identification : string;
@@ -35,9 +40,12 @@ type t = {
   default_end : string;
   parameters : parameter list;
   identity : string list;
+  setting : bool;
 }
 
-type structure = { structure : string; kinds : t list }
+(** The kinds of one structure.  That of [basis] is the Basis's own: it is made
+    for the Basis alone, which declares what programs have in its place. *)
+type structure = { structure : string; basis : bool; kinds : t list }
 
 (** The kind of the name, with its structure's, that one of the structures declares. *)
 val named : structure list -> string -> t

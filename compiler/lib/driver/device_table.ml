@@ -55,11 +55,11 @@ let shown_value ({ parameter; values; _ } : Device_kind.parameter) =
   match values with
   | Flag -> "false"
   | Integers { least; _ } -> string_of_int least
-  | Words _ -> Printf.sprintf "\"%s\"" (String.uppercase_ascii parameter)
+  | Words _ | Bytes _ -> Printf.sprintf "\"%s\"" (String.uppercase_ascii parameter)
 
 let choice ({ parameter; values; _ } : Device_kind.parameter) =
   match values with
-  | Flag | Integers _ -> ""
+  | Flag | Integers _ | Bytes _ -> ""
   | Words words ->
     Printf.sprintf ", and %s is one of the words %s"
       (String.uppercase_ascii parameter)
@@ -262,6 +262,17 @@ let taken_by classes ~kinds =
            devices)
        classes)
 
+(* A line has no way to state a string of bytes, and no default stands for one.
+   So no device that is asked for has a parameter of that form. *)
+let refuse_string { field; kind; process_class; process } =
+  Option.iter
+    (fun ({ parameter; _ } : Device_kind.parameter) ->
+      refuse process
+        "the entry of the class %s takes a device %s of the kind %s, whose parameter \
+         %s is a string of bytes, which no line of %s can state"
+        process_class field kind.name parameter header)
+    (List.find_opt Device_kind.is_string kind.parameters)
+
 (* The lines are judged in the file's order, so that of two that name one device
    the later is refused. *)
 let requests_of table taken =
@@ -282,6 +293,7 @@ let requests_of table taken =
 let requests top ~kinds classes =
   judged (fun () ->
       let taken = taken_by classes ~kinds in
+      List.iter refuse_string taken;
       refuse_shared_field taken;
       match (table_of top, taken) with
       | Some table, _ -> requests_of table taken

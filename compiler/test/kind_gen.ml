@@ -54,17 +54,23 @@ let integers_gen integer =
     map (fun greatest -> Kind.Integers { integer; least; greatest }) (int_range least greatest))
 
 let default_gen (values : Kind.values) =
-  Gen.option
-    (match values with
-     | Flag -> Gen.int_range 0 1
-     | Integers { least; greatest; _ } -> Gen.int_range least greatest
-     | Words words -> Gen.int_range 0 (List.length words - 1))
+  match values with
+  | Flag -> Gen.option (Gen.int_range 0 1)
+  | Integers { least; greatest; _ } -> Gen.option (Gen.int_range least greatest)
+  | Words words -> Gen.option (Gen.int_range 0 (List.length words - 1))
+  | Bytes _ -> Gen.pure None
+
+let bytes_gen =
+  Gen.(
+    int_range 0 255 >>= fun least ->
+    map (fun greatest -> Kind.Bytes { least; greatest }) (int_range least 255))
 
 let parameter_gen parameter : Kind.parameter Gen.t =
   Gen.(
     oneof
       [ pure Kind.Flag; map (fun words -> Kind.Words words) (some_of ~least:1 [ "Up"; "down"; "int"; "a_b" ]);
-        oneof_list [ Types.I8; I16; I32; U8; U16; U32 ] >>= integers_gen ]
+        oneof_list [ Types.I8; I16; I32; U8; U16; U32 ] >>= integers_gen;
+        bytes_gen ]
     >>= fun values ->
     map (fun default -> { Kind.parameter; values; default }) (default_gen values))
 
@@ -75,9 +81,12 @@ let kind_gen name operations : Kind.t Gen.t =
     oneof_list ends >>= fun default_end ->
     some_of ~least:0 [ "line"; "pace"; "pin"; "register"; "UINT32_MAX"; "a__b" ] >>= fun names ->
     all (List.map parameter_gen names) >>= fun parameters ->
-    (if names = [] then pure [] else some_of ~least:0 names) >|= fun identity ->
-    { Kind.name = "Fuzz." ^ name; identification = ""; operations; ends; default_end; parameters;
-      identity })
+    (if names = [] then pure [] else some_of ~least:0 names) >>= fun identity ->
+    map
+      (fun setting ->
+        { Kind.name = "Fuzz." ^ name; identification = ""; operations; ends; default_end; parameters;
+          identity; setting })
+      bool)
 
 let structure_gen : Kind.structure Gen.t =
   Gen.(
@@ -86,7 +95,7 @@ let structure_gen : Kind.structure Gen.t =
       (some_of ~least:0 [ "read"; "send" ])
     >>= fun (first, second) ->
     all (kind_gen "line" first :: (if second = [] then [] else [ kind_gen "wire" second ]))
-    >|= fun kinds -> { Kind.structure = "Fuzz"; kinds })
+    >|= fun kinds -> { Kind.structure = "Fuzz"; basis = false; kinds })
 
 let quoted name = "\"" ^ name ^ "\""
 let array names = "[" ^ String.concat ", " names ^ "]"
@@ -130,11 +139,16 @@ let parameter_text { Kind.parameter; values; default } =
     | Words words ->
       ( Gen.map (fun words -> [ key "words" words ]) (quoted_array words),
         fun number -> quoted (List.nth words number) )
+    | Bytes { least; greatest } ->
+      ( Gen.pure
+          [ key "type" (quoted "bytes"); key "least" (string_of_int least);
+            key "greatest" (string_of_int greatest) ],
+        string_of_int )
   in
   let default = List.map (fun number -> key "default" (spelled number)) (Option.to_list default) in
   Gen.(stated >>= fun stated -> map (key parameter) (inline (stated @ default)))
 
-let kind_text { Kind.name; operations; ends; default_end; parameters; identity; _ } =
+let kind_text { Kind.name; operations; ends; default_end; parameters; identity; setting; _ } =
   let kind = String.sub name 5 (String.length name - 5) in
   Gen.(
     quoted_array ends >>= fun ends ->
@@ -143,7 +157,7 @@ let kind_text { Kind.name; operations; ends; default_end; parameters; identity; 
     inline parameters >>= fun parameters ->
     shuffled "\n"
       [ "ends = " ^ ends; "default_end = " ^ quoted default_end; "identity = " ^ identity;
-        "parameters = " ^ parameters; "# a kind" ]
+        "parameters = " ^ parameters; "# a kind"; Printf.sprintf "setting = %b" setting ]
     >>= fun keys ->
     all (List.map (operation_text kind) operations) >|= fun operations ->
     Printf.sprintf "[kind.%s]\n%s\n" kind keys :: operations)

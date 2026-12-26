@@ -4,23 +4,28 @@
 
     At the top level, [structure] is the name of the structure whose types and
     functions the kinds are, and each [[kind.NAME]] table declares the kind
-    [NAME] of it.  A kind has these keys:
+    [NAME] of it.  [basis], [false] by default, says that the structure is the
+    Basis's own, so that a program has only what the Basis declares in its place;
+    a kind of the release alone may say so.  A kind has these keys:
 
     - [operations], at least one: a table for each, by its name;
     - [ends], at least one: the end policies that a device may have;
     - [default_end], the one of them that a device has where its line of the
       project file states none;
     - [parameters], a table for each, by its name: what that line states of a
-      device; none by default, and none named [on] or [end], keys that it has
+      device; none by default, and none named [at] or [end], keys that it has
       for every device;
     - [identity], the parameters that two devices of one unit never share; none
-      by default.
+      by default;
+    - [setting], whether a need of the kind may be a setting, a device that an
+      app configures and that no process holds; [false] by default.
 
     A parameter has a [type], a scalar that one word holds, whose integers go
     from [least] to [greatest], the type's own by default, or in its place
     [words], a closed list of at least one name.  With a [default] a line may
     leave it out: [true] or [false], an integer that it admits, or a word of its
-    list.
+    list.  The type ["bytes"] is a string of [least] to [greatest] bytes, both of
+    which are stated, and has no default.
 
     An operation has these:
 
@@ -79,7 +84,8 @@ val name_key : string
 val end_key : string
 
 (** [value_at table key values] is the number of the value at [key], one that
-    [values] admits: an integer, 0 or 1 for a flag, or the place of a word. *)
+    [values] admits: an integer, 0 or 1 for a flag, or the place of a word.  A
+    string of bytes is refused, since it is no number. *)
 val value_at : Toml_table.t -> string -> values -> int
 
 (** [read ~path text] is what [text], the file at [path], declares, or why it is

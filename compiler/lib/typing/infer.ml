@@ -3791,14 +3791,30 @@ let service_span =
   let start : Span.position = { line = 1; column = 1 } in
   { Span.file = Source_text.path "the manifest"; start; stop = start }
 
-(* The Basis's items, the structures of the kinds of device, which see the
-   primitives too, then the program's in the environment the two
-   leave: one sequence, the order of build-time evaluation.  The Basis
-   alone sees the structure [Primitive] (Initial.basis_environment): the
-   program's environment is the initial one and what the Basis bound,
-   never the environment the Basis was elaborated in.  An operator
-   inside the Basis looks its function up among the Basis items before
-   it, and in the program among all of them. *)
+(* The structures of [kinds], made in [env], and what they bind.  They alone see
+   the primitives of their operations. *)
+let made_structures cx env kinds =
+  let with_primitives = Env.extend env [ Initial.kinds_primitives kinds ] in
+  cx.fixed <- with_primitives;
+  let items, bindings =
+    List.split
+      (List.map
+         (fun kind -> infer_item cx with_primitives (Kind_structure.declaration kind))
+         kinds)
+  in
+  let bindings = List.concat bindings in
+  List.iter refuse_primitive_export bindings;
+  (List.concat items, bindings)
+
+(* The structures of the kinds that are the Basis's own, the Basis's items,
+   the structures of the other kinds of device, then the program's items in the
+   environment that the Basis and those leave: one sequence, the order of
+   build-time evaluation.  The Basis alone sees the structure [Primitive]
+   (Initial.basis_environment) and those of its own kinds: the program's
+   environment is the initial one and what the Basis bound, never the
+   environment the Basis was elaborated in.  An operator inside the Basis looks
+   its function up among the Basis items before it, and in the program among all
+   of them. *)
 let infer_program ~basis ~kinds ~services program =
   let types = Types.start () in
   let vars = Value_var.supply () in
@@ -3830,25 +3846,23 @@ let infer_program ~basis ~kinds ~services program =
           services;
     }
   in
+  let own_kinds, kinds =
+    List.partition (fun ({ basis; _ } : Device_kind.structure) -> basis) kinds
+  in
+  let own, own_bindings = made_structures cx Initial.basis_environment own_kinds in
   let basis, basis_bindings =
     sequence
       (fun env item ->
         cx.fixed <- env;
         infer_item cx env item)
-      Initial.basis_environment basis
+      (Env.extend Initial.basis_environment own_bindings)
+      basis
   in
   List.iter refuse_primitive_export basis_bindings;
   let basis = List.concat basis in
   Body_only_check.check basis basis_bindings;
   let after_basis = Env.extend Initial.environment basis_bindings in
-  let with_kinds = Env.extend after_basis [ Initial.kinds_primitives kinds ] in
-  cx.fixed <- with_kinds;
-  let made =
-    List.map (fun kind -> infer_item cx with_kinds (Kind_structure.declaration kind)) kinds
-  in
-  let kinds_bindings = List.concat_map snd made in
-  List.iter refuse_primitive_export kinds_bindings;
-  let made = List.concat_map fst made in
+  let made, kinds_bindings = made_structures cx after_basis kinds in
   let before_program = Env.extend after_basis kinds_bindings in
   cx.fixed <- before_program;
   let program, bindings =
@@ -3859,7 +3873,7 @@ let infer_program ~basis ~kinds ~services program =
   let environment = Env.extend before_program bindings in
   List.iter (check_mailbox cx environment) cx.classes;
   {
-    typed = basis @ made @ service_definitions cx.classes @ program;
+    typed = own @ basis @ made @ service_definitions cx.classes @ program;
     basis;
     environment;
     basis_environment = after_basis;

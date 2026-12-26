@@ -17,8 +17,12 @@ type values =
   | Flag
   | Integers of { integer : Types.integer; least : int; greatest : int }
   | Words of string list
+  | Bytes of { least : int; greatest : int }
 
 type parameter = { parameter : string; values : values; default : int option }
+
+let is_string { values; _ } =
+  match values with Bytes _ -> true | Flag | Integers _ | Words _ -> false
 
 type t = {
   name : string;
@@ -28,9 +32,10 @@ type t = {
   default_end : string;
   parameters : parameter list;
   identity : string list;
+  setting : bool;
 }
 
-type structure = { structure : string; kinds : t list }
+type structure = { structure : string; basis : bool; kinds : t list }
 
 let named structures kind =
   List.find

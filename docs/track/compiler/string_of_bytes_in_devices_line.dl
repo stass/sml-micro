@@ -1,0 +1,14 @@
+item(id: :string_of_bytes_in_devices_line, title: "A line of [devices] cannot state a parameter that is a string of bytes", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 13 gives a kind's parameter the form of a string of bytes and lets a line of [devices]
+    state every parameter of a kind, and says nowhere how a project file writes such a string.
+    So smlmc build refuses an app whose entry takes a device of a kind with one, by the kind and
+    the parameter (Device_table), and a declaration states no default for one. The kinds of the
+    release that have one get their values from a table of their own ([bluetooth], design 31), so
+    this binds only a product's kind. Options: (a) TOML text, its bytes in UTF-8, which cannot
+    state an arbitrary byte; (b) an array of integers from 0 to 255, which can; (c) both, a
+    text for a name and an array for the rest; (d) no form, the refusal then stated in design 13.
+    The format of the project file is the owner's: ask when a product's kind needs it.
+    """).
+}

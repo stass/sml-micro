@@ -96,7 +96,7 @@ let ends_section kind =
 
 let limits = function
   | Flag -> (0, 1)
-  | Integers { least; greatest; _ } -> (least, greatest)
+  | Integers { least; greatest; _ } | Bytes { least; greatest } -> (least, greatest)
   | Words words -> (0, List.length words - 1)
 
 let parameters_section kind =
@@ -106,7 +106,12 @@ let parameters_section kind =
     line "#define\t%s\t\\\n\tINT64_C(%d)" (least kind parameter) first
     ^ line "#define\t%s\t\\\n\tINT64_C(%d)" (greatest kind parameter) last
   in
-  "/* The parameters by their numbers, and the range of each. */\n"
+  (if List.exists is_string kind.parameters then
+     "/*\n\
+     \ * The parameters by their numbers, and the range of each: of a string of bytes,\n\
+     \ * that of its length.\n\
+     \ */\n"
+   else "/* The parameters by their numbers, and the range of each. */\n")
   ^ numbered
       (List.map (fun stated -> parameter kind (name stated)) kind.parameters)
       (parameter_count kind)
@@ -114,7 +119,7 @@ let parameters_section kind =
 
 let words_section kind { Device_kind.parameter; values; _ } =
   match values with
-  | Flag | Integers _ -> None
+  | Flag | Integers _ | Bytes _ -> None
   | Words words ->
     let member place name = Printf.sprintf "%s = %d," (word kind parameter name) place in
     Some
@@ -168,11 +173,12 @@ let operations_rows kind =
   ^ lines row kind.operations ^ "};\n"
 
 let parameters_rows kind =
-  let row { Device_kind.parameter = name; _ } =
+  let row ({ Device_kind.parameter = name; _ } as stated) =
     line
-      "\t[%s] = {\n\t    .least = %s,\n\t    .greatest = %s,\n\t    .identity = %d },"
+      "\t[%s] = {\n\t    .least = %s,\n\t    .greatest = %s,\n\t    .identity = %d%s },"
       (parameter kind name) (least kind name) (greatest kind name)
       (Bool.to_int (List.mem name kind.identity))
+      (if is_string stated then ", .sort = SMLM_SORT_STRING" else "")
   in
   line "static const smlm_parameter_t\n%s[%s] = {" (parameters_table kind)
     (parameter_count kind)
@@ -192,8 +198,9 @@ let kind_row kind =
   line "\t[%s] = {\n\t    .operations = %s,\n\t    .operation_count = %s," (place kind)
     (operations_table kind) (operation_count kind)
   ^ parameters
-  ^ line "\t    .end_count = %s,\n\t    .identification = { %s } }," (end_count kind)
+  ^ line "\t    .end_count = %s,\n\t    .identification = { %s }%s }," (end_count kind)
       (bytes kind.identification)
+      (if kind.setting then ",\n\t    .setting = 1" else "")
 
 let kinds_file kinds =
   let rows kind =

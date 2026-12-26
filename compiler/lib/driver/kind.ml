@@ -31,6 +31,9 @@ let spelling_in values value =
 let scalar_name = spelling_in scalars
 let form_name = spelling_in forms
 
+(* The type of a parameter that is a string of bytes, which is no scalar. *)
+let bytes_type = "bytes"
+
 (* {1 The identification} *)
 
 (* What an image can tell of a kind, a line for each fact.  No name holds a
@@ -52,7 +55,8 @@ let told ~name ~operations ~parameters ~ends =
        (match values with
         | Flag -> types [ Bool ]
         | Integers { integer; _ } -> types [ Integer integer ]
-        | Words words -> "words" :: words))
+        | Words words -> "words" :: words
+        | Bytes _ -> [ bytes_type ]))
   in
   line "kind" [ name ]
   ^ String.concat "" (List.map operation operations)
@@ -142,18 +146,21 @@ let subtable parent key ~header =
   | Some table -> table
   | None -> refuse_key parent key " is not a table"
 
-let scalar_of table key spelling =
+(* [others] are the types beside the scalars that [key] admits. *)
+let scalar_of table key ~others spelling =
   match List.assoc_opt spelling scalars with
   | Some scalar -> scalar
   | None ->
-    refuse_key table key ": %s is no type of a declaration: it has %s"
-      (shown spelling)
-      (String.concat ", " (List.map fst scalars))
+    refuse_key table key ": %s is none of the types %s" (shown spelling)
+      (String.concat ", " (List.map fst scalars @ others))
 
-let scalars_at table key = List.map (scalar_of table key) (texts table key)
+let scalars_at table key =
+  List.map (scalar_of table key ~others:[]) (texts table key)
 
 let scalars_stated table key =
   if states table key then scalars_at table key else []
+
+let flag_stated table key = states table key && flag table key
 
 let form table =
   match List.assoc_opt (text table "form") forms with
@@ -245,6 +252,13 @@ let integers_of table integer =
   in
   Integers { integer; least; greatest }
 
+(* The lengths of a string of bytes, both stated: no length goes without saying,
+   as an integer's range does by its type. *)
+let lengths_of table =
+  let length = between table ~most:Image.greatest_string_bytes in
+  let least = length "least" ~least:0 in
+  Bytes { least; greatest = length "greatest" ~least }
+
 let values_of table =
   if states table "words" then begin
     has_none table [ "type"; "least"; "greatest" ] "a closed list of words";
@@ -253,11 +267,14 @@ let values_of table =
     | words -> Words words
   end
   else
-    match scalar_of table "type" (text table "type") with
-    | Integer integer -> integers_of table integer
-    | Bool ->
-      has_none table [ "least"; "greatest" ] "a bool";
-      Flag
+    let spelling = text table "type" in
+    if String.equal spelling bytes_type then lengths_of table
+    else
+      match scalar_of table "type" ~others:[ bytes_type ] spelling with
+      | Integer integer -> integers_of table integer
+      | Bool ->
+        has_none table [ "least"; "greatest" ] "a bool";
+        Flag
 
 let value_at table key = function
   | Flag -> Bool.to_int (flag table key)
@@ -269,6 +286,7 @@ let value_at table key = function
     | None ->
       refuse_key table key ": %s is none of the words %s" (shown word)
         (String.concat ", " words))
+  | Bytes _ -> refuse_key table key ": a string of bytes cannot be stated here"
 
 let parameter_of parameters parameter ~header =
   let table = subtable parameters parameter ~header:(header ("." ^ parameter)) in
@@ -303,7 +321,7 @@ let identity_of table parameters =
   identity
 
 let kind_keys =
-  [ "operations"; "ends"; "default_end"; "parameters"; "identity" ]
+  [ "operations"; "ends"; "default_end"; "parameters"; "identity"; "setting" ]
 
 let ends_of table =
   let ends = listed table "ends" in
@@ -340,7 +358,8 @@ let kind_of kinds ~structure kind =
   ( { name;
       identification = identification (told ~name ~operations ~parameters ~ends);
       operations; ends; default_end; parameters;
-      identity = identity_of table parameters },
+      identity = identity_of table parameters;
+      setting = flag_stated table "setting" },
     operations_table )
 
 (* The operations of a structure's kinds are functions of one structure. *)
@@ -360,7 +379,7 @@ let one_list_of_operations kinds =
     (alike (fun (operation, _, _) -> folded operation) operations)
 
 let judged top =
-  takes_only top [ "structure"; "kind" ] ~file ~idle:[];
+  takes_only top [ "structure"; "basis"; "kind" ] ~file ~idle:[];
   let structure = text top "structure" in
   judged_name top "structure" structure;
   if not (states top "kind") then
@@ -371,6 +390,6 @@ let judged top =
   in
   if kinds = [] then refuse table "has no kind";
   one_list_of_operations kinds;
-  { structure; kinds = List.map fst kinds }
+  { structure; basis = flag_stated top "basis"; kinds = List.map fst kinds }
 
 let read = Toml_table.read judged

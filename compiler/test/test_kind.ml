@@ -61,9 +61,14 @@ let bus_reversed =
    parameters.pull = { default = \"up\", words = [\"none\", \"up\"] }\n\
    parameters.address = { greatest = 119, least = 8, type = \"u8\" }\n"
 
+(* [bus] whose address is a string of 1 to 16 bytes, or of what [range] says. *)
+let named_bus ?(range = "least = 1, greatest = 16") () =
+  swapped "\"u8\", least = 8, greatest = 0x77" ("\"bytes\", " ^ range)
+
 let canonical_form () =
   let expected : Kind.structure =
     { structure = "Bus";
+      basis = false;
       kinds =
         [ { name = "Bus.device";
             identification = (only_kind bus).identification;
@@ -82,14 +87,22 @@ let canonical_form () =
               [ { parameter = "address"; values = Integers { integer = U8; least = 8; greatest = 119 };
                   default = None };
                 { parameter = "pull"; values = Words [ "none"; "up" ]; default = Some 1 } ];
-            identity = [ "address" ] } ] }
+            identity = [ "address" ];
+            setting = false } ] }
   in
   Alcotest.(check bool) "as declared" true (read bus = expected);
   Alcotest.(check bool) "in the other order" true (read bus_reversed = expected);
   Alcotest.(check (list (pair int int))) "words" [ (1, 1); (3, 2) ]
     (List.map
        (fun operation -> (Kind.argument_words operation, Kind.answer_words operation))
-       (only_kind bus).operations)
+       (only_kind bus).operations);
+  let string = List.hd (only_kind (named_bus ())).parameters in
+  Alcotest.(check bool) "a string of bytes" true
+    (string = { parameter = "address"; values = Bytes { least = 1; greatest = 16 }; default = None });
+  let kind = only_kind (swapped "[kind.device]\n" "[kind.device]\nsetting = true\n") in
+  Alcotest.(check bool) "a setting" true (kind = { (only_kind bus) with setting = true });
+  Alcotest.(check bool) "the Basis's own" true
+    (read ("basis = true\n" ^ bus) = { (read bus) with basis = true })
 
 let untold =
   [ ("a comment", swapped "[kind.device]\n" "# a bus\n[kind.device] # of parts\n");
@@ -99,7 +112,10 @@ let untold =
     ("a default less", swapped ", default = \"up\"" "");
     ("a default more", swapped "0x77" "0x77, default = 9");
     ("the default end policy", swapped "default_end = \"cancel\"" "default_end = \"abort\"");
-    ("the identity", swapped "[\"address\"]" "[\"address\", \"pull\"]") ]
+    ("the identity", swapped "[\"address\"]" "[\"address\", \"pull\"]");
+    ("that a need may be a setting", swapped "[kind.device]\n" "[kind.device]\nsetting = true\n");
+    ("that a need may be no setting", swapped "[kind.device]\n" "[kind.device]\nsetting = false\n");
+    ("that the structure is the Basis's own", "basis = true\n" ^ bus) ]
 
 let told =
   [ ("the structure's name", swapped "\"Bus\"" "\"Bus2\"");
@@ -117,6 +133,7 @@ let told =
     ("a price", swapped "price = 3" "price = 4");
     ("a parameter's name", swapped "pull = {" "on = {");
     ("a parameter's type", swapped "type = \"u8\"" "type = \"i8\"");
+    ("a parameter that is a string of bytes", named_bus ());
     ("a parameter's word", swapped "\"none\"]" "\"down\"]");
     ("a word more", swapped "\"none\"]" "\"none\", \"down\"]");
     ("a parameter less", swapped "pull = { words = [\"up\", \"none\"], default = \"up\" }\n" "");
@@ -145,7 +162,9 @@ let what_identifies () =
       Alcotest.(check bool) what false (String.equal kind.identification identification))
     told (List.tl identifications);
   Alcotest.(check int) "all apart" (List.length identifications)
-    (List.length (List.sort_uniq compare identifications))
+    (List.length (List.sort_uniq compare identifications));
+  Alcotest.(check string) "a string's length" (only_kind (named_bus ())).identification
+    (only_kind (named_bus ~range:"least = 0, greatest = 255" ())).identification
 
 let hex bytes =
   let digits c = Printf.sprintf "%02x" (Char.code c) in
@@ -206,8 +225,26 @@ let refusals =
      "k.toml:8:1: [kind.device.parameters] Address: address and Address differ only in the case of their \
       letters");
     (swapped "type = \"u8\"" "type = \"void *\"",
-     "k.toml:7:13: [kind.device.parameters.address] type: void * is no type of a declaration: it has bool, \
-      i8, i16, i32, i64, u8, u16, u32, u64");
+     "k.toml:7:13: [kind.device.parameters.address] type: void * is none of the types bool, i8, i16, i32, \
+      i64, u8, u16, u32, u64, bytes");
+    (swapped "[\"u8\", \"u64\"]" "[\"bytes\"]",
+     "k.toml:11:1: [kind.device.operations.probe] arguments: bytes is none of the types bool, i8, i16, i32, \
+      i64, u8, u16, u32, u64");
+    (named_bus ~range:"least = 1" (),
+     "k.toml:7:1: [kind.device.parameters.address] has no key greatest, which has no default");
+    (named_bus ~range:"greatest = 1" (),
+     "k.toml:7:1: [kind.device.parameters.address] has no key least, which has no default");
+    (named_bus ~range:"least = -1, greatest = 1" (),
+     "k.toml:7:29: [kind.device.parameters.address] least is not from 0 to 255");
+    (named_bus ~range:"least = 1, greatest = 256" (),
+     "k.toml:7:40: [kind.device.parameters.address] greatest is not from 1 to 255");
+    (named_bus ~range:"least = 2, greatest = 1" (),
+     "k.toml:7:40: [kind.device.parameters.address] greatest is not from 2 to 255");
+    (named_bus ~range:"least = 0, greatest = 1, default = \"\"" (),
+     "k.toml:7:54: [kind.device.parameters.address] default: a string of bytes cannot be stated here");
+    (swapped "[kind.device]\n" "[kind.device]\nsetting = 1\n",
+     "k.toml:3:1: [kind.device] setting is not true or false");
+    ("basis = \"yes\"\n" ^ bus, "k.toml:1:1: basis is not true or false");
     (swapped "type = \"u8\"" "type = \"u64\"",
      "k.toml:7:13: [kind.device.parameters.address] type: a parameter's value has 32 bits at most");
     (swapped "type = \"u8\", " "",
@@ -356,6 +393,9 @@ let of_a_build () =
     [ ("p.toml", swapped "\"Bus\"" "\"PIN\"") ];
   check "twice" (Error "c.toml: structure Bus: another of the files has a structure Bus")
     [ ("b.toml", bus); ("c.toml", bus_reversed) ];
+  check "one that would be the Basis's own"
+    (Error "b.toml: structure Bus: the Basis stands behind none but the kinds of the release: remove the key basis")
+    [ ("b.toml", "basis = true\n" ^ bus) ];
   check "a refused file" (Error "a\\010b:1:1: structure is not a string")
     [ ("b.toml", bus); ("a\nb", swapped "\"Bus\"" "1") ]
 
@@ -374,6 +414,10 @@ let basis_structures_taken () =
         (Env.bindings closed.basis_environment)
     in
     Alcotest.(check bool) "Process is one" true (List.mem "Process" names);
+    List.iter
+      (fun ({ structure; basis; _ } : Kind.structure) ->
+        Alcotest.(check bool) (structure ^ " is the Basis's own") basis (List.mem structure names))
+      (Kinds.release ());
     List.iter
       (fun name ->
         Alcotest.(check bool) name true

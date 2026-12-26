@@ -1,0 +1,16 @@
+item(id: :basis_and_its_own_kinds, title: "The Basis and the kinds it stands over are two arguments that each caller pairs", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Once a file of the Basis declares a structure over a kind of its own (basis = true in the
+    kind's declaration), Basis.declarations () is typed only beside that kind. Driver hands
+    Infer.app the kinds of the release, so smlmc build is right. Infer.program hands none, and
+    its callers, tests all of them, then stop at an unbound structure of the Basis: a trial kind
+    failed 318 of the 319 cases of test_basis and 887 of the 891 of test_typing. Make the two one
+    value, the Basis's declarations with its own kinds, that Infer.program and Infer.app take and
+    whose ~kinds are then the others alone, so infer_program parts no list. The declarations are
+    read by Kind, in the library driver, which stands over the library basis. The first structure
+    of the Basis over a kind is plan row Z1.N7h's, which does this before it. With it: no_address
+    of test_devices looks up every operation of every kind in the program's environment, where a
+    hidden one is not.
+    """).
+}

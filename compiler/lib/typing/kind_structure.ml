@@ -178,7 +178,7 @@ let type_of structure ({ name = kind; _ } : Device_kind.t) =
 
 (* The types come last, so that a kind named as a scalar hides none of the types
    that the errors carry. *)
-let declaration { structure; kinds } =
+let declaration { structure; kinds; basis = _ } =
   let calls = List.concat_map calls kinds in
   structure_of structure
     (List.filter_map (fun { called; _ } -> errors_of called) calls

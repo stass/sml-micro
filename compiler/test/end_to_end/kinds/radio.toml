@@ -1,0 +1,23 @@
+# Two kinds with strings of bytes, whose lengths begin at the least and end at the
+# greatest that a declaration admits, one of the strings of the identity; a need
+# of the first may be a setting.
+
+structure = "Radio"
+
+[kind.name]
+ends = ["clear"]
+default_end = "clear"
+setting = true
+parameters = { channel = { type = "u8" }, text = { type = "bytes", least = 0, greatest = 29 } }
+
+[kind.name.operations]
+clear = { form = "call", price = 1 }
+
+[kind.value]
+ends = ["keep"]
+default_end = "keep"
+identity = ["id"]
+parameters = { id = { type = "bytes", least = 2, greatest = 16 }, first = { type = "bytes", least = 1, greatest = 255 } }
+
+[kind.value.operations]
+read = { form = "take", price = 1, errors = { Empty = [] } }

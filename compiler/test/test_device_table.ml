@@ -16,14 +16,27 @@ let kinds_text =
    [kind.device.operations]\n\
    read = { form = \"call\", price = 1 }\n"
 
+(* A kind of which a request states a string of bytes. *)
+let named_text =
+  "structure = \"Radio\"\n\
+   [kind.name]\n\
+   ends = [\"clear\"]\n\
+   default_end = \"clear\"\n\
+   parameters = { channel = { type = \"u8\" }, text = { type = \"bytes\", least = 0, greatest = 29 } }\n\
+   operations = { clear = { form = \"call\", price = 1 } }\n"
+
 let kinds =
-  match Kinds.with_product [ ("bus.toml", kinds_text) ] with
+  match Kinds.with_product [ ("bus.toml", kinds_text); ("radio.toml", named_text) ] with
   | Ok kinds -> kinds
   | Error reason -> failwith reason
 
 let device kind field : Process_entry.device = { field; kind }
 let pin = device "Pin.output"
 let bus = device "Bus.device"
+let radio_refusal at =
+  at ^ ": [[process]] the entry of the class a takes a device r of the kind Radio.name, whose parameter \
+        text is a string of bytes, which no line of [devices] can state"
+
 let button = device "Pin.input" "button"
 
 let process name =
@@ -114,6 +127,9 @@ let refusals =
     ( "no table, for the second class", Some [ ("a", []); ("b", [ pin "led" ]) ], "",
       "11:1: [[process]] the entry of the class b takes a device led, and the file has no [devices] \
        table with a key led: add [devices] and under it " ^ led_line );
+    ( "a device whose kind has a string of bytes", Some [ ("a", [ device "Radio.name" "r" ]) ],
+      table "r = { at = \"RADIO\", channel = 1, text = \"lamp\" }", radio_refusal "5:1" );
+    ( "such a device without a table", Some [ ("a", [ device "Radio.name" "r" ]) ], "", radio_refusal "3:1" );
     ("the table is a value", None, "devices = 7\n", "1:1: devices is not a [devices] table");
     ( "a number for a name", None, table "led = 7",
       "2:1: [devices] led is not the name of a device: write " ^ led_line );

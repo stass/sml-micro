@@ -46,7 +46,13 @@ let with_product files =
   let add (taken, structures) (path, text) =
     match Kind.read ~path text with
     | Error reason -> raise (Refused reason)
-    | Ok ({ structure; _ } as declared) ->
+    | Ok { structure; basis = true; _ } ->
+      refuse path
+        (Printf.sprintf
+           "structure %s: the Basis stands behind none but the kinds of the \
+            release: remove the key basis"
+           structure)
+    | Ok ({ structure; basis = false; _ } as declared) ->
       Option.iter
         (fun (owner, name) ->
           refuse path

@@ -23,7 +23,7 @@ let fixed_words =
     "smlm_parameter_t"; "smlm_device_call_t"; "SMLM_KINDS_H"; "SMLM_KINDS_FAKE_H"; "SMLM_KINDS_COUNT";
     "SMLM_FORM_CALL"; "SMLM_FORM_TAKE"; "SMLM_FORM_TAKE_PREFIX"; "SMLM_FORM_FILL"; "operations"; "arguments";
     "results"; "form"; "units"; "operation_count"; "parameters"; "parameter_count"; "end_count"; "least";
-    "greatest"; "identity"; "identification" ]
+    "greatest"; "identity"; "identification"; "sort"; "SMLM_SORT_STRING"; "setting" ]
 
 let is_word_byte = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false
 let is_mark c = String.contains " \t\n#\"'\\./*!{}[]()=,;:->" c
@@ -31,11 +31,11 @@ let is_mark c = String.contains " \t\n#\"'\\./*!{}[]()=,;:->" c
 (* Every word of the comments, which hold no name of a declaration. *)
 let comment_words =
   String.split_on_char ' '
-    "0 64 The What Where Written a an and answered answers are arguments at bits by call can carries \
+    "0 64 The What Where Written a an and answered answers are arguments at bits by bytes call can carries \
      declarations driver each edited either end error errors fake fail fill fills first follows for \
-     form from function functions h half i16 i32 i64 i8 bool in is it its kind kinds low number numbers \
+     form from function functions h half i16 i32 i64 i8 bool in is it its kind kinds length low number numbers \
      none not of operation operations or order parameter parameters place policies range results s smlm_fake \
-     smlmc success table take take_prefix takes taking that the their those two types u16 u32 u64 u8 value \
+     smlmc string success table take take_prefix takes taking that the their those two types u16 u32 u64 u8 value \
      what whose with word words"
 
 let words_of text =
@@ -93,8 +93,8 @@ let read_back (structure, text, reordered) =
 
 let words =
   [ "["; "]"; "[["; "]]"; "{"; "}"; "="; "."; ","; "\n"; "\""; "\"\"\""; "'"; "'''"; "\\"; "#"; "kind";
-    "structure"; "operations"; "form"; "\"call\""; "\"take\""; "price"; "errors"; "arguments"; "\"u64\"";
-    "ends"; "default_end"; "parameters"; "least"; "words"; "default"; "identity"; "set"; "line"; "a"; "0x"; "1"; "-"; "1e9"; "9223372036854775808";
+    "structure"; "operations"; "form"; "\"call\""; "\"take\""; "price"; "errors"; "arguments"; "\"u64\""; "\"bytes\"";
+    "ends"; "default_end"; "parameters"; "least"; "words"; "default"; "identity"; "setting"; "basis"; "greatest"; "set"; "line"; "a"; "0x"; "1"; "-"; "1e9"; "9223372036854775808";
     "true"; "inf"; "1979-05-27"; "\\u00"; "\255"; "\000"; " " ]
 
 let text_gen =

@@ -13,8 +13,9 @@ val max_files : int
     the order of the files; or why they are refused, in one line of printable
     ASCII.  A file is refused, by its path, for what [Kind.read] refuses, and
     where it declares a structure whose name the Basis, the release or another
-    file has but for the case of letters.  Two kinds of one identification are
-    refused by their names. *)
+    file has but for the case of letters.  So is one that says that its structure
+    is the Basis's own.  Two kinds of one identification are refused by their
+    names. *)
 val with_product :
   (string * string) list -> (Kind.structure list, string) result
 

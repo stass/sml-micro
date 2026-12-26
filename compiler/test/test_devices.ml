@@ -301,6 +301,70 @@ let doubled_chain body () =
       Alcotest.(check bool) "a short text" true (String.length text < 1000)
   | Ok _ | Error (Refused _ | Internal _) -> Alcotest.fail "one refusal"
 
+(* A kind whose structure is the Basis's own, and what a Basis declares over it:
+   the kind's type, one of its operations, and a function over another. *)
+let lamp =
+  let text =
+    "structure = \"Lamp\"\n\
+     basis = true\n\
+     [kind.light]\n\
+     ends = [\"off\"]\n\
+     default_end = \"off\"\n\
+     [kind.light.operations]\n\
+     set = { form = \"call\", arguments = [\"bool\"], price = 1 }\n\
+     level = { form = \"call\", results = [\"u8\"], price = 1, errors = { Lost = [] } }\n"
+  in
+  match Kind.read ~path:"lamp.toml" text with
+  | Ok structure -> structure
+  | Error reason -> failwith reason
+
+let over_lamp =
+  "structure Lamp = struct\n\
+  \  type light = Lamp.light\n\
+  \  val set = Lamp.set\n\
+  \  fun isLit light = case Lamp.level light of Ok n => n > 0w0 | Err Lamp.Level.Lost => false\n\
+   end\n"
+
+(* [text] typed after the Basis and [added] to it, or what it is refused with. *)
+let over_a_kind ?(added = over_lamp) text =
+  let parsed text = Result.get_ok (Parse.program ~path:"p.sml" text) in
+  Infer.app
+    ~basis:(Basis.declarations () @ parsed added)
+    ~kinds:(lamp :: App_fixture.kinds) ~services:[] (parsed text)
+  |> Result.map_error Type_error.describe
+
+let library_over_a_kind () =
+  let is what expected text =
+    match over_a_kind text with
+    | Ok _ -> Alcotest.failf "%s: admitted" what
+    | Error refusal -> Alcotest.(check string) what expected refusal
+  in
+  (match
+     over_a_kind
+       "fun main ({lamp, led} : {lamp : Lamp.light, led : Pin.output}) =\n\
+       \  (Lamp.set (lamp, true); Pin.set (led, Lamp.isLit lamp))\n"
+   with
+  | Error refusal -> Alcotest.fail refusal
+  | Ok closed ->
+      let stages = Result.bind (Result.map_error (fun _ -> ()) (Match_check.closed closed)) in
+      Alcotest.(check bool) "compiled on" true
+        (Result.is_ok (stages (fun checked -> Result.map_error (fun _ -> ()) (Write_back.program checked)))));
+  is "a hidden operation" "p.sml:1:9: this name is not bound" "val f = Lamp.level\n";
+  is "a hidden error's structure" "p.sml:1:9: this structure name is not bound" "val e = Lamp.Level.Lost\n";
+  is "a mismatch"
+    "p.sml:1:51: type mismatch in the argument of an application: expected Pin.output * bool, found \
+     Lamp.light * bool"
+    "fun main ({lamp} : {lamp : Lamp.light}) = Pin.set (lamp, true)\n"
+
+(* What the Basis does not declare no program sees, the structure included. *)
+let made_structure_hidden () =
+  let refusal name =
+    match over_a_kind ~added:"" (Printf.sprintf "val f = %s.set\n" name) with
+    | Ok _ -> Alcotest.failf "%s is bound" name
+    | Error refusal -> refusal
+  in
+  Alcotest.(check string) "as any unbound name" (refusal "Limp") (refusal "Lamp")
+
 (* No type of an operation's operands or answer but its callback's holds
    anything that is an address: a scalar, the device, a tuple or a result of
    these, or the error's own type, which is made of scalars. *)
@@ -443,4 +507,7 @@ let () =
           Alcotest.test_case "in a callback" `Quick
             (doubled_chain
                (with_probe (Printf.sprintf "ignore (Probe.take (d, fn _ => h70 (%s)))" waiting))) ] );
+      ( "a library over a kind",
+        [ Alcotest.test_case "what a program has of it" `Quick library_over_a_kind;
+          Alcotest.test_case "the made structure" `Quick made_structure_hidden ] );
       ("operations", [ Alcotest.test_case "no form carries an address" `Quick no_address ]) ]

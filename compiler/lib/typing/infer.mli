@@ -9,7 +9,8 @@
 type closed = private {
   typed : Typed_tree.program;
   basis : Typed_tree.program;
-      (** the Basis's items, with which [typed] starts *)
+      (** the Basis's items, before which [typed] has the structures of the
+          Basis's own kinds alone *)
   environment : Env.t;
   basis_environment : Env.t;
       (** the environment the Basis leaves, in which the program is
@@ -38,9 +39,11 @@ type service = { class_name : string; entry : Ast.long_name }
 
 (** [app ~basis ~kinds ~services ast] is [program ~basis ast] where the program
     has the structure of each of [kinds] (Kind_structure) beside those of the
-    Basis, none of whose names a kind has, and can
-    read [Services.NAME], for each of [services], of type ['a service].  The
-    ['a] is one type, that of the messages of the mailbox which the class's
+    Basis, whose names are others.  The structure of a kind that is the Basis's
+    own is made for [basis] alone, which sees it under its name and may declare
+    its own of that name: the program has what the Basis binds and no more.  The
+    program can read [Services.NAME], for each of [services], of type
+    ['a service].  The ['a] is one type, that of the messages of the mailbox which the class's
     entry takes, unit where the entry leaves it free.  What names it first
     settles it: the entry's declaration, or a use before that one, whose own
     declaration must then fix it.  An entry

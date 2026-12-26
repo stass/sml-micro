@@ -1,5 +1,5 @@
-(** Kind_structure: the structure that a program uses a kind of device by, made
-    of its declaration as a declaration of the language, which typing then reads
+(** Kind_structure: the structure that a program, or the Basis for a kind of its
+    own, uses a kind of device by, made of its declaration as a declaration of the language, which typing then reads
     as one of the Basis.
 
     It binds the type of the devices of each kind under the kind's name; each

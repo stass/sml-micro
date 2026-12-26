@@ -74,7 +74,8 @@ M0 in progress (repo + skeletons). Today:
   admission.c, judges the size). Settings (needs owned by the app): last
   entries of the table of needs, counted ahead of it under the header's feature
   bit `settings_feature`; policy names them by `SMLM_OWNER_APP`. Refused so far:
-  a kind w/ a string or `setting`, a unit w/ a `check` (devices.c), an image w/
+  a kind w/ a string or `setting` (declared by `type = "bytes"`, `setting = true`;
+  no line of `[devices]` states a string), a unit w/ a `check` (devices.c), an image w/
   the bit (container.c, `unknown_feature`).
 * Devices (DEVICE): host's two tables = `smlm_config_t` `kinds` + `board`
   (smlmicro.h), kept by reference, checked whole at init
@@ -266,7 +267,7 @@ M0 in progress (repo + skeletons). Today:
   Kinds of device: `Kind.read` (`kind.ml`) = one TOML declaration ->
   canonical form (every list in name order: place = the number of an
   operation / error case / parameter / end policy / word of a closed list) +
-  identification (`told` = the text digested: no range, default, identity;
+  identification (`told` = the text digested: no range, default, identity, setting;
   what is not in it changes no identification); `Kinds` = the release's +
   a product's (`smlmc build --kinds FILE`, judged; the program is not told of
   them). Tests `test/test_kind.ml` (one change / one fault at a time),
@@ -284,7 +285,7 @@ M0 in progress (repo + skeletons). Today:
   the fake driver, `runtime/fake/`). A name = `constant` / `lower` ROLE parts,
   never written by hand; a new role or fixed word -> `fixed_words` in
   `fuzz_kind.ml`. Compiled + run: `test/end_to_end/kinds.rb` (fixtures +
-  `firmware.c` in `kinds/`; random ones from `test/kind_samples.ml`).
+  `firmware.c`, `radio.c` in `kinds/`; random ones from `test/kind_samples.ml`).
 Field runs: `Field_runs.together` (`lib/emit/`), called by `Emit` over each stretch of written instructions: LDF/STF side by side on one base slot + shape, neighboring
   words in neighboring slots -> LDF2/LDF3/STF2/STF3 (one judgment of the object); off = `Emit.Fields_apart` (`Driver` `fields`).
   Runtime: one funnel for every count (`row_run`, `near_load_fields`, `heap_store_fields`; count = span of the row's A).
@@ -1502,7 +1503,12 @@ each test's comment names its seed).
   whose helper names no program can write; `Initial.kinds_primitives` binds the
   raw operations (`Primitive.Device_operation`, typed by `Device_kind.answers`:
   words, status first) + types (`Types.Device`, `Types.Kind NAME`); `Infer.app
-  ~kinds` types them after the Basis. `Process_entry.form` = the devices of an
+  ~kinds` types them after the Basis, but for a structure with `basis = true` in
+  its declaration (a kind of the release only): made before the Basis's items, in
+  their environment alone (`made_structures`, infer.ml), so `basis/NAME.sml`
+  declares `structure NAME` over the made one of that name + a program has only
+  that. A Basis w/ such a file is typed by `Infer.app ~kinds`; `Infer.program`
+  hands it no kind (tracker `basis_and_its_own_kinds`). `Process_entry.form` = the devices of an
   entry, `Mono.needs` = the image's needs; `Core_ir.Device_call` -> `DEVICE`.
   Runners' devices: `runtime/test/runner_devices.c`, kinds of tests
   `App_fixture.kinds` (a changed declaration = new identification bytes there).

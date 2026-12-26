@@ -7,7 +7,9 @@
 # declared in another order; the C compiles without a warning as a firmware's own
 # toolchain would compile it, as C99 and C11 with clang and with the gcc that the
 # runtime's build found, and as the runtime's C23; and kinds/firmware.c, linked
-# with the runtime and the fake, runs.  Then COUNT random declarations, which
+# with the runtime and the fake, runs.  kinds/radio.c reads the table of a kind
+# with strings of bytes and of one that may be a setting; no engine is made of
+# that table.  Then COUNT random declarations, which
 # SAMPLES writes from SEED, are each written and compiled with clang as C99.
 #
 # A declaration that is refused, and one that a file to write would replace,
@@ -26,7 +28,7 @@ class KindsCheck
   INCLUDES = %w[runtime/include runtime/fake].map { |path| "-I#{File.join(ROOT, path)}" }
   WORKERS = [Etc.nprocessors / 2, 1].max
   WARNINGS = %w[-Wall -Wextra -Wpedantic -Wconversion -Wmissing-prototypes -Wundef -Werror].freeze
-  FIRMWARE = [File.join(FIXTURES, "firmware.c"), File.join(ROOT, "runtime/fake/smlm_fake.c")].freeze
+  FAKE = File.join(ROOT, "runtime/fake/smlm_fake.c")
 
   attr_reader :failures
 
@@ -50,7 +52,10 @@ class KindsCheck
     same("the files in another order", all, write("files", %w[names_apart bus names]))
     same("a declaration in another order", all, write("reversed", %w[bus_reversed names names_apart]))
     compile("the kinds of the fixtures", all)
-    firmware(all)
+    program("firmware", all)
+    radio = write("radio", %w[radio])
+    compile("the kinds of the radio", radio)
+    program("radio", radio)
   end
 
   # What is refused writes nothing, and replaces nothing: neither an input, the
@@ -146,7 +151,7 @@ class KindsCheck
 
   # Each source, and each header by itself, with every compiler and standard.
   def compile(what, from)
-    sources = Dir.glob(File.join(from, "*.{c,h}")) + [File.join(ROOT, "runtime/fake/smlm_fake.c")]
+    sources = Dir.glob(File.join(from, "*.{c,h}")) + [FAKE]
     [[@clang, "c99"], [@clang, "c11"], [@clang, "c23"], [@gcc, "c99"], [@gcc, "c11"]].each do |compiler, standard|
       next if compiler.nil?
 
@@ -176,14 +181,15 @@ class KindsCheck
     run(compiler, "-std=#{standard}", *WARNINGS, "-fsyntax-only", *INCLUDES, "-I#{from}", "-x", "c", *sources)
   end
 
-  def firmware(from)
-    program = File.join(@work, "firmware")
+  # kinds/NAME.c with the C of its declarations, which answers 0.
+  def program(name, from)
+    program = File.join(@work, "#{name}.program")
     message, ok = run(@clang, "-std=c23", *WARNINGS, *INCLUDES, "-I#{from}",
-                      *FIRMWARE,
+                      File.join(FIXTURES, "#{name}.c"), FAKE,
                       *%w[smlm_kinds.c smlm_kinds_fake.c].map { |file| File.join(from, file) },
                       File.join(@runtime, "libsmlmicro.a"), "-o", program)
     message, ok = run(program) if ok
-    fail_with("the firmware of the fixtures", message) unless ok
+    fail_with("#{name}.c", message) unless ok
   end
 end
 
@@ -194,4 +200,4 @@ check.fixtures
 check.refusals
 check.random(Integer(count), Integer(seed))
 exit 1 if check.failures.positive?
-puts "kinds: the C of 4 kinds compiles with #{check.compilers}, and that of #{count} random declarations with clang"
+puts "kinds: the C of the fixtures compiles with #{check.compilers}, and that of #{count} random declarations with clang"
