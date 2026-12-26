@@ -6,7 +6,7 @@
 - **It runs under Zephyr alone.** There is no bare-metal port of this chip: the glue of section 30, a table of the board's pins and a build of the runtime for the core are all that the board adds.
 - **The core is a Cortex-M4 with an FPU of single precision, and its build belongs to the core and not to the board.** Any other board with such a core links the same archive.
 - **The core has no stack limit register.** What bounds the engine's stack is the bound that the build computes, as everywhere; what catches a mistake in it, or Zephyr's own code, is a guard that the kernel places below the stack with the memory protection unit.
-- **`true` lights an LED that has a name of its own.** The board's LEDs are lit by a low pad, and the board's table hides that.
+- **`true` lights an LED that has a name of its own, and the high time of a wave is the time that it is lit.** The board's LEDs are lit by a low pad, and the board's table hides that.
 - **The clock counts 32,768 times a second, so a tick is 30.5 µs.** It is the counter that runs while the chip sleeps, and the only one the kernel uses.
 - **The delivered loader is never written.** The firmware's file has no byte below the application's range or above it, which the build checks, and the firmware writes no flash.
 
@@ -63,6 +63,10 @@ A contact has the name printed beside it, `0.13`, without the `P` that Nordic's 
 
 **An LED that a low pad lights.** `Pin.output` sets a level, and on this board a low level lights each LED [H56, section 6.4]. A program that says `Pin.set (led, true)` to light an LED would then be right on every other board of the project and wrong here, and so would each program that a person copies. So under an LED's own name the table's entry stands for the light: `true` lights it, `false` and the end `low` leave it dark, `high` lit, and `release` leaves the pad undriven, which is dark too. The contacts' entries stand for the pad, as everywhere. No pad of this board has names of both sorts, since no LED's pad reaches a contact; a board with such a pad lists the two names in opposite senses, and its driver then has the sense by the entry and not by the pad.
 
+**A wave stands for the light as a level does.** Each color of LD2 is a `Pwm.output` too: the high time of section 29 is the part of the period in which the color is lit, so 0 is dark and the whole period lit throughout, and an end `low` leaves it dark. Each color has a PWM unit of its own, by section 29's rule that an output has its counter to itself, and its levels go through that unit as section 30 says. So where a plain pad is not driven, before the first `set` and after an end of `release`, a color's pad is held high, which is dark: the devicetree gives it that level from the pads' first configuration on. The units count as section 24's do, so a period is from 1 µs to 262 ms. The chip's fourth unit is free, and LD1 stays a plain pin.
+
+**The sense is the pad's, for waves as for levels.** The driver would need it by the entry only on a board that has one pad under two names of opposite senses, which none of the project's boards under Zephyr has; so the table's rows have no field for it until one does.
+
 Rejected: a name that says the sense, as `LD1_LOW`, which leaves each program to be changed for the board; and a parameter of the project file, which asks its author for a fact of the board that the table's author knows (section 13, "The board's side").
 
 **A button is not turned around.** A pressed button reads low on every board of the project, and on this one: programs are written so, and the pull that they ask for says the same.
@@ -85,7 +89,7 @@ The program runs whenever the board gets power. The reset button does not start 
 | 2 | The program ended: its last process returned, or faulted and is not started again |
 | 3 | The firmware failed: a fatal error of the kernel's or the engine's |
 
-The pattern is made by a loop that needs neither the kernel nor an interrupt, so it works in the kernel's hook for a fatal error. The other LEDs are dark meanwhile, whatever the program had lit. A board that stays dark tells less: the program lights nothing, no code of ours ran, a fault came before the GPIO driver was ready, or the core locked up, which resets the chip.
+The pattern is made by a loop that needs neither the kernel nor an interrupt, so it works in the kernel's hook for a fatal error. It begins with the pause: a color of LD2 may have a wave, whose unit it stops first, and a unit stops at the end of its period, a quarter of a second at the longest. From then on the other LEDs are dark, whatever the program had lit. A board that stays dark tells less: the program lights nothing, no code of ours ran, a fault came before the GPIO driver was ready, or the core locked up, which resets the chip.
 
 ## Verification
 
@@ -93,6 +97,7 @@ The pattern is made by a loop that needs neither the kernel nor an interrupt, so
 - **The port on QEMU**: the clock, the alarm, the idle, posts, floating point across switches, faults, the scripted schedules and compiled programs, by the run format of section 23; a stack that overruns ends in the kernel's own reason for it; a seed that turns the memory protection off lets a store into the loop pass where the loop is in RAM.
 - **The clock's rate**: QEMU's firmware runs its kernel at 32,768 ticks a second too, so the port's cases hold at the board's resolution.
 - **The table**: a host test over a stand-in for Zephyr's GPIO holds the sense of an LED's entry against a contact's, with a seed that forgets it.
+- **The waves**: the host cases of the nRF54L15's outputs pass over this board's table, against a stand-in for the driver of a unit that stops for a level, and count the time that a color is lit. Seeds: a sense forgotten, and no second channel, whose next wave the driver then waits for.
 - **The file**: the range check accepts the firmware's file and refuses one with a byte in the loader's range.
 - **Not shown** until the board's owner loads the file: everything that is the chip's, from the loader's start of the firmware to the LEDs.
 
