@@ -1753,10 +1753,11 @@ end_process(smlm_engine_t *e, uint32_t app, uint32_t index, smlm_call_t end)
 #endif
 #ifdef SMLM_ENGINE_SEED_CALL_FOR_EACH_MARK
 	/* Seeded fault: the end walks the marks and resets each scope's device. */
-	for (uint32_t word; slot->objects != NULL && smlm_scope_innermost(
-	    slot->objects, &word) == SMLM_REGION_DONE;
+	for (smlm_innermost_t scope; slot->objects != NULL &&
+	    smlm_scope_innermost(slot->objects, &scope) == SMLM_REGION_DONE;
 	    smlm_scope_close(slot->objects))
-		slot->held[word].entry->reset(slot->held[word].state);
+		slot->held[scope.device].entry->reset(
+		    slot->held[scope.device].state);
 #endif
 	smlm_process_slot_end(slot, end);
 #ifdef SMLM_ENGINE_SEED_OTHER_END

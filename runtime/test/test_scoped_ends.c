@@ -442,8 +442,8 @@ discard_frame(void *state SMLM_UNUSED)
 }
 
 static const smlm_scope_t scopes[BUS_OPERATIONS] = {
-	[OPEN_FRAME] = { open_frame, close_frame },
-	[OPEN_REPLY] = { open_reply, close_reply },
+	[OPEN_FRAME] = { .open = open_frame, .close = close_frame },
+	[OPEN_REPLY] = { .open = open_reply, .close = close_reply },
 	[BUS_FILL] = { open_frame, close_frame, discard_frame } };
 
 #define	DEVICE(at, printed)						\
