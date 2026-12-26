@@ -13,10 +13,8 @@
 
 #include "board.h"
 #include "input.h"
-#include "smlm_zephyr.h"
-
-#ifdef SMLM_ZEPHYR_PWM_COUNTS
 #include "pwm.h"
+#include "smlm_zephyr.h"
 
 void
 smlm_pin_release(uint32_t pin)
@@ -33,22 +31,8 @@ smlm_pin_drive(uint32_t pin, bool high)
 	if (smlm_zephyr_has_channel(pin))
 		smlm_pwm_level(pin, high);
 	else
-		smlm_zephyr_pin_drive(pin, high);
+		smlm_zephyr_pin_drive(pin, high != smlm_zephyr_lit_low(pin));
 }
-#else
-/* A board whose devicetree has no PWM channel. */
-void
-smlm_pin_release(uint32_t pin)
-{
-	smlm_zephyr_pin_release(pin);
-}
-
-void
-smlm_pin_drive(uint32_t pin, bool high)
-{
-	smlm_zephyr_pin_drive(pin, high != smlm_zephyr_lit_low(pin));
-}
-#endif
 
 void
 smlm_input_claim(uint32_t pin, uint32_t pull)

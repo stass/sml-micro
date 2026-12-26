@@ -1,0 +1,12 @@
+item(id: :nrf52840_dongle_colors, title: "The waves of the nRF52840 Dongle's color light have not been seen on the board", severity: :medium) {
+  needs(on: :nrf52840_dongle_first_load).
+  asks(question: "Please load smlmicro-dongle-colors.hex with Nordic's Programmer application, after RESET made LD2 pulse red. Does LD2 glide without a pause from red through yellow, green, cyan, blue and magenta back to red, one turn in seven and a half seconds, with no flicker, no step and no flash of white, and with LD1 dark?").
+  body(text: """
+    Host tests hold the board's table and the port's outputs against a stand-in for Zephyr's
+    driver, and QEMU's Cortex-M4 runs the program without the chip's PWM units. What a load shows of
+    the chip: that each color is on its own unit, that a unit's second channel, connected to no
+    pad, keeps it running while its color is dark or lit throughout, that a pad is held high before
+    its first wave, and that the high time is the time a color is lit. Not shown by it: the red
+    flashes of a failure while a wave runs, which stop the units first and begin after a pause.
+    """).
+}

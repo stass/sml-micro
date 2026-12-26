@@ -109,14 +109,6 @@ static const smlm_range_t pull_down_or_none[SMLM_KINDS_PARAMETERS_Pin_input] = {
 
 const uint32_t smlm_analog_full_scale = SMLM_ZEPHYR_ANALOG_FULL_MV * 1000;
 
-/* A wave has its counter as well as its pad. */
-#define	PWM_UNIT(id, printed, pad)					\
-	[SMLM_PWM_UNIT_##id] = {					\
-	    .pins = (const uint16_t[]){ (pad),				\
-		SMLM_ZEPHYR_FIRST_COUNTER +				\
-		SMLM_ZEPHYR_PWM_OUTPUT_OF(pad) },			\
-	    .pin_count = 2 },
-
 /* The console, the serial port 1 of the debugger. */
 static const uint16_t console_pins[] = { 1 * 32 + 4, 1 * 32 + 5 };
 
@@ -130,7 +122,7 @@ enum {
 
 static const smlm_unit_t units[] = {
 	OUTPUTS(SMLM_PIN_UNIT)
-	LIGHTS(PWM_UNIT)
+	LIGHTS(SMLM_ZEPHYR_PWM_UNIT)
 	INPUTS(SMLM_INPUT_UNIT)
 	ANALOG(ANALOG_UNIT)
 	[CONSOLE] = { .pins = console_pins,

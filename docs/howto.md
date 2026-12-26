@@ -3983,11 +3983,15 @@ Run from repo root.
   a step, nothing wired; another slice cannot count the pad: a GPIO reaches its
   own slice alone.
   Zephyr: `zephyr/pwm.c` (when a call may be made; both kinds of a pad) over
-  `glue/pwm.c` (`pwm_set_cycles`, the shared work queue); pads, counters +
-  rounding = `zephyr/nrf54l15/board.h`, table = `board.c` there, units =
-  `zephyr,user` `pwms` of the board's overlay in the same order. Host test
-  `zephyr_pwm` (`host/test_pwm.c` over `host/fake_pwm.h`, which fails on a call
-  that would wait); board case `lights` (`test_lights.c`; `firmware/pad.c`: GPIOTE
+  `glue/pwm.c` (`pwm_set_cycles`, the shared work queue); pads + sense
+  (`smlm_zephyr_lit_low`) = `zephyr/<board>/board.h`, rounding =
+  `zephyr/pwm_counter.h`, table = `board.c` there, units =
+  `zephyr,user` `pwms` of the board's overlay in the same order (asserted in
+  `glue/boards/`). A unit without IDLEOUT (nRF52840) stops for a level: the glue
+  keeps it running by its next channel, which no pad may have
+  (`CONFIG_SMLMICRO_PWM_SECOND_CHANNEL`). Host test
+  `zephyr_pwm`, over the Dongle's table `zephyr_dongle_pwm` (`host/test_pwm.c` over
+  `host/fake_pwm.h`, which fails on a call that would wait); board case `lights` (`test_lights.c`; `firmware/pad.c`: GPIOTE
   -> DPPI -> a timer's capture of every edge of LED1 on its own input; programs =
   `runtime/test/device_apps/led1/`, project files naming LED1). A firmware has the
   outputs only w/ `CONFIG_PWM` (`firmware/table.conf`, w/ `CONFIG_SMLMICRO_PINS` for the plain pins), which brings the kernel's
@@ -4464,12 +4468,13 @@ Run from repo root.
   link check, step sizes, float helpers on `mps2-an386`. Its Zephyr archives:
   `zephyr/archives.cmake`, as the nRF54L15's.
 * nRF52840 Dongle: `make zephyr-dongle BUILD=DIR` (needs fetch-zephyr,
-  ARM_TOOLCHAIN) -> `BUILD/zephyr/dongle_blink.hex`, to load with Nordic's
+  ARM_TOOLCHAIN) -> `BUILD/zephyr/dongle_blink.hex` (LD1) + `dongle_colors.hex`
+  (LD2 fades; one: `zephyr-dongle-colors`), to load with Nordic's
   Programmer over the board's USB (press RESET first: LD2 pulses red); range
   checked before the file is put there by `tools/zephyr/hex_range.rb`. Code `zephyr/app.c` (one program, no
   console), table `zephyr/nrf52840dongle/`, project `zephyr/firmware/app/`
-  (`flashes.c` = red flashes: 1 refused, 2 ended, 3 firmware failed). Its program:
-  `runtime/test/device_apps/dongle/blink.toml`. A program that states no memory
+  (`flashes.c` = red flashes: 1 refused, 2 ended, 3 firmware failed). Its programs
+  (`DONGLE_PROGRAMS`): `runtime/test/device_apps/dongle/`. A program that states no memory
   needs an arena over 96 KB, or it is refused: `CONFIG_SMLMICRO_ARENA_BYTES`.
   Host test `host/test_app.c` (ctest `zephyr_dongle`: table; with the images: in
   `make app-images`).

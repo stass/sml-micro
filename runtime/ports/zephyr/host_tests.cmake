@@ -10,21 +10,30 @@ add_executable(zephyr_clock ${CMAKE_CURRENT_LIST_DIR}/host/test_clock.c
 target_include_directories(zephyr_clock PRIVATE ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/host)
 add_test(NAME zephyr_clock COMMAND zephyr_clock)
-# The outputs, from the board's table to Zephyr's interface.  The seeds: a high
+# The outputs, from each board's table to Zephyr's interface.  The seeds: a high
 # time above the period passed on; a start that does not wait until the unit is
-# still; and a new period written under a wave.
-function(smlm_zephyr_pwm_test name)
+# still; a new period written under a wave; a light's sense forgotten; and a unit
+# without the second channel that keeps it running.
+function(smlm_zephyr_pwm_test name board)
 	add_executable(${name} ${smlm_zephyr_dir}/host/test_pwm.c
 	    ${smlm_zephyr_dir}/glue/pwm.c ${smlm_zephyr_dir}/pwm.c
 	    ${smlm_zephyr_dir}/pins.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
-	    ${smlm_zephyr_dir}/nrf54l15/board.c
+	    ${smlm_zephyr_dir}/${board}/board.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
-	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
-	    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c
-	    ${smlm_zephyr_dir}/analog.c)
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c)
+	if(board STREQUAL "nrf54l15")
+		target_sources(${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/ports/pins/analog_driver.c
+		    ${smlm_zephyr_dir}/analog.c)
+		target_compile_definitions(${name} PRIVATE SMLM_FAKE_OUTPUTS=2
+		    SMLM_TEST_LIT_LOW=false SMLM_FAKE_IDLE_LEVEL=true)
+	else()
+		target_compile_definitions(${name} PRIVATE SMLM_FAKE_OUTPUTS=3
+		    SMLM_TEST_LIT_LOW=true SMLM_FAKE_IDLE_LEVEL=false)
+	endif()
 	target_include_directories(${name} PRIVATE ${smlm_zephyr_dir}
-	    ${smlm_zephyr_dir}/host ${smlm_zephyr_dir}/nrf54l15
+	    ${smlm_zephyr_dir}/host ${smlm_zephyr_dir}/${board}
 	    ${PROJECT_SOURCE_DIR}/ports/pins ${PROJECT_SOURCE_DIR}/src
 	    ${PROJECT_SOURCE_DIR}/test)
 	target_link_libraries(${name} PRIVATE smlm_container_samples
@@ -33,17 +42,27 @@ function(smlm_zephyr_pwm_test name)
 	add_test(NAME ${name} COMMAND ${name})
 endfunction()
 set(smlm_zephyr_dir ${CMAKE_CURRENT_LIST_DIR})
-smlm_zephyr_pwm_test(zephyr_pwm)
-smlm_zephyr_pwm_test(zephyr_pwm_seed_passed_on SMLM_PWM_SEED_PASSED_ON)
-smlm_zephyr_pwm_test(zephyr_pwm_seed_not_still SMLM_ZEPHYR_SEED_NOT_STILL)
-smlm_zephyr_pwm_test(zephyr_pwm_seed_period_at_once
+smlm_zephyr_pwm_test(zephyr_pwm nrf54l15)
+smlm_zephyr_pwm_test(zephyr_pwm_seed_passed_on nrf54l15 SMLM_PWM_SEED_PASSED_ON)
+smlm_zephyr_pwm_test(zephyr_pwm_seed_not_still nrf54l15
+    SMLM_ZEPHYR_SEED_NOT_STILL)
+smlm_zephyr_pwm_test(zephyr_pwm_seed_period_at_once nrf54l15
     SMLM_ZEPHYR_SEED_PERIOD_AT_ONCE)
+set(smlm_second_channel CONFIG_SMLMICRO_PWM_SECOND_CHANNEL)
+smlm_zephyr_pwm_test(zephyr_dongle_pwm nrf52840dongle ${smlm_second_channel})
+smlm_zephyr_pwm_test(zephyr_dongle_pwm_seed_lit_high nrf52840dongle
+    ${smlm_second_channel} SMLM_ZEPHYR_SEED_LIT_HIGH)
+smlm_zephyr_pwm_test(zephyr_dongle_pwm_seed_one_channel nrf52840dongle)
 set_tests_properties(zephyr_pwm_seed_passed_on PROPERTIES
     PASS_REGULAR_EXPRESSION "the driver refused a wave")
 set_tests_properties(zephyr_pwm_seed_not_still PROPERTIES
     PASS_REGULAR_EXPRESSION "the call waits for the stop")
 set_tests_properties(zephyr_pwm_seed_period_at_once PROPERTIES
     PASS_REGULAR_EXPRESSION "a new period under a wave")
+set_tests_properties(zephyr_dongle_pwm_seed_lit_high PROPERTIES
+    PASS_REGULAR_EXPRESSION "ended.unit, i, 16000, 4000")
+set_tests_properties(zephyr_dongle_pwm_seed_one_channel PROPERTIES
+    PASS_REGULAR_EXPRESSION "a unit stopped for a level")
 # The plain pins, from the board's table to Zephyr's interface.
 add_executable(zephyr_pins ${smlm_zephyr_dir}/host/test_pins.c
     ${smlm_zephyr_dir}/glue/pins.c ${smlm_zephyr_dir}/pins.c
@@ -63,8 +82,10 @@ add_test(NAME zephyr_pins COMMAND zephyr_pins)
 foreach(name IN ITEMS zephyr_dongle zephyr_dongle_seed_lit_high)
 	add_executable(${name} ${smlm_zephyr_dir}/host/test_app.c
 	    ${smlm_zephyr_dir}/app.c ${smlm_zephyr_dir}/port.c
-	    ${smlm_zephyr_dir}/pins.c ${smlm_zephyr_dir}/nrf52840dongle/board.c
+	    ${smlm_zephyr_dir}/pins.c ${smlm_zephyr_dir}/pwm.c
+	    ${smlm_zephyr_dir}/nrf52840dongle/board.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/pin_driver.c
+	    ${PROJECT_SOURCE_DIR}/ports/pins/pwm_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/pins/input_driver.c
 	    ${PROJECT_SOURCE_DIR}/ports/readymade/start.c)
 	target_include_directories(${name} PRIVATE ${smlm_zephyr_dir}

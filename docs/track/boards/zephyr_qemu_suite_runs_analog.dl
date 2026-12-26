@@ -1,0 +1,11 @@
+item(id: :zephyr_qemu_suite_runs_analog, title: "make zephyr-qemu fails: its suite asks for the analog cases, which the machine has no converter for", severity: :medium) {
+  body(text: """
+    tools/board/zephyr_qemu_suite.rb takes the nRF54L15 suite's cases but for a list of names
+    (WITHOUT), and the analog inputs' cases came after the list was written. No firmware of
+    theirs is built for mps2-an386, so the suite ends at `analog` with an error once every other
+    case before it was as expected. The smallest fix adds analog and seed_input to the list. The
+    class: the suite should take the cases whose firmware ZEPHYR_QEMU_CASES names, which the
+    Makefile could hand it, so that a new device's case is left out by itself.
+    """).
+  closed(as: :done, note: "The suite takes the cases whose firmware ZEPHYR_QEMU_CASES names; the Makefile hands it the list.").
+}

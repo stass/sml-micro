@@ -41,6 +41,14 @@ pwm_ready(void)
 
 SYS_INIT(pwm_ready, APPLICATION, 0);
 
+static void
+set_channel(const struct device *unit, uint32_t channel, uint32_t period,
+    uint32_t pulse, pwm_flags_t flags)
+{
+	if (pwm_set_cycles(unit, channel, period, pulse, flags) != 0)
+		k_panic();
+}
+
 /*
  * The driver refuses a period that its unit's other channels part from or that
  * its counter does not hold, and is asked for neither: a refusal is a firmware
@@ -52,9 +60,16 @@ smlm_zephyr_pwm_set(uint32_t output, uint32_t period, uint32_t pulse,
 {
 	const struct pwm_dt_spec *channel = &channels[output];
 
-	if (pwm_set_cycles(channel->dev, channel->channel, period, pulse,
-	    inverted ? PWM_POLARITY_INVERTED : PWM_POLARITY_NORMAL) != 0)
-		k_panic();
+	set_channel(channel->dev, channel->channel, period, pulse,
+	    inverted ? PWM_POLARITY_INVERTED : PWM_POLARITY_NORMAL);
+#ifdef CONFIG_SMLMICRO_PWM_SECOND_CHANNEL
+	/*
+	 * The driver stops a unit none of whose channels has a wave, so the next one,
+	 * which no pad has, makes half of the period for as long as the output runs.
+	 */
+	set_channel(channel->dev, channel->channel + 1, period,
+	    pulse == 0 ? 0 : period / 2, PWM_POLARITY_NORMAL);
+#endif
 }
 
 void

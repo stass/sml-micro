@@ -53,11 +53,12 @@ void	smlm_zephyr_idle_until(uint64_t wake);
  * The PWM channels, by their places in the firmware's devicetree.  set asks
  * for a wave in steps of the unit's clock: one whose pulse is the period holds
  * the pad high, or low if the wave is inverted, and one whose pulse is 0 stops
- * the unit, with the pad low.  Each takes effect at the end of the running
- * period, but a new period, which is written at once; and the set after a stop
- * waits in a loop until the unit has stopped.  later has smlm_zephyr_pwm_due
- * called at a tick, in a thread above the engine's; a new time replaces the one
- * before, and UINT64_MAX never comes.
+ * the unit, with the pad low, or high if the wave is inverted.  Each takes effect
+ * at the end of the running period, but a new period, which is written at once.
+ * The first wave after a stop waits in a loop until the unit has stopped; a stop
+ * never waits, and may be asked for in any state and with interrupts masked.
+ * later has smlm_zephyr_pwm_due called at a tick, in a thread above the engine's;
+ * a new time replaces the one before, and UINT64_MAX never comes.
  */
 void	smlm_zephyr_pwm_set(uint32_t output, uint32_t period, uint32_t pulse,
 	    bool inverted);

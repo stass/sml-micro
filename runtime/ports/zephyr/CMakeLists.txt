@@ -52,13 +52,6 @@ if(CONFIG_SMLMICRO)
 		zephyr_library_sources(glue/console.c)
 	endif()
 	if(CONFIG_PWM)
-		# Without it the driver stops a unit for a level that is high, and
-		# the port would not know.
-		if(CONFIG_PWM_NRFX AND NOT CONFIG_PWM_NRFX_NO_GLITCH_DUTY_100)
-			message(FATAL_ERROR "SMLMicro needs "
-			    "CONFIG_PWM_NRFX_NO_GLITCH_DUTY_100, which the "
-			    "resolved configuration leaves off")
-		endif()
 		zephyr_library_sources(glue/pwm.c)
 	endif()
 	if(CONFIG_SMLMICRO_PINS)
@@ -81,8 +74,11 @@ if(CONFIG_SMLMICRO)
 			    "leaves off")
 		endif()
 		zephyr_library_sources(glue/boards/nrf54l15.c)
+		zephyr_library_include_directories(${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15)
 	elseif(CONFIG_SOC_NRF52840)
 		zephyr_library_sources(glue/boards/nrf52840.c)
+		zephyr_library_include_directories(
+		    ${CMAKE_CURRENT_SOURCE_DIR}/nrf52840dongle)
 	elseif(CONFIG_BOARD_MPS2_AN386)
 		zephyr_library_sources(glue/boards/mps2_an386.c)
 	else()
@@ -93,8 +89,7 @@ if(CONFIG_SMLMICRO)
 	# read and executed and not written.
 	zephyr_linker_sources(RAMFUNC_SECTION glue/loop.ld)
 	zephyr_linker_sources(SECTIONS glue/stack_sizes.ld)
-	zephyr_library_include_directories(${CMAKE_CURRENT_SOURCE_DIR}
-	    ${CMAKE_CURRENT_SOURCE_DIR}/nrf54l15)
+	zephyr_library_include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
 	if(NOT SMLMICRO_ARCHIVES)
 		message(FATAL_ERROR "Set SMLMICRO_ARCHIVES to the runtime's "

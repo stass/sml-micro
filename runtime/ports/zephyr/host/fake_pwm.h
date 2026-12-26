@@ -44,12 +44,19 @@ struct pwm_dt_spec {
 	uint32_t		 channel;
 };
 
+typedef uint16_t	pwm_flags_t;
+
 #define	PWM_POLARITY_NORMAL	0
 #define	PWM_POLARITY_INVERTED	1
 
-/* The devicetree: a node with two channels, each of a unit of its own. */
-extern const struct device	smlm_fake_units[2];
+/* The devicetree: a node with a channel for each output, each of a unit of its own. */
+extern const struct device	smlm_fake_units[SMLM_FAKE_OUTPUTS];
+#if SMLM_FAKE_OUTPUTS == 2
 #define	SMLM_FAKE_EACH_pwms(node, each)	each(node, pwms, 0) each(node, pwms, 1)
+#else
+#define	SMLM_FAKE_EACH_pwms(node, each)	\
+	each(node, pwms, 0) each(node, pwms, 1) each(node, pwms, 2)
+#endif
 #define	PWM_DT_SPEC_GET_BY_IDX(node, n)	{ .dev = &smlm_fake_units[n] }
 
 int	pwm_set_cycles(const struct device *dev, uint32_t channel,

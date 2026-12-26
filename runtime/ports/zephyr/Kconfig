@@ -31,6 +31,16 @@ config SMLMICRO_PINS
 	  The glue of the board's table's plain pins, over the GPIO ports that
 	  the property ports of the devicetree's node zephyr,user lists.
 
+config SMLMICRO_PWM_SECOND_CHANNEL
+	def_bool y
+	depends on PWM_NRFX && !PWM_NRFX_NO_GLITCH_DUTY_100
+	help
+	  Zephyr's driver stops a PWM unit whose channels are all at a level,
+	  unless the chip's unit can hold one itself and the driver's option
+	  for it is on.  To keep the unit running the glue makes a wave on a
+	  second channel of it, the one after the output's.  The devicetree
+	  connects that channel to no pad.
+
 config SMLMICRO_ANALOG
 	bool "Analog inputs for programs"
 	select ADC

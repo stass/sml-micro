@@ -9,6 +9,11 @@
  * over a fake of Zephyr's PWM interface: which waves each pad then has, period by
  * period, and that no call waits.  The fake has a unit's counter in steps and
  * what the driver of the real one does with each call.
+ *
+ * It runs over the table of each board, whose build says how many outputs there are
+ * (SMLM_FAKE_OUTPUTS), whether a low pad lights them (SMLM_TEST_LIT_LOW), and whether
+ * a unit makes a level itself (SMLM_FAKE_IDLE_LEVEL) or is stopped for one.  A high
+ * time here is the output's: of a light, the time that it is lit.
  */
 
 #include <stdio.h>
@@ -30,16 +35,36 @@ enum {
 };
 
 const uint32_t smlm_zephyr_tick_hz = CONFIG_SYS_CLOCK_TICKS_PER_SEC;
-const struct device smlm_fake_units[2] = { { 0 }, { 1 } };
+
+/* The first output, and the last with another name of its pad if it has one. */
+#if SMLM_FAKE_OUTPUTS == 2
+#define	FIRST		"LED1"
+#define	LAST		"LED3"
+#define	LAST_TOO	"P1.14"
+const struct device smlm_fake_units[] = { { 0 }, { 1 } };
+#else
+#define	FIRST		"LD2R"
+#define	LAST		"LD2B"
+#define	LAST_TOO	"LD2B"
+const struct device smlm_fake_units[] = { { 0 }, { 1 }, { 2 } };
+#endif
+
+/* What a channel makes: a pulse, in steps, and whether the pad is low for it. */
+typedef struct channel {
+	uint32_t	pulse;
+	bool		inverted;
+} channel_t;
 
 typedef struct unit {
+	channel_t	channels[2];
+	uint32_t	needed;		/* the channels, by bits, with a wave */
+	bool		at_rest;	/* the pad while the unit is stopped */
 	uint32_t	asked;		/* the driver's period */
 	uint32_t	shift;		/* and divider */
 	uint32_t	period;		/* what the counter makes of them */
 	uint32_t	high;		/* the running period's steps that are high */
-	uint32_t	next;		/* the following ones' */
 	bool		runs;
-	bool		stops;		/* at the end of the period */
+	bool		stops;		/* at the end of the period, or has */
 	uint64_t	began;		/* the running period */
 	/* The periods that ended since the test looked. */
 	uint32_t	count;
@@ -47,10 +72,11 @@ typedef struct unit {
 	uint32_t	periods[PERIODS];
 } unit_t;
 
-/* A unit starts with a millisecond that nobody asked for. */
-static unit_t units[2] = { { .period = 16000 }, { .period = 16000 } };
+static unit_t units[SMLM_FAKE_OUTPUTS];
 static uint64_t steps;
-static struct k_work_delayable *works[2];
+/* The calls of Zephyr's driver. */
+static uint32_t calls;
+static struct k_work_delayable *works[SMLM_FAKE_OUTPUTS];
 static uint32_t work_count;
 /* Whether the kernel's thread runs what is due just before it is withdrawn. */
 static bool overtakes;
@@ -164,6 +190,17 @@ smlm_zephyr_doorbell_ring(void)
 	CHECK(false);
 }
 
+/* The steps of a period for which the output is high, by the channel of its pad. */
+static uint32_t
+high_of(const unit_t *unit)
+{
+	const channel_t *channel = &unit->channels[0];
+	const uint32_t pulse = channel->pulse < unit->period ? channel->pulse :
+	    unit->period;
+
+	return (channel->inverted != SMLM_TEST_LIT_LOW ? unit->period - pulse : pulse);
+}
+
 /* The periods of a unit that end by now. */
 static void
 turn(unit_t *unit)
@@ -173,39 +210,55 @@ turn(unit_t *unit)
 		unit->highs[unit->count] = unit->high;
 		unit->periods[unit->count++] = unit->period;
 		unit->began += unit->period;
-		unit->high = unit->next;
+		unit->high = high_of(unit);
 		unit->runs = !unit->stops;
+		CHECK((unit->runs || unit->at_rest == SMLM_TEST_LIT_LOW) &&
+		    "a unit stopped for a level that is high");
 	}
 }
 
 int
 pwm_set_cycles(const struct device *dev, uint32_t channel, uint32_t period,
-    uint32_t pulse, uint16_t flags)
+    uint32_t pulse, pwm_flags_t flags)
 {
 	unit_t *unit = &units[dev->number];
+	const bool inverted = flags == PWM_POLARITY_INVERTED;
+	bool needs = false;
 
-	CHECK(channel == 0);
+	CHECK(channel < 2);
+	calls++;
 	if (pulse > period)
 		return (-1);
 	turn(unit);
-	if (pulse == 0) {
-		CHECK(flags == PWM_POLARITY_NORMAL);
+	if (pulse != 0 && pulse == period) {
+		pulse = UINT32_MAX;
+		needs = SMLM_FAKE_IDLE_LEVEL;
+	} else if (pulse != 0) {
+		if (period != unit->asked) {
+			/* The driver writes it at once. */
+			CHECK(!unit->runs && "a new period under a wave");
+			CHECK((unit->needed & ~(1u << channel)) == 0);
+			unit->asked = period;
+			unit->shift = 0;
+			while (period >> unit->shift > SMLM_ZEPHYR_PWM_COUNTS)
+				unit->shift++;
+			unit->period = period >> unit->shift << unit->shift;
+		}
+		pulse = pulse >> unit->shift << unit->shift;
+		needs = true;
+	}
+	unit->channels[channel] = (channel_t){ pulse, inverted };
+	if (needs) {
+		unit->needed |= 1u << channel;
+	} else {
+		unit->needed &= ~(1u << channel);
+		if (channel == 0 && !SMLM_FAKE_IDLE_LEVEL)
+			unit->at_rest = (pulse != 0) != inverted;
+	}
+	if (unit->needed == 0) {
 		unit->stops = true;
 		return (0);
 	}
-	if (pulse < period && period != unit->asked) {
-		/* The driver writes it at once. */
-		CHECK(!unit->runs && "a new period under a wave");
-		unit->asked = period;
-		unit->shift = 0;
-		while (period >> unit->shift > SMLM_ZEPHYR_PWM_COUNTS)
-			unit->shift++;
-		unit->period = period >> unit->shift << unit->shift;
-	}
-	unit->next = pulse == period ? unit->period :
-	    pulse >> unit->shift << unit->shift;
-	if (flags == PWM_POLARITY_INVERTED)
-		unit->next = unit->period - unit->next;
 	if (unit->stops) {
 		CHECK(!unit->runs && "the call waits for the stop");
 		unit->stops = false;
@@ -213,7 +266,7 @@ pwm_set_cycles(const struct device *dev, uint32_t channel, uint32_t period,
 	if (!unit->runs) {
 		unit->runs = true;
 		unit->began = steps;
-		unit->high = unit->next;
+		unit->high = high_of(unit);
 	}
 	return (0);
 }
@@ -228,7 +281,7 @@ pass(uint32_t ns)
 		const uint64_t tick = (steps / STEPS_A_TICK + 1) * STEPS_A_TICK;
 
 		steps = tick < until ? tick : until;
-		for (uint32_t i = 0; i < 2; i++)
+		for (uint32_t i = 0; i < SMLM_FAKE_OUTPUTS; i++)
 			turn(&units[i]);
 		for (uint32_t i = 0; i < work_count; i++)
 			if (works[i]->scheduled &&
@@ -330,7 +383,7 @@ test_range(void)
 	    { 1 * MS, 1500 * US }, { 1 * MS, 1 * MS + 1 },
 	    { 1 * MS, INT32_MAX }, { -1, 0 }, { 0, 0 },
 	    { 999, 0 }, { 262136001, 0 }, { 1 * MS, 1 }, { 1 * MS, 1 * MS - 1 } };
-	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, "LED1",
+	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, FIRST,
 	    SMLM_KINDS_END_Pwm_output_release);
 	unit_t *unit = rest(0);
 
@@ -351,9 +404,9 @@ test_high(void)
 {
 	static const uint32_t high[] = { 100 * US, 0, 0, 1 * MS, 400 * US, 0,
 	    900 * US };
-	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, "P1.14",
+	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, LAST_TOO,
 	    SMLM_KINDS_END_Pwm_output_release);
-	unit_t *unit = rest(1);
+	unit_t *unit = rest(SMLM_FAKE_OUTPUTS - 1);
 
 	CHECK(set(led, 1 * MS, 500 * US) == 0);
 	for (size_t i = 0; i < ARRAY_SIZE(high); i++) {
@@ -377,7 +430,7 @@ test_high(void)
 static void
 test_period(void)
 {
-	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, "LED1",
+	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, FIRST,
 	    SMLM_KINDS_END_Pwm_output_release);
 	unit_t *unit = rest(0);
 
@@ -409,7 +462,7 @@ static void
 test_overtaken(void)
 {
 	static const uint32_t high[] = { 0, 262136000, 5 * MS };
-	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, "LED1",
+	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, FIRST,
 	    SMLM_KINDS_END_Pwm_output_high);
 
 	for (uint32_t i = 0; i < 2 * ARRAY_SIZE(high); i++) {
@@ -428,7 +481,8 @@ test_overtaken(void)
 			pass(20 * MS);
 			units[0].count = 0;
 		}
-		smlm_pwm_release(SMLM_ZEPHYR_LED1);
+		led->configure(led->state, NULL, NULL,
+		    SMLM_KINDS_END_Pwm_output_high);
 	}
 }
 
@@ -439,8 +493,8 @@ test_ends(void)
 	for (uint32_t due = 0; due < 2; due++)
 		for (uint32_t end = 0; end < SMLM_KINDS_ENDS_Pwm_output; end++) {
 			const smlm_device_t *led =
-			    entry(SMLM_KINDS_KIND_Pwm_output, "LED3", end + 1);
-			unit_t *unit = rest(1);
+			    entry(SMLM_KINDS_KIND_Pwm_output, LAST, end + 1);
+			unit_t *unit = rest(SMLM_FAKE_OUTPUTS - 1);
 			uint32_t last;
 
 			CHECK(set(led, 2 * MS, 500 * US) == 0);
@@ -459,7 +513,7 @@ test_ends(void)
 			} else {
 				CHECK(!unit->runs && unit->count == 2);
 			}
-			(void)entry(SMLM_KINDS_KIND_Pwm_output, "LED3",
+			(void)entry(SMLM_KINDS_KIND_Pwm_output, LAST,
 			    SMLM_KINDS_END_Pwm_output_release);
 		}
 }
@@ -471,13 +525,13 @@ test_ends(void)
 static void
 test_level(void)
 {
-	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, "LED1",
+	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, FIRST,
 	    SMLM_KINDS_END_Pwm_output_release);
 	unit_t *unit;
 
 	CHECK(set(led, SMLM_ZEPHYR_PWM_GREATEST_NS, 100 * MS) == 0);
 	led->reset(led->state);
-	led = entry(SMLM_KINDS_KIND_Pin_output, "LED1",
+	led = entry(SMLM_KINDS_KIND_Pin_output, FIRST,
 	    SMLM_KINDS_END_Pin_output_release);
 	unit = rest(0);
 	for (uint32_t i = 0; i < 6; i++) {
@@ -494,6 +548,54 @@ test_level(void)
 	led->reset(led->state);
 }
 
+/* What a set costs: a call of Zephyr's driver, and one for a second channel. */
+static void
+test_calls(void)
+{
+	const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, FIRST,
+	    SMLM_KINDS_END_Pwm_output_release);
+
+	(void)rest(0);
+	CHECK(set(led, 1 * MS, 250 * US) == 0);
+	calls = 0;
+	CHECK(set(led, 1 * MS, 500 * US) == 0);
+	CHECK(set(led, 1 * MS, 1 * MS) == 0);
+	CHECK(calls == (SMLM_FAKE_IDLE_LEVEL ? 2 : 4));
+	led->reset(led->state);
+}
+
+/*
+ * A stop from outside the driver, as the firmware asks for one when it fails, in each
+ * state that a failure can meet: it waits for nothing and leaves the output low.
+ */
+static void
+test_stop(void)
+{
+	enum { REST, WAVE, LEVEL, STOPPING, HALF_STARTED, STATES };
+
+	for (uint32_t state = 0; state < STATES; state++) {
+		const smlm_device_t *led = entry(SMLM_KINDS_KIND_Pwm_output, FIRST,
+		    SMLM_KINDS_END_Pwm_output_release);
+		unit_t *unit = rest(0);
+
+		if (state == HALF_STARTED) {
+			CHECK(pwm_set_cycles(&smlm_fake_units[0], 0, 16000, 4000,
+			    SMLM_TEST_LIT_LOW) == 0);
+		} else if (state != REST) {
+			CHECK(set(led, 5 * MS, state == LEVEL ? 5 * MS : 2 * MS) == 0);
+			pass(12 * MS);
+		}
+		if (state == STOPPING)
+			led->reset(led->state);
+		smlm_zephyr_pwm_set(0, 1, 0, SMLM_TEST_LIT_LOW);
+		CHECK(unit->stops && unit->needed == 0);
+		pass(5 * MS);
+		CHECK(!unit->runs && unit->at_rest == SMLM_TEST_LIT_LOW);
+		/* The port, which knows nothing of it, is made to forget its wave. */
+		led->reset(led->state);
+	}
+}
+
 /* One pad is one app's, as a level or as a wave and by either name. */
 static void
 test_two_at_once(void)
@@ -503,21 +605,27 @@ test_two_at_once(void)
 	char line[256];
 	smlm_unit_t unit = { 0 };
 
-	CHECK(smlm_load_two(&unit, pwm, "LED1", pwm, "P1.10", line,
+#if SMLM_FAKE_OUTPUTS == 2
+	CHECK(smlm_load_two(&unit, pwm, FIRST, pwm, "P1.10", line,
 	    sizeof(line)) == SMLM_ERR_CATALOG);
 	CHECK(strcmp(line, "lamp: blue = \"P1.10\": P1.10 shares a pin with "
 	    "LED1, which this app itself uses (red)") == 0);
-	CHECK(smlm_load_two(&unit, pwm, "LED3", pin, "LED3", line,
+#endif
+	CHECK(smlm_load_two(&unit, pwm, LAST, pin, LAST, line,
 	    sizeof(line)) == SMLM_ERR_CATALOG);
-	CHECK(smlm_load_two(&unit, pwm, "LED1", pwm, "LED3", line,
+	CHECK(smlm_load_two(&unit, pwm, FIRST, pwm, LAST, line,
 	    sizeof(line)) == SMLM_OK);
-	CHECK(smlm_load_two(&unit, pwm, "LED1", pin, "P1.14", line,
+	CHECK(smlm_load_two(&unit, pwm, FIRST, pin, LAST_TOO, line,
 	    sizeof(line)) == SMLM_OK);
 }
 
 int
 main(void)
 {
+	/* A unit starts with a millisecond that nobody asked for. */
+	for (uint32_t i = 0; i < SMLM_FAKE_OUTPUTS; i++)
+		units[i] = (unit_t){ .period = 16000,
+		    .at_rest = SMLM_TEST_LIT_LOW };
 	CHECK(smlm_fake_init() == 0);
 	test_rounding();
 	test_range();
@@ -526,6 +634,8 @@ main(void)
 	test_period();
 	test_overtaken();
 	test_ends();
+	test_calls();
+	test_stop();
 	test_two_at_once();
 	return (0);
 }

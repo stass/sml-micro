@@ -15,6 +15,9 @@
  * stop, then nothing until the unit has surely stopped, and then the start, by
  * a thread of the kernel's, unless the engine thread asks later than that.
  *
+ * Of an output that stands for an LED which a low pad lights, high is lit and low
+ * is dark, and the pad has the inverse of each.
+ *
  * That thread preempts the engine thread and runs to its end, so the engine
  * thread reads nothing of an output before it has withdrawn the start that is to
  * come (take), and has the output alone from there.
@@ -28,6 +31,8 @@ typedef struct output {
 	/* The unit's period in steps, kept while it is stopped; 0 before any. */
 	uint32_t	period;
 	bool		runs;
+	/* Whether high is lit, by a low pad. */
+	bool		lit_low;
 	/* From this tick on, a unit that was stopped is still. */
 	uint64_t	still;
 	/* What is to start then. */
@@ -43,6 +48,7 @@ take(uint32_t pad)
 	const uint32_t n = SMLM_ZEPHYR_PWM_OUTPUT_OF(pad);
 
 	smlm_zephyr_pwm_later(n, UINT64_MAX);
+	outputs[n].lit_low = smlm_zephyr_lit_low(pad);
 	return (n);
 }
 
@@ -54,14 +60,14 @@ make(uint32_t n, smlm_zephyr_wave_t wave)
 #ifdef SMLM_ZEPHYR_SEED_EXCHANGED
 	smlm_zephyr_pwm_set(n, wave.high, wave.period, false);
 #else
-	/* Low is a whole period of the inverted wave's pulse. */
+	/* Low is a whole period too, of the pulse with the other level. */
 	smlm_zephyr_pwm_set(n, wave.period, wave.high == 0 ? wave.period :
-	    wave.high, wave.high == 0);
+	    wave.high, (wave.high == 0) != outputs[n].lit_low);
 #endif
 }
 
 /*
- * The unit stops at the end of its period, and leaves the pad low.  The kernel's
+ * The unit stops at the end of its period, and leaves the output low.  The kernel's
  * clock and the counter's part by less than an eighth.
  */
 static void
@@ -72,7 +78,7 @@ stop(uint32_t n)
 
 	if (!output->runs)
 		return;
-	smlm_zephyr_pwm_set(n, output->period, 0, false);
+	smlm_zephyr_pwm_set(n, output->period, 0, output->lit_low);
 	output->runs = false;
 	ticks = (uint64_t)output->period * smlm_zephyr_tick_hz /
 	    (SMLM_ZEPHYR_PWM_STEPS_A_US * 1000000u);

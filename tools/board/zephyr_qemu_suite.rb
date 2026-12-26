@@ -95,7 +95,8 @@ module ZephyrQemuSuite
     abort "zephyr_qemu_suite.rb: give --firmware, --logs, --smlm and --cases" unless options.size == 4
     built = options.delete(:cases).split
     FileUtils.mkdir_p(options[:logs])
-    cases = [S.plain_case("the Dongle's code and program", "on_dongle", outcome(:passed)),
+    cases = [S.plain_case("the Dongle's code with blink", "on_dongle_blink", outcome(:passed)),
+             S.plain_case("the Dongle's code with a fade", "on_dongle_colors", outcome(:passed)),
              *ZephyrNrf54l15Suite::CASES].select { built.include?(_1.firmware) }
     without = built - cases.map(&:firmware)
     abort "zephyr_qemu_suite.rb: no case for #{without.join(', ')}" unless without.empty?

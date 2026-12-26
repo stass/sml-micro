@@ -97,7 +97,7 @@ The pattern is made by a loop that needs neither the kernel nor an interrupt, so
 - **The port on QEMU**: the clock, the alarm, the idle, posts, floating point across switches, faults, the scripted schedules and compiled programs, by the run format of section 23; a stack that overruns ends in the kernel's own reason for it; a seed that turns the memory protection off lets a store into the loop pass where the loop is in RAM.
 - **The clock's rate**: QEMU's firmware runs its kernel at 32,768 ticks a second too, so the port's cases hold at the board's resolution.
 - **The table**: a host test over a stand-in for Zephyr's GPIO holds the sense of an LED's entry against a contact's, with a seed that forgets it.
-- **The waves**: the host cases of the nRF54L15's outputs pass over this board's table, against a stand-in for the driver of a unit that stops for a level, and count the time that a color is lit. Seeds: a sense forgotten, and no second channel, whose next wave the driver then waits for.
+- **The waves**: the host cases of the nRF54L15's outputs pass over this board's table, against a stand-in for the driver of a unit that stops for a level, and count the time that a color is lit. Seeds: a sense forgotten, and no second channel, whose unit the driver then stops for a level.
 - **The file**: the range check accepts the firmware's file and refuses one with a byte in the loader's range.
 - **Not shown** until the board's owner loads the file: everything that is the chip's, from the loader's start of the firmware to the LEDs.
 

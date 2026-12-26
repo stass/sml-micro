@@ -14,6 +14,11 @@
  * lights it.  No contact reaches these pads.  The button joins its pad to ground
  * and has no resistor, so it has the pull up alone.
  *
+ * Each color of LD2 is a level or a wave, whose high time is the time that it is
+ * lit.  Both kinds go through the PWM channel that the devicetree gives the pad,
+ * which holds it dark while it makes no wave: before the first set, and after an
+ * end of release.  LD1 is a plain pin.
+ *
  * Left out: 0.09 and 0.10, the NFC antenna's until the chip's configuration says
  * otherwise; 0.18, the reset button's, and 0.19, 0.21, 0.23 and 0.25, which the
  * board joins to it; and 0.00 and 0.01, the 32 kHz crystal.
@@ -22,9 +27,10 @@
 #include "board.h"
 #include "input.h"
 #include "pins.h"
+#include "pwm.h"
 
-#define	LIGHTS(ROW)	\
-	ROW(LD1, "LD1", SMLM_ZEPHYR_LD1)	\
+/* The pads of PWM channels. */
+#define	COLORS(ROW)	\
 	ROW(LD2R, "LD2R", SMLM_ZEPHYR_LD2_RED)	\
 	ROW(LD2G, "LD2G", SMLM_ZEPHYR_LD2_GREEN)	\
 	ROW(LD2B, "LD2B", SMLM_ZEPHYR_LD2_BLUE)
@@ -56,7 +62,10 @@
 #define	BUTTONS(ROW)	\
 	ROW(SW1, "SW1", 1 * 32 + 6)
 
-#define	OUTPUTS(ROW)	LIGHTS(ROW)	CONTACTS(ROW)
+#define	PLAIN(ROW)	\
+	ROW(LD1, "LD1", SMLM_ZEPHYR_LD1)
+
+#define	OUTPUTS(ROW)	PLAIN(ROW)	COLORS(ROW)	CONTACTS(ROW)
 #define	INPUTS(ROW)	CONTACTS(ROW)	BUTTONS(ROW)
 
 #define	BUTTON_ENTRY(id, printed, pin)					\
@@ -65,16 +74,19 @@
 
 enum {
 	OUTPUTS(SMLM_PIN_NUMBER)
+	COLORS(SMLM_PWM_NUMBER)
 	INPUTS(SMLM_INPUT_NUMBER)
 };
 
 static const smlm_unit_t units[] = {
 	OUTPUTS(SMLM_PIN_UNIT)
+	COLORS(SMLM_ZEPHYR_PWM_UNIT)
 	INPUTS(SMLM_INPUT_UNIT)
 };
 
 static const smlm_device_t devices[] = {
 	OUTPUTS(SMLM_PIN_ENTRY)
+	COLORS(SMLM_PWM_ENTRY)
 	CONTACTS(SMLM_INPUT_ENTRY)
 	BUTTONS(BUTTON_ENTRY)
 };
@@ -83,5 +95,5 @@ const smlm_board_t smlm_board = {
 	.devices = devices, .units = units,
 	.device_count = SMLM_PIN_COUNT(devices),
 	.unit_count = SMLM_PIN_COUNT(units),
-	.pin_count = SMLM_ZEPHYR_PADS
+	.pin_count = SMLM_ZEPHYR_FIRST_COUNTER + SMLM_ZEPHYR_PWM_OUTPUTS
 };
