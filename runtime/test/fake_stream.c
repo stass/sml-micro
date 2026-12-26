@@ -438,11 +438,11 @@ settle(void *hardware)
 
 static void
 configure(void *state, const int64_t parameters[],
-    const uint8_t strings[] SMLM_UNUSED, uint32_t end)
+    const uint8_t strings[], uint32_t end)
 {
 	stream_t *s = state;
 
-	smlm_fake_configure(&s->fake, parameters, end);
+	smlm_fake_configure(&s->fake, parameters, strings, end);
 	s->end = end;
 }
 
@@ -453,7 +453,7 @@ renew(void *hardware, uint32_t end)
 
 	*s = (stream_t){ .capacity = s->capacity, .manner = s->manner };
 	ready[s - streams] = (smlm_ready_t){ 0 };
-	configure(s, NULL, end);
+	configure(s, NULL, NULL, end);
 }
 
 static smlm_device_call_t *const reader_calls[] = { [ROOM] = answer_room,

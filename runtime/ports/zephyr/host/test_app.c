@@ -202,7 +202,8 @@ test_output(const smlm_device_t *entry, uint32_t pad, bool light)
 	const pad_t off = light ? PAD_HIGH : PAD_LOW;
 
 	changed = 0;
-	entry->configure(entry->state, NULL, SMLM_KINDS_END_Pin_output_low);
+	entry->configure(entry->state, NULL, NULL,
+	    SMLM_KINDS_END_Pin_output_low);
 	CHECK(pads[pad] == PAD_FREE);
 	(void)entry->calls[SMLM_KINDS_OPERATION_Pin_output_set](entry->state, 1,
 	    0, 0);
@@ -212,10 +213,12 @@ test_output(const smlm_device_t *entry, uint32_t pad, bool light)
 	CHECK(pads[pad] == off);
 	entry->reset(entry->state);
 	CHECK(pads[pad] == off);
-	entry->configure(entry->state, NULL, SMLM_KINDS_END_Pin_output_high);
+	entry->configure(entry->state, NULL, NULL,
+	    SMLM_KINDS_END_Pin_output_high);
 	entry->reset(entry->state);
 	CHECK(pads[pad] == on);
-	entry->configure(entry->state, NULL, SMLM_KINDS_END_Pin_output_release);
+	entry->configure(entry->state, NULL, NULL,
+	    SMLM_KINDS_END_Pin_output_release);
 	entry->reset(entry->state);
 	CHECK(pads[pad] == PAD_FREE);
 }

@@ -235,7 +235,8 @@ test_claim(void)
 {
 	const smlm_device_t *input = knob();
 
-	input->configure(input->state, NULL, SMLM_KINDS_END_Analog_input_release);
+	input->configure(input->state, NULL, NULL,
+	    SMLM_KINDS_END_Analog_input_release);
 	CHECK(released == 1 && converter.set_up);
 	input->reset(input->state);
 	CHECK(released == 1 && converter.asked == 0);

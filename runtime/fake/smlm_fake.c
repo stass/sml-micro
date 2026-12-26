@@ -122,10 +122,10 @@ void
 smlm_fake_configure(void *state, const int64_t parameters[],
     const uint8_t strings[], uint32_t end)
 {
-	(void)strings;
 	const smlm_fake_event_t event = { .fake = state,
 	    .operation = SMLM_FAKE_CONFIGURE, .arguments = { end } };
 
 	(void)parameters;
+	(void)strings;
 	tell(state, &event);
 }

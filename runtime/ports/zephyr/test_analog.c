@@ -121,7 +121,7 @@ microvolts(void)
 static void
 claim(void)
 {
-	smlm_analog_configure(&smlm_analog_inputs[0], NULL,
+	smlm_analog_configure(&smlm_analog_inputs[0], NULL, NULL,
 	    SMLM_KINDS_END_Analog_input_release);
 }
 
@@ -238,7 +238,8 @@ test_uses_in_turn(void)
 	claim();
 	(void)read();
 	smlm_analog_reset(&smlm_analog_inputs[0]);
-	smlm_pin_configure(output.state, NULL, SMLM_KINDS_END_Pin_output_release);
+	smlm_pin_configure(output.state, NULL, NULL,
+	    SMLM_KINDS_END_Pin_output_release);
 	for (uint32_t i = 0; i < 4; i++) {
 		smlm_pin_drive(KNOB, i % 2 != 0);
 		settle();
