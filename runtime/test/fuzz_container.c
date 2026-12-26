@@ -64,7 +64,30 @@ static smlm_device_call_t *const calls[BUS_OPERATIONS] = { operate, operate,
     operate, operate, operate, operate };
 static uint8_t state;
 
-/* A pin, one that is a line of the bus, the firmware's, and the bus twice. */
+/*
+ * Reads every byte that it is handed, and refuses a note that starts with '!'.
+ */
+static uint32_t
+check_notes(const smlm_unit_bindings_t *bindings, uint32_t *index)
+{
+	smlm_unit_binding_t b;
+	uint32_t sum = 0;
+
+	for (uint32_t i = 0; i < bindings->count; i++) {
+		bindings->at(bindings->of, i, &b);
+		for (int64_t at = 0; at < b.parameters[1]; at++)
+			sum += b.strings[at];
+		*index = i;
+		if (b.strings[0] == '!')
+			return (1 + sum);
+	}
+	return (0);
+}
+
+/*
+ * A pin, one that is a line of the bus, the firmware's, the bus twice, and
+ * notes.
+ */
 #define	DEVICE(row, printed, on, admitted)				\
 	SAMPLE_DEVICE(row, printed, calls, configure, reset, &state, admitted), \
 	    .unit = (on)
@@ -74,14 +97,16 @@ static const smlm_device_t devices[] = {
 	{ DEVICE(PIN, "D2", 1, 2), .places = 1 },
 	{ DEVICE(PIN, "TX", 2, 4), .places = 1 },
 	{ DEVICE(BUS, "I2C0", 3, 1), .admits = bus_admits, .places = 2 },
-	{ DEVICE(SLOW, "S", 4, 1), .places = 1 } };
+	{ DEVICE(SLOW, "S", 4, 1), .places = 1 },
+	{ DEVICE(NOTE, "NOTE", 5, 1), .admits = note_admits, .places = 2 } };
 static const uint16_t pins[] = { 0, 1, 2, 3 };
 static const smlm_unit_t units[] = {
 	{ .pins = &pins[0], .pin_count = 1 },
 	{ .pins = &pins[1], .pin_count = 1 },
 	{ .pins = &pins[2], .pin_count = 1, .firmware = 1 },
 	{ .pins = &pins[1], .pin_count = 1 },
-	{ .pins = &pins[3], .pin_count = 1 } };
+	{ .pins = &pins[3], .pin_count = 1 },
+	{ .check = check_notes } };
 static const smlm_board_t board = { .devices = devices, .units = units,
     .device_count = sizeof(devices) / sizeof(devices[0]),
     .unit_count = sizeof(units) / sizeof(units[0]), .pin_count = 4 };

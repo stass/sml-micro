@@ -63,8 +63,8 @@
  * have, started, how many of them start, services, how many of its classes
  * have one, and timers, how many timer entries its slots have; and end, the
  * bytes of the grant they end at, as reserved.  app is the figures that the
- * plan judged, needs_at where the kinds of the needs lie among the tables, and
- * binding what binds the needs to devices.
+ * plan judged, needs_at where the kinds of the classes' needs lie among the
+ * tables, and binding what binds the needs to devices.
  */
 typedef struct load {
 	smlm_sections_t		 sections;
@@ -103,13 +103,20 @@ static bool	place(const load_t *load, uint32_t index,
     smlm_app_layout_t *l, placed_t *out);
 static uint32_t	started_slots(const smlm_class_t *c);
 static bool	has_service(const smlm_class_t *c);
-static bool	next_ask(const load_t *load, uint32_t index, uint32_t need,
+static bool	next_ask(const load_t *load, uint32_t owner, uint32_t need,
     smlm_need_t *stated, smlm_ask_t *ask);
 static bool	find_need(const load_t *load, const smlm_binding_t *binding,
     smlm_ask_t *ask);
 static smlm_err	check_bindings(const load_t *load,
     smlm_device_refusal_t *refusal);
+static bool	settable(const smlm_kind_t *kind);
+static smlm_err	check_settings(const load_t *load,
+    smlm_device_refusal_t *refusal);
+static smlm_err	bind_need(load_t *load, uint32_t owner, uint32_t need,
+    smlm_device_refusal_t *refusal);
 static smlm_err	bind_needs(load_t *load, smlm_device_refusal_t *refusal);
+static smlm_err	check_units(const load_t *load,
+    smlm_device_refusal_t *refusal);
 static const smlm_held_t *hand_devices(const load_t *load,
     const smlm_class_t *c, const smlm_kind_t *const kinds[], uint32_t first,
     uint32_t process);
@@ -154,7 +161,7 @@ smlm_loads_section(smlm_image_section_kind_t kind)
 	    kind == SMLM_IMAGE_SECTION_KIND_DEBUG_METADATA);
 }
 
-/* The kinds of the needs, in the NORMAL block, where the plan put them. */
+/* The kinds of the classes' needs, where the plan put them in NORMAL. */
 static const smlm_kind_t **
 needs_of(const load_t *load, const smlm_grant_t *grant)
 {
@@ -181,7 +188,7 @@ admit_into(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 	sections.start_words =
 	    smlm_admission_start_words(sections.constants_bytes);
 	sections.needs = needs_of(load, grant);
-	sections.need_room = load->app.need_count;
+	sections.need_room = smlm_class_needs(&load->app);
 	switch (smlm_admit(SMLM_ISA_ROLE_APP, &sections, grant->scratch,
 	    load->scratch, grant->normal, &out->code, &refusal)) {
 	case SMLM_ADMITTED:
@@ -370,7 +377,7 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 			return (SMLM_ERR_IMAGE);
 #endif
 		/* A class that gained needs reads no row past those bound. */
-		if (p.class.needs > load->app.need_count - needs)
+		if (p.class.needs > smlm_class_needs(&load->app) - needs)
 			return (SMLM_ERR_IMAGE);
 #ifndef SMLM_LOADER_SEED_DEVICE_OF_TWO_SLOTS
 		/*
@@ -432,18 +439,19 @@ start_processes(const load_t *load, const smlm_grant_t *grant,
 		services[peers->service_count++] = i;
 #endif
 	}
-	return (next == load->started && needs == load->app.need_count &&
+	return (next == load->started &&
+	    needs == smlm_class_needs(&load->app) &&
 	    restart == load->app.restart_count &&
 	    peers->service_count == load->services ? SMLM_OK : SMLM_ERR_IMAGE);
 }
 
 /*
- * The need of number need, of class index, as the decision on it takes it; false
+ * The need of number need, of owner, as the decision on it takes it; false
  * where its kind is known no more, its bytes having changed since the rules
  * passed.  A request that is whole no more is none.
  */
 static bool
-next_ask(const load_t *load, uint32_t index, uint32_t need, smlm_need_t *stated,
+next_ask(const load_t *load, uint32_t owner, uint32_t need, smlm_need_t *stated,
     smlm_ask_t *ask)
 {
 	const smlm_sections_t *sections = &load->sections;
@@ -455,7 +463,7 @@ next_ask(const load_t *load, uint32_t index, uint32_t need, smlm_need_t *stated,
 		    sections->kind_count, stated->kind),
 		.field = stated->name,
 		.field_bytes = stated->name_bytes,
-		.class_index = index,
+		.owner = owner,
 	};
 	if (stated->request != NULL && smlm_request_of(stated, &request)) {
 		ask->has_request = true;
@@ -463,6 +471,8 @@ next_ask(const load_t *load, uint32_t index, uint32_t need, smlm_need_t *stated,
 		ask->value_count = request.value_count;
 		ask->name = request.asked;
 		ask->name_bytes = request.asked_bytes;
+		ask->strings = request.strings;
+		ask->strings_bytes = request.strings_bytes;
 		ask->end = request.end_policy;
 	}
 	return (ask->kind != NULL);
@@ -473,15 +483,21 @@ static bool
 find_need(const load_t *load, const smlm_binding_t *binding, smlm_ask_t *ask)
 {
 	const smlm_sections_t *sections = &load->sections;
-	uint32_t first = 0, needs;
+	uint32_t end = smlm_class_needs(&load->app), first = 0, needs;
 	smlm_need_t stated;
 
-	if (binding->owner >= sections->class_count)
+	if (binding->owner == SMLM_OWNER_APP) {
+		first = end;
+		end = load->app.need_count;
+		needs = load->app.setting_count;
+	} else if (binding->owner < sections->class_count) {
+		for (uint32_t i = 0; i < binding->owner; i++)
+			first += smlm_class_at(sections, i).needs;
+		needs = smlm_class_at(sections, binding->owner).needs;
+	} else {
 		return (false);
-	for (uint32_t i = 0; i < binding->owner; i++)
-		first += smlm_class_at(sections, i).needs;
-	needs = smlm_class_at(sections, binding->owner).needs;
-	for (uint32_t i = 0; i < needs && first + i < load->app.need_count; i++)
+	}
+	for (uint32_t i = 0; i < needs && first + i < end; i++)
 		if (next_ask(load, binding->owner, first + i, &stated,
 		    ask) && smlm_binding_names(binding, ask))
 			return (true);
@@ -516,6 +532,63 @@ check_bindings(const load_t *load, smlm_device_refusal_t *refusal)
 	return (SMLM_OK);
 }
 
+/* Whether a need of kind may be a setting. */
+static bool
+settable(const smlm_kind_t *kind)
+{
+#ifdef SMLM_LOADER_SEED_ANY_SETTING
+	/* Seeded fault: a setting is of any kind. */
+	return (kind != NULL);
+#else
+	return (kind->setting != 0);
+#endif
+}
+
+/* Whether each setting is of a kind that admits one, whoever binds it. */
+static smlm_err
+check_settings(const load_t *load, smlm_device_refusal_t *refusal)
+{
+	const smlm_app_figures_t *app = &load->app;
+	smlm_need_t stated;
+	smlm_ask_t ask;
+
+	for (uint32_t at = smlm_class_needs(app); at < app->need_count; at++) {
+		if (!next_ask(load, SMLM_OWNER_APP, at, &stated, &ask))
+			return (SMLM_ERR_IMAGE);
+		if (settable(ask.kind))
+			continue;
+		smlm_need_refused(&ask, at, SMLM_RULE_SETTING_NOT_ADMITTED,
+		    refusal);
+		refusal->kind = (uint32_t)(ask.kind - load->sections.kinds);
+		return (SMLM_ERR_CATALOG);
+	}
+	return (SMLM_OK);
+}
+
+/*
+ * Binds the need of number need, of owner.  A setting whose kind was one that
+ * admits it and is so no more has changed since it was judged.
+ */
+static smlm_err
+bind_need(load_t *load, uint32_t owner, uint32_t need,
+    smlm_device_refusal_t *refusal)
+{
+	smlm_need_t stated;
+	smlm_ask_t ask;
+
+	if (!next_ask(load, owner, need, &stated, &ask))
+		return (SMLM_ERR_IMAGE);
+#ifndef SMLM_LOADER_SEED_SETTING_TRUSTED
+	/* Seeded fault: without this, a setting that changed is of any kind. */
+	if (owner == SMLM_OWNER_APP && !settable(ask.kind))
+		return (SMLM_ERR_IMAGE);
+#endif
+	if (smlm_need_binds(&load->binding, &ask, refusal))
+		return (SMLM_OK);
+	refusal->kind = (uint32_t)(ask.kind - load->sections.kinds);
+	return (SMLM_ERR_CATALOG);
+}
+
 /*
  * Binds each need of the image, in their order: no more of them than were
  * judged, whatever the classes count by now, and fewer are found when the
@@ -526,31 +599,46 @@ check_bindings(const load_t *load, smlm_device_refusal_t *refusal)
 static smlm_err
 bind_needs(load_t *load, smlm_device_refusal_t *refusal)
 {
+	const uint32_t settings = smlm_class_needs(&load->app);
 	uint32_t at = 0, needs;
-	smlm_need_t stated;
 	smlm_held_t *first;
-	smlm_ask_t ask;
+	smlm_err err;
 
-	for (uint32_t i = 0; i < load->sections.class_count &&
-	    at < load->app.need_count; i++) {
+	for (uint32_t i = 0; i < load->sections.class_count && at < settings;
+	    i++) {
 		needs = smlm_class_at(&load->sections, i).needs;
 		first = &load->binding.bound->rows[load->binding.bound->count +
 		    load->binding.rows];
-		for (uint32_t n = 0; n < needs && at < load->app.need_count;
-		    n++, at++) {
-			if (!next_ask(load, i, at, &stated, &ask))
-				return (SMLM_ERR_IMAGE);
-			if (!smlm_need_binds(&load->binding, &ask, refusal)) {
-				refusal->kind = (uint32_t)(ask.kind -
-				    load->sections.kinds);
-				return (SMLM_ERR_CATALOG);
-			}
+		for (uint32_t n = 0; n < needs && at < settings; n++, at++) {
+			err = bind_need(load, i, at, refusal);
+			if (err != SMLM_OK)
+				return (err);
 			/* Each row says how many follow it, and the first all. */
 			for (uint32_t k = 0; k <= n; k++)
 				first[k].devices = (uint8_t)(n + 1 - k);
 		}
 	}
-	return (at == load->app.need_count ? SMLM_OK : SMLM_ERR_IMAGE);
+	if (at != settings)
+		return (SMLM_ERR_IMAGE);
+	for (; at < load->app.need_count; at++) {
+		err = bind_need(load, SMLM_OWNER_APP, at, refusal);
+		if (err != SMLM_OK)
+			return (err);
+	}
+	return (SMLM_OK);
+}
+
+/* Whether the devices of the load, all bound, fit those of their units. */
+static smlm_err
+check_units(const load_t *load, smlm_device_refusal_t *refusal)
+{
+	const smlm_board_t *board = load->binding.bound->board;
+
+	if (smlm_units_fit(&load->binding, refusal))
+		return (SMLM_OK);
+	refusal->kind = (uint32_t)(board->devices[refusal->entry].kind -
+	    load->sections.kinds);
+	return (SMLM_ERR_CATALOG);
 }
 
 /*
@@ -609,11 +697,11 @@ plan(load_t *load, smlm_demand_t *demand)
 	load->scratch = demand->scratch;
 	if (sections->class_count == 0)
 		return (SMLM_OK);
-	if (load->app.need_count != 0) {
+	if (smlm_class_needs(&load->app) != 0) {
 		load->needs_at = round_up(demand->normal);
 		/* At most 2^24 needs. */
 		demand->normal = load->needs_at +
-		    load->app.need_count * sizeof(smlm_kind_t *);
+		    smlm_class_needs(&load->app) * sizeof(smlm_kind_t *);
 	}
 	load->tables = demand->normal;
 	/* Fewer than 2^16 classes of fewer than 2^16 slots: below 2^32. */
@@ -700,7 +788,11 @@ load_image(smlm_engine_t *e, const smlm_image_t *image, load_t *load,
 	if (err == SMLM_OK)
 		err = check_bindings(load, refusal);
 	if (err == SMLM_OK)
+		err = check_settings(load, refusal);
+	if (err == SMLM_OK)
 		err = bind_needs(load, refusal);
+	if (err == SMLM_OK)
+		err = check_units(load, refusal);
 	if (err == SMLM_OK)
 		err = smlm_engine_load(e, &demand, admit_into, load);
 	return (err);
@@ -713,7 +805,8 @@ smlm_load(smlm_engine_t *e, const smlm_image_t *image,
 	const smlm_policy_t nothing = { .binding_count = 0 };
 	smlm_device_refusal_t refusal = { .rule = SMLM_RULE_NONE };
 	load_t load = { .binding = { .bound = smlm_engine_bound(e),
-	    .policy = policy != NULL ? policy : &nothing } };
+	    .policy = policy != NULL ? policy : &nothing,
+	    .app = smlm_engine_apps(e) } };
 	smlm_err err;
 
 	err = smlm_engine_takes_app(e);

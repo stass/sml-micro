@@ -65,14 +65,15 @@ struct smlm_code_storage {
  * little-endian bytes at any address.  A shape section of no bytes holds no
  * shape, a constant section of no bytes no constant, a root-map table of no
  * bytes no map, a schema section of no bytes no message descriptor; a quota
- * section states the app's message limit always, and then the classes, if any.
+ * section states the app's message limit always, and then the classes, if any;
+ * settings says that it counts the app's settings too.
  * With them comes the storage the caller lends for the constant section's
  * start map, start_words words of it, lent as the storage of admitted code is:
  * admission writes it once the constants have passed, and admitted code reads
  * it from then on.
  * Beside them comes the table of kinds that the image is judged against,
  * kind_count entries at kinds, and storage, lent the same way, for the kind of
- * each need, need_room of them at needs.
+ * each need of a class, need_room of them at needs.
  */
 typedef struct smlm_sections smlm_sections_t;
 
@@ -92,6 +93,7 @@ struct smlm_sections {
 	size_t		 quotas_bytes;
 	size_t		 schemas_bytes;
 	uint32_t	 class_count;
+	bool		 settings;
 	uint32_t	*starts;
 	size_t		 start_words;
 	const smlm_kind_t	*kinds;
@@ -102,8 +104,8 @@ struct smlm_sections {
 
 /*
  * The sections admission reads, taken from an accepted image: every
- * reader of an image hands admission the same seven, with the header's count
- * of process classes.  The start map and the needs are
+ * reader of an image hands admission the same seven, with what the header says
+ * of the quota section.  The start map and the needs are
  * the caller's to lend, and the kinds the caller's to state: none is there.
  */
 static inline smlm_sections_t
@@ -132,7 +134,8 @@ smlm_image_sections(const smlm_container_t *image)
 	    .root_maps_bytes = root_maps.size, .quotas = quotas.bytes,
 	    .quotas_bytes = quotas.size, .schemas = schemas.bytes,
 	    .schemas_bytes = schemas.size,
-	    .class_count = image->process_classes });
+	    .class_count = image->process_classes,
+	    .settings = image->settings });
 }
 
 /*
@@ -334,9 +337,10 @@ struct smlm_restart {
 };
 
 /*
- * A device that a class's process is handed, as its entry of the table of needs
- * states it: the identification of the device's kind, the name of the field
- * that holds it, name_bytes bytes at name, and the request, request_bytes bytes
+ * A device that a class's process is handed, or a setting of the app, as its
+ * entry of the table of needs states it: the identification of the device's
+ * kind, the name of the field that holds it or the setting's key, name_bytes
+ * bytes at name, and the request, request_bytes bytes
  * at request, of none where the need carries none.  All lie in the section.  The
  * name is an image's bytes: no text until a sink escapes it.
  */
@@ -372,7 +376,8 @@ struct smlm_request {
 
 /*
  * The message limit of an app in bytes, the entries of its restarts and of its
- * needs, and the bytes of the names of these and of their requests.
+ * needs, how many of these, the last, are settings, and the bytes of the names
+ * of the needs and of their requests.
  */
 typedef struct smlm_app_figures smlm_app_figures_t;
 
@@ -380,6 +385,7 @@ struct smlm_app_figures {
 	uint32_t	message_limit;
 	uint32_t	restart_count;
 	uint32_t	need_count;
+	uint32_t	setting_count;
 	uint32_t	names_bytes;
 	uint32_t	requests_bytes;
 };
@@ -405,6 +411,16 @@ bool		smlm_quotas_stated(const smlm_sections_t *sections,
  */
 bool		smlm_needs_stated(const smlm_sections_t *sections,
     const smlm_app_figures_t *app, smlm_refusal_t *refusal);
+
+/*
+ * The needs of the classes, which stand ahead of the settings.  They alone are
+ * argument words of a process, and an instruction names one of them.
+ */
+static inline uint32_t
+smlm_class_needs(const smlm_app_figures_t *app)
+{
+	return (app->need_count - app->setting_count);
+}
 
 /* The class at index, below the count of a table that passed those rules. */
 smlm_class_t	smlm_class_at(const smlm_sections_t *sections,

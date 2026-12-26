@@ -748,8 +748,9 @@ test_kinds(smlm_unit_t *unit)
 		{ 19, 0xff }, { 20, 0xff }, { 21, 0xff }, { 22, 0xff },
 		{ 23, 0xff },
 	};
-	const smlm_sample_need_t need = { .kind = PIN_BYTES, .field = "led",
-	    .asked = "D7", .end = 4 };
+	const smlm_sample_need_t needs[] = {
+		{ .kind = PIN_BYTES, .field = "led", .asked = "D7", .end = 4 },
+		{ .kind = PIN_BYTES, .field = "led" } };
 	const smlm_class_t class = { .stack_bytes = 64, .heap_space_bytes = 64,
 	    SMLM_STARTS(1), .needs = 1 };
 	static const uint8_t function[] = { 0, 0, 0, 15 };
@@ -759,6 +760,7 @@ test_kinds(smlm_unit_t *unit)
 	const char *with[5] = { "--kinds" };
 	char kinds[640];
 	workdir_t w;
+	uint32_t code_bytes;
 	size_t size;
 	run_t run;
 
@@ -768,12 +770,19 @@ test_kinds(smlm_unit_t *unit)
 	with[1] = kinds;
 	with[2] = "app";
 	smlm_op_ret(&code, 0, 0);
-	size = smlm_sample_devices_app(code.bytes, smlm_asm_finish(&code),
-	    function, sizeof(function), &class, 1, &need, image);
+	code_bytes = smlm_asm_finish(&code);
+	size = smlm_sample_devices_app(code.bytes, code_bytes,
+	    function, sizeof(function), &class, 1, needs, image);
 	SMLM_CHECK(unit, write_file(w.image, image, size));
 	SMLM_CHECK(unit, run_tool(&w, without, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: need_kind_unknown, need 0\n");
 	SMLM_CHECK(unit, write_file(kinds, table, sizeof(table)));
+	SMLM_CHECK(unit, run_tool(&w, with, true, &run));
+	CHECK_VERDICT(unit, run, 0, "admitted\n");
+	/* With a setting beside the need; which kinds admit one a load says. */
+	size = smlm_sample_settings_app(code.bytes, code_bytes, function,
+	    sizeof(function), &class, 1, needs, 1, 0, image);
+	SMLM_CHECK(unit, write_file(w.image, image, size));
 	SMLM_CHECK(unit, run_tool(&w, with, true, &run));
 	CHECK_VERDICT(unit, run, 0, "admitted\n");
 

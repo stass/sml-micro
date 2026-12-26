@@ -77,28 +77,34 @@ kind_whole(const smlm_kind_t *kind)
 		    operation->units > SMLM_OPERATION_UNITS_MAX)
 			return (false);
 	}
-	/* No need of an image is a setting yet. */
 	return (parameters_whole(kind) && kind->end_count > 0 &&
-	    kind->end_count <= UINT8_MAX && kind->setting == 0);
+	    kind->end_count <= UINT8_MAX && kind->setting <= 1);
 }
 
 /*
- * No kind has more names in one list than operations.  A number fits 32 bits, as
- * a request's does, whose high half says which values are strings; and no kind
- * has a string yet.
+ * No kind has more names in one list than operations.  A number fits 32 bits,
+ * as a request's does, whose high half says which values are strings, and the
+ * length of a string the bound of every declaration.
  */
 static bool
 parameters_whole(const smlm_kind_t *kind)
 {
+	const smlm_parameter_t *parameter;
+	bool string;
+
 	if (kind->parameter_count > SMLM_ISA_OPERAND_VALUES ||
 	    (kind->parameters == NULL && kind->parameter_count != 0))
 		return (false);
-	for (uint32_t i = 0; i < kind->parameter_count; i++)
-		if (kind->parameters[i].sort != SMLM_SORT_NUMBER ||
-		    kind->parameters[i].least < INT32_MIN ||
-		    kind->parameters[i].greatest > UINT32_MAX ||
-		    kind->parameters[i].least > kind->parameters[i].greatest)
+	for (uint32_t i = 0; i < kind->parameter_count; i++) {
+		parameter = &kind->parameters[i];
+		string = parameter->sort == SMLM_SORT_STRING;
+		if (parameter->sort >= SMLM_SORT_COUNT ||
+		    parameter->least < (string ? 0 : INT32_MIN) ||
+		    parameter->greatest > (string ? SMLM_STRING_BYTES_MAX :
+		    (int64_t)UINT32_MAX) ||
+		    parameter->least > parameter->greatest)
 			return (false);
+	}
 	return (true);
 }
 
@@ -202,8 +208,7 @@ offer_whole(const smlm_device_t *device)
 static bool
 unit_whole(const smlm_board_t *board, const smlm_unit_t *unit)
 {
-	/* Nothing calls a unit's check yet. */
-	if (unit->firmware > 1 || unit->check != NULL ||
+	if (unit->firmware > 1 ||
 	    (unit->pins == NULL && unit->pin_count != 0))
 		return (false);
 	for (uint32_t i = 0; i < unit->pin_count; i++)
@@ -256,10 +261,18 @@ board_whole(const smlm_config_t *cfg, const smlm_board_t *board)
 uint32_t
 smlm_device_value_refused(const smlm_device_t *device, const int64_t values[])
 {
-	for (uint32_t i = 0; i < device->kind->parameter_count; i++)
+	for (uint32_t i = 0; i < device->kind->parameter_count; i++) {
+#ifdef SMLM_DEVICES_SEED_ANY_LENGTH
+		/*
+		 * Seeded fault: the length of a string is whatever is stated.
+		 */
+		if (device->kind->parameters[i].sort == SMLM_SORT_STRING)
+			continue;
+#endif
 		if (values[i] < device->admits[i].least ||
 		    values[i] > device->admits[i].greatest)
 			return (i);
+	}
 	return (SMLM_NONE);
 }
 

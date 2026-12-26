@@ -410,6 +410,7 @@ endforeach()
 
 target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
 target_link_libraries(test_requests PRIVATE smlm_container_samples)
+target_link_libraries(test_settings PRIVATE smlm_container_samples)
 target_link_libraries(test_scoped_ends PRIVATE smlm_container_samples
     smlm_device_traces)
 target_link_libraries(test_timers PRIVATE smlm_timer_vectors
@@ -2460,6 +2461,7 @@ foreach(seed_case IN ITEMS "|"
     "SMLM_LOADER_SEED_UNBOUNDED_TIMERS|test_grown_timers"
     "SMLM_LOADER_SEED_UNBOUNDED_RESTARTS|test_grown_history"
     "SMLM_LOADER_SEED_DEVICE_OF_TWO_SLOTS|test_changed_holders"
+    "SMLM_LOADER_SEED_SETTING_TRUSTED|test_changed_settings"
     "SMLM_BOUND_SEED_BINDING_SERVES_TWO|test_needs_alike")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
@@ -2479,7 +2481,8 @@ foreach(seed_case IN ITEMS "|"
 	target_compile_options(${name}_loader PRIVATE ${SMLM_FREESTANDING})
 	target_compile_definitions(${name}_loader PRIVATE
 	    smlm_admit=meddling_admit
-	    smlm_quotas_stated=meddling_quotas_stated ${seed})
+	    smlm_quotas_stated=meddling_quotas_stated
+	    smlm_kind_identified=meddling_kind_identified ${seed})
 	add_executable(${name} changed_classes.c
 	    $<TARGET_OBJECTS:${name}_loader>)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -2938,6 +2941,18 @@ set(request_seeds
     "DEVICES_SEED_END_OF_KIND|test_requests_refused"
     "REFUSAL_SEED_UNESCAPED|test_names_escaped")
 smlm_deadline_seeds(test_requests ${request_seeds})
+# Strings of bytes, settings and the check of a unit (test_settings.c), and the
+# seeded faults: a string of any length; an identity compared by its length; a
+# binding of every need of its name; a setting of any kind; the settings of an app
+# reset when a process of it ends; and an app that the check refused left in
+# the record, which the next app is judged beside.
+smlm_deadline_seeds(test_settings
+    "DEVICES_SEED_ANY_LENGTH|test_strings_refused"
+    "BOUND_SEED_IDENTITY_OF_LENGTH|test_identity_of_strings"
+    "BOUND_SEED_ANY_OWNER|test_settings_by_owner"
+    "LOADER_SEED_ANY_SETTING|test_settings_refused"
+    "ENGINE_SEED_RESET_OF_SETTINGS|test_settings_bound"
+    "BOUND_SEED_NOT_GIVEN_BACK|test_check_after_refusal")
 # A request whose name may hold any byte, and one the lengths of whose strings
 # are summed in 32 bits.
 smlm_deadline_seeds(test_admission

@@ -152,7 +152,7 @@ check_header(const header_t *h, size_t size)
 	if (h->major != SMLM_IMAGE_MAJOR_VERSION ||
 	    h->minor != SMLM_IMAGE_MINOR_VERSION)
 		return (SMLM_CONTAINER_VERSION_UNSUPPORTED);
-	if (h->features != 0)
+	if ((h->features & ~(uint32_t)SMLM_IMAGE_SETTINGS_FEATURE) != 0)
 		return (SMLM_CONTAINER_UNKNOWN_FEATURE);
 	if (h->header_bytes != SMLM_IMAGE_HEADER_SIZE)
 		return (SMLM_CONTAINER_HEADER_BYTES_NOT_HEADER_SIZE);
@@ -269,6 +269,7 @@ smlm_container_read(const uint8_t *image, size_t size, smlm_container_t *out)
 		out->sections[k] = sections[k];
 	out->debug = (kinds &
 	    (1u << SMLM_IMAGE_SECTION_KIND_DEBUG_METADATA)) != 0;
+	out->settings = (h.features & SMLM_IMAGE_SETTINGS_FEATURE) != 0;
 	out->process_classes = le16(image +
 	    SMLM_IMAGE_HEADER_PROCESS_CLASS_COUNT_OFFSET);
 	return (SMLM_CONTAINER_ACCEPTED);

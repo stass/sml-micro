@@ -964,7 +964,7 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	}
 	e->timers.entries[slot] = admitted.timers;
 	if (admitted.held != NULL)
-		smlm_bound_commit(admitted.held, (uint32_t)slot);
+		smlm_bound_commit(admitted.held);
 	/* The slot was empty, so its books have no process slot yet. */
 	if (!smlm_sched_give_slots(&e->sched, (uint32_t)slot, admitted.count,
 	    admitted.ready))
@@ -1140,8 +1140,8 @@ configure_devices(const smlm_engine_t *e)
 
 	for (uint32_t i = 0; i < e->bound.count; i++) {
 		held = &e->bound.rows[i];
-		held->entry->configure(held->state, held->parameters, NULL,
-		    held->end);
+		held->entry->configure(held->state, held->parameters,
+		    smlm_held_strings(held), held->end);
 	}
 }
 
@@ -1707,6 +1707,13 @@ owe_resets(smlm_engine_t *e, uint32_t app, const smlm_held_t *held)
 		return;
 #else
 	(void)app;
+#endif
+#ifdef SMLM_ENGINE_SEED_RESET_OF_SETTINGS
+	/* Seeded fault: the end of a process resets the settings of its app. */
+	for (uint32_t i = 0; i < e->bound.count; i++)
+		if (e->bound.rows[i].app == app &&
+		    smlm_held_setting(&e->bound.rows[i]))
+			e->bound.rows[i].entry->reset(e->bound.rows[i].state);
 #endif
 #ifdef SMLM_ENGINE_SEED_END_FORGOTTEN
 	/* Seeded fault: an end takes the place of what is owed already. */

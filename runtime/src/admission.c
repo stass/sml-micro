@@ -72,7 +72,7 @@ struct smlm_code {
 	const uint32_t		*starts;	/* NULL: no constant */
 	const uint8_t		*root_maps;
 	const uint8_t		*schemas;
-	const smlm_kind_t	*const *needs;	/* the kind of each */
+	const smlm_kind_t	*const *needs;	/* of the classes, the kinds */
 	uint32_t		 need_count;
 	uint32_t		 schema_words;
 	uint32_t		 message_limit;
@@ -154,8 +154,10 @@ static bool	class_breaks(const smlm_class_t *c,
     smlm_image_quota_rule_t rule);
 static smlm_image_constant_rule_t constant_breach(const smlm_code_t *code,
     uint32_t at, uint32_t *next);
-static bool	section_breaks(const smlm_sections_t *sections, uint32_t limit,
-    smlm_image_quota_rule_t rule);
+static bool	section_breaks(const smlm_sections_t *sections,
+    const smlm_app_figures_t *app, smlm_image_quota_rule_t rule);
+static const uint8_t *settings_entry(const smlm_sections_t *sections,
+    const smlm_app_figures_t *app);
 static bool	restart_breaks(const smlm_sections_t *sections, uint32_t index,
     const smlm_restart_t *r, smlm_image_quota_rule_t rule);
 static bool	size_stated(const smlm_sections_t *sections,
@@ -293,7 +295,7 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 
 	if (!smlm_quotas_stated(sections, &app, refusal))
 		return (SMLM_REFUSED);
-	if (sections->need_room < app.need_count)
+	if (sections->need_room < smlm_class_needs(&app))
 		return (SMLM_NEEDS_TOO_SMALL);
 	if (!formed) {
 		*refusal = form_refusal;
@@ -536,7 +538,7 @@ smlm_quotas_stated(const smlm_sections_t *sections, smlm_app_figures_t *app,
 	}
 	for (rule = SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE;
 	    rule <= SMLM_IMAGE_QUOTA_RULE_COUNT; rule++) {
-		if (section_breaks(sections, stated.message_limit, rule)) {
+		if (section_breaks(sections, &stated, rule)) {
 			*refusal = (smlm_refusal_t){
 			    .kind = SMLM_REFUSAL_QUOTA,
 			    .quota = { .rule = rule } };
@@ -570,7 +572,7 @@ smlm_quotas_stated(const smlm_sections_t *sections, smlm_app_figures_t *app,
 }
 
 /*
- * Whether the section holds its six parts and nothing else, with *app what
+ * Whether the section holds its seven parts and nothing else, with *app what
  * says so.  Each count is read once, from a part that the section holds: the
  * bytes may change, and every later reader goes by these.
  */
@@ -580,7 +582,8 @@ size_stated(const smlm_sections_t *sections, smlm_app_figures_t *app)
 	uint64_t left = sections->quotas_bytes, size;
 	uint32_t index;
 
-	if (left < SMLM_IMAGE_APP_QUOTA_SIZE)
+	/* A directory record states a section's size in 32 bits. */
+	if (left < SMLM_IMAGE_APP_QUOTA_SIZE || left > UINT32_MAX)
 		return (false);
 	left -= SMLM_IMAGE_APP_QUOTA_SIZE;
 	app->message_limit = smlm_load_le(sections->quotas +
@@ -598,10 +601,22 @@ size_stated(const smlm_sections_t *sections, smlm_app_figures_t *app)
 	/* At most 2^8 for each of 2^16 classes. */
 	for (index = 0; index < sections->class_count; index++)
 		app->need_count += smlm_class_at(sections, index).needs;
-	size = (uint64_t)app->need_count * SMLM_IMAGE_PROCESS_NEED_SIZE;
+	if (sections->settings) {
+		if (left < SMLM_IMAGE_APP_SETTINGS_SIZE)
+			return (false);
+		left -= SMLM_IMAGE_APP_SETTINGS_SIZE;
+		app->setting_count = smlm_load_le(
+		    settings_entry(sections, app) +
+		    SMLM_IMAGE_APP_SETTINGS_COUNT_OFFSET,
+		    SMLM_IMAGE_APP_SETTINGS_COUNT_SIZE);
+	}
+	size = ((uint64_t)app->need_count + app->setting_count) *
+	    SMLM_IMAGE_PROCESS_NEED_SIZE;
 	if (left < size)
 		return (false);
 	left -= size;
+	/* The section holds an entry for each, so the sum does not wrap. */
+	app->need_count += app->setting_count;
 	if (app->need_count == 0)
 		return (left == 0);
 	app->names_bytes = name_end(sections, app, app->need_count - 1);
@@ -632,16 +647,19 @@ slot_identities(const smlm_sections_t *sections)
 }
 
 /*
- * Whether the section breaks rule as a whole, limit its message limit; false
- * for a rule on one entry of it.
+ * Whether the section breaks rule as a whole, app the figures that it states;
+ * false for a rule on one entry of it.
  */
 static bool
-section_breaks(const smlm_sections_t *sections, uint32_t limit,
+section_breaks(const smlm_sections_t *sections, const smlm_app_figures_t *app,
     smlm_image_quota_rule_t rule)
 {
 	if (rule == SMLM_IMAGE_QUOTA_RULE_MESSAGE_LIMIT_OUT_OF_RANGE)
-		return (limit < SMLM_IMAGE_LEAST_MESSAGE_LIMIT ||
-		    limit > SMLM_IMAGE_GREATEST_MESSAGE_LIMIT);
+		return (app->message_limit < SMLM_IMAGE_LEAST_MESSAGE_LIMIT ||
+		    app->message_limit > SMLM_IMAGE_GREATEST_MESSAGE_LIMIT);
+	if (rule == SMLM_IMAGE_QUOTA_RULE_SETTINGS_OUT_OF_RANGE)
+		return (sections->settings && (app->setting_count == 0 ||
+		    app->setting_count > SMLM_IMAGE_GREATEST_NEEDS));
 	if (rule == SMLM_IMAGE_QUOTA_RULE_SLOT_IDENTITIES_EXCEED_WORD)
 		return (slot_identities(sections) > (uint64_t)UINT32_MAX + 1);
 	return (false);
@@ -753,7 +771,7 @@ restart_breaks(const smlm_sections_t *sections, uint32_t index,
 }
 
 /*
- * Whether need at of the class whose needs begin at first has the name of an
+ * Whether need at of the owner whose needs begin at first has the name of an
  * earlier one of them.
  */
 static bool
@@ -774,26 +792,30 @@ name_repeated(const smlm_sections_t *sections, const smlm_app_figures_t *app,
 }
 
 /*
- * The least need that has the name of an earlier one of its class, or
+ * The least need that has the name of an earlier one of its owner, or
  * app->need_count where none has.  The needs of a class stand together, so the
- * classes are walked beside them.  Classes that count fewer needs by now than
- * the size was judged by leave needs that belong to none: the first of those is
- * the answer, so no need goes unjudged.
+ * classes are walked beside them, and the settings after them.  Classes that
+ * count fewer needs by now than the size was judged by leave needs that belong
+ * to none: the first of those is the answer, so no need goes unjudged.
  */
 static uint32_t
 repeated_name(const smlm_sections_t *sections, const smlm_app_figures_t *app)
 {
+	const uint32_t settings = smlm_class_needs(app);
 	uint32_t at = 0, class_index, first, needs;
 
 	for (class_index = 0; class_index < sections->class_count;
 	    class_index++) {
 		first = at;
 		needs = smlm_class_at(sections, class_index).needs;
-		for (; at - first < needs && at < app->need_count; at++) {
+		for (; at - first < needs && at < settings; at++) {
 			if (name_repeated(sections, app, first, at))
 				return (at);
 		}
 	}
+	while (at >= settings && at < app->need_count &&
+	    !name_repeated(sections, app, settings, at))
+		at++;
 	return (at);
 }
 
@@ -915,9 +937,10 @@ refuse_need(smlm_refusal_t *refusal, smlm_image_quota_rule_t rule,
 }
 
 /*
- * Leaves the kind of each need in the storage lent for them, for the code that
- * names needs by their numbers.  A need whose kind is known no more, its bytes
- * having changed since the rules passed, is refused, so no entry is empty.
+ * Leaves the kind of each need of a class in the storage lent for them, for the
+ * code that names these by their numbers; so none names a setting.  A need
+ * whose kind is known no more, its bytes having changed since the rules passed,
+ * is refused, so no entry is empty.
  */
 static bool
 needs_identified(const smlm_sections_t *sections, const smlm_app_figures_t *app,
@@ -925,7 +948,7 @@ needs_identified(const smlm_sections_t *sections, const smlm_app_figures_t *app,
 {
 	const smlm_kind_t *kind;
 
-	for (uint32_t at = 0; at < app->need_count; at++) {
+	for (uint32_t at = 0; at < smlm_class_needs(app); at++) {
 		kind = need_kind(sections, app, at);
 		if (kind == NULL) {
 			refuse_need(refusal,
@@ -935,7 +958,7 @@ needs_identified(const smlm_sections_t *sections, const smlm_app_figures_t *app,
 		sections->needs[at] = kind;
 	}
 	code->needs = sections->needs;
-	code->need_count = app->need_count;
+	code->need_count = smlm_class_needs(app);
 	return (true);
 }
 
@@ -952,14 +975,22 @@ smlm_code_operation_units(const smlm_code_t *code, uint32_t need,
 	return (code->needs[need]->operations[operation].units);
 }
 
+/* The count of the settings, behind the restarts that app states. */
+static const uint8_t *
+settings_entry(const smlm_sections_t *sections, const smlm_app_figures_t *app)
+{
+	return (sections->quotas + SMLM_IMAGE_APP_QUOTA_SIZE +
+	    (size_t)sections->class_count * SMLM_IMAGE_PROCESS_CLASS_SIZE +
+	    (size_t)app->restart_count * SMLM_IMAGE_CLASS_RESTART_SIZE);
+}
+
 /* The entry of the need at index, below the count that app states. */
 static const uint8_t *
 need_entry(const smlm_sections_t *sections, const smlm_app_figures_t *app,
     uint32_t index)
 {
-	return (sections->quotas + SMLM_IMAGE_APP_QUOTA_SIZE +
-	    (size_t)sections->class_count * SMLM_IMAGE_PROCESS_CLASS_SIZE +
-	    (size_t)app->restart_count * SMLM_IMAGE_CLASS_RESTART_SIZE +
+	return (settings_entry(sections, app) +
+	    (sections->settings ? SMLM_IMAGE_APP_SETTINGS_SIZE : 0) +
 	    (size_t)index * SMLM_IMAGE_PROCESS_NEED_SIZE);
 }
 

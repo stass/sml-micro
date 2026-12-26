@@ -1614,6 +1614,75 @@ test_needs(smlm_unit_t *unit)
 		    SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE) == (needs != 2));
 	}
 
+	/*
+	 * The same needs behind a count of settings: the last is one, or the
+	 * last two, and with none or more than the table holds the section is
+	 * refused.
+	 */
+	for (uint32_t settings = 0; settings <= 13; settings++) {
+		uint8_t counted[SIZE + 4 + 10 * 16 + 10 * 4] = { 0 };
+		uint8_t *at = counted + NEEDS;
+		const uint32_t extra = settings > 3 ? settings - 3 : 0;
+
+		memcpy(counted, good, NEEDS);
+		/*
+		 * The first class counts what the settings leave of its one
+		 * need.
+		 */
+		counted[4 + 21] = settings < 3 ? 1 : 0;
+		counted[TWO] = settings < 3 ? (uint8_t)(2 - settings) : 0;
+		*at = (uint8_t)settings;
+		at += 4;
+		memcpy(at, good + NEEDS, NAMES - NEEDS);
+		at += NAMES - NEEDS;
+		/*
+		 * Each more is as the last, of a name of four bytes and no
+		 * request.
+		 */
+		for (uint32_t i = 0; i < extra; i++, at += 16) {
+			memcpy(at, good + NAMES - 16, 16);
+			at[8] = (uint8_t)(10 + 4 * (i + 1));
+		}
+		memcpy(at, good + NAMES, 10);
+		at += 10;
+		for (uint32_t i = 0; i < extra; i++, at += 4)
+			memcpy(at, (const uint8_t[]){ 'k', 'e', 'y',
+			    (uint8_t)('a' + i) }, 4);
+		memcpy(at, good + REQUEST, SIZE - REQUEST);
+		at += SIZE - REQUEST;
+		sections.quotas = counted;
+		sections.quotas_bytes = (size_t)(at - counted);
+		sections.settings = true;
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal));
+		SMLM_CHECK_EQ(unit, refusal.quota.rule,
+		    settings == 0 || settings > SMLM_IMAGE_GREATEST_NEEDS ?
+		    SMLM_IMAGE_QUOTA_RULE_SETTINGS_OUT_OF_RANGE :
+		    /* The first two needs have one name. */
+		    settings >= 3 ?
+		    SMLM_IMAGE_QUOTA_RULE_NEED_NAME_REPEATED :
+		    SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN);
+		for (size_t bytes = 0; bytes < sections.quotas_bytes; bytes++) {
+			smlm_sections_t less = sections;
+
+			less.quotas_bytes = bytes;
+			SMLM_CHECK(unit, !smlm_quotas_stated(&less, &app,
+			    &refusal) && refusal.quota.rule !=
+			    SMLM_IMAGE_QUOTA_RULE_NEED_KIND_UNKNOWN);
+		}
+		/*
+		 * A count that wraps with the entries' size, and one that fits
+		 * not.
+		 */
+		memset(counted + NEEDS, 0xff, 4);
+		SMLM_CHECK(unit, !smlm_quotas_stated(&sections, &app,
+		    &refusal) && refusal.quota.rule ==
+		    SMLM_IMAGE_QUOTA_RULE_QUOTA_SECTION_SIZE);
+	}
+	sections.settings = false;
+	sections.quotas = quotas;
+	sections.quotas_bytes = SIZE;
+
 	/* A need read by figures judged before the bytes changed. */
 	memcpy(quotas, good, SIZE);
 	app = (smlm_app_figures_t){ .restart_count = 1, .need_count = 3,

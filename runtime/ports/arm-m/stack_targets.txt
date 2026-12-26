@@ -80,6 +80,11 @@ configure_devices: smlm_pin_configure smlm_input_configure smlm_pwm_configure sm
 smlm_start: smlm_pin_configure smlm_input_configure smlm_pwm_configure smlm_analog_configure smlm_color_led_configure
 smlm_reset_devices: smlm_pin_reset smlm_input_reset smlm_pwm_reset smlm_analog_reset smlm_color_led_reset
 
+# The check of a unit (smlm_unit_check_t), which calls back for each binding: no
+# board here has one, so the line names what one would call.  A board's check is
+# named on it, and has a line of its own for the function it calls.
+smlm_units_fit: binding_in_force
+
 # The RP2040's console: TinyUSB calls a class driver through a table of two,
 # the port's (console.c), which it asks first and which opens every
 # interface, and its own for the console; the completion of a control

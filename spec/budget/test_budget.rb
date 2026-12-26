@@ -781,9 +781,9 @@ class BudgetTest < Minitest::Test
   end
 
   # The record's room: the two places of the bus, each with the greatest
-  # length of both strings.
+  # length of both strings, 23 bytes in all, which take 24.
   def test_string_room
-    second = "entry_string(entry: :i2c0, parameter: 3, least: 0, greatest: 20)."
+    second = "entry_string(entry: :i2c0, parameter: 3, least: 0, greatest: 19)."
     model = edited([[:add, "#{BUS_STRING} #{second}"],
                     [:add, %w[policy request].zip(%w[sensor_thermo logger_clock]).map { |by, need|
                       "stated_string(need: :#{need}, by: :#{by}, parameter: 0, bytes: 2). " \

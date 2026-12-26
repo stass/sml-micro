@@ -244,7 +244,7 @@ typedef enum smlm_sort {
  * 32 bits, signed or not; of a string they are its lengths, from 0 to
  * SMLM_STRING_BYTES_MAX.  And whether it is of the kind's identity, so that no
  * two devices of one unit agree on every parameter that is, a string by its
- * length and its bytes.  This build refuses a kind with a string.
+ * length and its bytes.
  */
 struct smlm_parameter {
 	int64_t		least;
@@ -259,8 +259,8 @@ struct smlm_parameter {
  * states the kind.  An end policy is its number alone here, from 1 to end_count:
  * no end policy is 0, so one that was left out is refused.  setting says that a
  * need of the kind may be a setting: a device that belongs to an app and to no
- * process of it, which is configured and reset with the others, and whose
- * operations nothing calls.  This build refuses a kind that says so.
+ * process of it, which is configured with the others, reset when the engine is
+ * given up and never before, and whose operations nothing calls.
  */
 struct smlm_kind {
 	const smlm_operation_t	*operations;
@@ -426,7 +426,8 @@ typedef struct smlm_unit_binding {
  * that are loaded and of the one being judged, which has at least the last, in
  * the order of the loads and within an app of its needs.  What policy keeps for
  * an app that is not loaded is none of them.  at fills *out with the one at
- * index, below count, and its pointers last as long as the check runs.
+ * index, which must be below count, by one pass over the record, and its
+ * pointers last as long as the check runs.
  */
 typedef struct smlm_unit_bindings {
 	void	(*at)(const void *of, uint32_t index, smlm_unit_binding_t *out);
@@ -454,7 +455,7 @@ typedef uint32_t smlm_unit_check_t(const smlm_unit_bindings_t *bindings,
  * that the firmware uses itself admits no binding, nor does another unit that has
  * one of its pins, and its entries are listed so that a refusal can say whose the
  * pin is.  Where the devices of the unit must also fit together, check judges
- * them; this build refuses a table with one.
+ * them.
  */
 struct smlm_unit {
 	const uint16_t		*pins;		/* null without one */

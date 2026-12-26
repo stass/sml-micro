@@ -251,11 +251,12 @@ relation entry_string(entry: board_entry, parameter: 0..255, least: 0..255,
                       greatest: 0..255) lone per (entry, parameter).
 
 # The bytes that the record of what is bound keeps for the strings of an
-# entry's devices: for each place the greatest length of each string. Of the
+# entry's devices: for each place the greatest length of each string, in whole
+# numbers of the eight bytes that a value takes there. Of the
 # units that share their first pin one alone is ever bound, so the record needs
 # the room of the largest of them.
 relation string_room(entry: board_entry, bytes: integer) lone per entry.
-string_room(entry: e, bytes: p * n) if
+string_room(entry: e, bytes: p * ((n + 7) / 8 * 8)) if
   board_entry(id: e, places: p), n = sum(g) { entry_string(entry: e, greatest: g) }.
 
 # A unit whose devices must also fit together: the board names a check for it.

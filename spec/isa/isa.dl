@@ -1709,7 +1709,8 @@ relation descriptor(prog: program, number: 0..65535, slots: 0..255, words: 0..65
                     largest: 0..65535)
   lone per (prog, number), in program(prog).
 # The needs of a program's image, numbered from zero in the order of the
-# image's table, each with the kind of device it states. A
+# image's table, each with the kind of device it states: those of its classes,
+# which come first there. A setting, which no process holds, is none of them. A
 # kind that the table of kinds lacks refuses the image before any function is
 # judged, so every kind here has its operations.
 relation need(prog: program, number: 0..65535, kind: symbol) lone per (prog, number).

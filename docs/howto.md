@@ -73,10 +73,13 @@ M0 in progress (repo + skeletons). Today:
   `string_value` marks a length, the run follows the name (`smlm_request_of`,
   admission.c, judges the size). Settings (needs owned by the app): last
   entries of the table of needs, counted ahead of it under the header's feature
-  bit `settings_feature`; policy names them by `SMLM_OWNER_APP`. Refused so far:
-  a kind w/ a string or `setting` (declared by `type = "bytes"`, `setting = true`;
-  no line of `[devices]` states a string), a unit w/ a `check` (devices.c), an image w/
-  the bit (container.c, `unknown_feature`).
+  bit `settings_feature`; policy names them by `SMLM_OWNER_APP`. A kind declares
+  them by `type = "bytes"`, `setting = true`; no line of `[devices]` states a string. `need_count` =
+  all needs, `smlm_class_needs` = those an instruction or a process has. In the
+  record (bound.c) a device's strings follow its values in whole values
+  (`device_values`, `smlm_held_strings`), and a row w/ `devices` 0 = a setting (`smlm_held_setting`).
+  A unit's `check`: `smlm_units_fit`, after every need is bound. Tests
+  `runtime/test/test_settings.c`; image writer `smlm_sample_settings_app`.
 * Devices (DEVICE): host's two tables = `smlm_config_t` `kinds` + `board`
   (smlmicro.h), kept by reference, checked whole at init
   (`smlm_device_tables_whole`, devices.c; `check_tables_apart`, engine.c).

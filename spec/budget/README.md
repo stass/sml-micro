@@ -127,7 +127,7 @@ An entry is written inside the block of its app; the policy's rows name the app 
 | `load_order` | The rank of each entry in the load: the required entries by `position`, then the optional ones by `position`. |
 | `pin_shared` | Two units with a pin that both occupy. A fact of the table, and no conflict by itself. |
 | `unit_in_use`, `bound_identity` | The record at its beginning: the firmware's own units and those of policy's bindings, of every app of the selection; and the identities those bindings hold, for kinds that name one. |
-| `string_room` | Per entry, the bytes that the record of what is bound keeps for the strings of its places. Of the units that share their first pin the record keeps the room of the largest, as it does for its rows (section 13 "Load and replay"). |
+| `string_room` | Per entry, the bytes that the record of what is bound keeps for the strings of its places, for each place whole numbers of the eight bytes of a value. Of the units that share their first pin the record keeps the room of the largest, as it does for its rows (section 13 "Load and replay"). |
 | `stated_entry`, `string_refused` | The entry that policy or a request names for a need, and each string of bytes that is missing there, stated for no parameter that is one, or of a length that the entry does not admit. |
 | `open_need`, `request_step` | The needs without a binding of policy, and their one sequence: the load order of their apps, then the image's order. |
 | `requested`, `requested_identity` | What a request finds: the entry of its name and its need's kind among those that policy lets the app name, its unit, and the identity it asks for. |

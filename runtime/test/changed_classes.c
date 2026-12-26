@@ -81,6 +81,24 @@ meddling_quotas_stated(const smlm_sections_t *sections,
 	return (stated);
 }
 
+/* How many kinds are looked up before the image changes, or 0 for no change. */
+static uint32_t change_kinds;
+
+const smlm_kind_t *meddling_kind_identified(const smlm_kind_t kinds[],
+    uint32_t count, const uint8_t *identification);
+
+const smlm_kind_t *
+meddling_kind_identified(const smlm_kind_t kinds[], uint32_t count,
+    const uint8_t *identification)
+{
+	const smlm_kind_t *kind = smlm_kind_identified(kinds, count,
+	    identification);
+
+	if (change_kinds != 0 && --change_kinds == 0)
+		memcpy(loaded, changed, sizeof(loaded));
+	return (kind);
+}
+
 static uint64_t
 now(void *ctx SMLM_UNUSED)
 {
@@ -585,6 +603,59 @@ test_changed_holders(smlm_unit_t *unit)
 	free(arena.base);
 }
 
+/*
+ * An app of one pin in a field and of a note as its setting, whose class comes
+ * to count the setting too, or no need, or whose setting comes to be a pin once
+ * settings were judged: no setting reaches a process, and none is of a kind
+ * that admits none.
+ */
+static void
+test_changed_settings(smlm_unit_t *unit)
+{
+	static const uint8_t table[] = { 0, 0, 0, 2 };
+	static const uint8_t pin[] = PIN_BYTES;
+	const smlm_class_t class = class_with_pins(1, 1, 64);
+	const smlm_sample_need_t needs[] = {
+		{ .kind = PIN_BYTES, .field = "led", .asked = "D0", .end = 1 },
+		{ .kind = NOTE_BYTES, .field = "key", .asked = "D1",
+		    .end = 1 } };
+	const smlm_policy_t policy = { .entry_count = SMLM_EVERY_ENTRY };
+	smlm_image_t image = { .bytes = loaded };
+	smlm_health_report_t report;
+	smlm_asm_t p = { .size = 0 };
+	smlm_arena_t arena;
+	smlm_engine_t *e;
+	uint32_t bytes;
+	size_t kind;
+
+	smlm_op_ret(&p, 0, 1);
+	bytes = smlm_asm_finish(&p);
+	engine_with_pins(unit, &arena, &e);
+	for (uint32_t i = 0; i < 3; i++) {
+		image.size = smlm_sample_settings_app(p.bytes, bytes, table,
+		    sizeof(table), &class, 1, needs, 1, 0, loaded);
+		SMLM_CHECK(unit, image.size != 0);
+		memcpy(changed, loaded, sizeof(changed));
+		/* The settings of the image, and the kind of the one. */
+		kind = class_needs_at(image.size, 0) -
+		    SMLM_IMAGE_PROCESS_CLASS_NEEDS_OFFSET +
+		    SMLM_IMAGE_PROCESS_CLASS_SIZE +
+		    SMLM_IMAGE_APP_SETTINGS_SIZE +
+		    SMLM_IMAGE_PROCESS_NEED_SIZE +
+		    SMLM_IMAGE_PROCESS_NEED_KIND_OFFSET;
+		memcpy(changed + kind, pin, sizeof(pin));
+		if (i < 2)
+			changed[class_needs_at(image.size, 0)] = i == 0 ? 2 : 0;
+		/* The setting's kind is judged first, and then the field's. */
+		change_kinds = i == 2 ? 2 : 1;
+		SMLM_CHECK_EQ(unit, smlm_load(e, &image, &policy, NULL),
+		    SMLM_ERR_IMAGE);
+		smlm_health(e, &report);
+		SMLM_CHECK_EQ(unit, report.refusal.rule, SMLM_RULE_NONE);
+	}
+	free(arena.base);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_grown_class),
 	SMLM_UNIT_CASE(test_grown_fast_class),
@@ -599,6 +670,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_changed_needs),
 	SMLM_UNIT_CASE(test_needs_alike),
 	SMLM_UNIT_CASE(test_changed_holders),
+	SMLM_UNIT_CASE(test_changed_settings),
 };
 
 int

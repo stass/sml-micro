@@ -411,7 +411,8 @@ runner_devices_of(const smlm_sections_t *sections, runner_devices_t *d,
 	const smlm_app_figures_t app = figures_of(sections);
 	uint32_t slot = 0, at = 0;
 
-	if (app.need_count > RUNNER_DEVICES)
+	/* A setting has no driver here. */
+	if (sections->settings || app.need_count > RUNNER_DEVICES)
 		return (false);
 	for (uint32_t c = 0; c < sections->class_count; c++) {
 		for (uint32_t place = 0; place < class_needs(sections, c);

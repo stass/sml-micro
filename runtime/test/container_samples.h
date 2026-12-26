@@ -150,8 +150,12 @@ size_t	smlm_sample_messaging_app(const uint8_t *code, size_t code_bytes,
 /*
  * A need of a class: the identification of its kind, the name of its field,
  * which ends with a zero byte, and its request, for the name asked, which ends so
- * too, or null for none.
+ * too, or null for none.  A value that is the length of a string is
+ * SMLM_SAMPLE_STRING() of it, and the bytes of all of them are at strings.
  */
+#define	SMLM_SAMPLE_STRING(length)					\
+	((int64_t)SMLM_IMAGE_STRING_VALUE << 32 | (length))
+
 typedef struct smlm_sample_need smlm_sample_need_t;
 
 struct smlm_sample_need {
@@ -161,6 +165,8 @@ struct smlm_sample_need {
 	const int64_t	*values;
 	uint32_t	 value_count;
 	uint32_t	 end;
+	const uint8_t	*strings;
+	uint32_t	 strings_bytes;
 };
 
 /*
@@ -178,6 +184,16 @@ size_t	smlm_sample_devices_app(const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
     size_t count, const smlm_sample_need_t *needs,
     uint8_t out[SMLM_SAMPLE_MAX]);
+
+/*
+ * The same with settings behind the needs of the classes at needs; it says that
+ * it has settings whatever their count.  Its first class restarts unless
+ * restart_limit is 0.
+ */
+size_t	smlm_sample_settings_app(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const smlm_class_t *classes,
+    size_t count, const smlm_sample_need_t *needs, uint32_t settings,
+    uint32_t restart_limit, uint8_t out[SMLM_SAMPLE_MAX]);
 
 /*
  * The same whose first class restarts after a fault and a return, at most limit

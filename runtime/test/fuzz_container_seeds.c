@@ -72,6 +72,32 @@ asking_app(const char *pin, uint8_t image[SMLM_SAMPLE_MAX])
 	    table, sizeof(table), &class, 1, needs, image));
 }
 
+/*
+ * An app with a note in a field and one as a setting, which starts with first.
+ */
+static size_t
+noting_app(char first, uint8_t image[SMLM_SAMPLE_MAX])
+{
+	const int64_t lengths[][2] = { { 7, SMLM_SAMPLE_STRING(5) },
+	    { 20, SMLM_SAMPLE_STRING(1) } };
+	const uint8_t text = (uint8_t)first;
+	const smlm_sample_need_t needs[] = {
+		{ .kind = NOTE_BYTES, .field = "note", .asked = "NOTE",
+		    .end = 1, .values = lengths[0], .value_count = 2,
+		    .strings = (const uint8_t *)"hello", .strings_bytes = 5 },
+		{ .kind = NOTE_BYTES, .field = "note", .asked = "NOTE",
+		    .end = 1, .values = lengths[1], .value_count = 2,
+		    .strings = &text, .strings_bytes = 1 } };
+	const smlm_class_t class = { .stack_bytes = 64, .heap_space_bytes = 64,
+	    SMLM_STARTS(1), .needs = 1 };
+	const uint8_t table[] = { 0, 0, 0, 15 };
+	smlm_asm_t code = { .size = 0 };
+
+	smlm_op_ret(&code, 0, 0);
+	return (smlm_sample_settings_app(code.bytes, smlm_asm_finish(&code),
+	    table, sizeof(table), &class, 1, needs, 1, 0, image));
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -124,6 +150,12 @@ main(int argc, char *argv[])
 		return (1);
 	size = asking_app("D9", image);
 	if (size == 0 || !write_seed(argv[1], "asks_none", image, size))
+		return (1);
+	size = noting_app('x', image);
+	if (size == 0 || !write_seed(argv[1], "notes", image, size))
+		return (1);
+	size = noting_app('!', image);
+	if (size == 0 || !write_seed(argv[1], "notes_refused", image, size))
 		return (1);
 	return (0);
 }

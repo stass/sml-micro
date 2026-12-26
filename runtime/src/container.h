@@ -107,12 +107,14 @@ struct smlm_container_section {
  * false.  process_classes is the header's count of process classes, as the
  * header states it: the reader of the quota section, whose table it counts,
  * checks the two against each other (admission.h, smlm_quotas_stated).
+ * settings says that the section counts the app's settings.
  */
 typedef struct smlm_container smlm_container_t;
 
 struct smlm_container {
 	smlm_container_section_t sections[SMLM_IMAGE_SECTION_KIND_COUNT];
 	bool			 debug;
+	bool			 settings;
 	uint32_t		 process_classes;
 };
 

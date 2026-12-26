@@ -17,6 +17,7 @@ item(id: :trace_spec_lags_devices, title: "spec/trace lags design 13: the two ta
     first in plan row M9a.8, before the records are written. A binding of policy may hold strings
     of bytes, and a need may be a setting, which is bound and never reset by a process's end
     (specs_lag_parameter_of_bytes_and_setting, whose forms spec/image and spec/budget state): the
-    trace takes them in M9a.8 too.
+    trace takes them in M9a.8 too. Until then runtime/test/runner_devices.c gives an image with
+    settings no devices.
     """).
 }
